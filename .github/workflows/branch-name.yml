@@ -1,4 +1,4 @@
-name: Branch name validation
+name: PR collaboration checks
 on:
   pull_request:
     branches: [develop, main]
@@ -122,3 +122,104 @@ jobs:
               if attempt < 3:
                   time.sleep(2)
           fail(f"이 저장소의 이슈 #{issue} 가 PR에 연결되어 있지 않거나 조회에 실패했습니다. 이슈와 PR 본문을 확인한 뒤 검사를 다시 실행하세요.")
+  pr-title:
+    name: PR 제목 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Validate PR title
+        shell: python
+        run: |
+          import json, os, re, sys
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
+              pr = json.load(file)["pull_request"]
+          base, branch = pr["base"]["ref"], pr["head"]["ref"]
+          same_repo = (pr["head"].get("repo") or {}).get("full_name") == os.environ["GITHUB_REPOSITORY"]
+          author = pr["user"]
+          if (base == "main" and branch == "develop" and same_repo) or (
+              base == "develop" and same_repo and author["login"] == "dependabot[bot]"
+              and author["type"] == "Bot" and branch.startswith("dependabot/")
+          ):
+              print("발표용 PR 또는 공식 Dependabot: 검사 제외")
+              sys.exit(0)
+
+          title = pr.get("title") or ""
+          match = re.fullmatch(r"(feat|fix|docs|refactor|test|chore|ci): ([^\s][^\r\n]*)", title)
+          if not match or not any(c.isalnum() for c in match.group(2)) or match.group(2).strip().casefold() in {"todo", "tbd", "내용", "작업 내용", "제목"}:
+              print("PR 제목 검사 실패: 타입: 작업 내용 형식으로 작성하세요.")
+              print("허용 타입: feat, fix, docs, refactor, test, chore, ci")
+              print("예시: feat: 회원가입 API 추가")
+              sys.exit(1)
+          print("PR 제목 검사 통과")
+  pr-body:
+    name: PR 본문 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Validate PR body
+        shell: python
+        run: |
+          import json, os, re, sys
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
+              pr = json.load(file)["pull_request"]
+          base, branch = pr["base"]["ref"], pr["head"]["ref"]
+          same_repo = (pr["head"].get("repo") or {}).get("full_name") == os.environ["GITHUB_REPOSITORY"]
+          author = pr["user"]
+          if (base == "main" and branch == "develop" and same_repo) or (
+              base == "develop" and same_repo and author["login"] == "dependabot[bot]"
+              and author["type"] == "Bot" and branch.startswith("dependabot/")
+          ):
+              print("발표용 PR 또는 공식 Dependabot: 검사 제외")
+              sys.exit(0)
+
+          body = re.sub(r"<!--.*?-->", "", pr.get("body") or "", flags=re.DOTALL)
+          # Ignore fenced examples, so a template pasted as code cannot pass.
+          body = re.sub(r"(?ms)^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$", "", body)
+          sections = {}
+          current = None
+          for line in body.splitlines():
+              heading = re.fullmatch(r" {0,3}##[ \t]+(.+?)[ \t]*#*[ \t]*", line)
+              if heading:
+                  current = heading.group(1).strip()
+                  sections.setdefault(current, []).append([])
+              elif current is not None:
+                  sections[current][-1].append(line)
+
+          def section(name):
+              entries = sections.get(name, [])
+              return entries[0] if len(entries) == 1 else []
+
+          def meaningful(lines):
+              placeholders = {"todo", "tbd", "내용", "작성", "작성해주세요", "작업 내용", "미작성", "없음", "해당없음", "해당 없음", "n/a", "na", "예시", "작성 예정", "추후 작성"}
+              for line in lines:
+                  line = re.sub(r"^\s*(?:[-*+]\s*|\d+\.\s+)", "", line).strip()
+                  line = re.sub(r"^\[[ xX]\]\s*", "", line).strip(" *`_#\t")
+                  if line.casefold() not in placeholders and any(c.isalnum() for c in line):
+                      return True
+              return False
+
+          errors = []
+          issue_lines = section("연결된 이슈 (필수)")
+          if not any(re.fullmatch(r"[ \t]*(?:[-*][ \t]+)?(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)[ \t]+#[1-9][0-9]*[ \t]*", line, re.IGNORECASE) for line in issue_lines):
+              errors.append("연결된 이슈: Closes #실제번호 를 한 줄로 작성하세요.")
+          for heading in ["무엇을 했나요? (필수)", "왜 필요한가요? (필수)", "어떻게 확인했나요? (필수)"]:
+              if not meaningful(section(heading)):
+                  errors.append(heading + ": 실제 내용을 작성하세요. 테스트 생략 시 이유를 적으세요.")
+
+          checklist = section("제출 전 확인")
+          for item in [
+              "대상 브랜치가 develop인가요? (발표용은 main)",
+              "브랜치 이름과 연결한 이슈 번호가 같은가요? (발표용 제외)",
+              "비밀번호, API 키 등 민감정보가 없나요?",
+          ]:
+              pattern = r"[ \t]*[-*][ \t]+\[x\][ \t]+" + re.escape(item) + r"[ \t]*"
+              if not any(re.fullmatch(pattern, line, re.IGNORECASE) for line in checklist):
+                  errors.append("체크리스트: " + item)
+          if errors:
+              for error in errors:
+                  print("PR 본문 검사 실패: " + error)
+              print("PR 본문을 수정하면 검사가 다시 실행됩니다.")
+              sys.exit(1)
+          print("PR 본문 검사 통과")
