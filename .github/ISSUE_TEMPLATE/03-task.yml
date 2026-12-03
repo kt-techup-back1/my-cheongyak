@@ -1,0 +1,53 @@
+name: "일반 작업"
+description: "기획, 설계, 문서, 테스트, 환경 설정, 코드 개선 등 일반 작업에 사용합니다."
+title: "[작업] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        제목은 구체적으로 작성하고, 등록 후 담당자·우선순위·마일스톤을 확인해 주세요.
+        공개 저장소이므로 개인정보, API 키, 비밀번호 등 민감정보를 올리지 마세요.
+  - type: dropdown
+    id: category
+    attributes:
+      label: 작업 유형
+      description: 등록한 후 오른쪽 Labels에서 해당 라벨도 직접 지정해 주세요.
+      options:
+        - "문서 작성 (기획·설계 포함)"
+        - "테스트"
+        - "환경 설정"
+        - "코드 개선"
+        - "질문"
+        - "도움 필요"
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: 무엇을 해야 하고 왜 필요한가요?
+      placeholder: "예: 회원과 청약 공고의 관계를 정리하기 위해 ERD를 작성합니다."
+    validations:
+      required: true
+  - type: textarea
+    id: tasks
+    attributes:
+      label: 해야 할 일
+      placeholder: |
+        - [ ] 필요한 테이블 및 관계 정리
+        - [ ] ERD 작성
+        - [ ] 팀원에게 공유
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 완료 기준
+      placeholder: "예: ERD를 작성해 팀원과 검토하고 확정 문서를 Notion에 기록한다."
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: 참고 자료 (선택)
+      description: 관련 이슈 번호, 문서 링크, 화면 등을 적어 주세요.
+      placeholder: "예: #12, API 명세서 링크"
