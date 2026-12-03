@@ -41,25 +41,51 @@ IntelliJ에서는 `File > Open`으로 레포 폴더를 열고 Gradle 프로젝�
 
 ## 4. 브랜치 전략
 
+장기 브랜치는 `main`과 `develop` 두 개만 유지합니다. 세부 팀은 브랜치 이름의 **도메인(담당 기능 영역)** 으로 구분하며, 팀별 통합 브랜치는 만들지 않습니다.
+
 ```
-main        발표·제출용. 직접 push 금지, PR로만 합칩니다.
-develop     개발 통합 브랜치. 모든 기능은 여기로 PR을 보냅니다.
-feature/기능명   각자 작업하는 브랜치. develop에서 만듭니다.
+main                               발표·제출용. develop에서 PR로 반영
+develop                            전체 개발 통합 브랜치
+feature/도메인/이슈번호-기능명        기능 개발
+fix/도메인/이슈번호-수정내용           버그 수정
+docs/도메인/이슈번호-작업명            문서 작성
+chore/도메인/이슈번호-작업명           환경·설정 등 기타 작업
 ```
 
-- 이름 예시: `feature/login`, `feature/order-api`, `fix/cart-total`
-- 기능 하나 = 브랜치 하나 = PR 하나. 크게 만들지 말고 1~2일 안에 끝낼 단위로 자릅니다.
-- 다 합친 브랜치는 지웁니다(PR 화면의 Delete branch 버튼).
+### 도메인과 브랜치 이름 예시
+
+| 담당 영역 | 허용 도메인 (한글 / 영어) | 브랜치 예시 |
+| --- | --- | --- |
+| 청약 공고 수집·검색·일정 | 공고 / notice | `feature/공고/12-공고수집` 또는 `feature/notice/12-collect` |
+| 회원·인증·프로필·관심 공고 | 회원 / member | `feature/회원/13-회원가입` 또는 `feature/member/13-signup` |
+| 자격·가점·매칭·자금 | 매칭 / matching | `feature/매칭/14-가점계산` 또는 `feature/matching/14-score` |
+| 생활환경·주변 시설 | 생활환경 / location | `feature/생활환경/15-시설검색` 또는 `feature/location/15-search` |
+| 공통 코드·개발 환경 | 공통 / common | `feature/공통/16-예외처리` 또는 `feature/common/16-exception` |
+
+- 브랜치 유형은 feature, fix, docs, chore, test, refactor 중 하나를 사용합니다. 도메인은 위 표의 한글 또는 영어 이름을 사용합니다.
+- 실제 GitHub Issue 번호(1 이상의 정수, 앞에 0을 붙이지 않음)를 사용하고, 작업명은 한글 완성형 음절·영문 대소문자·숫자·하이픈(-)을 허용합니다. 공백, 연속 하이픈, 끝 하이픈은 사용하지 않습니다.
+- 한글·영문 혼합도 허용합니다. 예: `feature/회원/13-signup`, `feature/member/13-회원가입`, `feature/회원/13-JWT-로그인`.
+- PR의 **브랜치 이름 검사**(GitHub Actions)가 형식을 확인합니다. 실패하면 브랜치 이름을 수정하고 PR을 다시 연결하세요. 검사는 이슈 번호 형식만 확인하며 실제 이슈와의 연결은 작성자와 리뷰어가 확인합니다. 발표용 `develop → main`은 예외입니다.
+- 버그 수정 예: `fix/회원/17-로그인오류`, 문서 작성 예: `docs/공통/18-개발가이드`. 영어 이름도 동일하게 허용합니다.
+- 단독 테스트·리팩터링 작업도 같은 형식으로 `test/도메인/이슈번호-작업명`, `refactor/도메인/이슈번호-작업명`을 사용할 수 있습니다.
+- 각 이슈는 최신 `develop`에서 작업 브랜치를 만들고 `develop`으로 직접 PR을 보냅니다. `main`과 `develop`에 직접 push하지 않습니다.
+- 하나의 이슈를 작게 나누어 브랜치 하나, PR 하나로 관리합니다. 1~2일 안에 끝낼 단위를 권장합니다.
+- 담당 도메인의 멘토를 우선 리뷰어로 지정하고, 다른 도메인에 영향이 있는 변경은 해당 담당자와도 검토합니다. 승인 1개 이상 및 기존 병합 규칙은 그대로 유지합니다.
+- PR 본문에 `Closes #이슈번호`를 적습니다. 병합한 작업 브랜치는 삭제합니다.
+
+### 작업 예시 (이슈 #13 회원가입)
 
 ```bash
 git switch develop
-git pull origin develop          # 최신으로 맞추고
-git switch -c feature/login      # 새 브랜치 만들기
-# ...작업...
+git pull origin develop
+git switch -c feature/member/13-signup
+# ...작업 및 테스트...
 git add .
-git commit -m "feat: 로그인 API 추가"
-git push -u origin feature/login
+git commit -m "feat: 회원가입 API 추가"
+git push -u origin feature/member/13-signup
 ```
+
+GitHub에서 base를 `develop`, compare를 `feature/member/13-signup`으로 지정해 PR을 만들고 리뷰를 요청합니다. 팀별 별도 브랜치를 거치지 않습니다.
 
 ## 5. 커밋 메시지 규칙
 
@@ -80,11 +106,11 @@ git push -u origin feature/login
 ## 6. PR과 코드 리뷰
 
 1. push 후 GitHub에 뜨는 **Compare & pull request**를 누릅니다.
-2. **base: develop ← compare: feature/...** 인지 꼭 확인합니다. (main 아님!)
+2. **base: develop ← compare: 작업 브랜치(feature/도메인/이슈번호-기능명 등)** 인지 꼭 확인합니다. (main 아님!)
 3. 템플릿을 채웁니다: 무엇을, 왜, 어떻게 테스트했는지.
-4. 오른쪽 Reviewers에 팀원 1명 이상 지정합니다.
+4. 오른쪽 Reviewers에 담당 도메인 멘토를 우선 지정합니다. 다른 도메인에 영향이 있으면 해당 담당자도 검토합니다. (최소 1명)
 5. 리뷰어는 24시간 안에 봐 주고, Approve 또는 코멘트를 남깁니다.
-6. **승인 1개 이상**이면 PR 작성자가 직접 **Squash and merge** 합니다.
+6. **브랜치 이름 검사 통과 및 승인 1개 이상**을 확인한 뒤 PR 작성자가 직접 **Squash and merge** 합니다.
 
 리뷰 팁: "이렇게 바꾸세요"보다 "이 경우엔 어떻게 되나요?"처럼 묻는 게 좋습니다. 사소한 건 `nit:`을 붙여 선택 사항임을 표시합니다.
 
@@ -106,8 +132,8 @@ git push -u origin feature/login
 - 실수로 `main`에서 작업했다면 push하지 말고 아래처럼 옮깁니다.
 
 ```bash
-git switch -c feature/옮길-이름   # 지금 커밋들을 새 브랜치로 가져감
-git push -u origin feature/옮길-이름
+git switch -c feature/member/13-signup   # 예시: 실제 이슈에 맞는 이름으로 변경
+git push -u origin feature/member/13-signup
 ```
 
 ## 8. 충돌 해결 기본
@@ -117,7 +143,7 @@ PR에 "This branch has conflicts"가 뜨면 내 브랜치에서 develop을 합�
 ```bash
 git switch develop
 git pull origin develop
-git switch feature/내브랜치
+git switch feature/member/13-signup   # 예시: 실제 작업 브랜치
 git merge develop
 ```
 
@@ -139,7 +165,7 @@ develop 쪽 코드
 
 ## 9. 매일 지키면 좋은 것
 
-- 작업 시작 전 `git pull origin develop`
+- 작업 시작 전 `develop`으로 이동해 `git pull origin develop`
 - 커밋은 작게, push는 자주
 - 비밀번호·API 키·`.env`는 절대 커밋하지 않기 (`application-local.yml` 등은 .gitignore에 있음)
 - 할 일은 GitHub Issues에 올리고, PR 본문에 `Closes #이슈번호`를 적으면 머지 때 자동으로 닫힙니다.

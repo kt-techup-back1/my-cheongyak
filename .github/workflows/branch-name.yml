@@ -1,0 +1,35 @@
+name: Branch name validation
+on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+permissions:
+  contents: read
+jobs:
+  branch-name:
+    name: 브랜치 이름 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      HEAD_REF: ${{ github.head_ref }}
+      BASE_REF: ${{ github.base_ref }}
+    steps:
+      - name: Validate name
+        shell: python
+        run: |
+          import os, re, sys, unicodedata
+
+          branch = os.environ["HEAD_REF"]
+          base = os.environ["BASE_REF"]
+          rule = r"(feature|fix|docs|chore|test|refactor)/(공고|회원|매칭|생활환경|공통|notice|member|matching|location|common)/[1-9][0-9]*-[A-Za-z0-9가-힣]+(?:-[A-Za-z0-9가-힣]+)*"
+
+          if base == "main" and branch == "develop":
+              print("발표용 PR: 허용")
+          elif base == "develop" and branch == unicodedata.normalize("NFC", branch) and re.fullmatch(rule, branch):
+              print("통과: " + branch)
+          else:
+              print("브랜치 이름 규칙 위반: " + branch)
+              print("형식: 타입/도메인/이슈번호-작업명")
+              print("예시: feature/회원/13-회원가입 또는 feature/member/13-signup")
+              print("main에는 develop에서만 PR을 보낼 수 있습니다.")
+              sys.exit(1)
