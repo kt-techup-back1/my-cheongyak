@@ -85,7 +85,7 @@ git commit -m "feat: 회원가입 API 추가"
 git push -u origin feature/member/13-signup
 ```
 
-GitHub에서 base를 `develop`, compare를 `feature/member/13-signup`으로 지정해 PR을 만들고 리뷰를 요청합니다. 팀별 별도 브랜치를 거치지 않습니다.
+GitHub에서 base를 `develop`, compare를 `feature/member/13-signup`으로 지정해 PR을 만들고 리뷰를 요청합니다.
 
 ## 5. 커밋 메시지 규칙
 
