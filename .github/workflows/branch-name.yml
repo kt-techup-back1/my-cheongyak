@@ -17,13 +17,20 @@ jobs:
       - name: Validate name
         shell: python
         run: |
-          import os, re, sys, unicodedata
+          import json, os, re, sys, unicodedata
 
           branch = os.environ["HEAD_REF"]
           base = os.environ["BASE_REF"]
           rule = r"(feature|fix|docs|chore|test|refactor)/(공고|회원|매칭|생활환경|공통|notice|member|matching|location|common)/[1-9][0-9]*-[A-Za-z0-9가-힣]+(?:-[A-Za-z0-9가-힣]+)*"
 
-          if base == "main" and branch == "develop":
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
+              pr = json.load(file)["pull_request"]
+          same_repo = (pr["head"].get("repo") or {}).get("full_name") == os.environ["GITHUB_REPOSITORY"]
+          author = pr["user"]
+
+          if base == "develop" and same_repo and author["login"] == "dependabot[bot]" and author["type"] == "Bot" and branch.startswith("dependabot/"):
+              print("Dependabot 자동 보안 업데이트: 허용")
+          elif base == "main" and branch == "develop" and same_repo:
               print("발표용 PR: 허용")
           elif base == "develop" and branch == unicodedata.normalize("NFC", branch) and re.fullmatch(rule, branch):
               print("통과: " + branch)
@@ -33,3 +40,85 @@ jobs:
               print("예시: feature/회원/13-회원가입 또는 feature/member/13-signup")
               print("main에는 develop에서만 PR을 보낼 수 있습니다.")
               sys.exit(1)
+  issue-link:
+    name: 이슈 연결 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify linked issue
+        shell: python
+        run: |
+          import json, os, re, sys, time, urllib.request
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
+              event = json.load(file)
+          pr = event["pull_request"]
+          branch = pr["head"]["ref"]
+          base = pr["base"]["ref"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          same_repo = (pr["head"].get("repo") or {}).get("full_name") == repo
+          author = pr["user"]
+
+          def fail(message):
+              print("이슈 연결 검사 실패: " + message)
+              sys.exit(1)
+
+          if base == "main" and branch == "develop" and same_repo:
+              print("발표용 PR: 이슈 연결 검사 제외")
+              sys.exit(0)
+          if base == "develop" and same_repo and author["login"] == "dependabot[bot]" and author["type"] == "Bot" and branch.startswith("dependabot/"):
+              print("Dependabot 자동 보안 업데이트: 이슈 연결 검사 제외")
+              sys.exit(0)
+
+          match = re.fullmatch(r"(feature|fix|docs|chore|test|refactor)/(공고|회원|매칭|생활환경|공통|notice|member|matching|location|common)/([1-9][0-9]*)-[A-Za-z0-9가-힣]+(?:-[A-Za-z0-9가-힣]+)*", branch)
+          if base != "develop" or not match:
+              fail("브랜치 형식 또는 대상 브랜치를 먼저 수정하세요.")
+          issue = int(match.group(3))
+          if issue > 2147483647:
+              fail("이슈 번호가 너무 큽니다.")
+          body = pr.get("body") or ""
+          line = rf"^[ \t]*(?:[-*][ \t]+)?(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)[ \t]+#{issue}[ \t]*\r?$"
+          if not re.search(line, body, re.MULTILINE | re.IGNORECASE):
+              fail(f"PR 본문에 Closes #{issue} 를 한 줄로 작성하세요.")
+
+          owner, name = repo.split("/", 1)
+          query = """
+          query($owner:String!, $name:String!, $number:Int!) {
+            repository(owner:$owner, name:$name) {
+              pullRequest(number:$number) {
+                closingIssuesReferences(first:100) {
+                  nodes { number repository { nameWithOwner } }
+                }
+              }
+            }
+          }
+          """
+          payload = json.dumps({"query": query, "variables": {"owner": owner, "name": name, "number": pr["number"]}}).encode()
+          request = urllib.request.Request(
+              "https://api.github.com/graphql", data=payload,
+              headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Content-Type": "application/json", "User-Agent": "my-cheongyak-issue-check"},
+              method="POST",
+          )
+
+          # GitHub may take a moment to update the closing-issue association.
+          for attempt in range(4):
+              try:
+                  with urllib.request.urlopen(request, timeout=10) as response:
+                      result = json.load(response)
+                  if result.get("errors"):
+                      raise ValueError("GraphQL query failed")
+                  nodes = result["data"]["repository"]["pullRequest"]["closingIssuesReferences"]["nodes"]
+                  if any(node["number"] == issue and node["repository"]["nameWithOwner"] == repo for node in nodes):
+                      print(f"통과: 브랜치와 실제 연결된 이슈 #{issue} 일치")
+                      sys.exit(0)
+              except (OSError, ValueError, KeyError, TypeError):
+                  print("GitHub 이슈 연결 조회를 다시 시도합니다.")
+              if attempt < 3:
+                  time.sleep(2)
+          fail(f"이 저장소의 이슈 #{issue} 가 PR에 연결되어 있지 않거나 조회에 실패했습니다. 이슈와 PR 본문을 확인한 뒤 검사를 다시 실행하세요.")
