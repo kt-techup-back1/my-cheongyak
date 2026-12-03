@@ -2,7 +2,7 @@
 name: 버그
 about: 잘못 동작하는 부분을 알립니다
 title: "[Bug] "
-labels: bug
+labels: 버그 수정
 assignees: ''
 ---
 
