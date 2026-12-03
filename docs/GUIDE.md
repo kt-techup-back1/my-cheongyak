@@ -54,16 +54,19 @@ chore/도메인/이슈번호-작업명           환경·설정 등 기타 작�
 
 ### 도메인과 브랜치 이름 예시
 
-| 담당 영역 | 도메인 | 브랜치 예시 |
+| 담당 영역 | 허용 도메인 (한글 / 영어) | 브랜치 예시 |
 | --- | --- | --- |
-| 청약 공고 수집·검색·일정 | notice | `feature/notice/12-collect` |
-| 회원·인증·프로필·관심 공고 | member | `feature/member/13-signup` |
-| 자격·가점·매칭·자금 | matching | `feature/matching/14-score` |
-| 생활환경·주변 시설 | location | `feature/location/15-search` |
-| 공통 코드·개발 환경 | common | `feature/common/16-exception` |
+| 청약 공고 수집·검색·일정 | 공고 / notice | `feature/공고/12-공고수집` 또는 `feature/notice/12-collect` |
+| 회원·인증·프로필·관심 공고 | 회원 / member | `feature/회원/13-회원가입` 또는 `feature/member/13-signup` |
+| 자격·가점·매칭·자금 | 매칭 / matching | `feature/매칭/14-가점계산` 또는 `feature/matching/14-score` |
+| 생활환경·주변 시설 | 생활환경 / location | `feature/생활환경/15-시설검색` 또는 `feature/location/15-search` |
+| 공통 코드·개발 환경 | 공통 / common | `feature/공통/16-예외처리` 또는 `feature/common/16-exception` |
 
-- 예시의 번호는 실제 GitHub Issue 번호로 바꾸고, 이름은 영문 소문자와 하이픈(-)을 사용합니다.
-- 버그 수정 예: `fix/member/17-login`, 문서 작성 예: `docs/common/18-api-guide`.
+- 브랜치 유형은 feature, fix, docs, chore, test, refactor 중 하나를 사용합니다. 도메인은 위 표의 한글 또는 영어 이름을 사용합니다.
+- 실제 GitHub Issue 번호(1 이상의 정수, 앞에 0을 붙이지 않음)를 사용하고, 작업명은 한글 완성형 음절·영문 대소문자·숫자·하이픈(-)을 허용합니다. 공백, 연속 하이픈, 끝 하이픈은 사용하지 않습니다.
+- 한글·영문 혼합도 허용합니다. 예: `feature/회원/13-signup`, `feature/member/13-회원가입`, `feature/회원/13-JWT-로그인`.
+- PR의 **브랜치 이름 검사**(GitHub Actions)가 형식을 확인합니다. 실패하면 브랜치 이름을 수정하고 PR을 다시 연결하세요. 검사는 이슈 번호 형식만 확인하며 실제 이슈와의 연결은 작성자와 리뷰어가 확인합니다. 발표용 `develop → main`은 예외입니다.
+- 버그 수정 예: `fix/회원/17-로그인오류`, 문서 작성 예: `docs/공통/18-개발가이드`. 영어 이름도 동일하게 허용합니다.
 - 단독 테스트·리팩터링 작업도 같은 형식으로 `test/도메인/이슈번호-작업명`, `refactor/도메인/이슈번호-작업명`을 사용할 수 있습니다.
 - 각 이슈는 최신 `develop`에서 작업 브랜치를 만들고 `develop`으로 직접 PR을 보냅니다. `main`과 `develop`에 직접 push하지 않습니다.
 - 하나의 이슈를 작게 나누어 브랜치 하나, PR 하나로 관리합니다. 1~2일 안에 끝낼 단위를 권장합니다.
@@ -107,7 +110,7 @@ GitHub에서 base를 `develop`, compare를 `feature/member/13-signup`으로 지�
 3. 템플릿을 채웁니다: 무엇을, 왜, 어떻게 테스트했는지.
 4. 오른쪽 Reviewers에 담당 도메인 멘토를 우선 지정합니다. 다른 도메인에 영향이 있으면 해당 담당자도 검토합니다. (최소 1명)
 5. 리뷰어는 24시간 안에 봐 주고, Approve 또는 코멘트를 남깁니다.
-6. **승인 1개 이상**이면 PR 작성자가 직접 **Squash and merge** 합니다.
+6. **브랜치 이름 검사 통과 및 승인 1개 이상**을 확인한 뒤 PR 작성자가 직접 **Squash and merge** 합니다.
 
 리뷰 팁: "이렇게 바꾸세요"보다 "이 경우엔 어떻게 되나요?"처럼 묻는 게 좋습니다. 사소한 건 `nit:`을 붙여 선택 사항임을 표시합니다.
 
