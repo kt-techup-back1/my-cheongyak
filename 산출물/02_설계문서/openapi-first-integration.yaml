@@ -1,0 +1,638 @@
+openapi: 3.0.3
+info: {title: 마이청약 첫 통합 API, version: 0.2.0, description: 서울·경기 청약홈 APT 공고와 비회원 민영 일반공급의 독립 계약입니다.}
+servers:
+- {url: /api/v1}
+security: []
+tags:
+- {name: 공고}
+- {name: 비회원 입력}
+- {name: 자격 분석}
+paths:
+  /announcements:
+    get:
+      tags:
+      - 공고
+      operationId: listAnnouncements
+      x-requirements:
+      - FR-04
+      - FR-13
+      - AC-01
+      - AC-06
+      summary: 서울·경기 APT 공고 목록
+      description: region, page, size만 허용합니다. 확인된 취소 공고는 제외합니다. 모집공고일 내림차순(null 마지막)과 공고 ID 내림차순으로 정렬합니다.
+      parameters:
+      - name: region
+        in: query
+        schema:
+          type: string
+          enum:
+          - SEOUL
+          - GYEONGGI
+      - name: page
+        in: query
+        schema: {type: integer, minimum: 0, default: 0}
+      - name: size
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+      responses:
+        '200':
+          description: 공고 목록. 범위를 넘는 페이지는 빈 배열입니다.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AnnouncementPage'}
+        '400': {$ref: '#/components/responses/FirstBadRequest'}
+      x-unknown-query-parameters: reject
+  /announcements/{announcementId}:
+    get:
+      tags:
+      - 공고
+      operationId: getAnnouncement
+      x-requirements:
+      - FR-04
+      - FR-13
+      - AC-01
+      - AC-06
+      summary: 공고 상세와 공급 방식·주택형·일정
+      responses:
+        '200':
+          description: 공개 공고 상세
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FirstAnnouncementDetail'}
+        '400': {$ref: '#/components/responses/FirstBadRequest'}
+        '404': {$ref: '#/components/responses/FirstNotFound'}
+    parameters:
+    - {$ref: '#/components/parameters/AnnouncementId'}
+  /guest/draft:
+    post:
+      tags:
+      - 비회원 입력
+      operationId: createGuestDraft
+      x-requirements:
+      - FR-02
+      - AC-02
+      - AC-05
+      summary: 비회원 입력 최초 저장
+      description: 기존 유효 쿠키가 있으면 409를 반환합니다. 쿠키가 없거나 만료되었으면 새 입력을 생성합니다.
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      requestBody: {$ref: '#/components/requestBodies/FirstGuestAnswers'}
+      responses:
+        '201':
+          description: 최초 입력 저장 성공
+          headers:
+            Set-Cookie:
+              description: 임시 입력 접근 쿠키를 최초 발행합니다.
+              schema: {type: string}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FirstGuestDraft'}
+        '400': {$ref: '#/components/responses/FirstBadRequest'}
+        '403': {$ref: '#/components/responses/FirstInvalidOrigin'}
+        '409':
+          description: 이 브라우저에 유효한 초안이 있습니다. 오류 코드 GUEST_DRAFT_EXISTS.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FirstIntegrationError'}
+        '429': {$ref: '#/components/responses/FirstTooManyRequests'}
+    get:
+      tags:
+      - 비회원 입력
+      operationId: getGuestDraft
+      x-requirements:
+      - FR-02
+      - AC-05
+      summary: 같은 브라우저에서 임시 입력 복원
+      security:
+      - guestDraft: []
+      responses:
+        '200': {$ref: '#/components/responses/FirstGuestDraft'}
+        '404': {$ref: '#/components/responses/FirstGuestDraftNotFound'}
+        '429': {$ref: '#/components/responses/FirstTooManyRequests'}
+    put:
+      tags:
+      - 비회원 입력
+      operationId: replaceGuestDraft
+      x-requirements:
+      - FR-02
+      - AC-02
+      - AC-03
+      - AC-05
+      summary: 임시 입력 전체 수정
+      description: 전체 입력을 교체합니다. 같은 화면의 요청은 순서대로 전송하며 여러 탭에서는 마지막으로 성공한 쓰기가 반영됩니다. 만료 시각은 유지합니다.
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      security:
+      - guestDraft: []
+      requestBody: {$ref: '#/components/requestBodies/FirstGuestAnswers'}
+      responses:
+        '200': {$ref: '#/components/responses/FirstGuestDraft'}
+        '400': {$ref: '#/components/responses/FirstBadRequest'}
+        '403': {$ref: '#/components/responses/FirstInvalidOrigin'}
+        '404': {$ref: '#/components/responses/FirstGuestDraftNotFound'}
+        '429': {$ref: '#/components/responses/FirstTooManyRequests'}
+    delete:
+      tags:
+      - 비회원 입력
+      operationId: deleteGuestDraft
+      x-requirements:
+      - FR-02
+      - AC-05
+      summary: 비회원 임시 입력 지우기
+      description: 유효한 쿠키에 해당하는 답변만 파기하고 쿠키를 만료시킵니다. 쿠키 누락·만료·재호출에도 같은 상태 코드를 반환합니다.
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      responses:
+        '204':
+          description: 쿠키 정리 및 해당 서버 입력 파기
+          headers:
+            Set-Cookie:
+              description: 같은 이름과 경로의 쿠키 만료
+              schema: {type: string}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '403': {$ref: '#/components/responses/FirstInvalidOrigin'}
+        '429': {$ref: '#/components/responses/FirstTooManyRequests'}
+      security:
+      - guestDraft: []
+      - {}
+  /announcements/{announcementId}/supplies/{supplyId}/eligibility:
+    post:
+      tags:
+      - 자격 분석
+      operationId: analyzeGuestEligibility
+      x-requirements:
+      - FR-02
+      - FR-05
+      - FR-13
+      - AC-02
+      - AC-03
+      - AC-04
+      - AC-05
+      summary: 저장된 비회원 답변으로 공급 방식의 자격 확인
+      description: 임시 쿠키로 최신 답변을 조회합니다. 종합 상태는 NEEDS_REVIEW입니다. 출처가 MISSING_UNCONFIRMED면 MISSING_NOTICE_EVIDENCE와 빈 checks를 반환합니다.
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      security:
+      - guestDraft: []
+      responses:
+        '200':
+          description: 조건별 결과 또는 분석 보류
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FirstEligibilityResult'}
+              example:
+                announcementId: '1024'
+                supplyId: '2050'
+                referenceDate: '2026-11-13'
+                officialUrl: https://example.org/notices/1024
+                status: NEEDS_REVIEW
+                reason: PARTIAL_RULES
+                checks:
+                - conditionCode: MINIMUM_ADULT_AGE
+                  label: 성인 연령
+                  scope: APPLICATION
+                  status: MET
+                  reason: 모집공고 기준일의 연령으로 판단했습니다.
+                  evidenceUrl: https://example.org/notices/1024
+                  unknownCause: null
+                announcementRevision: 1
+                lawRuleSetKey: LAW:HSR:MOLIT-1592:PRIVATE_GENERAL
+                noticeRuleSetKey: null
+                rankGroup: UNKNOWN
+                priorityGroup: UNKNOWN
+                score: null
+        '400': {$ref: '#/components/responses/FirstBadRequest'}
+        '403': {$ref: '#/components/responses/FirstInvalidOrigin'}
+        '404':
+          description: 임시 입력 접근 불가 또는 해당 공고에 공급 방식이 없음
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FirstIntegrationError'}
+              examples:
+                missingDraft:
+                  value: {code: GUEST_DRAFT_NOT_FOUND, message: 임시 입력을 찾을 수 없습니다.}
+                missingSupply:
+                  value: {code: RESOURCE_NOT_FOUND, message: 공고 또는 공급 방식을 찾을 수 없습니다.}
+        '429': {$ref: '#/components/responses/FirstTooManyRequests'}
+    parameters:
+    - {$ref: '#/components/parameters/AnnouncementId'}
+    - name: supplyId
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/ResourceId'}
+components:
+  securitySchemes:
+    guestDraft:
+      type: apiKey
+      in: cookie
+      name: mycheongyak_draft
+      description: 비회원 임시 입력 소유를 확인합니다. 실제 값은 서버가 Set-Cookie로 발행합니다.
+  headers:
+    NoStore:
+      schema:
+        type: string
+        enum:
+        - no-store
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      description: 서버 설정의 서비스 출처와 정확히 일치해야 합니다. Postman은 검증 환경 출처를 지정합니다.
+      schema: {type: string, format: uri}
+    AnnouncementId:
+      name: announcementId
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/ResourceId'}
+  requestBodies:
+    FirstGuestAnswers:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/FirstGuestAnswers'}
+          example:
+            birthDate: '1999-04-20'
+            residence:
+              current: {sidoCode: '41', sigunguCode: '41111'}
+              continuousSince:
+              - {level: SIDO, regionCode: '41', since: '2018-03-02'}
+              - {level: HOUSING_AREA, regionCode: '41110', since: null}
+              overseasStayExceeded: 'NO'
+  responses:
+    FirstBadRequest:
+      description: 입력값 오류 또는 잘못된 요청 경로 값. 오류 코드 INVALID_REQUEST.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/FirstIntegrationError'}
+    FirstInvalidOrigin:
+      description: 허용 범위를 벗어난 요청 출처. 오류 코드 REQUEST_ORIGIN_REJECTED.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/FirstIntegrationError'}
+    FirstNotFound:
+      description: 호출자가 접근할 수 있는 대상이 없습니다. 오류 코드 RESOURCE_NOT_FOUND.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/FirstIntegrationError'}
+    FirstGuestDraftNotFound:
+      description: 쿠키가 없거나 유효하지 않거나 만료됨. 오류 코드 GUEST_DRAFT_NOT_FOUND.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/FirstIntegrationError'}
+    FirstTooManyRequests:
+      description: 요청량 제한에 도달함. 오류 코드 RATE_LIMITED.
+      headers:
+        Retry-After:
+          description: 재요청까지 남은 초
+          schema: {type: integer, minimum: 1}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/FirstIntegrationError'}
+    FirstGuestDraft:
+      description: 저장되어 있거나 수정된 임시 입력
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/FirstGuestDraft'}
+  schemas:
+    ResourceId:
+      type: string
+      pattern: ^[1-9][0-9]{0,18}$
+      description: 양의 signed BIGINT를 나타내는 공개 식별자입니다. 경로 값은 숫자 변환 전에 1~9223372036854775807 범위를 확인하며 범위를 벗어나면 400 INVALID_REQUEST입니다.
+      example: '1024'
+    AnnouncementPage:
+      type: object
+      required:
+      - items
+      - page
+      - size
+      - totalElements
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AnnouncementSummary'}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 50}
+        totalElements: {type: integer, format: int64, minimum: 0}
+    AnnouncementSummary:
+      type: object
+      required:
+      - id
+      - title
+      - region
+      - noticeDate
+      - officialUrl
+      - sourceStatus
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        title: {type: string, minLength: 1}
+        region:
+          type: string
+          enum:
+          - SEOUL
+          - GYEONGGI
+        noticeDate: {type: string, format: date, nullable: true}
+        officialUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: 검증된 HTTP(S) 공식 원문 링크. 확보되지 않으면 null입니다.
+        sourceStatus: {$ref: '#/components/schemas/SourceStatus'}
+    Complex:
+      type: object
+      required:
+      - id
+      - name
+      - address
+      - housingModels
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        name: {type: string, nullable: true}
+        address: {type: string, nullable: true}
+        housingModels:
+          type: array
+          items: {$ref: '#/components/schemas/HousingModel'}
+    HousingModel:
+      type: object
+      required:
+      - id
+      - name
+      - exclusiveAreaM2
+      - topPriceWon
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        name: {type: string, nullable: true}
+        exclusiveAreaM2: {type: number, nullable: true, minimum: 0, exclusiveMinimum: true}
+        topPriceWon: {type: integer, format: int64, minimum: 0, nullable: true}
+    Schedule:
+      type: object
+      required:
+      - id
+      - supplyId
+      - type
+      - startsOn
+      - endsOn
+      - area
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        supplyId: {type: string, pattern: '^[1-9][0-9]{0,18}$', nullable: true, description: 공고 전체 일정이면 null입니다.}
+        type:
+          type: string
+          enum:
+          - RECEIPT
+          - PRIORITY_1_RECEIPT
+          - PRIORITY_2_RECEIPT
+          - WINNER
+          - CONTRACT
+          - SPECIAL_RECEIPT
+        startsOn: {type: string, format: date}
+        endsOn: {type: string, format: date, nullable: true}
+        area:
+          type: string
+          enum:
+          - LOCAL
+          - PROVINCE
+          - OTHER_AREA
+          - null
+          nullable: true
+          description: LOCAL은 공고 원천의 해당지역, PROVINCE는 별도 경기지역, OTHER_AREA는 원천의 기타지역 일정입니다. 지역 분기가 없으면 null입니다.
+    Residence:
+      type: object
+      additionalProperties: false
+      properties:
+        current:
+          type: object
+          additionalProperties: false
+          properties:
+            sidoCode: {type: string, pattern: '^[0-9]{2}$', nullable: true}
+            sigunguCode: {type: string, pattern: '^[0-9]{5}$', nullable: true}
+          nullable: true
+        continuousSince:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              level:
+                type: string
+                enum:
+                - SIDO
+                - HOUSING_AREA
+              regionCode: {type: string, pattern: '^[0-9]{2}([0-9]{3})?$'}
+              since: {type: string, format: date, nullable: true}
+            required:
+            - level
+            - regionCode
+          maxItems: 2
+          description: 서울 SIDO 한 건, 경기 SIDO와 HOUSING_AREA 각 한 건을 허용합니다. 인천 및 수도권 밖은 첫 통합에서 기간 입력을 받지 않습니다.
+        overseasStayExceeded:
+          type: string
+          enum:
+          - 'YES'
+          - 'NO'
+          - null
+          nullable: true
+      nullable: true
+      description: 현재 지역과 광역·주택건설지역별 계속 거주 시작일입니다. 키 생략은 미입력, null은 미확인입니다. 코드의 실제 소속과 단계는 서버에서 확인합니다.
+    FirstGuestAnswers:
+      type: object
+      additionalProperties: false
+      properties:
+        birthDate: {type: string, format: date, nullable: true}
+        residence: {$ref: '#/components/schemas/Residence'}
+      description: 생년월일과 거주만 받습니다. 키 생략은 미입력, null은 미확인입니다.
+    SourceStatus:
+      type: string
+      enum:
+      - ACTIVE
+      - MISSING_UNCONFIRMED
+      - CANCELED_CONFIRMED
+    MissingField:
+      type: object
+      additionalProperties: false
+      properties:
+        field: {type: string, minLength: 1, description: 상세 응답의 누락 필드 경로입니다.}
+        cause:
+          type: string
+          enum:
+          - SOURCE_EMPTY
+          - UNVERIFIED_MAPPING
+      required:
+      - field
+      - cause
+    FirstGuestDraft:
+      type: object
+      required:
+      - answers
+      - expiresAt
+      properties:
+        answers: {$ref: '#/components/schemas/FirstGuestAnswers'}
+        expiresAt: {type: string, format: date-time, description: 최초 저장 시각 + 7일입니다.}
+    FirstEligibilityResult:
+      type: object
+      required:
+      - announcementId
+      - supplyId
+      - referenceDate
+      - officialUrl
+      - status
+      - reason
+      - checks
+      - announcementRevision
+      - lawRuleSetKey
+      - noticeRuleSetKey
+      - rankGroup
+      - priorityGroup
+      - score
+      properties:
+        announcementId: {$ref: '#/components/schemas/ResourceId'}
+        supplyId: {$ref: '#/components/schemas/ResourceId'}
+        referenceDate: {type: string, format: date, nullable: true}
+        officialUrl: {type: string, format: uri, nullable: true}
+        status:
+          type: string
+          enum:
+          - NEEDS_REVIEW
+        reason:
+          type: string
+          enum:
+          - PARTIAL_RULES
+          - RULE_NOT_VERIFIED
+          - MISSING_NOTICE_EVIDENCE
+          - UNSUPPORTED_SUPPLY
+          - MORE_INPUT_REQUIRED
+          - NOTICE_CANCELED
+          description: >
+            취소 확인은 NOTICE_CANCELED를 반환합니다. 그 외 출처 미확인은 조건을 평가하지 않고
+            MISSING_NOTICE_EVIDENCE를 반환합니다. ACTIVE 공고의 이유는 미지원 공급, 공고 근거 누락,
+            규칙 미검증, 필수 입력 부족, 부분 검증 순으로 고릅니다.
+        checks:
+          type: array
+          items: {$ref: '#/components/schemas/FirstConditionCheck'}
+          description: 개별 조건의 판단 근거입니다. 신청 자격의 종합 결과는 신청 자격에 속한 필수 조건만으로 결정합니다.
+        announcementRevision: {type: integer, format: int64, minimum: 1}
+        lawRuleSetKey: {type: string, nullable: true}
+        noticeRuleSetKey: {type: string, nullable: true}
+        rankGroup:
+          type: string
+          enum:
+          - UNKNOWN
+        priorityGroup:
+          type: string
+          description: LOCAL은 검증된 해당지역, PROVINCE는 별도 경기지역 우선, METROPOLITAN_OTHER는 검증된 수도권 기타지역입니다. 확정 근거가 없으면 UNKNOWN입니다.
+          enum:
+          - LOCAL
+          - PROVINCE
+          - METROPOLITAN_OTHER
+          - UNKNOWN
+        score:
+          type: integer
+          nullable: true
+          enum:
+          - null
+    FirstConditionCheck:
+      type: object
+      required:
+      - conditionCode
+      - label
+      - scope
+      - status
+      - reason
+      - evidenceUrl
+      - unknownCause
+      properties:
+        conditionCode: {type: string, minLength: 1}
+        label: {type: string, minLength: 1}
+        scope:
+          type: string
+          enum:
+          - APPLICATION
+          - REGIONAL_PRIORITY
+        status:
+          type: string
+          enum:
+          - MET
+          - NOT_MET
+          - NOT_ANSWERED
+          - UNKNOWN
+        reason: {type: string, minLength: 1}
+        evidenceUrl: {type: string, format: uri, nullable: true}
+        unknownCause:
+          type: string
+          enum:
+          - USER_UNSURE
+          - SOURCE_MISSING
+          - RULE_NOT_VERIFIED
+          - OUT_OF_INPUT_SCOPE
+          - null
+          nullable: true
+          description: 상태가 UNKNOWN일 때 확인이 필요한 이유입니다. 다른 상태에서는 null입니다.
+    FirstSupply:
+      type: object
+      required:
+      - id
+      - type
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        type:
+          type: string
+          enum:
+          - PRIVATE_GENERAL
+          - OTHER
+      description: 첫 통합의 공급 방식입니다.
+    FirstAnnouncementDetail:
+      allOf:
+      - {$ref: '#/components/schemas/AnnouncementSummary'}
+      - type: object
+        required:
+        - updatedAt
+        - complexes
+        - supplies
+        - schedules
+        - missingFields
+        properties:
+          updatedAt: {type: string, format: date-time}
+          complexes:
+            type: array
+            items: {$ref: '#/components/schemas/Complex'}
+          supplies:
+            type: array
+            items: {$ref: '#/components/schemas/FirstSupply'}
+          schedules:
+            type: array
+            items: {$ref: '#/components/schemas/Schedule'}
+          missingFields:
+            type: array
+            items: {$ref: '#/components/schemas/MissingField'}
+    FirstIntegrationError:
+      type: object
+      required:
+      - code
+      - message
+      properties:
+        code:
+          type: string
+          enum:
+          - INVALID_REQUEST
+          - REQUEST_ORIGIN_REJECTED
+          - RESOURCE_NOT_FOUND
+          - GUEST_DRAFT_NOT_FOUND
+          - GUEST_DRAFT_EXISTS
+          - RATE_LIMITED
+        message: {type: string}
