@@ -1,0 +1,2638 @@
+openapi: 3.0.3
+info:
+  title: 마이청약 API
+  version: 0.2.0
+  description: 전체 MVP API 검토 초안입니다. 첫 통합 구현과 검증은 openapi-first-integration.yaml을 사용합니다.
+servers:
+- {url: /api/v1}
+security: []
+tags:
+- {name: 공고}
+- {name: 비회원 입력}
+- {name: 자격 분석}
+- {name: 개인화}
+- {name: 공고·일정}
+- {name: 관심 공고·알림}
+- {name: 자금·생활환경}
+- {name: 프로필}
+- {name: 회원·인증}
+paths:
+  /announcements:
+    get:
+      tags:
+      - 공고
+      operationId: listAnnouncements
+      x-requirements:
+      - FR-04
+      - FR-13
+      - AC-01
+      - AC-06
+      summary: 서울·경기 APT 공고 목록
+      description: 전체 MVP 초안입니다. 첫 통합 요청은 독립 OpenAPI의 region, page, size만 사용합니다. 모집공고일 내림차순(null 마지막), 공고 ID 내림차순으로 정렬합니다. 확인된 취소 공고는 기본 목록에서 제외합니다.
+      parameters:
+      - name: region
+        in: query
+        schema:
+          type: string
+          enum:
+          - SEOUL
+          - GYEONGGI
+      - name: page
+        in: query
+        schema: {type: integer, minimum: 0, default: 0}
+      - name: size
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+      - name: keyword
+        in: query
+        schema: {type: string, minLength: 1, maxLength: 80}
+      - name: districtCode
+        in: query
+        schema: {type: string, pattern: '^[0-9]{5}$'}
+      - name: housingType
+        in: query
+        schema: {$ref: '#/components/schemas/HousingType'}
+      - name: recruitmentType
+        in: query
+        schema: {$ref: '#/components/schemas/RecruitmentType'}
+      - name: supplyType
+        in: query
+        schema: {$ref: '#/components/schemas/SupplyType'}
+      - name: minExclusiveAreaM2
+        in: query
+        schema: {type: number, minimum: 0}
+      - name: maxExclusiveAreaM2
+        in: query
+        schema: {type: number, minimum: 0}
+      - name: receiptStatus
+        in: query
+        schema: {$ref: '#/components/schemas/ReceiptStatus'}
+      - name: bbox
+        in: query
+        schema:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: {type: number}
+        description: 서경계 경도, 남경계 위도, 동경계 경도, 북경계 위도 순입니다. 좌표 범위·경계 순서를 서버가 검사합니다.
+        required: false
+      responses:
+        '200':
+          description: 공고 목록. 범위를 넘는 페이지는 빈 배열입니다.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AnnouncementPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+      x-stage: first-integration
+      x-mvp-draft:
+        additionalParameters:
+        - keyword
+        - districtCode
+        - housingType
+        - recruitmentType
+        - supplyType
+        - minExclusiveAreaM2
+        - maxExclusiveAreaM2
+        - receiptStatus
+        - bbox
+  /announcements/{announcementId}:
+    parameters:
+    - {$ref: '#/components/parameters/AnnouncementId'}
+    get:
+      tags:
+      - 공고
+      operationId: getAnnouncement
+      x-requirements:
+      - FR-04
+      - FR-13
+      - AC-01
+      - AC-06
+      summary: 공고 상세와 공급 방식·주택형·일정
+      responses:
+        '200':
+          description: 공개 공고 상세
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AnnouncementDetail'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+      x-stage: first-integration
+  /guest/draft:
+    post:
+      tags:
+      - 비회원 입력
+      operationId: createGuestDraft
+      x-requirements:
+      - FR-02
+      - AC-02
+      - AC-05
+      summary: 비회원 입력 최초 저장
+      description: 기존 유효 쿠키가 있으면 409를 반환합니다. 쿠키가 없거나 만료되었으면 새 입력을 생성합니다.
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      requestBody: {$ref: '#/components/requestBodies/GuestAnswers'}
+      responses:
+        '201':
+          description: 최초 입력 저장 성공
+          headers:
+            Set-Cookie:
+              description: 임시 입력 접근 쿠키를 최초 발행합니다.
+              schema: {type: string}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GuestDraft'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/InvalidOrigin'}
+        '409':
+          description: 이 브라우저에 유효한 초안이 있습니다. 오류 코드 GUEST_DRAFT_EXISTS.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+      x-stage: first-integration
+    get:
+      tags:
+      - 비회원 입력
+      operationId: getGuestDraft
+      x-requirements:
+      - FR-02
+      - AC-05
+      summary: 같은 브라우저에서 임시 입력 복원
+      security:
+      - guestDraft: []
+      responses:
+        '200': {$ref: '#/components/responses/GuestDraft'}
+        '404': {$ref: '#/components/responses/GuestDraftNotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+      x-stage: first-integration
+    put:
+      tags:
+      - 비회원 입력
+      operationId: replaceGuestDraft
+      x-requirements:
+      - FR-02
+      - AC-02
+      - AC-03
+      - AC-05
+      summary: 임시 입력 전체 수정
+      description: 전체 입력을 교체합니다. 같은 화면의 요청은 순서대로 전송하며 여러 탭에서는 마지막으로 성공한 쓰기가 반영됩니다. 만료 시각은 유지합니다.
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      security:
+      - guestDraft: []
+      requestBody: {$ref: '#/components/requestBodies/GuestAnswers'}
+      responses:
+        '200': {$ref: '#/components/responses/GuestDraft'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/InvalidOrigin'}
+        '404': {$ref: '#/components/responses/GuestDraftNotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+      x-stage: first-integration
+    delete:
+      tags:
+      - 비회원 입력
+      operationId: deleteGuestDraft
+      x-requirements:
+      - FR-02
+      - AC-05
+      summary: 비회원 임시 입력 지우기
+      description: 유효한 쿠키에 해당하는 답변만 파기하고 쿠키를 만료시킵니다. 쿠키 누락·만료·재호출에도 같은 상태 코드를 반환합니다.
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      responses:
+        '204':
+          description: 쿠키 정리 및 해당 서버 입력 파기
+          headers:
+            Set-Cookie:
+              description: 같은 이름과 경로의 쿠키 만료
+              schema: {type: string}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '403': {$ref: '#/components/responses/InvalidOrigin'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+      security:
+      - guestDraft: []
+      - {}
+      x-stage: first-integration
+  /announcements/{announcementId}/supplies/{supplyId}/eligibility:
+    parameters:
+    - {$ref: '#/components/parameters/AnnouncementId'}
+    - name: supplyId
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/ResourceId'}
+    post:
+      tags:
+      - 자격 분석
+      operationId: analyzeGuestEligibility
+      x-requirements:
+      - FR-02
+      - FR-05
+      - FR-13
+      - AC-02
+      - AC-03
+      - AC-04
+      - AC-05
+      summary: 저장된 비회원 답변으로 공급 방식의 자격 확인
+      description: 저장된 최신 답변을 읽어 계산합니다. 공고에 존재하는 공급의 근거가 부족하면 200과 보류 이유를 반환합니다. 첫 통합은 임시 쿠키를 사용합니다. 후속 초안은 유효한
+        Bearer 토큰을 받으면 회원 프로필을 사용하고, 전달된 토큰이 유효하지 않으면 401입니다.
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      security:
+      - guestDraft: []
+      - bearerAuth: []
+      responses:
+        '200':
+          description: 조건별 결과 또는 분석 보류
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EligibilityResult'}
+              example:
+                announcementId: '1024'
+                supplyId: '2050'
+                referenceDate: '2026-11-13'
+                officialUrl: https://example.org/notices/1024
+                status: NEEDS_REVIEW
+                reason: PARTIAL_RULES
+                checks:
+                - conditionCode: MINIMUM_ADULT_AGE
+                  label: 성인 연령
+                  scope: APPLICATION
+                  status: MET
+                  reason: 모집공고 기준일의 연령으로 판단했습니다.
+                  evidenceUrl: https://example.org/notices/1024
+                  unknownCause: null
+                announcementRevision: 1
+                lawRuleSetKey: LAW:HSR:MOLIT-1592:PRIVATE_GENERAL
+                noticeRuleSetKey: null
+                rankGroup: UNKNOWN
+                priorityGroup: UNKNOWN
+                score: null
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/InvalidOrigin'}
+        '404':
+          description: 임시 입력 접근 불가 또는 해당 공고에 공급 방식이 없음
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              examples:
+                missingDraft:
+                  value: {code: GUEST_DRAFT_NOT_FOUND, message: 임시 입력을 찾을 수 없습니다.}
+                missingSupply:
+                  value: {code: RESOURCE_NOT_FOUND, message: 공고 또는 공급 방식을 찾을 수 없습니다.}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+      x-stage: first-integration
+      x-mvp-draft:
+        addsBearerAuthentication: true
+        addsOverallStatuses:
+        - MET
+        - NOT_MET
+  /auth/signup:
+    post:
+      tags:
+      - 회원·인증
+      operationId: signUp
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      summary: 이메일 가입 및 인증 요청
+      security: []
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Credentials'}
+      responses:
+        '202':
+          description: 인증 안내를 요청했습니다. 등록 여부는 응답으로 구분하지 않습니다.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/email-verification/resend:
+    post:
+      tags:
+      - 회원·인증
+      operationId: resendVerification
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      summary: 이메일 인증 재요청
+      security: []
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmailRequest'}
+      responses:
+        '202':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/email-verification/confirm:
+    post:
+      tags:
+      - 회원·인증
+      operationId: verifyEmail
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      summary: 이메일 인증 완료
+      security: []
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TokenRequest'}
+      responses:
+        '204':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/login:
+    post:
+      tags:
+      - 회원·인증
+      operationId: login
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      summary: 이메일 로그인
+      security: []
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Credentials'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Set-Cookie:
+              description: Refresh 쿠키 발행
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccessToken'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/reissue:
+    post:
+      tags:
+      - 회원·인증
+      operationId: reissue
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      summary: Refresh 쿠키로 토큰 재발급
+      security:
+      - refreshToken: []
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Set-Cookie:
+              description: Refresh 쿠키 교체
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccessToken'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/logout:
+    post:
+      tags:
+      - 회원·인증
+      operationId: logout
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      summary: Refresh 폐기 및 로그아웃
+      security:
+      - refreshToken: []
+      - {}
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      responses:
+        '204':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Set-Cookie:
+              description: Refresh 쿠키 만료
+              schema: {type: string}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/password-reset/request:
+    post:
+      tags:
+      - 회원·인증
+      operationId: requestPasswordReset
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      summary: 비밀번호 재설정 요청
+      security: []
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmailRequest'}
+      responses:
+        '202':
+          description: 재설정 요청 접수. 계정 존재 여부와 무관한 응답입니다.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/password-reset/confirm:
+    post:
+      tags:
+      - 회원·인증
+      operationId: confirmPasswordReset
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      summary: 일회성 토큰으로 비밀번호 재설정
+      security: []
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PasswordReset'}
+      responses:
+        '204':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/kakao:
+    get:
+      tags:
+      - 회원·인증
+      operationId: startKakaoLogin
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      summary: 카카오 로그인으로 이동
+      security: []
+      responses:
+        '302':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Location:
+              schema: {type: string, format: uri}
+            Set-Cookie:
+              description: 서버 검증용 OAuth 거래 쿠키
+              schema: {type: string}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /auth/kakao/callback:
+    get:
+      tags:
+      - 회원·인증
+      operationId: completeKakaoLogin
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      summary: 카카오 로그인 결과 처리
+      description: 공급자와 서버가 확인한 state 및 거래 쿠키를 검증합니다. 토큰을 URL에 포함하지 않고 Refresh 쿠키를 발행한 뒤 웹 화면으로 이동합니다. 카카오 앱 설정과
+        충돌 계정 처리 정책은 검토 중입니다.
+      security: []
+      parameters:
+      - name: code
+        in: query
+        schema: {type: string}
+      - name: state
+        in: query
+        schema: {type: string}
+      - name: error
+        in: query
+        schema: {type: string}
+      responses:
+        '302':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Set-Cookie:
+              description: 성공 시 Refresh 쿠키 발행
+              schema: {type: string}
+            Location:
+              schema: {type: string, format: uri}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /members/me:
+    delete:
+      tags:
+      - 회원·인증
+      operationId: withdrawMember
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      summary: 회원 탈퇴
+      description: 최근 재인증을 요구합니다. 재인증 인정 시간과 수단은 팀 검토 항목입니다.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WithdrawalConfirmation'}
+      responses:
+        '204':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Set-Cookie:
+              description: Refresh 쿠키 만료
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /members/me/profile:
+    get:
+      tags:
+      - 프로필
+      operationId: getMyProfile
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-02
+      summary: 내 청약 프로필 조회
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: 미작성 상태는 빈 객체입니다.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Profile'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags:
+      - 프로필
+      operationId: replaceMyProfile
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-02
+      summary: 내 청약 프로필 교체
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Profile'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Profile'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /members/me/profile/import-draft:
+    post:
+      tags:
+      - 프로필
+      operationId: importGuestDraft
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-02
+      summary: 동의한 임시 답변을 프로필에 이관
+      description: 전체 저장 동의 후 프로필과 선호를 이관합니다. 성공한 요청은 같은 회원과 Idempotency-Key로 쿠키 없이 재시도할 수 있습니다. 처음 처리하는 키에는 유효한
+        임시 쿠키가 필요합니다.
+      security:
+      - bearerAuth: []
+        guestDraft: []
+      - bearerAuth: []
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, format: uuid}
+        description: 이관 요청 키입니다. 같은 요청을 재시도할 때 재사용합니다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DraftImport'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Set-Cookie:
+              description: 이관 성공 후 비회원 임시 입력 쿠키를 만료시킵니다.
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Profile'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/GuestDraftNotFound'}
+        '409':
+          description: 기존 프로필을 덮어쓸지 정하지 않으면 PROFILE_EXISTS입니다. 성공한 키의 본문을 바꾸면 STATE_CONFLICT입니다.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: PROFILE_EXISTS, message: 기존 프로필이 있습니다. 덮어쓸지 선택해 주세요.}
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+  /members/me/preferences:
+    get:
+      tags:
+      - 프로필
+      operationId: getMyPreferences
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-02
+      summary: 내 지역·시설 선호 조회
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Preferences'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags:
+      - 프로필
+      operationId: replaceMyPreferences
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-02
+      summary: 내 지역·시설 선호 수정
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Preferences'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Preferences'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /announcements/map:
+    get:
+      tags:
+      - 공고·일정
+      operationId: listAnnouncementMapPins
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-04
+      - FR-10
+      - FR-14
+      summary: 현재 지도 경계에 표시할 공고
+      description: 목록과 같은 검색 조건. 좌표가 확인된 단지에만 핀을 표시하며 결과 상한 초과 여부를 반환합니다.
+      security: []
+      parameters:
+      - name: keyword
+        in: query
+        schema: {type: string, minLength: 1, maxLength: 80}
+      - name: region
+        in: query
+        schema:
+          type: string
+          enum:
+          - SEOUL
+          - GYEONGGI
+      - name: districtCode
+        in: query
+        schema: {type: string, pattern: '^[0-9]{5}$'}
+      - name: housingType
+        in: query
+        schema: {$ref: '#/components/schemas/HousingType'}
+      - name: recruitmentType
+        in: query
+        schema: {$ref: '#/components/schemas/RecruitmentType'}
+      - name: supplyType
+        in: query
+        schema: {$ref: '#/components/schemas/SupplyType'}
+      - name: minExclusiveAreaM2
+        in: query
+        schema: {type: number, minimum: 0}
+      - name: maxExclusiveAreaM2
+        in: query
+        schema: {type: number, minimum: 0}
+      - name: receiptStatus
+        in: query
+        schema: {$ref: '#/components/schemas/ReceiptStatus'}
+      - name: bbox
+        in: query
+        schema:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: {type: number}
+        description: 서경계 경도, 남경계 위도, 동경계 경도, 북경계 위도 순입니다. 좌표 범위·경계 순서를 서버가 검사합니다.
+        required: true
+      responses:
+        '200':
+          description: 요청 성공
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MapPins'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+  /announcements/calendar:
+    get:
+      tags:
+      - 공고·일정
+      operationId: getCalendarSummary
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-04
+      - FR-07
+      - FR-11
+      summary: 날짜별 일정 건수
+      description: 기간 양 끝 포함. 조건별 접근과 한 날짜 집계 기준은 MVP 리뷰에서 확정합니다.
+      security:
+      - {}
+      - bearerAuth: []
+      - guestDraft: []
+      parameters:
+      - name: from
+        in: query
+        schema: {type: string, format: date}
+        required: true
+      - name: to
+        in: query
+        schema: {type: string, format: date}
+        required: true
+      - name: scope
+        in: query
+        schema:
+          type: string
+          enum:
+          - ALL
+          - CANDIDATE
+          - FAVORITES
+        description: 후보에는 프로필 또는 임시 입력, 즐겨찾기에는 회원 인증이 필요합니다.
+      - name: eventType
+        in: query
+        schema:
+          type: string
+          enum:
+          - RECEIPT
+          - PRIORITY_1_RECEIPT
+          - PRIORITY_2_RECEIPT
+          - WINNER
+          - CONTRACT
+          - SPECIAL_RECEIPT
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CalendarDays'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /announcements/calendar/{date}:
+    get:
+      tags:
+      - 공고·일정
+      operationId: getCalendarDay
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-04
+      - FR-07
+      - FR-11
+      summary: 선택한 날짜의 일정 목록
+      description: 요약과 같은 조건과 일정 집계 기준을 적용합니다.
+      security:
+      - {}
+      - bearerAuth: []
+      - guestDraft: []
+      parameters:
+      - name: date
+        in: path
+        required: true
+        schema: {type: string, format: date}
+      - name: scope
+        in: query
+        schema:
+          type: string
+          enum:
+          - ALL
+          - CANDIDATE
+          - FAVORITES
+        description: 후보에는 프로필 또는 임시 입력, 즐겨찾기에는 회원 인증이 필요합니다.
+      - name: eventType
+        in: query
+        schema:
+          type: string
+          enum:
+          - RECEIPT
+          - PRIORITY_1_RECEIPT
+          - PRIORITY_2_RECEIPT
+          - WINNER
+          - CONTRACT
+          - SPECIAL_RECEIPT
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CalendarEvents'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /announcements/{announcementId}/application-guide:
+    get:
+      tags:
+      - 공고·일정
+      operationId: getApplicationGuide
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-13
+      summary: 공고 신청 절차와 기본 서류 안내
+      security: []
+      parameters:
+      - name: announcementId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      responses:
+        '200':
+          description: 요청 성공
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Guide'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /admin/announcements/sync:
+    post:
+      tags:
+      - 공고·일정
+      operationId: requestAnnouncementSync
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-03
+      x-role: ADMIN
+      summary: 수동 공고 수집 요청
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SyncRequest'}
+      responses:
+        '202':
+          description: 수집 접수. 성공 완료를 뜻하지 않습니다.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /eligibility/summary:
+    post:
+      tags:
+      - 개인화
+      operationId: summarizeEligibility
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-02
+      - FR-05
+      - FR-11
+      summary: 입력에 따른 공고별 자격 분류 건수
+      description: 공고 내 여러 공급 방식의 집계 규칙은 검토 중입니다. 미검증 결과를 충족으로 포함하지 않습니다.
+      security:
+      - bearerAuth: []
+      - guestDraft: []
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AnalysisCounts'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /announcements/{announcementId}/supplies/{supplyId}/score:
+    post:
+      tags:
+      - 개인화
+      operationId: analyzeScore
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-06
+      summary: 공급별 순위와 가점 분석
+      security:
+      - bearerAuth: []
+      - guestDraft: []
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - name: announcementId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      - name: supplyId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ScoreResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /recommendations:
+    post:
+      tags:
+      - 개인화
+      operationId: searchRecommendations
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-11
+      - FR-14
+      summary: 자격·지역·시설 일치도 기반 맞춤 조회
+      description: MVP의 맞춤 정렬을 적용합니다. 시설 미충족만으로 제외하지 않습니다. 공급별 집계와 미확인/동률 정책은 검토 중입니다.
+      security:
+      - bearerAuth: []
+      - guestDraft: []
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DiscoveryQuery'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DiscoveryPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /dashboard:
+    get:
+      tags:
+      - 개인화
+      operationId: getDashboard
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-12
+      summary: 개인화 대시보드 요약
+      description: 비회원이 볼 수 없는 관심 공고 수는 null입니다. 입력이 없으면 탐색 진입에 필요한 요약을 반환합니다.
+      security:
+      - {}
+      - bearerAuth: []
+      - guestDraft: []
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dashboard'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /announcements/{announcementId}/housing-models/{modelId}/finance:
+    post:
+      tags:
+      - 자금·생활환경
+      operationId: estimateFinances
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-09
+      summary: 주택형별 필요 자금 안내
+      description: 정책값은 적용일과 출처가 검증된 경우에 제공합니다. 미확인값은 null이며 실제 대출 승인을 보장하지 않습니다.
+      security: []
+      parameters:
+      - name: announcementId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      - name: modelId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FinanceAssumptions'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FinanceResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /announcements/{announcementId}/complexes/{complexId}/facilities:
+    get:
+      tags:
+      - 자금·생활환경
+      operationId: listNearbyFacilities
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-10
+      summary: 단지 주변 시설
+      security: []
+      parameters:
+      - name: announcementId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      - name: complexId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      - name: category
+        in: query
+        schema: {$ref: '#/components/schemas/FacilityCategory'}
+      responses:
+        '200':
+          description: 요청 성공
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FacilityList'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /announcements/{announcementId}/complexes/{complexId}/facilities/{facilityId}/walking-route:
+    get:
+      tags:
+      - 자금·생활환경
+      operationId: getWalkingRoute
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-10
+      - FR-11
+      summary: 선택 시설 도보 예상값
+      description: 검증된 경로 결과를 사용합니다. 경로 확인이 안 되면 시간과 충족 여부는 null입니다.
+      security: []
+      parameters:
+      - name: announcementId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      - name: complexId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      - name: facilityId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      responses:
+        '200':
+          description: 요청 성공
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WalkingResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /interests:
+    get:
+      tags:
+      - 관심 공고·알림
+      operationId: listMyInterests
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-07
+      summary: 내 관심 공고 목록
+      security:
+      - bearerAuth: []
+      parameters:
+      - {$ref: '#/components/parameters/Page'}
+      - {$ref: '#/components/parameters/Size'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InterestPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /interests/{announcementId}:
+    put:
+      tags:
+      - 관심 공고·알림
+      operationId: saveMyInterest
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-07
+      summary: 내 관심 공고 등록 또는 신청 상태 갱신
+      description: 동일 회원·공고는 한 건입니다. 신청 상태는 사용자 기록입니다.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: announcementId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InterestUpdate'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Interest'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags:
+      - 관심 공고·알림
+      operationId: removeMyInterest
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-07
+      summary: 내 관심 공고 해제
+      description: 관심 해제 후 신청 상태를 보존할지 팀 검토 중입니다.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: announcementId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      responses:
+        '204':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /notifications:
+    get:
+      tags:
+      - 관심 공고·알림
+      operationId: listMyNotifications
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-08
+      summary: 내 서비스 내 알림 목록
+      security:
+      - bearerAuth: []
+      parameters:
+      - {$ref: '#/components/parameters/Page'}
+      - {$ref: '#/components/parameters/Size'}
+      - name: unreadOnly
+        in: query
+        schema: {type: boolean}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NotificationPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /notifications/{notificationId}/read:
+    put:
+      tags:
+      - 관심 공고·알림
+      operationId: markMyNotificationRead
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-08
+      summary: 내 알림 읽음 처리
+      description: 재요청해도 이미 기록된 읽음 시각을 유지합니다.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: notificationId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/ResourceId'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Notification'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /notifications/settings:
+    get:
+      tags:
+      - 관심 공고·알림
+      operationId: getMyNotificationSettings
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-08
+      summary: 내 알림 설정 조회
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NotificationSettings'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags:
+      - 관심 공고·알림
+      operationId: replaceMyNotificationSettings
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-08
+      summary: 종류와 채널별 내 알림 설정 수정
+      description: 같은 종류·채널의 중복 설정을 거절합니다. 이메일 채널의 동의와 수신 거부 정책은 검토 중입니다.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NotificationSettings'}
+      responses:
+        '200':
+          description: 요청 성공
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NotificationSettings'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+components:
+  securitySchemes:
+    guestDraft:
+      type: apiKey
+      in: cookie
+      name: mycheongyak_draft
+      description: 비회원 임시 입력 소유를 확인합니다. 실제 값은 서버가 Set-Cookie로 발행합니다.
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+    refreshToken: {type: apiKey, in: cookie, name: mycheongyak_refresh}
+  headers:
+    NoStore:
+      schema:
+        type: string
+        enum:
+        - no-store
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      description: 서버 설정의 서비스 출처와 정확히 일치해야 합니다. Postman은 검증 환경 출처를 지정합니다.
+      schema: {type: string, format: uri}
+    AnnouncementId:
+      name: announcementId
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/ResourceId'}
+    Page:
+      name: page
+      in: query
+      schema: {type: integer, minimum: 0, default: 0}
+    Size:
+      name: size
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+  requestBodies:
+    GuestAnswers:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/GuestAnswers'}
+          example:
+            birthDate: '1999-04-20'
+            residence:
+              current: {sidoCode: '41', sigunguCode: '41111'}
+              continuousSince:
+              - {level: SIDO, regionCode: '41', since: '2018-03-02'}
+              - {level: HOUSING_AREA, regionCode: '41110', since: null}
+              overseasStayExceeded: 'NO'
+  responses:
+    BadRequest:
+      description: 입력값 오류 또는 잘못된 요청 경로 값. 오류 코드 INVALID_REQUEST.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    InvalidOrigin:
+      description: 허용 범위를 벗어난 요청 출처. 오류 코드 REQUEST_ORIGIN_REJECTED.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NotFound:
+      description: 호출자가 접근할 수 있는 대상이 없습니다. 오류 코드 RESOURCE_NOT_FOUND.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    GuestDraftNotFound:
+      description: 쿠키가 없거나 유효하지 않거나 만료됨. 오류 코드 GUEST_DRAFT_NOT_FOUND.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    TooManyRequests:
+      description: 요청량 제한에 도달함. 오류 코드 RATE_LIMITED.
+      headers:
+        Retry-After:
+          description: 재요청까지 남은 초
+          schema: {type: integer, minimum: 1}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    GuestDraft:
+      description: 저장되어 있거나 수정된 임시 입력
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/GuestDraft'}
+    Unauthorized:
+      description: 인증이 없거나 유효하지 않음. 오류 코드 AUTHENTICATION_REQUIRED.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Forbidden:
+      description: 권한 또는 요청 출처 검증 실패. 오류 코드 ACCESS_DENIED.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Conflict:
+      description: 현재 계정 또는 자원의 상태와 충돌. 오류 코드 STATE_CONFLICT.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    ServiceUnavailable:
+      description: 필수 외부 연동이 준비되지 않았거나 일시적으로 실패. 오류 코드 DEPENDENCY_UNAVAILABLE.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    ResourceId:
+      type: string
+      pattern: ^[1-9][0-9]{0,18}$
+      description: 양의 signed BIGINT를 나타내는 공개 식별자입니다. 경로 값은 숫자 변환 전에 1~9223372036854775807 범위를 확인하며 범위를 벗어나면 400 INVALID_REQUEST입니다.
+      example: '1024'
+    AnnouncementPage:
+      type: object
+      required:
+      - items
+      - page
+      - size
+      - totalElements
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AnnouncementSummary'}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 50}
+        totalElements: {type: integer, format: int64, minimum: 0}
+    AnnouncementSummary:
+      type: object
+      required:
+      - id
+      - title
+      - region
+      - noticeDate
+      - officialUrl
+      - sourceStatus
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        title: {type: string, minLength: 1}
+        region:
+          type: string
+          enum:
+          - SEOUL
+          - GYEONGGI
+        noticeDate: {type: string, format: date, nullable: true}
+        officialUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: 검증된 HTTP(S) 공식 원문 링크. 확보되지 않으면 null입니다.
+        sourceStatus: {$ref: '#/components/schemas/SourceStatus'}
+    AnnouncementDetail:
+      allOf:
+      - {$ref: '#/components/schemas/AnnouncementSummary'}
+      - type: object
+        required:
+        - updatedAt
+        - complexes
+        - supplies
+        - schedules
+        - missingFields
+        properties:
+          updatedAt: {type: string, format: date-time}
+          complexes:
+            type: array
+            items: {$ref: '#/components/schemas/Complex'}
+          supplies:
+            type: array
+            items: {$ref: '#/components/schemas/Supply'}
+          schedules:
+            type: array
+            items: {$ref: '#/components/schemas/Schedule'}
+          housingType: {$ref: '#/components/schemas/HousingType'}
+          recruitmentType: {$ref: '#/components/schemas/RecruitmentType'}
+          receiptStatus: {$ref: '#/components/schemas/ReceiptStatus'}
+          missingFields:
+            type: array
+            items: {$ref: '#/components/schemas/MissingField'}
+        description: housingType, recruitmentType, receiptStatus는 후속 MVP 초안 필드입니다.
+    Complex:
+      type: object
+      required:
+      - id
+      - name
+      - address
+      - housingModels
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        name: {type: string, nullable: true}
+        address: {type: string, nullable: true}
+        housingModels:
+          type: array
+          items: {$ref: '#/components/schemas/HousingModel'}
+    HousingModel:
+      type: object
+      required:
+      - id
+      - name
+      - exclusiveAreaM2
+      - topPriceWon
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        name: {type: string, nullable: true}
+        exclusiveAreaM2: {type: number, nullable: true, minimum: 0, exclusiveMinimum: true}
+        topPriceWon: {type: integer, format: int64, minimum: 0, nullable: true}
+    Supply:
+      type: object
+      required:
+      - id
+      - type
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        type: {$ref: '#/components/schemas/SupplyType'}
+      description: 첫 통합에서 사용하는 값은 PRIVATE_GENERAL과 OTHER입니다.
+    Schedule:
+      type: object
+      required:
+      - id
+      - supplyId
+      - type
+      - startsOn
+      - endsOn
+      - area
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        supplyId: {type: string, pattern: '^[1-9][0-9]{0,18}$', nullable: true, description: 공고 전체 일정이면 null입니다.}
+        type:
+          type: string
+          enum:
+          - RECEIPT
+          - PRIORITY_1_RECEIPT
+          - PRIORITY_2_RECEIPT
+          - WINNER
+          - CONTRACT
+          - SPECIAL_RECEIPT
+        startsOn: {type: string, format: date}
+        endsOn: {type: string, format: date, nullable: true}
+        area:
+          type: string
+          enum:
+          - LOCAL
+          - PROVINCE
+          - OTHER_AREA
+          - null
+          nullable: true
+          description: LOCAL은 공고 원천의 해당지역, PROVINCE는 별도 경기지역, OTHER_AREA는 원천의 기타지역 일정입니다. 지역 분기가 없으면 null입니다.
+    GuestAnswers:
+      type: object
+      additionalProperties: false
+      properties:
+        birthDate: {type: string, format: date, nullable: true}
+        isHouseholder: {type: boolean, nullable: true}
+        ownsHome: {type: boolean, nullable: true}
+        ownedHomePreviously: {type: boolean, nullable: true}
+        disposedHomeOn: {type: string, nullable: true, format: date}
+        hasWinningHistory: {type: boolean, nullable: true}
+        winningHistory:
+          type: array
+          nullable: true
+          items: {$ref: '#/components/schemas/WinningRecord'}
+          maxItems: 30
+        subscription:
+          type: object
+          additionalProperties: false
+          properties:
+            hasAccount: {type: boolean, nullable: true}
+            type: {type: string, nullable: true, maxLength: 40}
+            openedOn: {type: string, nullable: true, format: date}
+            recognizedPaymentCount: {type: integer, nullable: true, minimum: 0}
+            recognizedPaymentWon: {type: integer, nullable: true, format: int64, minimum: 0}
+            depositWon: {type: integer, nullable: true, format: int64, minimum: 0}
+          nullable: true
+        household:
+          type: array
+          nullable: true
+          items: {$ref: '#/components/schemas/HouseholdMember'}
+          maxItems: 30
+        householdSize: {type: integer, nullable: true, minimum: 0}
+        childCount: {type: integer, nullable: true, minimum: 0}
+        spouse:
+          type: object
+          nullable: true
+          properties:
+            marriedOn: {type: string, format: date, nullable: true}
+            ownsHome: {type: boolean, nullable: true}
+            birthDate: {type: string, nullable: true, format: date}
+            subscription:
+              type: object
+              additionalProperties: false
+              properties:
+                hasAccount: {type: boolean, nullable: true}
+                type: {type: string, nullable: true, maxLength: 40}
+                openedOn: {type: string, nullable: true, format: date}
+                recognizedPaymentCount: {type: integer, nullable: true, minimum: 0}
+                recognizedPaymentWon: {type: integer, nullable: true, format: int64, minimum: 0}
+                depositWon: {type: integer, nullable: true, format: int64, minimum: 0}
+              nullable: true
+          additionalProperties: false
+        marriagePlannedOn: {type: string, nullable: true, format: date}
+        paidIncomeTaxForFiveYears: {type: boolean, nullable: true}
+        monthlyHouseholdIncomeWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        householdAssetsWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        realEstateAssetsWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        carValueWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        dualIncome: {type: boolean, nullable: true}
+        youthStatus:
+          type: string
+          enum:
+          - STUDYING
+          - GRADUATED
+          - EMPLOYED
+          - OTHER
+          - null
+          nullable: true
+        graduatedOn: {type: string, nullable: true, format: date}
+        monthlyParentIncomeWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        parentAssetsWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        supportStatus: {type: string, nullable: true, maxLength: 40}
+        preferences: {$ref: '#/components/schemas/Preferences'}
+        residence: {$ref: '#/components/schemas/Residence'}
+      description: 후속 MVP 입력입니다. 키 생략은 미입력, 명시적 null은 미확인입니다.
+    GuestDraft:
+      type: object
+      required:
+      - answers
+      - expiresAt
+      properties:
+        answers: {$ref: '#/components/schemas/GuestAnswers'}
+        expiresAt: {type: string, format: date-time, description: 최초 저장 시각 + 7일입니다.}
+    EligibilityResult:
+      type: object
+      required:
+      - announcementId
+      - supplyId
+      - referenceDate
+      - officialUrl
+      - status
+      - reason
+      - checks
+      - announcementRevision
+      - lawRuleSetKey
+      - noticeRuleSetKey
+      - rankGroup
+      - priorityGroup
+      - score
+      properties:
+        announcementId: {$ref: '#/components/schemas/ResourceId'}
+        supplyId: {$ref: '#/components/schemas/ResourceId'}
+        referenceDate: {type: string, format: date, nullable: true}
+        officialUrl: {type: string, format: uri, nullable: true}
+        status:
+          type: string
+          enum:
+          - NEEDS_REVIEW
+          - MET
+          - NOT_MET
+          description: 신청 자격의 종합 상태입니다. 순위, 지역 우선공급, 가점은 별도 결과입니다.
+        reason:
+          type: string
+          enum:
+          - PARTIAL_RULES
+          - RULE_NOT_VERIFIED
+          - MISSING_NOTICE_EVIDENCE
+          - UNSUPPORTED_SUPPLY
+          - ALL_REQUIRED_CONDITIONS_MET
+          - REQUIRED_CONDITION_NOT_MET
+          - MORE_INPUT_REQUIRED
+          - NOTICE_CANCELED
+          description: >
+            ACTIVE 공고에서 필수 신청 자격을 전부 확인해 충족하면 MET과 ALL_REQUIRED_CONDITIONS_MET,
+            적용이 확인된 필수 신청 자격이 명백히 미충족이면 NOT_MET과 REQUIRED_CONDITION_NOT_MET입니다.
+            그 외에는 NEEDS_REVIEW와 취소 확인, 미지원 공급, 공고 근거 누락, 규칙 미검증,
+            필수 입력 부족, 부분 검증 순의 사유를 사용합니다. 취소·미지원·공고 근거 부족을 먼저 확인합니다.
+            첫 통합은 독립 계약에 따라 출처 미확인 공고의 조건 평가를 보류합니다.
+        checks:
+          type: array
+          items: {$ref: '#/components/schemas/ConditionCheck'}
+          description: 개별 조건의 판단 근거입니다. 신청 자격의 종합 결과는 신청 자격에 속한 필수 조건만으로 결정합니다.
+        announcementRevision: {type: integer, format: int64, minimum: 1}
+        lawRuleSetKey: {type: string, nullable: true}
+        noticeRuleSetKey: {type: string, nullable: true}
+        rankGroup:
+          type: string
+          enum:
+          - FIRST
+          - SECOND
+          - UNKNOWN
+        priorityGroup:
+          type: string
+          description: LOCAL은 검증된 해당지역, PROVINCE는 별도 경기지역 우선, METROPOLITAN_OTHER는 검증된 수도권 기타지역입니다. 확정 근거가 없으면 UNKNOWN입니다.
+          enum:
+          - LOCAL
+          - PROVINCE
+          - METROPOLITAN_OTHER
+          - UNKNOWN
+        score: {type: integer, minimum: 0, nullable: true}
+    ConditionCheck:
+      type: object
+      required:
+      - conditionCode
+      - label
+      - scope
+      - status
+      - reason
+      - evidenceUrl
+      - unknownCause
+      properties:
+        conditionCode: {type: string, minLength: 1}
+        label: {type: string, minLength: 1}
+        scope:
+          type: string
+          enum:
+          - APPLICATION
+          - REGIONAL_PRIORITY
+          - RANK
+          - SCORE
+        status:
+          type: string
+          enum:
+          - MET
+          - NOT_MET
+          - NOT_ANSWERED
+          - UNKNOWN
+        reason: {type: string, minLength: 1}
+        evidenceUrl: {type: string, format: uri, nullable: true}
+        unknownCause:
+          type: string
+          enum:
+          - USER_UNSURE
+          - SOURCE_MISSING
+          - RULE_NOT_VERIFIED
+          - OUT_OF_INPUT_SCOPE
+          - null
+          nullable: true
+          description: 상태가 UNKNOWN일 때 확인이 필요한 이유입니다. 다른 상태에서는 null입니다.
+    Error:
+      type: object
+      required:
+      - code
+      - message
+      properties:
+        code:
+          type: string
+          enum:
+          - INVALID_REQUEST
+          - REQUEST_ORIGIN_REJECTED
+          - RESOURCE_NOT_FOUND
+          - GUEST_DRAFT_NOT_FOUND
+          - GUEST_DRAFT_EXISTS
+          - RATE_LIMITED
+          - AUTHENTICATION_REQUIRED
+          - ACCESS_DENIED
+          - STATE_CONFLICT
+          - DEPENDENCY_UNAVAILABLE
+          - PROFILE_EXISTS
+        message: {type: string}
+    Credentials:
+      type: object
+      required:
+      - email
+      - password
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        password: {type: string, format: password, minLength: 1, maxLength: 128, writeOnly: true}
+      additionalProperties: false
+    EmailRequest:
+      type: object
+      required:
+      - email
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+      additionalProperties: false
+    TokenRequest:
+      type: object
+      required:
+      - token
+      properties:
+        token: {type: string, minLength: 1, maxLength: 512, writeOnly: true}
+      additionalProperties: false
+    PasswordReset:
+      type: object
+      required:
+      - token
+      - newPassword
+      properties:
+        token: {type: string, minLength: 1, maxLength: 512, writeOnly: true}
+        newPassword: {type: string, format: password, minLength: 1, maxLength: 128, writeOnly: true}
+      additionalProperties: false
+    AccessToken:
+      type: object
+      required:
+      - accessToken
+      - tokenType
+      - expiresInSeconds
+      properties:
+        accessToken: {type: string}
+        tokenType:
+          type: string
+          enum:
+          - Bearer
+        expiresInSeconds: {type: integer, minimum: 1}
+    WithdrawalConfirmation:
+      type: object
+      required:
+      - confirmation
+      properties:
+        confirmation:
+          type: string
+          enum:
+          - WITHDRAW
+      additionalProperties: false
+    HouseholdMember:
+      type: object
+      required:
+      - relationship
+      properties:
+        relationship: {type: string, description: 팀 검토 시 허용 관계 목록 확정}
+        birthDate: {type: string, format: date, nullable: true}
+        ownsHome: {type: boolean, nullable: true}
+        joinedHouseholdOn: {type: string, format: date, nullable: true}
+        ownsHomePreviously: {type: boolean, nullable: true}
+        disposedHomeOn: {type: string, nullable: true, format: date}
+        winningHistory:
+          type: array
+          nullable: true
+          items: {$ref: '#/components/schemas/WinningRecord'}
+          maxItems: 30
+      additionalProperties: false
+    Profile:
+      type: object
+      additionalProperties: false
+      properties:
+        birthDate: {type: string, format: date, nullable: true}
+        isHouseholder: {type: boolean, nullable: true}
+        ownsHome: {type: boolean, nullable: true}
+        ownedHomePreviously: {type: boolean, nullable: true}
+        disposedHomeOn: {type: string, nullable: true, format: date}
+        hasWinningHistory: {type: boolean, nullable: true}
+        winningHistory:
+          type: array
+          nullable: true
+          items: {$ref: '#/components/schemas/WinningRecord'}
+          maxItems: 30
+        subscription:
+          type: object
+          additionalProperties: false
+          properties:
+            hasAccount: {type: boolean, nullable: true}
+            type: {type: string, nullable: true, maxLength: 40}
+            openedOn: {type: string, nullable: true, format: date}
+            recognizedPaymentCount: {type: integer, nullable: true, minimum: 0}
+            recognizedPaymentWon: {type: integer, nullable: true, format: int64, minimum: 0}
+            depositWon: {type: integer, nullable: true, format: int64, minimum: 0}
+          nullable: true
+        household:
+          type: array
+          nullable: true
+          items: {$ref: '#/components/schemas/HouseholdMember'}
+          maxItems: 30
+        householdSize: {type: integer, nullable: true, minimum: 0}
+        childCount: {type: integer, nullable: true, minimum: 0}
+        spouse:
+          type: object
+          nullable: true
+          properties:
+            marriedOn: {type: string, format: date, nullable: true}
+            ownsHome: {type: boolean, nullable: true}
+            birthDate: {type: string, nullable: true, format: date}
+            subscription:
+              type: object
+              additionalProperties: false
+              properties:
+                hasAccount: {type: boolean, nullable: true}
+                type: {type: string, nullable: true, maxLength: 40}
+                openedOn: {type: string, nullable: true, format: date}
+                recognizedPaymentCount: {type: integer, nullable: true, minimum: 0}
+                recognizedPaymentWon: {type: integer, nullable: true, format: int64, minimum: 0}
+                depositWon: {type: integer, nullable: true, format: int64, minimum: 0}
+              nullable: true
+          additionalProperties: false
+        marriagePlannedOn: {type: string, nullable: true, format: date}
+        paidIncomeTaxForFiveYears: {type: boolean, nullable: true}
+        monthlyHouseholdIncomeWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        householdAssetsWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        realEstateAssetsWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        carValueWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        dualIncome: {type: boolean, nullable: true}
+        youthStatus:
+          type: string
+          enum:
+          - STUDYING
+          - GRADUATED
+          - EMPLOYED
+          - OTHER
+          - null
+          nullable: true
+        graduatedOn: {type: string, nullable: true, format: date}
+        monthlyParentIncomeWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        parentAssetsWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        supportStatus: {type: string, nullable: true, maxLength: 40}
+        residence: {$ref: '#/components/schemas/Residence'}
+      description: 후속 MVP 프로필 초안입니다. 필수 입력은 공급 규칙별로 결정하고, 비활성 질문의 답변은 지웁니다. 키 생략과 null은 구분합니다.
+    DraftImport:
+      type: object
+      required:
+      - consent
+      - overwriteExisting
+      properties:
+        consent:
+          type: boolean
+          enum:
+          - true
+        overwriteExisting: {type: boolean}
+      additionalProperties: false
+    Preferences:
+      type: object
+      required:
+      - preferredRegions
+      - facilityCategories
+      properties:
+        preferredRegions:
+          type: array
+          items:
+            type: string
+            enum:
+            - SEOUL
+            - GYEONGGI
+          uniqueItems: true
+        facilityCategories:
+          type: array
+          items: {$ref: '#/components/schemas/FacilityCategory'}
+          uniqueItems: true
+        preferredHousingTypes:
+          type: array
+          items: {$ref: '#/components/schemas/HousingType'}
+          uniqueItems: true
+      additionalProperties: false
+    HousingType:
+      type: string
+      enum:
+      - PRIVATE_APT
+      - PUBLIC_SALE
+      - HAPPY_RENTAL
+      - NATIONAL_RENTAL
+      - PURCHASE_RENTAL
+      - OFFICETEL_URBAN
+      - JEONSE_RENTAL
+      - UNKNOWN
+    RecruitmentType:
+      type: string
+      enum:
+      - MAIN
+      - REMAINING
+      - UNKNOWN
+    SupplyType:
+      type: string
+      enum:
+      - PRIVATE_GENERAL
+      - SPECIAL
+      - PUBLIC_GENERAL
+      - RENTAL
+      - OTHER
+    ReceiptStatus:
+      type: string
+      enum:
+      - UPCOMING
+      - OPEN
+      - CLOSED
+      - UNKNOWN
+      - CANCELED
+    Bounds:
+      type: object
+      required:
+      - west
+      - south
+      - east
+      - north
+      properties:
+        west: {type: number, minimum: -180, maximum: 180}
+        south: {type: number, minimum: -90, maximum: 90}
+        east: {type: number, minimum: -180, maximum: 180}
+        north: {type: number, minimum: -90, maximum: 90}
+      additionalProperties: false
+    Point:
+      type: object
+      required:
+      - longitude
+      - latitude
+      properties:
+        longitude: {type: number, minimum: -180, maximum: 180}
+        latitude: {type: number, minimum: -90, maximum: 90}
+    MapPin:
+      type: object
+      required:
+      - announcementId
+      - complexId
+      - point
+      properties:
+        announcementId: {$ref: '#/components/schemas/ResourceId'}
+        complexId: {$ref: '#/components/schemas/ResourceId'}
+        point: {$ref: '#/components/schemas/Point'}
+    MapPins:
+      type: object
+      required:
+      - items
+      - truncated
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/MapPin'}
+        truncated: {type: boolean}
+    CalendarDays:
+      type: object
+      required:
+      - days
+      properties:
+        days:
+          type: array
+          items:
+            type: object
+            required:
+            - date
+            - count
+            properties:
+              date: {type: string, format: date}
+              count: {type: integer, minimum: 0}
+    CalendarEvents:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required:
+            - announcementId
+            - title
+            - schedule
+            properties:
+              announcementId: {$ref: '#/components/schemas/ResourceId'}
+              title: {type: string}
+              schedule: {$ref: '#/components/schemas/Schedule'}
+    Guide:
+      type: object
+      required:
+      - terms
+      - steps
+      - documents
+      - sourceUrl
+      properties:
+        terms:
+          type: array
+          items:
+            type: object
+            required:
+            - term
+            - definition
+            properties:
+              term: {type: string}
+              definition: {type: string}
+        steps:
+          type: array
+          items: {type: string}
+        documents:
+          type: array
+          items: {type: string}
+        sourceUrl: {type: string, format: uri, nullable: true}
+    SyncRequest:
+      type: object
+      required:
+      - source
+      properties:
+        source:
+          type: string
+          enum:
+          - APPLYHOME
+          - MYHOME
+      additionalProperties: false
+    AnalysisCounts:
+      type: object
+      required:
+      - groups
+      properties:
+        groups:
+          type: array
+          items:
+            type: object
+            required:
+            - type
+            - total
+            - met
+            - needsReview
+            - notMet
+            properties:
+              type:
+                type: string
+                enum:
+                - MAIN
+                - REMAINING
+                - RENTAL
+              total: {type: integer, minimum: 0}
+              met: {type: integer, minimum: 0}
+              needsReview: {type: integer, minimum: 0}
+              notMet: {type: integer, minimum: 0}
+    ScoreResult:
+      type: object
+      required:
+      - status
+      - rank
+      - totalPoints
+      - items
+      - ruleVersion
+      - referenceDate
+      - officialUrl
+      properties:
+        status:
+          type: string
+          enum:
+          - AVAILABLE
+          - NEEDS_REVIEW
+          - NOT_APPLICABLE
+        rank: {type: string, nullable: true}
+        totalPoints: {type: integer, minimum: 0, nullable: true}
+        items:
+          type: array
+          items:
+            type: object
+            required:
+            - name
+            - points
+            - reason
+            properties:
+              name: {type: string}
+              points: {type: integer, minimum: 0, nullable: true}
+              reason: {type: string}
+        ruleVersion: {type: string, nullable: true}
+        referenceDate: {type: string, format: date, nullable: true}
+        officialUrl: {type: string, format: uri, nullable: true}
+    DiscoveryQuery:
+      type: object
+      required:
+      - scope
+      properties:
+        scope:
+          type: string
+          enum:
+          - ALL
+          - CANDIDATE
+          - EXCLUDED
+          - CLOSED
+        keyword: {type: string}
+        region:
+          type: string
+          enum:
+          - SEOUL
+          - GYEONGGI
+        districtCode: {type: string, pattern: '^[0-9]{5}$'}
+        housingType: {$ref: '#/components/schemas/HousingType'}
+        recruitmentType: {$ref: '#/components/schemas/RecruitmentType'}
+        supplyType: {$ref: '#/components/schemas/SupplyType'}
+        minExclusiveAreaM2: {type: number, minimum: 0}
+        maxExclusiveAreaM2: {type: number, minimum: 0}
+        receiptStatus: {$ref: '#/components/schemas/ReceiptStatus'}
+        bounds: {$ref: '#/components/schemas/Bounds'}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 50}
+      additionalProperties: false
+    MatchItem:
+      allOf:
+      - {$ref: '#/components/schemas/AnnouncementSummary'}
+      - type: object
+        required:
+        - eligibilityStatus
+        - matchedFacilityCount
+        - averageWalkingSeconds
+        properties:
+          eligibilityStatus:
+            type: string
+            enum:
+            - MET
+            - NEEDS_REVIEW
+            - NOT_MET
+          matchedFacilityCount: {type: integer, minimum: 0}
+          averageWalkingSeconds: {type: integer, minimum: 0, nullable: true}
+    DiscoveryPage:
+      type: object
+      required:
+      - items
+      - page
+      - size
+      - totalElements
+      - map
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/MatchItem'}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 50}
+        totalElements: {type: integer, minimum: 0}
+        map:
+          type: object
+          nullable: true
+          properties:
+            items:
+              type: array
+              items: {$ref: '#/components/schemas/MapPin'}
+            truncated: {type: boolean}
+          required:
+          - items
+          - truncated
+          description: 경계를 요청하면 페이징 전 목록과 같은 필터로 핀을 구합니다. 경계를 생략하면 null입니다.
+    Dashboard:
+      type: object
+      required:
+      - candidateCount
+      - score
+      - newMatchCount
+      - upcomingEvents
+      - closingSoon
+      - interestCount
+      - profileComplete
+      properties:
+        candidateCount: {type: integer, minimum: 0}
+        score:
+          type: object
+          nullable: true
+          required:
+          - status
+          - rank
+          - totalPoints
+          - items
+          - ruleVersion
+          - referenceDate
+          - officialUrl
+          properties:
+            status:
+              type: string
+              enum:
+              - AVAILABLE
+              - NEEDS_REVIEW
+              - NOT_APPLICABLE
+            rank: {type: string, nullable: true}
+            totalPoints: {type: integer, minimum: 0, nullable: true}
+            items:
+              type: array
+              items:
+                type: object
+                required:
+                - name
+                - points
+                - reason
+                properties:
+                  name: {type: string}
+                  points: {type: integer, minimum: 0, nullable: true}
+                  reason: {type: string}
+            ruleVersion: {type: string, nullable: true}
+            referenceDate: {type: string, format: date, nullable: true}
+            officialUrl: {type: string, format: uri, nullable: true}
+        newMatchCount: {type: integer, minimum: 0}
+        upcomingEvents:
+          type: array
+          items:
+            type: object
+            required:
+            - announcementId
+            - title
+            - schedule
+            properties:
+              announcementId: {$ref: '#/components/schemas/ResourceId'}
+              title: {type: string}
+              schedule: {$ref: '#/components/schemas/Schedule'}
+        closingSoon:
+          type: array
+          items: {$ref: '#/components/schemas/AnnouncementSummary'}
+        interestCount: {type: integer, minimum: 0, nullable: true, description: 비회원이면 null입니다.}
+        profileComplete: {type: boolean, description: 분석 입력이 없거나 불완전하면 입력을 안내하는 화면에 사용합니다.}
+    FinanceAssumptions:
+      type: object
+      properties:
+        loanRatioPercent: {type: number, minimum: 0, maximum: 100}
+        annualInterestPercent: {type: number, minimum: 0, maximum: 100}
+        assumedContractWon: {type: integer, format: int64, minimum: 0}
+      additionalProperties: false
+    FinanceResult:
+      type: object
+      required:
+      - status
+      - priceWon
+      - contractWon
+      - loanWon
+      - ownFundsWon
+      - additionalOwnFundsWon
+      - monthlyInterestWon
+      - depositWon
+      - monthlyRentWon
+      - appliedLoanRatioPercent
+      - policyLimitWon
+      - appliedAnnualInterestPercent
+      - policyAsOf
+      - policyUrl
+      - notes
+      - contractSource
+      properties:
+        status:
+          type: string
+          enum:
+          - ESTIMATED
+          - NEEDS_REVIEW
+          - RENTAL_PRICE_ONLY
+        priceWon: {type: integer, format: int64, minimum: 0, nullable: true}
+        contractWon: {type: integer, format: int64, minimum: 0, nullable: true}
+        loanWon: {type: integer, format: int64, minimum: 0, nullable: true}
+        ownFundsWon: {type: integer, format: int64, minimum: 0, nullable: true}
+        additionalOwnFundsWon: {type: integer, format: int64, minimum: 0, nullable: true}
+        monthlyInterestWon: {type: integer, format: int64, minimum: 0, nullable: true}
+        depositWon: {type: integer, format: int64, minimum: 0, nullable: true}
+        monthlyRentWon: {type: integer, format: int64, minimum: 0, nullable: true}
+        appliedLoanRatioPercent: {type: number, minimum: 0, maximum: 100, nullable: true}
+        policyLimitWon: {type: integer, format: int64, minimum: 0, nullable: true}
+        appliedAnnualInterestPercent: {type: number, minimum: 0, maximum: 100, nullable: true}
+        policyAsOf: {type: string, format: date, nullable: true}
+        policyUrl: {type: string, format: uri, nullable: true}
+        notes:
+          type: array
+          items: {type: string}
+        contractSource:
+          type: string
+          enum:
+          - OFFICIAL_NOTICE
+          - USER_ASSUMPTION
+          - UNKNOWN
+    FacilityCategory:
+      type: string
+      enum:
+      - SUBWAY
+      - BUS_STOP
+      - CONVENIENCE_STORE
+      - SUPERMARKET
+      - HYPERMARKET
+      - MEDICAL
+      - CHILDCARE
+      - ELEMENTARY_SCHOOL
+      - GYM
+      - PARK
+    FacilityList:
+      type: object
+      required:
+      - status
+      - items
+      properties:
+        status:
+          type: string
+          enum:
+          - AVAILABLE
+          - NEEDS_REVIEW
+        items:
+          type: array
+          items:
+            type: object
+            required:
+            - id
+            - name
+            - category
+            - point
+            - straightMeters
+            properties:
+              id: {$ref: '#/components/schemas/ResourceId'}
+              name: {type: string}
+              category: {$ref: '#/components/schemas/FacilityCategory'}
+              point: {$ref: '#/components/schemas/Point'}
+              straightMeters: {type: integer, minimum: 0, nullable: true}
+    WalkingResult:
+      type: object
+      required:
+      - status
+      - distanceMeters
+      - durationSeconds
+      - withinTenMinutes
+      properties:
+        status:
+          type: string
+          enum:
+          - AVAILABLE
+          - NEEDS_REVIEW
+        distanceMeters: {type: integer, minimum: 0, nullable: true}
+        durationSeconds: {type: integer, minimum: 0, nullable: true}
+        withinTenMinutes: {type: boolean, nullable: true, description: 검증된 소요 시간이 600초 이하면 true입니다. 경로가 미확인이면 null입니다.}
+    InterestStatus:
+      type: string
+      enum:
+      - INTERESTED
+      - PLANNED
+      - APPLIED
+      - WON
+      - NOT_WON
+    InterestUpdate:
+      type: object
+      required:
+      - status
+      properties:
+        status: {$ref: '#/components/schemas/InterestStatus'}
+      additionalProperties: false
+    Interest:
+      type: object
+      required:
+      - announcementId
+      - status
+      - updatedAt
+      properties:
+        announcementId: {$ref: '#/components/schemas/ResourceId'}
+        status: {$ref: '#/components/schemas/InterestStatus'}
+        updatedAt: {type: string, format: date-time}
+    InterestPage:
+      type: object
+      required:
+      - items
+      - page
+      - size
+      - totalElements
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Interest'}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 50}
+        totalElements: {type: integer, minimum: 0}
+    NotificationType:
+      type: string
+      enum:
+      - NEW_MATCH
+      - RECEIPT_START
+      - RECEIPT_DEADLINE
+      - WINNER
+    Notification:
+      type: object
+      required:
+      - id
+      - announcementId
+      - type
+      - createdAt
+      - readAt
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        announcementId: {$ref: '#/components/schemas/ResourceId'}
+        type: {$ref: '#/components/schemas/NotificationType'}
+        createdAt: {type: string, format: date-time}
+        readAt: {type: string, format: date-time, nullable: true}
+    NotificationPage:
+      type: object
+      required:
+      - items
+      - page
+      - size
+      - totalElements
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Notification'}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 50}
+        totalElements: {type: integer, minimum: 0}
+    NotificationSettings:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required:
+            - type
+            - channel
+            - enabled
+            properties:
+              type: {$ref: '#/components/schemas/NotificationType'}
+              channel:
+                type: string
+                enum:
+                - IN_APP
+                - EMAIL
+              enabled: {type: boolean}
+            additionalProperties: false
+          maxItems: 8
+      additionalProperties: false
+    SubscriptionAnswer:
+      type: object
+      additionalProperties: false
+      properties:
+        hasAccount: {type: boolean, nullable: true}
+        type: {type: string, nullable: true, maxLength: 40}
+        openedOn: {type: string, nullable: true, format: date}
+        recognizedPaymentCount: {type: integer, nullable: true, minimum: 0}
+        recognizedPaymentWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        depositWon: {type: integer, nullable: true, format: int64, minimum: 0}
+    WinningRecord:
+      type: object
+      additionalProperties: false
+      properties:
+        wonOn: {type: string, nullable: true, format: date}
+        type: {type: string, nullable: true, maxLength: 40}
+    Residence:
+      type: object
+      additionalProperties: false
+      properties:
+        current:
+          type: object
+          additionalProperties: false
+          properties:
+            sidoCode: {type: string, pattern: '^[0-9]{2}$', nullable: true}
+            sigunguCode: {type: string, pattern: '^[0-9]{5}$', nullable: true}
+          nullable: true
+        continuousSince:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              level:
+                type: string
+                enum:
+                - SIDO
+                - HOUSING_AREA
+              regionCode: {type: string, pattern: '^[0-9]{2}([0-9]{3})?$'}
+              since: {type: string, format: date, nullable: true}
+            required:
+            - level
+            - regionCode
+          maxItems: 2
+          description: 서울 SIDO 한 건, 경기 SIDO와 HOUSING_AREA 각 한 건을 허용합니다. 인천 및 수도권 밖은 첫 통합에서 기간 입력을 받지 않습니다.
+        overseasStayExceeded:
+          type: string
+          enum:
+          - 'YES'
+          - 'NO'
+          - null
+          nullable: true
+      nullable: true
+      description: 현재 지역과 광역·주택건설지역별 계속 거주 시작일입니다. 키 생략은 미입력, null은 미확인입니다. 코드의 실제 소속과 단계는 서버에서 확인합니다.
+    SourceStatus:
+      type: string
+      enum:
+      - ACTIVE
+      - MISSING_UNCONFIRMED
+      - CANCELED_CONFIRMED
+    MissingField:
+      type: object
+      additionalProperties: false
+      properties:
+        field: {type: string, minLength: 1, description: 상세 응답의 누락 필드 경로입니다.}
+        cause:
+          type: string
+          enum:
+          - SOURCE_EMPTY
+          - UNVERIFIED_MAPPING
+      required:
+      - field
+      - cause
