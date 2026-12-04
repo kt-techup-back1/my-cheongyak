@@ -30,6 +30,8 @@ erDiagram
     ANNOUNCEMENT ||--o{ NOTICE_COMPLEX : "포함"
     NOTICE_COMPLEX ||--o{ HOUSING_MODEL : "포함"
     ANNOUNCEMENT ||--o{ ANNOUNCEMENT_SUPPLY : "공급"
+    HOUSING_MODEL ||--o{ HOUSING_MODEL_SUPPLY : "주택형별 수량"
+    ANNOUNCEMENT_SUPPLY ||--o{ HOUSING_MODEL_SUPPLY : "유형별 수량"
     ANNOUNCEMENT ||--o{ ANNOUNCEMENT_SCHEDULE : "일정"
     ANNOUNCEMENT_SUPPLY o|--o{ ANNOUNCEMENT_SCHEDULE : "세부 일정"
     GUEST_DRAFT {
@@ -47,28 +49,35 @@ erDiagram
 
 | 테이블 | 필수 열과 키 | 누락 가능 열 |
 | --- | --- | --- |
-| ANNOUNCEMENT | `id` PK, `source`, `house_manage_no`, `notice_no`, `title`, `region`, `source_status`, `revision`, `notice_fingerprint`, `updated_at`, `last_seen_at`, `missing_fields`. UQ(source, house_manage_no, notice_no) | `notice_date`, `official_url`, `housing_area_codes`, `speculative_overheated`, `adjustment_area`, `large_scale_site`, `metro_private_public_site` |
-| NOTICE_COMPLEX | `id` PK, `announcement_id` FK, `complex_key`. UQ(announcement_id, complex_key) | `name`, `address`. 좌표는 후속 시설 설계에서 추가 |
-| HOUSING_MODEL | `id` PK, `notice_complex_id` FK, `model_no`. UQ(notice_complex_id, model_no) | `name`, `exclusive_area_m2` NUMERIC > 0, `top_price_won` BIGINT ≥ 0 |
-| ANNOUNCEMENT_SUPPLY | `id` PK, `announcement_id` FK, `supply_key`, `type`. UQ(announcement_id, supply_key), UQ(announcement_id, id) | 없음. 첫 계약의 type은 PRIVATE_GENERAL / OTHER |
+| ANNOUNCEMENT | `id` PK, `source`, `house_manage_no`, `notice_no`, `title`, `region`, `source_status`, `revision`, `notice_fingerprint`, `updated_at`, `last_seen_at`, `missing_fields`, `housing_classification`(`PRIVATE` / `NATIONAL` / `UNKNOWN`, 기본값 `UNKNOWN`). UQ(source, house_manage_no, notice_no) | `notice_date`, `official_url`, `housing_area_codes`, `speculative_overheated`, `adjustment_area`, `large_scale_site`, `metro_private_public_site` |
+| NOTICE_COMPLEX | `id` PK, `announcement_id` FK, `complex_key`. UQ(announcement_id, complex_key), UQ(announcement_id, id) | `name`, `address`. 좌표는 후속 시설 설계에서 추가 |
+| HOUSING_MODEL | `id` PK, `announcement_id`, `notice_complex_id`, `model_no`. UQ(notice_complex_id, model_no), UQ(announcement_id, id), 복합 FK(announcement_id, notice_complex_id) | `name`, `exclusive_area_m2` NUMERIC > 0, `top_price_won` BIGINT ≥ 0, `special_household_total` INTEGER ≥ 0(원천 총계) |
+| ANNOUNCEMENT_SUPPLY |  `id` PK, `announcement_id` FK, `type`. UQ(announcement_id, type), UQ(announcement_id, id) | 없음. type은 첫 OpenAPI의 SupplyType |
+| HOUSING_MODEL_SUPPLY | `announcement_id`, `housing_model_id`, `supply_id`, `status`. PK(housing_model_id, supply_id), 복합 FK(announcement_id, housing_model_id) 및 FK(announcement_id, supply_id) | `household_count` INTEGER ≥ 0. CONFIRMED는 값 필수, SOURCE_EMPTY·UNVERIFIED_MAPPING은 null |
 | ANNOUNCEMENT_SCHEDULE | `id` PK, `announcement_id` FK, `event_key`, `type`, `starts_on` DATE. UQ(announcement_id, event_key) | `supply_id`, `area`, `ends_on` DATE. 종료일은 시작일 이상. 공급 방식이 없는 공고 전체 일정은 supply_id null |
-| GUEST_DRAFT | `id` PK, `token_hash` UQ, `answers` JSONB, `created_at`, `expires_at`. 최초 저장부터 7일 | JSON 객체에 `birthDate`와 `residence`를 저장합니다. 키 생략은 미입력, JSON null은 미확인입니다. |
+| GUEST_DRAFT | `id` PK, `token_hash` UQ, `answers` JSONB, `created_at`, `expires_at`. 최초 저장부터 7일 | JSON 객체에 `birthDate`, `residence`, 선택적 `subscriptionAccount` 및 조건부 확장용 `firstTimeBuyer`를 허용 계약에 따라 저장합니다. 키 생략은 미입력, JSON null은 미확인입니다. |
 
 - **일정 소속** · 일정은 `(announcement_id, supply_id)`로 같은 공고의 공급 방식만 참조합니다. `supply_id`가 null인 일정은 별도 `announcement_id` FK로 공고를 참조합니다.
 - **단지 연결** · 청약홈 공고가 한 단지임을 해당 공고 원문으로 확인한 경우 `complex_key`는 주택관리번호를 사용할 수 있습니다. 여러 단지 또는 연결 근거가 불명확하면 주택형을 임의 단지에 붙이지 않고 `missing_fields`에 해당 누락을 기록합니다. `SUPLY_AR`는 이름만으로 전용면적으로 해석하지 않습니다.
 - **일정 키** · 일정 `event_key`는 공급 방식 또는 공고 전체 구분과 원천 일정 슬롯에서 정합니다. 한 슬롯에서 날짜가 정정되면 같은 일정 ID를 유지합니다. 슬롯 구분이 불명확하거나 여러 공급 방식이 원천에서 구분되지 않으면 원문을 대조합니다.
 - **버전과 지문** · 조회·분석에 의미 있는 변경으로 `revision`과 `updated_at`을 갱신합니다. `notice_fingerprint`는 규칙 입력에 영향을 주는 원문·원천 데이터의 정규화된 내용 지문이며 수집 시각과 상태 점검 값은 제외합니다. 검증한 지문과 다르면 공고별 규칙을 보류합니다. 동일 데이터 수집은 `last_seen_at`만 갱신합니다.
 - **지역·규제·누락** · `housing_area_codes`는 검증된 주택건설지역 코드 집합입니다. 집합이 확인되지 않으면 null입니다. 규제·택지 원천값은 첫 통합에선 문자열로 보존합니다. 원문과 대조된 뒤에만 판정에 사용합니다. `missing_fields`는 상세 응답 경로와 사유의 JSONB 배열이며 누락이 확인되지 않으면 빈 배열입니다.
-- **공급 등록** · 민영 공고에서 주택형별 제공 수량 또는 원문으로 일반공급의 존재가 확인되면 `GENERAL / PRIVATE_GENERAL`(`supply_key` / `type`)로 등록합니다. 특별공급이 확인되면 `SPECIAL / OTHER`로 분리합니다. 공공분양 등 다른 유형은 원천의 확인된 공급 식별자로 보존하며 첫 통합의 분석 대상은 아닙니다. 공급 수량이 불명확한 경우 해당 공급을 추정해 생성하지 않습니다.
+- **공급 등록** · 확인된 유형마다 `(announcement_id, type)`으로 공급 한 건과 안정적인 ID를 유지합니다. 해당 유형의 양수 물량 또는 원문 근거가 있을 때 유형을 등록합니다. 이미 확인된 유형의 주택형별 명시적 0은 0으로 저장합니다. 일부 주택형이 누락되거나 매핑 미확인이면 해당 수량과 이유를 구분합니다. 0만 있거나 총계만 확인된 경우 새 유형의 존재 근거로 삼지 않습니다. 정정은 같은 유형 ID를 유지하며 수량과 공개 내용을 갱신합니다.
+- **유형과 분류** · `type`은 GENERAL, FIRST_TIME_BUYER, NEWLYWED 등 공급 세부 유형입니다. 일반/특별 상위 그룹은 유형에서 파생할 수 있고, 민영 여부는 별개의 공고 속성인 `housing_classification`으로 확인합니다. 민영 규칙은 `PRIVATE`에만 적용합니다. `NATIONAL`·`UNKNOWN`의 GENERAL 분석은 `UNSUPPORTED_SUPPLY`로 보류하며 기존 취소·출처 미확인 사유가 우선합니다.
+- **수량 원천** · `getAPTLttotPblancMdl`의 HOUSE_MANAGE_NO/PBLANC_NO/MODEL_NO를 문자열로 보존합니다. SUPLY_HSHLDCO → GENERAL, LFE_FRST_HSHLDCO → FIRST_TIME_BUYER, NWWDS_HSHLDCO → NEWLYWED, MNYCH_HSHLDCO → MULTI_CHILD, OLD_PARNTS_SUPORT_HSHLDCO → ELDERLY_PARENT_SUPPORT, INSTT_RECOMEND_HSHLDCO → INSTITUTION_RECOMMENDATION, TRANSR_INSTT_ENFSN_HSHLDCO → RELOCATED_INSTITUTION입니다. ETC_HSHLDCO는 의미를 원문과 대조한 범위에서만 SPECIAL_OTHER로 매핑합니다. SPSPLY_HSHLDCO는 별도 총계이며 차액을 세부 유형에 배정하지 않습니다. 총계 불일치나 총계만 있는 경우 상세에 누락·미확인 사유를 표시합니다. [청약홈 APT 주택형 API](https://www.data.go.kr/data/15098547/openapi.do)
+- **선택 주택형과 접수 경로** · 분석 요청의 housingModelId는 공고·공급과 일치하는 HOUSING_MODEL_SUPPLY 관계로 확인합니다. 확인된 물량과 공고 일정은 기존 수량·일정 관계를 재사용합니다. 접수 후보 일정 ID를 분석 응답으로 조립합니다.
 - **분석 결과** · 분석 결과를 첫 통합에서 별도 저장할 필요가 없습니다. 공고·공급 방식의 일관된 조회 결과와 유효한 임시 입력을 받아 요청 시 계산합니다. 입력은 [보안 요구사항](03_보안요구사항.md)에 따라 만료·파기합니다.
 
 ## 3. OpenAPI 대응
+
+**주택 분류 원천 매핑** · 청약홈 APT 분양정보 `getAPTLttotPblancDetail`의 `HOUSE_DTL_SECD`(주택상세구분코드)를 문자열로 읽어 `01`(민영) → `PRIVATE`, `03`(국민) → `NATIONAL`로 저장합니다. 빈 값·누락·그 밖의 미인식 값은 `UNKNOWN`입니다. `HOUSE_SECD`는 APT 등 주택 구분이며 민영·국민 분류에는 사용하지 않습니다. 응답 필드는 API 명세에서, 두 코드값은 같은 제공기관의 공개 APT 파일 미리보기에서 확인했습니다. [청약홈 APT API 명세](https://www.data.go.kr/data/15098547/openapi.do) · [한국부동산원 APT 분양정보 미리보기](https://www.data.go.kr/data/15101046/fileData.do)
 
 | API 값 | 저장 위치 또는 생성 방법 |
 | --- | --- |
 | 공고 id / title / region / noticeDate / officialUrl | ANNOUNCEMENT.id / title / region / notice_date / official_url |
 | 상세 updatedAt / complexes[].housingModels | ANNOUNCEMENT.updated_at / NOTICE_COMPLEX와 HOUSING_MODEL |
-| supplies[].id / type, schedules[].supplyId | ANNOUNCEMENT_SUPPLY.id / type, ANNOUNCEMENT_SCHEDULE.supply_id |
+| supplyTypes / supplies[].id·type, schedules[].supplyId | 확인된 유형의 중복 없는 목록 / ANNOUNCEMENT_SUPPLY.id·type, ANNOUNCEMENT_SCHEDULE.supply_id |
+| housingModels[].supplyQuantities / specialHouseholdTotal | HOUSING_MODEL_SUPPLY의 공급 ID·수량·상태 / HOUSING_MODEL.special_household_total |
 | exclusiveAreaM2 / topPriceWon, startsOn / endsOn | HOUSING_MODEL의 단위 확인 값, ANNOUNCEMENT_SCHEDULE의 원천 날짜 |
 | answers / expiresAt | GUEST_DRAFT.answers / expires_at |
 | sourceStatus / missingFields / schedules[].area | ANNOUNCEMENT의 출처 상태와 누락 기록 / ANNOUNCEMENT_SCHEDULE.area |
@@ -80,7 +89,7 @@ erDiagram
 | 공식 API 슬롯 | type / area | 공급 연결 및 event_key 기준 |
 | --- | --- | --- |
 | `RCEPT_BGNDE` / `RCEPT_ENDDE` | RECEIPT / null | 공고 전체 접수 요약 |
-| `SPSPLY_RCEPT_BGNDE` / `SPSPLY_RCEPT_ENDDE` | SPECIAL_RECEIPT / null | 확인된 특별공급 또는 공고 범위의 특별공급 일정 |
+| `SPSPLY_RCEPT_BGNDE` / `SPSPLY_RCEPT_ENDDE` | SPECIAL_RECEIPT / null | 공고 공통 특별공급 일정(supply_id null). 원문에서 특정 유형 일정이 확인될 때만 유형에 연결 |
 | `GNRL_RNK1_CRSPAREA_RCEPT_PD` / `GNRL_RNK2_CRSPAREA_RCEPT_PD` | 순위별 접수 / LOCAL | 확인된 일반공급과 해당지역 슬롯 |
 | `GNRL_RNK1_ETC_GG_RCPTDE_PD` / `GNRL_RNK2_ETC_GG_RCPTDE_PD` | 순위별 접수 / PROVINCE | 확인된 일반공급과 경기지역 슬롯 |
 | `GNRL_RNK1_ETC_AREA_RCPTDE_PD` / `GNRL_RNK2_ETC_AREA_RCPTDE_PD` | 순위별 접수 / OTHER_AREA | 확인된 일반공급과 기타지역 슬롯 |
@@ -102,12 +111,13 @@ erDiagram
 stateDiagram-v2
     [*] --> ACTIVE: 수집 성공
     ACTIVE --> MISSING_UNCONFIRMED: 같은 조회 범위 전체를 정상 조회했는데 빠짐
+    MISSING_UNCONFIRMED --> ACTIVE: 같은 원천 키로 정상 재수신
     ACTIVE --> CANCELED_CONFIRMED: 공식 취소 근거 확인
     MISSING_UNCONFIRMED --> CANCELED_CONFIRMED: 공식 취소 근거 확인
     note right of ACTIVE: 부분 실패·수집 장애는 상태를 바꾸지 않고 기존 데이터를 유지
 ```
 
-그림은 이 절의 규칙을 옮긴 것입니다. 누락으로 표시된 공고가 다음 수집에서 다시 나타날 때의 처리는 아직 정하지 않았습니다.
+그림은 이 절의 규칙을 옮긴 것입니다. 공식 취소가 확정된 공고는 재등장만으로 상태를 바꾸지 않습니다.
 
 - 첫 통합의 수집 검증은 승인된 원천 응답 표본을 보관해 테스트 프로필에서 수집 서비스로 재현합니다. 정상 뒤 오류·부분 응답·누락을 주입해 재수집과 상태 전이를 확인합니다.
 
