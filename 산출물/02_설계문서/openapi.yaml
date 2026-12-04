@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: 마이청약 API
   version: 0.2.0
-  description: 전체 MVP API 검토 초안입니다. 첫 통합 구현과 검증은 openapi-first-integration.yaml을 사용합니다.
+  description: 전체 MVP API 검토 초안입니다. 중간 발표 우선순위와 비회원 일반공급 사전점검 계약은 독립 openapi-first-integration.yaml을 사용합니다. 전체 MVP의 자격 분석 지원 범위는 유지합니다.
 servers:
 - {url: /api/v1}
 security: []
@@ -1513,6 +1513,7 @@ components:
       - noticeDate
       - officialUrl
       - sourceStatus
+      - supplyTypes
       properties:
         id: {$ref: '#/components/schemas/ResourceId'}
         title: {type: string, minLength: 1}
@@ -1527,6 +1528,7 @@ components:
           format: uri
           nullable: true
           description: 검증된 HTTP(S) 공식 원문 링크. 확보되지 않으면 null입니다.
+        supplyTypes: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/SupplyType'}, description: 확인된 세부 유형 목록입니다.}
         sourceStatus: {$ref: '#/components/schemas/SourceStatus'}
     AnnouncementDetail:
       allOf:
@@ -1577,11 +1579,18 @@ components:
       - name
       - exclusiveAreaM2
       - topPriceWon
+      - specialHouseholdTotal
+      - supplyQuantities
       properties:
         id: {$ref: '#/components/schemas/ResourceId'}
         name: {type: string, nullable: true}
         exclusiveAreaM2: {type: number, nullable: true, minimum: 0, exclusiveMinimum: true}
         topPriceWon: {type: integer, format: int64, minimum: 0, nullable: true}
+        specialHouseholdTotal: {type: integer, minimum: 0, nullable: true, description: 원천 특별공급 총계. 세부 유형 합산으로 보정하지 않습니다.}
+        supplyQuantities:
+          type: array
+          items: {$ref: '#/components/schemas/ModelSupplyQuantity'}
+          description: 해당 공고의 확인된 공급 유형 ID별 주택형 수량입니다.
     Supply:
       type: object
       required:
@@ -1590,7 +1599,7 @@ components:
       properties:
         id: {$ref: '#/components/schemas/ResourceId'}
         type: {$ref: '#/components/schemas/SupplyType'}
-      description: 첫 통합에서 사용하는 값은 PRIVATE_GENERAL과 OTHER입니다.
+      description: 확인된 공급 세부 유형을 사용합니다. RENTAL은 후속 초안에서 사용합니다.
     Schedule:
       type: object
       required:
@@ -1697,6 +1706,16 @@ components:
         supportStatus: {type: string, nullable: true, maxLength: 40}
         preferences: {$ref: '#/components/schemas/Preferences'}
         residence: {$ref: '#/components/schemas/Residence'}
+        firstTimeBuyer:
+          type: object
+          nullable: true
+          additionalProperties: false
+          properties:
+            qualifyingIncomeTaxPaymentYears:
+              type: integer
+              minimum: 0
+              nullable: true
+              description: 공식 근거가 정한 소득세 납부 인정 기준에 해당하는 통산 연수의 자기신고 값입니다. 키 생략은 미입력이며 null은 미확인입니다.
       description: 후속 MVP 입력입니다. 키 생략은 미입력, 명시적 null은 미확인입니다.
     GuestDraft:
       type: object
@@ -1978,6 +1997,16 @@ components:
         parentAssetsWon: {type: integer, nullable: true, format: int64, minimum: 0}
         supportStatus: {type: string, nullable: true, maxLength: 40}
         residence: {$ref: '#/components/schemas/Residence'}
+        firstTimeBuyer:
+          type: object
+          nullable: true
+          additionalProperties: false
+          properties:
+            qualifyingIncomeTaxPaymentYears:
+              type: integer
+              minimum: 0
+              nullable: true
+              description: 공식 근거가 정한 소득세 납부 인정 기준에 해당하는 통산 연수의 자기신고 값입니다. 키 생략은 미입력이며 null은 미확인입니다.
       description: 후속 MVP 프로필 초안입니다. 필수 입력은 공급 규칙별로 결정하고, 비활성 질문의 답변은 지웁니다. 키 생략과 null은 구분합니다.
     DraftImport:
       type: object
@@ -2034,11 +2063,26 @@ components:
     SupplyType:
       type: string
       enum:
-      - PRIVATE_GENERAL
-      - SPECIAL
-      - PUBLIC_GENERAL
+      - GENERAL
+      - FIRST_TIME_BUYER
+      - NEWLYWED
+      - MULTI_CHILD
+      - ELDERLY_PARENT_SUPPORT
+      - INSTITUTION_RECOMMENDATION
+      - RELOCATED_INSTITUTION
+      - SPECIAL_OTHER
       - RENTAL
-      - OTHER
+      description: 확인된 공급 세부 유형입니다. SPECIAL_OTHER는 원천에서 기타 유형이 확인된 경우에만 사용합니다.
+    ModelSupplyQuantity:
+      type: object
+      required: [supplyId, householdCount, status]
+      properties:
+        supplyId: {$ref: '#/components/schemas/ResourceId'}
+        householdCount: {type: integer, minimum: 0, nullable: true}
+        status:
+          type: string
+          enum: [CONFIRMED, SOURCE_EMPTY, UNVERIFIED_MAPPING]
+          description: CONFIRMED만 0 이상의 수량을 반환하며 나머지는 null입니다.
     ReceiptStatus:
       type: string
       enum:

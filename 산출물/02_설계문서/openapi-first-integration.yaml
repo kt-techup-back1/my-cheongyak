@@ -1,5 +1,5 @@
 openapi: 3.0.3
-info: {title: 마이청약 첫 통합 API, version: 0.2.0, description: 서울·경기 청약홈 APT 공고와 비회원 민영 일반공급의 독립 계약입니다.}
+info: {title: 마이청약 첫 통합 API, version: 0.4.0, description: 서울·경기 청약홈 APT 공급 유형별 조회와 비회원 민영 일반공급 조건 및 접수 경로 사전점검 계약입니다.}
 servers:
 - {url: /api/v1}
 security: []
@@ -171,10 +171,15 @@ paths:
       - AC-03
       - AC-04
       - AC-05
-      summary: 저장된 비회원 답변으로 공급 방식의 자격 확인
-      description: 임시 쿠키로 최신 답변을 조회합니다. 종합 상태는 NEEDS_REVIEW입니다. 출처가 MISSING_UNCONFIRMED면 MISSING_NOTICE_EVIDENCE와 빈 checks를 반환합니다.
+      summary: 저장된 비회원 답변으로 공급 유형의 조건 확인
+      description: 민영 일반공급의 성년·신청 대상 지역·해당지역 우선 조건과 선택 주택형의 통장 요건을 평가하고 공고상 접수 경로를 안내합니다. 종합 상태는 NEEDS_REVIEW입니다. 생애최초는 일반공급 통합 검증 후 승인된 규칙이 등록된 범위에서만 활성화하며 신혼부부와 그 밖의 유형은 조회를 지원합니다. 출처 미확인 공고는 MISSING_NOTICE_EVIDENCE와 빈 checks를 반환합니다.
       parameters:
       - {$ref: '#/components/parameters/Origin'}
+      - name: housingModelId
+        in: query
+        required: false
+        schema: {$ref: '#/components/schemas/ResourceId'}
+        description: 선택 주택형입니다. 생략 시 주택형별 통장 조건은 미입력으로 처리하고 접수 경로는 비웁니다. 다른 공고 소속 또는 확인된 공급 연결이 없는 주택형은 RESOURCE_NOT_FOUND입니다.
       security:
       - guestDraft: []
       responses:
@@ -188,6 +193,8 @@ paths:
               example:
                 announcementId: '1024'
                 supplyId: '2050'
+                housingModelId: null
+                receiptRouteScheduleIds: []
                 referenceDate: '2026-11-13'
                 officialUrl: https://example.org/notices/1024
                 status: NEEDS_REVIEW
@@ -209,7 +216,7 @@ paths:
         '400': {$ref: '#/components/responses/FirstBadRequest'}
         '403': {$ref: '#/components/responses/FirstInvalidOrigin'}
         '404':
-          description: 임시 입력 접근 불가 또는 해당 공고에 공급 방식이 없음
+          description: 임시 입력 접근 불가 또는 공고·공급·선택 주택형의 유효한 조합이 없음
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
@@ -339,6 +346,7 @@ components:
       - noticeDate
       - officialUrl
       - sourceStatus
+      - supplyTypes
       properties:
         id: {$ref: '#/components/schemas/ResourceId'}
         title: {type: string, minLength: 1}
@@ -353,6 +361,7 @@ components:
           format: uri
           nullable: true
           description: 검증된 HTTP(S) 공식 원문 링크. 확보되지 않으면 null입니다.
+        supplyTypes: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/SupplyType'}, description: 확인된 세부 유형 목록입니다.}
         sourceStatus: {$ref: '#/components/schemas/SourceStatus'}
     Complex:
       type: object
@@ -375,11 +384,18 @@ components:
       - name
       - exclusiveAreaM2
       - topPriceWon
+      - specialHouseholdTotal
+      - supplyQuantities
       properties:
         id: {$ref: '#/components/schemas/ResourceId'}
         name: {type: string, nullable: true}
         exclusiveAreaM2: {type: number, nullable: true, minimum: 0, exclusiveMinimum: true}
         topPriceWon: {type: integer, format: int64, minimum: 0, nullable: true}
+        specialHouseholdTotal: {type: integer, minimum: 0, nullable: true, description: 원천 특별공급 총계. 세부 유형 합산으로 보정하지 않습니다.}
+        supplyQuantities:
+          type: array
+          items: {$ref: '#/components/schemas/ModelSupplyQuantity'}
+          description: 해당 공고의 확인된 공급 유형 ID별 주택형 수량입니다.
     Schedule:
       type: object
       required:
@@ -456,7 +472,28 @@ components:
       properties:
         birthDate: {type: string, format: date, nullable: true}
         residence: {$ref: '#/components/schemas/Residence'}
-      description: 생년월일과 거주만 받습니다. 키 생략은 미입력, null은 미확인입니다.
+        firstTimeBuyer:
+          type: object
+          nullable: true
+          additionalProperties: false
+          properties:
+            qualifyingIncomeTaxPaymentYears:
+              type: integer
+              minimum: 0
+              nullable: true
+              description: 공식 근거가 정한 소득세 납부 인정 기준에 해당하는 통산 연수의 자기신고 값입니다. 키 생략은 미입력이며 null은 미확인입니다.
+        subscriptionAccount:
+          type: object
+          nullable: true
+          additionalProperties: false
+          properties:
+            type:
+              type: string
+              nullable: true
+              enum: [HOUSING_SUBSCRIPTION_SAVINGS, SUBSCRIPTION_DEPOSIT, SUBSCRIPTION_INSTALLMENT, NONE, null]
+            qualifyingJoinedOn: {type: string, format: date, nullable: true, description: 공고 기준에 따라 확인한 가입기간 산정 시작일입니다.}
+            recognizedAmountWon: {type: integer, format: int64, minimum: 0, nullable: true, description: 공고의 인정 시점 기준 예치금 또는 인정 납입액입니다.}
+      description: 생년월일·거주·선택적 통장 자기신고를 받습니다. 키 생략은 미입력이며 null은 미확인입니다. firstTimeBuyer는 조건부 확장용입니다.
     SourceStatus:
       type: string
       enum:
@@ -489,6 +526,8 @@ components:
       required:
       - announcementId
       - supplyId
+      - housingModelId
+      - receiptRouteScheduleIds
       - referenceDate
       - officialUrl
       - status
@@ -503,6 +542,12 @@ components:
       properties:
         announcementId: {$ref: '#/components/schemas/ResourceId'}
         supplyId: {$ref: '#/components/schemas/ResourceId'}
+        housingModelId: {type: string, pattern: '^[1-9][0-9]{0,18}$', nullable: true, description: 분석 요청에서 선택한 주택형 ID입니다.}
+        receiptRouteScheduleIds:
+          type: array
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/ResourceId'}
+          description: 상세 schedules의 원문 대조된 접수 후보 ID입니다. 신청 가능이나 순위 확정을 의미하지 않습니다. 주택형 미선택·물량 불확실·일정 근거 부족·지원하지 않는 유형은 빈 배열입니다.
         referenceDate: {type: string, format: date, nullable: true}
         officialUrl: {type: string, format: uri, nullable: true}
         status:
@@ -564,6 +609,7 @@ components:
           enum:
           - APPLICATION
           - REGIONAL_PRIORITY
+          - SUBSCRIPTION_ACCOUNT
         status:
           type: string
           enum:
@@ -590,12 +636,29 @@ components:
       - type
       properties:
         id: {$ref: '#/components/schemas/ResourceId'}
-        type:
+        type: {$ref: '#/components/schemas/SupplyType'}
+    SupplyType:
+      type: string
+      enum:
+      - GENERAL
+      - FIRST_TIME_BUYER
+      - NEWLYWED
+      - MULTI_CHILD
+      - ELDERLY_PARENT_SUPPORT
+      - INSTITUTION_RECOMMENDATION
+      - RELOCATED_INSTITUTION
+      - SPECIAL_OTHER
+      description: 확인된 공급 세부 유형입니다. SPECIAL_OTHER는 원천에서 기타 유형이 확인된 경우에만 사용합니다.
+    ModelSupplyQuantity:
+      type: object
+      required: [supplyId, householdCount, status]
+      properties:
+        supplyId: {$ref: '#/components/schemas/ResourceId'}
+        householdCount: {type: integer, minimum: 0, nullable: true}
+        status:
           type: string
-          enum:
-          - PRIVATE_GENERAL
-          - OTHER
-      description: 첫 통합의 공급 방식입니다.
+          enum: [CONFIRMED, SOURCE_EMPTY, UNVERIFIED_MAPPING]
+          description: CONFIRMED만 0 이상의 수량을 반환하며 나머지는 null입니다.
     FirstAnnouncementDetail:
       allOf:
       - {$ref: '#/components/schemas/AnnouncementSummary'}
