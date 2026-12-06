@@ -54,3 +54,6 @@ jobs:
 ## CD
 
 Docker 이미지 빌드/검사, GHCR 게시, 환경별 승인, Health Check 및 롤백은 배포 환경 확정 후 추가한다. PR에서 실제 배포하지 않는다.
+## Repository-only Sonar analysis
+
+Before Gradle initialization, repository-sonar.yml uses the official SHA-pinned SonarScanner action to analyze .github and waits for the real Quality Gate. Automatic Analysis stays disabled. The temporary scanner stops when root Gradle files appear; the initialization PR must remove this temporary workflow and activate the Gradle caller in the same change. It is not a required branch check and does not expose tokens to fork or Dependabot PRs.
