@@ -77,3 +77,21 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
+  sonar-connection:
+    name: Sonar connection
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify Sonar token authentication
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SONAR_TOKEN" ]]; then
+            echo "::error::SONAR_TOKEN is missing"
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $SONAR_TOKEN" https://sonarcloud.io/api/authentication/validate | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("valid") is True else 1)'
+          echo "Sonar token authentication verified (not an analysis run)"

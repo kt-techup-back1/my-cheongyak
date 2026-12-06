@@ -31,6 +31,8 @@ permissions:
 jobs:
   backend:
     uses: ./.github/workflows/backend-ci.yml
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 ```
 
 - Java 21, 검증된 Gradle Wrapper와 Checkstyle 설정(팀 컨벤션)을 루트에 추가한다.
@@ -43,11 +45,11 @@ jobs:
 
 ## SonarQube Cloud 연결 절차
 
-1. GitHub 조직 kt-techup-back1을 SonarQube Cloud에 연결하고 my-cheongyak 저장소만 가져온다. 유료 플랜이나 전체 조직 접근 권한을 임의로 활성화하지 않는다.
-2. 실제 조직 키와 프로젝트 키를 확인한다. GitHub Actions 방식으로 분석하고 중복 자동 분석은 끈다.
-3. 분석 전용 토큰을 발급해 이 저장소 Actions secret SONAR_TOKEN에 등록한다. 토큰 원문은 파일/채팅/로그에 넣지 않는다.
-4. Gradle Sonar 플러그인을 실제 Wrapper와 호환되는 버전으로 고정하고 JaCoCo XML 및 테스트 결과를 전달한다. 분석은 컴파일/테스트 후 수행한다. fork PR에 secret을 노출하지 않으며 pull_request_target로 PR 코드를 실행하지 않는다.
-5. 실제 분석 결과와 Quality Gate를 확인한다. Sonar를 필수 체크로 확대할 경우 누락된 secret이나 외부 서비스 장애 때의 운영 절차도 합의한다.
+1. 조직 및 프로젝트 등록 확인 완료 (2026-12-06). 조직 키: kt-techup-back1, 프로젝트 키: kt-techup-back1_my-cheongyak.
+2. GitHub Actions 방식으로 분석한다. SonarQube Cloud 프로젝트 설정에서 중복 자동 분석이 꺼져 있는지 확인한다.
+3. SONAR_TOKEN 등록 확인 완료. 사용자 지정 유효기간 60일(예상 만료 2027-02-04). 만료 전 교체하고 토큰 원문은 파일/채팅/로그에 넣지 않는다.
+4. 백엔드 초기화 시 Gradle Sonar 플러그인(org.sonarqube, 현재 후보 7.6.0.18749)을 실제 Wrapper와 호환성 확인 후 고정한다. 재사용 CI의 sonar 단계는 컴파일/테스트/커버리지 검증 후 실행되며 JaCoCo XML 및 JUnit 결과 경로와 프로젝트 키를 전달한다. fork PR 및 Dependabot 실행에서는 토큰 분석을 제외한다. pull_request_target로 PR 코드를 실행하지 않는다.
+5. 실제 Java 분석 결과와 Quality Gate를 확인한다. Quality Gate 자체는 현재 참고용이며 분석 실행 오류는 CI 실패로 처리한다. Sonar를 필수 체크로 확대할 경우 누락된 secret이나 외부 서비스 장애 때의 운영 절차도 합의한다.
 
 ## CD
 
