@@ -1,6 +1,6 @@
 name: "일반 작업"
 description: "기획, 설계, 문서, 테스트, 환경 설정, 코드 개선 등 일반 작업에 사용합니다."
-type: "Task"
+type: "일반 작업"
 body:
   - type: markdown
     attributes:
