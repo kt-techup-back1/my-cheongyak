@@ -87,3 +87,11 @@ Before Gradle initialization, repository-sonar.yml uses the official SHA-pinned 
 - [ ] Docker/Trivy 및 SBOM: Dockerfile과 배포 환경 준비 후 적용. Cosign 및 release automation은 실제 릴리스 정책 결정 후 검토.
 
 위 초기화 의존 항목은 현재 실행하지 않는다. 빈 검사나 성공으로 위장하는 placeholder를 추가하지 않으며, 실제 성공/실패 테스트를 확인한 뒤 필수 체크를 등록한다.
+## 저장소 보호 정책 (2026-12-06)
+
+- develop의 기존 필수 검사 7개를 유지하고 Actions security audit(zizmor)를 추가하여 총 8개 필수 검사로 운영한다.
+- develop에서 CODEOWNERS 대상 변경은 지정된 관리자 중 작성자가 아닌 소유자 승인을 받아야 한다. 일반 변경은 기존 팀원 1명 승인 정책을 유지한다.
+- GitHub Actions는 저장소 수준에서 전체 길이 commit SHA 고정을 강제한다. 신규 Action 도입 및 Dependabot 갱신 후 실제 실행을 검증한다.
+- 비공개 취약점 신고 기능을 활성화하고 SECURITY.md에 신고 방법을 명시한다.
+- main에 CODEOWNERS 및 zizmor 워크플로가 반영된 뒤 main의 소유자 승인 및 필수 검사 정책을 동일하게 적용한다. 선행 설정으로 발표용 PR을 막지 않는다.
+- 관리자 우회 정책, 기존 필수 검사, 일반 PR 승인 수는 변경하지 않는다. Sonar 및 Java 빌드 검사 필수화는 초기화 후 실제 실행 검증을 거쳐 결정한다.
