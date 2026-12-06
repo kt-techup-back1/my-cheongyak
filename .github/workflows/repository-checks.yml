@@ -1,4 +1,4 @@
-name: Repository security and quality
+name: 저장소 보안 및 품질 검사
 on:
   pull_request:
     branches: [develop, main]

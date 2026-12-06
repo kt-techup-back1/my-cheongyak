@@ -1,4 +1,4 @@
-name: Reusable backend CI
+name: 백엔드 빌드 및 테스트
 on:
   workflow_call:
     secrets:

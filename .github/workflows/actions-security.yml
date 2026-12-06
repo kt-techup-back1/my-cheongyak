@@ -1,4 +1,4 @@
-name: Actions security audit
+name: Actions 보안 검사
 on:
   pull_request:
     branches: [develop, main]

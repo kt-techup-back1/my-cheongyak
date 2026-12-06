@@ -1,4 +1,4 @@
-name: Repository Sonar analysis
+name: SonarQube 코드 품질 검사
 on:
   pull_request:
     branches: [develop, main]

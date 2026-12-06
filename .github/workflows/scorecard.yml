@@ -1,4 +1,4 @@
-name: Supply chain health report
+name: 공급망 보안 검사
 on:
   schedule:
     - cron: '0 9 * * 5'

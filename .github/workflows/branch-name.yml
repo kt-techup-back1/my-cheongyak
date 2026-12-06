@@ -1,4 +1,4 @@
-name: PR collaboration checks
+name: PR 협업 규칙 검사
 on:
   pull_request:
     branches: [develop, main]
