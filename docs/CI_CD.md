@@ -65,3 +65,4 @@ Before Gradle initialization, repository-sonar.yml uses the official SHA-pinned 
 - zizmor는 GitHub Actions의 위험한 표현식, 권한, 캐시 및 공급망 구성을 검사한다. 공식 Action과 검사 도구 버전을 고정하고 오프라인 검사 및 중간 이상 심각도 정책을 적용한다. 결과는 PR 검사에 표시한다. 코드 스캔 쓰기 권한을 추가하지 않는다.
 - 실제 검사 통과 이후 필수 체크 추가 여부를 확인한다. Scorecard는 전체 공급망 성숙도 진단용으로 별도 검토하며 당장 중복 검사 게이트로 추가하지 않는다.
 - 백엔드 초기화 후 Gradle 의존성 검사, Java CodeQL, Checkstyle/JaCoCo 및 테스트를 활성화하고 Dockerfile 도입 후 이미지 스캔, 배포 결정 후 SBOM/서명/헬스체크를 검토한다.
+- Dependabot normal version updates use a 7-day cooldown to avoid adopting freshly released dependencies immediately. Security updates are not delayed by cooldown.
