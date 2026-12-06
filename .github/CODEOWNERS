@@ -1,0 +1,20 @@
+# Shared infrastructure and security. Either administrator can review.
+# Domain owners will be assigned after team responsibilities are confirmed.
+/.github/ @1wxxk @kyhdudgns113
+/build.gradle @1wxxk @kyhdudgns113
+/build.gradle.kts @1wxxk @kyhdudgns113
+/settings.gradle @1wxxk @kyhdudgns113
+/settings.gradle.kts @1wxxk @kyhdudgns113
+/gradle.properties @1wxxk @kyhdudgns113
+/gradlew @1wxxk @kyhdudgns113
+/gradlew.bat @1wxxk @kyhdudgns113
+/gradle/ @1wxxk @kyhdudgns113
+/config/checkstyle/ @1wxxk @kyhdudgns113
+/Dockerfile @1wxxk @kyhdudgns113
+/compose.yml @1wxxk @kyhdudgns113
+/compose.yaml @1wxxk @kyhdudgns113
+/docker-compose.yml @1wxxk @kyhdudgns113
+/docker-compose.yaml @1wxxk @kyhdudgns113
+**/db/migration/** @1wxxk @kyhdudgns113
+**/security/** @1wxxk @kyhdudgns113
+/docs/CI_CD.md @1wxxk @kyhdudgns113
