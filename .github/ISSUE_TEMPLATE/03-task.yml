@@ -1,6 +1,6 @@
 name: "일반 작업"
 description: "기획, 설계, 문서, 테스트, 환경 설정, 코드 개선 등 일반 작업에 사용합니다."
-title: "[작업] "
+type: "일반 작업"
 body:
   - type: markdown
     attributes:
@@ -11,7 +11,7 @@ body:
     id: category
     attributes:
       label: 작업 유형
-      description: 등록한 후 오른쪽 Labels에서 해당 라벨도 직접 지정해 주세요.
+      description: 선택한 작업 유형에 맞는 라벨이 자동으로 지정됩니다.
       options:
         - "문서 작성 (기획·설계 포함)"
         - "테스트"
