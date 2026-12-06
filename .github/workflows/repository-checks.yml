@@ -32,6 +32,9 @@ jobs:
       - name: Lint GitHub Actions workflows
         run: '"$RUNNER_TEMP/actionlint" -color'
 
+      - name: Test report verification script
+        run: python3 -B .github/scripts/test_verify_backend_reports.py
+
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest
