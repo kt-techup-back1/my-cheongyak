@@ -1,0 +1,62 @@
+name: Reusable backend CI
+on:
+  workflow_call:
+    secrets:
+      SONAR_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build, test and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check Docker availability
+        run: docker info
+      - name: Build, style checks and tests
+        run: |
+          set -euo pipefail
+          bash ./gradlew --no-daemon check checkstyleMain checkstyleTest integrationTest jacocoTestReport jacocoTestCoverageVerification assemble
+      - name: Verify actual test counts and line coverage
+        run: python3 .github/scripts/verify-backend-reports.py
+      - name: SonarQube Cloud analysis
+        if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SONAR_TOKEN" ]]; then
+            echo "::error::SONAR_TOKEN is missing"
+            exit 1
+          fi
+          bash ./gradlew --no-daemon sonar \
+            -Dsonar.host.url=https://sonarcloud.io \
+            -Dsonar.organization=kt-techup-back1 \
+            -Dsonar.projectKey=kt-techup-back1_my-cheongyak \
+            -Dsonar.coverage.jacoco.xmlReportPaths=build/reports/jacoco/test/jacocoTestReport.xml \
+            -Dsonar.junit.reportPaths=build/test-results/test,build/test-results/integrationTest
+      - name: Retain test and coverage evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-verification
+          path: |
+            build/test-results/test/TEST-*.xml
+            build/test-results/integrationTest/TEST-*.xml
+            build/reports/jacoco/
+            build/reports/checkstyle/
+          if-no-files-found: warn
+          retention-days: 14
