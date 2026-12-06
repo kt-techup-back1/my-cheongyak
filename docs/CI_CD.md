@@ -69,7 +69,7 @@ Before Gradle initialization, repository-sonar.yml uses the official SHA-pinned 
 
 ## 공급망 보안 정기 진단
 
-- OpenSSF Scorecard CLI는 공식 릴리스의 HTTPS 다운로드 및 SHA-256 검증 후 실행한다. 매주 월요일 09:24 KST 및 수동 실행으로 기본 브랜치의 저장소 보안 성숙도를 진단한다. 워크플로 변경 PR에서도 연결을 검증한다.
+- OpenSSF Scorecard CLI는 공식 릴리스의 HTTPS 다운로드 및 SHA-256 검증 후 실행한다. 매주 금요일 18:00 KST 및 수동 실행으로 기본 브랜치의 저장소 보안 성숙도를 진단한다. 워크플로 변경 PR에서도 연결을 검증한다.
 - 결과 JSON은 Actions artifact로 14일 보관한다. 별도 PAT, OIDC 쓰기 권한, 외부 결과 공개, 점수 기준의 병합 차단은 사용하지 않는다. 읽기 전용 토큰에서 확인 불가능한 항목은 미확인으로 해석한다.
 - 점수는 보안 취약점의 유무를 뜻하지 않으며, 미구현 릴리스·테스트 관련 항목 때문에 초기 점수가 낮을 수 있다.
 
