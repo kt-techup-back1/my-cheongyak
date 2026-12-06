@@ -18,5 +18,5 @@ jobs:
     if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_dispatch' || inputs.backfill)
     uses: 1wxxk/reusable-workflows/.github/workflows/classify-issues.yml@ac6c9c5ab0b4679882a12b244d51b3f8c2de4893
     with:
-      issue-types: '{"task":"Task","bug":"Bug","feature":"Feature"}'
+      issue-types: '{"task":"일반 작업","bug":"버그 수정","feature":"기능 개발"}'
       backfill: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill }}
