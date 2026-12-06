@@ -1,28 +1,54 @@
 # CI/CD 운영 기준
 
-## 현재 단계
+## 결정 (2026-12-06)
 
-- 기존 PR 협업 검사는 유지한다. develop/main 병합은 기존 팀 리뷰 규칙을 따른다.
-- PR 및 보호 브랜치 push: actionlint로 Actions 문법 및 스크립트 검사, Gitleaks CLI로 변경 커밋의 비밀정보 검사(수동 실행은 전체 도달 가능한 이력 검사).
-- PR: GitHub Dependency Review로 신규 High/Critical 취약 의존성 검사. GitHub dependency graph에서 확인되는 의존성만 대상이다.
-- Dependabot: GitHub Actions 버전 업데이트 주 1회, 최대 3개 PR, 자동 병합 없음.
-- GitHub Secret Scanning 및 Push Protection과 병행한다. 실제 키가 탐지되면 공개 로그에 값을 적지 말고 키를 먼저 폐기/교체한다.
-- 외부 Actions는 전체 커밋 SHA 고정, CLI 바이너리는 릴리스 SHA-256 검증, 기본 토큰 읽기 전용, PR에 운영 비밀정보 주입 금지.
-- 현재 워크플로에는 Java 소스가 없는 상태에서 성공한 것처럼 보이는 빌드/테스트 작업을 넣지 않는다.
+- 코드 품질: SonarQube Cloud. 코드 스타일: Checkstyle.
+- 커버리지: 전체 프로덕션 Java 코드의 LINE 기준 70% 이상을 첫 백엔드 PR부터 강제한다. 단위/통합 테스트 실행 데이터를 합산한다. 임의 제외로 수치를 부풀리지 않는다.
+- 병합 정책: 보안·빌드·단위/통합 테스트 및 커버리지·Checkstyle 통과 필수. 팀 리뷰 1명 등 기존 협업 규칙은 유지한다. Sonar 추가 품질 결과는 초기에는 리뷰 참고(보안 발견은 해결).
+- 배포: 서버/레지스트리 선정 전 CD 보류.
 
-## 백엔드 초기화와 함께 적용할 검증
+## 현재 적용
 
-| 검증 | 적용 조건 및 목표 |
-|---|---|
-| Gradle Wrapper / JDK | 실제 프로젝트에서 확정된 버전과 경로 기준; Wrapper 검증 |
-| 단위 테스트 | test, JUnit5 + Mockito, DB 없이 실행 |
-| 통합 테스트 | integrationTest, Testcontainers + PostgreSQL + Flyway; 실패 및 테스트 0건이면 실패 |
-| JaCoCo | 실제 테스트 결과로 보고서 생성; OT 목표 커버리지 70%, 적용 범위와 차단 시점은 팀 합의 |
-| 코드 스타일 / 품질 | 기존 코딩 컨벤션과 충돌하지 않는 도구 선정, 신규 코드 중심 검사 |
-| CodeQL | Java 보안 정적 분석, GitHub Code Scanning 연계 |
-| 의존성 | Gradle 실제 resolved graph 제출, Dependabot Gradle 등록, 취약점 검사 |
-| Postman E2E | 테스트 전용 DB 및 가상 데이터, 결과 보고서 보관 |
-| Docker / Trivy | Dockerfile 도입 후 이미지 빌드와 취약점 검사, High/Critical 차단 정책 합의 |
-| CD | 배포 서버·레지스트리·환경 승인 후 설정; PR에서는 배포하지 않음 |
+- PR 및 보호 브랜치 push: actionlint, Gitleaks(변경 커밋; 수동 실행 시 전체 도달 가능한 이력), PR Dependency Review(신규 High/Critical 취약 의존성).
+- GitHub Secret Scanning, Push Protection, Dependency Graph, Dependabot 보안 업데이트, CodeQL 기본 설정. CodeQL 언어는 소스 초기화 이후 Java 포함 여부 재검증.
+- Dependabot Actions 주간 업데이트, 최대 3개 PR, 자동 병합 없음.
+- 외부 Actions는 전체 커밋 SHA 고정, CLI 바이너리는 SHA-256 검증, 토큰 최소 권한, PR에 운영 비밀정보 미주입.
+- 비밀정보 발견 시 공개 로그에 원문을 남기지 말고 키 폐기/교체. 테스트에는 가상 데이터만 사용한다.
 
-필수 검사 추가는 실제 PR 실행이 통과한 뒤 팀과 협의하여 develop/main에 적용한다. 검사 실패를 무시하는 설정이나 테스트 없는 녹색 체크를 만들지 않는다.
+## 백엔드 초기화 PR에서 연결 (실행 전제)
+
+현재 develop에는 Gradle/Java 소스가 없다. 재사용 워크플로를 준비했으며, 초기화 PR에서 아래 호출 워크플로를 추가한다. 루트 단일 Gradle 프로젝트 기준이며 실제 경로가 달라지면 함께 수정한다. 준비된 워크플로는 직접 호출 전에는 실행되지 않으며 가짜 성공 체크를 생성하지 않는다.
+
+```yaml
+name: Backend CI
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+permissions:
+  contents: read
+jobs:
+  backend:
+    uses: ./.github/workflows/backend-ci.yml
+```
+
+- Java 21, 검증된 Gradle Wrapper와 Checkstyle 설정(팀 컨벤션)을 루트에 추가한다.
+- Gradle에 `test`, `integrationTest`, `jacocoTestReport`, `jacocoTestCoverageVerification`, Checkstyle을 연결한다. JaCoCo XML을 활성화하고 두 테스트 실행 데이터와 production class를 합산한다. LINE/COVEREDRATIO 최소 0.70. 검증 작업은 실제 테스트/리포트 작업에 의존한다.
+- 기본 단위 테스트 JUnit5/Mockito, 통합 테스트 Testcontainers/PostgreSQL/Flyway. 운영/공용 Supabase 연결 금지. 컨테이너 기동 실패와 테스트 0건/전부 skip은 실패한다.
+- 재사용 CI가 실제 테스트 XML과 aggregate JaCoCo XML의 LINE 수치까지 독립적으로 검사한다. Gradle 기본 보고서 경로와 동일하게 설정한다.
+- 최초 호출 PR에서 실제 성공 및 의도된 실패(0건, 70% 미달, 실패 테스트)를 검증하고 GitHub Actions의 실제 체크 이름을 develop/main 필수 체크로 추가한다. 현재 미존재 체크를 등록해 병합을 막지는 않는다.
+- Gradle resolved dependency graph 제출, Dependabot Gradle 추가, 기존 의존성 취약점 검사. Java CodeQL 적용 검증.
+- Postman/Newman E2E는 API와 테스트 서버 준비 후 연결한다. Dockerfile 작성 시 Trivy 검사 추가. k6는 별도 실행.
+
+## SonarQube Cloud 연결 절차
+
+1. GitHub 조직 kt-techup-back1을 SonarQube Cloud에 연결하고 my-cheongyak 저장소만 가져온다. 유료 플랜이나 전체 조직 접근 권한을 임의로 활성화하지 않는다.
+2. 실제 조직 키와 프로젝트 키를 확인한다. GitHub Actions 방식으로 분석하고 중복 자동 분석은 끈다.
+3. 분석 전용 토큰을 발급해 이 저장소 Actions secret SONAR_TOKEN에 등록한다. 토큰 원문은 파일/채팅/로그에 넣지 않는다.
+4. Gradle Sonar 플러그인을 실제 Wrapper와 호환되는 버전으로 고정하고 JaCoCo XML 및 테스트 결과를 전달한다. 분석은 컴파일/테스트 후 수행한다. fork PR에 secret을 노출하지 않으며 pull_request_target로 PR 코드를 실행하지 않는다.
+5. 실제 분석 결과와 Quality Gate를 확인한다. Sonar를 필수 체크로 확대할 경우 누락된 secret이나 외부 서비스 장애 때의 운영 절차도 합의한다.
+
+## CD
+
+Docker 이미지 빌드/검사, GHCR 게시, 환경별 승인, Health Check 및 롤백은 배포 환경 확정 후 추가한다. PR에서 실제 배포하지 않는다.
