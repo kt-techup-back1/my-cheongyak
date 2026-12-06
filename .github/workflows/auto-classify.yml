@@ -2,7 +2,7 @@ name: 이슈 및 PR 자동 분류
 on:
   issues:
     types: [opened, edited, reopened]
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
   workflow_dispatch:
     inputs:
@@ -15,8 +15,8 @@ permissions:
   pull-requests: write
 jobs:
   classify:
-    if: github.event_name != 'workflow_dispatch' || inputs.backfill
-    uses: 1wxxk/reusable-workflows/.github/workflows/classify-issues.yml@b091776aefc616fc266b6e99d12c265be1d87f2e
+    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_dispatch' || inputs.backfill)
+    uses: 1wxxk/reusable-workflows/.github/workflows/classify-issues.yml@ac6c9c5ab0b4679882a12b244d51b3f8c2de4893
     with:
       issue-types: '{"task":"Task","bug":"Bug","feature":"Feature"}'
       backfill: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill }}
