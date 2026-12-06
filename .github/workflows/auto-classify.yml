@@ -9,12 +9,13 @@ on:
       backfill:
         description: 기존 이슈 및 PR 전체 재분류
         type: boolean
-        default: false
+        default: true
 permissions:
   issues: write
   pull-requests: write
 jobs:
   classify:
+    if: github.event_name != 'workflow_dispatch' || inputs.backfill
     uses: 1wxxk/reusable-workflows/.github/workflows/classify-issues.yml@b091776aefc616fc266b6e99d12c265be1d87f2e
     with:
       issue-types: '{"task":"Task","bug":"Bug","feature":"Feature"}'
