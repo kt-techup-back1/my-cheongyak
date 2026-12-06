@@ -1,0 +1,44 @@
+name: Supply chain health report
+on:
+  schedule:
+    - cron: '24 0 * * 1'
+  workflow_dispatch:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - '.github/workflows/scorecard.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scorecard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scorecard:
+    name: OpenSSF Scorecard report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install verified Scorecard CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 -o "$RUNNER_TEMP/scorecard.tar.gz" https://github.com/ossf/scorecard/releases/download/v5.7.0/scorecard_5.7.0_linux_amd64.tar.gz
+          echo "3b08ec0a8681806c3e744ec9210742a502c7d66f06f25523b70f7128738235d3  $RUNNER_TEMP/scorecard.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/scorecard.tar.gz" -C "$RUNNER_TEMP" scorecard
+      - name: Assess default branch supply chain health
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/scorecard" --repo=github.com/kt-techup-back1/my-cheongyak --format=json --show-details > "$RUNNER_TEMP/scorecard.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("Overall:", d.get("score")); [print(c["name"], c["score"]) for c in d["checks"]]' "$RUNNER_TEMP/scorecard.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scorecard-report
+          path: ${{ runner.temp }}/scorecard.json
+          if-no-files-found: error
+          retention-days: 14

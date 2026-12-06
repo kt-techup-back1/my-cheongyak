@@ -66,3 +66,24 @@ Before Gradle initialization, repository-sonar.yml uses the official SHA-pinned 
 - 실제 검사 통과 이후 필수 체크 추가 여부를 확인한다. Scorecard는 전체 공급망 성숙도 진단용으로 별도 검토하며 당장 중복 검사 게이트로 추가하지 않는다.
 - 백엔드 초기화 후 Gradle 의존성 검사, Java CodeQL, Checkstyle/JaCoCo 및 테스트를 활성화하고 Dockerfile 도입 후 이미지 스캔, 배포 결정 후 SBOM/서명/헬스체크를 검토한다.
 - Dependabot normal version updates use a 7-day cooldown to avoid adopting freshly released dependencies immediately. Security updates are not delayed by cooldown.
+
+## 공급망 보안 정기 진단
+
+- OpenSSF Scorecard CLI는 공식 릴리스의 HTTPS 다운로드 및 SHA-256 검증 후 실행한다. 매주 월요일 09:24 KST 및 수동 실행으로 기본 브랜치의 저장소 보안 성숙도를 진단한다. 워크플로 변경 PR에서도 연결을 검증한다.
+- 결과 JSON은 Actions artifact로 14일 보관한다. 별도 PAT, OIDC 쓰기 권한, 외부 결과 공개, 점수 기준의 병합 차단은 사용하지 않는다. 읽기 전용 토큰에서 확인 불가능한 항목은 미확인으로 해석한다.
+- 점수는 보안 취약점의 유무를 뜻하지 않으며, 미구현 릴리스·테스트 관련 항목 때문에 초기 점수가 낮을 수 있다.
+
+## Spring Boot 초기화 이후 후속 체크리스트
+
+- [ ] Gradle Dependency Locking: 실제 resolved dependencies의 lockfile 생성 및 리뷰, Dependabot 갱신 시 함께 검증.
+- [ ] Gradle Dependency Verification: 신뢰할 수 있는 저장소·artifact를 검증하고 verification-metadata.xml 생성/리뷰. 임의 checksum 승인 금지.
+- [ ] Gradle Dependency Submission + Dependabot Gradle: 실제 프로젝트의 의존성 그래프 제출 후 취약점 조회 및 PR 검사 검증.
+- [ ] Checkstyle: 팀 코딩 컨벤션과 일치하는 규칙 설정.
+- [ ] JaCoCo: 단위·통합 테스트 합산 LINE 70% 이상 및 실제 보고서 검증.
+- [ ] ArchUnit: 실제 패키지 구조에 맞춰 계층/도메인 의존성 규칙 테스트. 초기 스캐폴딩과 허용 의존성을 확인한 후 적용.
+- [ ] Java CodeQL 및 Sonar: 실제 빌드 기반 분석, 기존 repository-only Sonar 제거, Quality Gate 결과 확인.
+- [ ] OSV-Scanner: resolved dependency graph 기반 기존 취약점 검사와 비교하여 탐지 공백이 있을 때 추가.
+- [ ] Postman E2E 및 OWASP ZAP: 테스트 전용 실행 서버 준비 후 검토. 운영 서버 자동 공격 금지.
+- [ ] Docker/Trivy 및 SBOM: Dockerfile과 배포 환경 준비 후 적용. Cosign 및 release automation은 실제 릴리스 정책 결정 후 검토.
+
+위 초기화 의존 항목은 현재 실행하지 않는다. 빈 검사나 성공으로 위장하는 placeholder를 추가하지 않으며, 실제 성공/실패 테스트를 확인한 뒤 필수 체크를 등록한다.
