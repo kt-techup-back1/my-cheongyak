@@ -32,11 +32,22 @@ class ChangesTest(unittest.TestCase):
     def test_pr_and_push(self):
         with tempfile.TemporaryDirectory() as folder:
             event = Path(folder) / "event.json"
-            event.write_text(json.dumps({"pull_request": {"base": {"sha": "abc"}}, "before": "def"}))
-            for name, expected in (("pull_request", "abc"), ("push", "def")):
+            event.write_text(json.dumps({"pull_request": {"base": {"sha": "a"*40}}, "before": "d"*40}))
+            for name, expected in (("pull_request", "a"*40), ("push", "d"*40)):
                 with self.subTest(name=name), patch.dict(os.environ, {"GITHUB_EVENT_NAME": name, "GITHUB_EVENT_PATH": str(event)}), patch.object(changes.subprocess, "check_output", return_value=b"README.md\0") as run:
                     self.assertFalse(changes.detect()["workflow"])
-                    run.assert_called_once_with(["git", "diff", "--name-only", "-z", "--no-renames", expected, "HEAD"])
+                    run.assert_called_once_with(["git", "diff", "--name-only", "-z", "--no-renames", expected, "HEAD", "--"])
+
+    def test_invalid_sha_falls_back_without_git(self):
+        with tempfile.TemporaryDirectory() as folder:
+            event = Path(folder) / "event.json"
+            output = Path(folder) / "output"
+            for invalid in ("--output=/tmp/x", "HEAD^", "z"*40, "a"*39, None):
+                event.write_text(json.dumps({"before": invalid}))
+                with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push", "GITHUB_EVENT_PATH": str(event), "GITHUB_OUTPUT": str(output)}), patch.object(changes.subprocess, "check_output") as git:
+                    changes.main()
+                    git.assert_not_called()
+            self.assertEqual(output.read_text().count("workflow=true"), 5)
 
     def test_manual_and_diff_error_fallback(self):
         with tempfile.TemporaryDirectory() as folder:

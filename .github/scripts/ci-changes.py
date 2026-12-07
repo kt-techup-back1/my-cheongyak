@@ -1,6 +1,7 @@
 """Select CI checks; default to full validation on uncertain input."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 
@@ -23,9 +24,13 @@ def detect():
         base = payload["before"]
     else:
         raise ValueError("full validation for manual or other event")
-    if not base or set(base) == {"0"}:
+    if not isinstance(base, str) or re.fullmatch(r"[0-9a-fA-F]{40}", base) is None:
+        raise ValueError("invalid base commit")
+    # Reconstruct from an integer to allow only a canonical hexadecimal commit ID.
+    commit = int(base, 16)
+    if commit == 0:
         raise ValueError("no previous commit")
-    raw = subprocess.check_output(["git", "diff", "--name-only", "-z", "--no-renames", base, "HEAD"])
+    raw = subprocess.check_output(["git", "diff", "--name-only", "-z", "--no-renames", format(commit, "040x"), "HEAD", "--"])
     return select([p.decode("utf-8") for p in raw.split(b"\0") if p])
 
 
