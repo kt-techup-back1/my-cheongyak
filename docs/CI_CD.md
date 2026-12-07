@@ -95,3 +95,10 @@ Before Gradle initialization, repository-sonar.yml uses the official SHA-pinned 
 - 비공개 취약점 신고 기능을 활성화하고 SECURITY.md에 신고 방법을 명시한다.
 - main에 CODEOWNERS 및 zizmor 워크플로가 반영된 뒤 main의 소유자 승인 및 필수 검사 정책을 동일하게 적용한다. 선행 설정으로 발표용 PR을 막지 않는다.
 - 관리자 우회 정책, 기존 필수 검사, 일반 PR 승인 수는 변경하지 않는다. Sonar 및 Java 빌드 검사 필수화는 초기화 후 실제 실행 검증을 거쳐 결정한다.
+## CI 실행 최적화 및 OpenAPI 검사
+
+- 일반 CI는 workflow/ref별 Concurrency로 오래된 실행을 취소한다. 자동 분류는 이벤트 유실 방지를 위해 제외하고, backend-ci 재사용 워크플로의 Concurrency는 초기화 PR의 호출부에서만 설정한다.
+- PR은 base SHA와 merge commit, push는 before SHA와 HEAD의 변경 경로를 비교한다. 문서만 변경하면 Actionlint, zizmor 및 초기화 전 Sonar 분석의 불필요한 단계를 생략한다. 수동 실행, 비교 실패 또는 불명확한 이벤트는 전체 검사한다. 필수 체크 이름은 유지하며 Secret scan과 Dependency review는 기존대로 실행한다.
+- Redocly CLI는 .github/tools/openapi에 정확한 버전과 npm lockfile을 두고, npm ci --ignore-scripts로 설치한다. 두 OpenAPI 명세를 minimal 규칙으로 검증하며 오류는 실패, 경고는 리뷰 참고로 처리한다. 신규 명세 검사는 실제 PR 성공 후 병합 조건 등록을 검토한다.
+- CI 요약은 GitHub Actions Job Summary에서 확인한다. 주요 백엔드 JUnit XML, JaCoCo 및 Checkstyle 결과는 60일 보존한다. Scorecard 보존 기간은 기존 14일을 유지한다.
+- 초기화 이후 Gradle 캐싱, Java 테스트 필수 체크, Dependency Submission, Java CodeQL, Gradle Sonar, API 계약 및 E2E 테스트를 실제 실행으로 검증한다. 배포 단계에 Docker Buildx, Hadolint, Trivy, GHCR, 헬스 체크 및 롤백을 검토한다.

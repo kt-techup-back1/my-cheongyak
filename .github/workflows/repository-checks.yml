@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: repository-checks-${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Detect changed files
+        id: changes
+        run: python3 .github/scripts/ci-changes.py
       - name: Install verified actionlint
+        if: steps.changes.outputs.workflow != 'false'
         shell: bash
         run: |
           set -euo pipefail
@@ -30,10 +35,16 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
       - name: Lint GitHub Actions workflows
+        if: steps.changes.outputs.workflow != 'false'
         run: '"$RUNNER_TEMP/actionlint" -color'
 
       - name: Test report verification script
-        run: python3 -B .github/scripts/test_verify_backend_reports.py
+        if: steps.changes.outputs.workflow != 'false'
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
+
+      - name: Explain skipped workflow checks
+        if: steps.changes.outputs.workflow == 'false'
+        run: echo 'Workflow and CI scripts unchanged; checks not needed.' >> "$GITHUB_STEP_SUMMARY"
 
   secret-scan:
     name: Secret scan
@@ -77,3 +88,57 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
+
+  openapi-lint:
+    name: OpenAPI validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Detect changed files
+        id: changes
+        run: python3 .github/scripts/ci-changes.py
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.changes.outputs.openapi != 'false'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install pinned API linter
+        if: steps.changes.outputs.openapi != 'false'
+        working-directory: .github/tools/openapi
+        run: npm ci --ignore-scripts --no-fund
+      - name: Validate API descriptions
+        if: steps.changes.outputs.openapi != 'false'
+        run: python3 .github/scripts/lint-openapi.py
+
+      - name: Explain skipped OpenAPI validation
+        if: steps.changes.outputs.openapi == 'false'
+        run: echo 'No API or CI configuration changes; validation not needed.' >> "$GITHUB_STEP_SUMMARY"
+
+  summary:
+    name: Repository CI summary
+    if: always()
+    needs: [workflow-lint, secret-scan, dependency-review, openapi-lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      WORKFLOW_LINT: ${{ needs.workflow-lint.result }}
+      SECRET_SCAN: ${{ needs.secret-scan.result }}
+      DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
+      OPENAPI: ${{ needs.openapi-lint.result }}
+    steps:
+      - name: Summarize checks
+        run: |
+          {
+            echo '## Repository CI'
+            echo '| Check | Result |'
+            echo '| --- | --- |'
+            echo "| Workflow lint | $WORKFLOW_LINT |"
+            echo "| Secret scan | $SECRET_SCAN |"
+            echo "| Dependency review | $DEPENDENCY_REVIEW |"
+            echo "| OpenAPI validation | $OPENAPI |"
+            echo 'Unchanged files may skip individual steps; see job logs.'
+          } >> "$GITHUB_STEP_SUMMARY"
