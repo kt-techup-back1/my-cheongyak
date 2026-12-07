@@ -39,6 +39,7 @@ jobs:
 - Gradle에 `test`, `integrationTest`, `jacocoTestReport`, `jacocoTestCoverageVerification`, Checkstyle을 연결한다. JaCoCo XML을 활성화하고 두 테스트 실행 데이터와 production class를 합산한다. LINE/COVEREDRATIO 최소 0.70. 검증 작업은 실제 테스트/리포트 작업에 의존한다.
 - 기본 단위 테스트 JUnit5/Mockito, 통합 테스트 Testcontainers/PostgreSQL/Flyway. 운영/공용 Supabase 연결 금지. 컨테이너 기동 실패와 테스트 0건/전부 skip은 실패한다.
 - 재사용 CI가 실제 테스트 XML과 aggregate JaCoCo XML의 LINE 수치까지 독립적으로 검사한다. Gradle 기본 보고서 경로와 동일하게 설정한다.
+- 문서·OpenAPI만 변경하는 PR은 저장소 검사와 계약 예제로 검증한다. 첫 백엔드·스켈레톤 PR부터 대표 상세 200/400/404, 개발 계약 501, 격리 PostgreSQL에서 Flyway와 실제 조회를 실행하며 전체 프로덕션 LINE 70%를 적용한다. 테스트 태스크별 JaCoCo 실행 데이터가 각각 존재하고 집계 리포트에 둘 다 입력됐음을 확인한다. 한쪽을 제거하면 검증이 실패하는 경우를 인수에 포함한다.
 - 최초 호출 PR에서 실제 성공 및 의도된 실패(0건, 70% 미달, 실패 테스트)를 검증하고 GitHub Actions의 실제 체크 이름을 develop/main 필수 체크로 추가한다. 현재 미존재 체크를 등록해 병합을 막지는 않는다.
 - Gradle resolved dependency graph 제출, Dependabot Gradle 추가, 기존 의존성 취약점 검사. Java CodeQL 적용 검증.
 - Postman/Newman E2E는 API와 테스트 서버 준비 후 연결한다. Dockerfile 작성 시 Trivy 검사 추가. k6는 별도 실행.
