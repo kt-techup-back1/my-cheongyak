@@ -5,6 +5,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, edited]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   branch-name:
     name: 브랜치 이름 검사
