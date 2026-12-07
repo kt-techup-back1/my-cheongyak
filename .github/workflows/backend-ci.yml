@@ -26,12 +26,18 @@ jobs:
       - name: Check Docker availability
         run: docker info
       - name: Build, style checks and tests
+        id: build
         run: |
           set -euo pipefail
           bash ./gradlew --no-daemon check checkstyleMain checkstyleTest integrationTest jacocoTestReport jacocoTestCoverageVerification assemble
       - name: Verify actual test counts and line coverage
-        run: python3 .github/scripts/verify-backend-reports.py
+        id: reports
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/verify-backend-reports.py 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: SonarQube Cloud analysis
+        id: sonar
         if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -48,6 +54,19 @@ jobs:
             -Dsonar.projectKey=kt-techup-back1_my-cheongyak \
             -Dsonar.coverage.jacoco.xmlReportPaths=build/reports/jacoco/test/jacocoTestReport.xml \
             -Dsonar.junit.reportPaths=build/test-results/test,build/test-results/integrationTest
+      - name: Summarize backend verification
+        if: always()
+        env:
+          BUILD_RESULT: ${{ steps.build.outcome }}
+          REPORT_RESULT: ${{ steps.reports.outcome }}
+          SONAR_RESULT: ${{ steps.sonar.outcome }}
+        run: |
+          {
+            echo '## Backend CI'
+            echo "| Build and tests | $BUILD_RESULT |"
+            echo "| Test report verification | $REPORT_RESULT |"
+            echo "| Sonar analysis | $SONAR_RESULT |"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Retain test and coverage evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -59,4 +78,4 @@ jobs:
             build/reports/jacoco/
             build/reports/checkstyle/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 60

@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: repository-sonar-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,18 +24,21 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Detect changed files
+        id: changes
+        run: python3 .github/scripts/ci-changes.py
       - name: Generate actual Python test coverage
-        if: hashFiles('gradlew', 'gradlew.bat', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts') == ''
+        if: steps.changes.outputs.repository != 'false' && hashFiles('gradlew', 'gradlew.bat', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts') == ''
         shell: bash
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/coverage-venv"
           "$RUNNER_TEMP/coverage-venv/bin/python" -m pip install --require-hashes --no-deps -r .github/requirements-ci.txt
-          "$RUNNER_TEMP/coverage-venv/bin/python" -m coverage run --branch --include='.github/scripts/verify-backend-reports.py' -m unittest discover -s .github/scripts -p 'test_*.py'
+          "$RUNNER_TEMP/coverage-venv/bin/python" -m coverage run --branch --include='.github/scripts/*.py' --omit='.github/scripts/test_*.py' -m unittest discover -s .github/scripts -p 'test_*.py'
           "$RUNNER_TEMP/coverage-venv/bin/python" -m coverage report --fail-under=80
           "$RUNNER_TEMP/coverage-venv/bin/python" -m coverage xml -o "$RUNNER_TEMP/python-coverage.xml"
       - name: Analyze repository before backend initialization
-        if: hashFiles('gradlew', 'gradlew.bat', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts') == ''
+        if: steps.changes.outputs.repository != 'false' && hashFiles('gradlew', 'gradlew.bat', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts') == ''
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -55,3 +58,6 @@ jobs:
       - name: Explain backend handoff
         if: hashFiles('gradlew', 'gradlew.bat', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts') != ''
         run: echo "Repository-only scanner is retired; use the Gradle backend analysis."
+      - name: Explain skipped repository analysis
+        if: steps.changes.outputs.repository == 'false'
+        run: echo 'No CI configuration changes; repository-only analysis not needed.' >> "$GITHUB_STEP_SUMMARY"
