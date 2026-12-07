@@ -1,0 +1,18 @@
+name: Dependabot PR 한국어화
+on:
+  # Metadata-only: no checkout, no PR code execution; only pull-requests: write.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [opened, reopened, synchronize]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 0 * * *'
+permissions: {}
+concurrency:
+  group: dependabot-ko-${{ github.event.pull_request.number || 'backfill' }}
+  cancel-in-progress: false
+jobs:
+  localize:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.user.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'dependabot/'))
+    permissions:
+      pull-requests: write
+    uses: 1wxxk/reusable-workflows/.github/workflows/dependabot-ko.yml@1615a0c2390666271a0ef2735f0b34447ed01893
