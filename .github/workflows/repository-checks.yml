@@ -101,7 +101,7 @@ jobs:
       - name: Detect changed files
         id: changes
         run: python3 .github/scripts/ci-changes.py
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.changes.outputs.openapi != 'false'
         with:
           node-version: '24'
