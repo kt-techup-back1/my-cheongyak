@@ -3,6 +3,13 @@ info: {title: 마이청약 첫 통합 API, version: 0.4.0, description: 서울·
 servers:
 - {url: /api/v1}
 security: []
+x-scaffolding-contract:
+  profiles: [development, test, demo]
+  notImplemented:
+    statusCode: 501
+    operationIds: [listAnnouncements, createGuestDraft, getGuestDraft, replaceGuestDraft, deleteGuestDraft, analyzeGuestEligibility]
+    after: applicable-input-and-security-guards
+    response: {$ref: '#/components/responses/ScaffoldingNotImplemented'}
 tags:
 - {name: 공고}
 - {name: 비회원 입력}
@@ -59,6 +66,83 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/FirstAnnouncementDetail'}
+              example:
+                id: "1024"
+                title: "해링턴 플레이스 문래"
+                region: "SEOUL"
+                noticeDate: "2026-11-13"
+                officialUrl: "https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1"
+                sourceStatus: "ACTIVE"
+                supplyTypes: ["GENERAL", "INSTITUTION_RECOMMENDATION", "MULTI_CHILD", "NEWLYWED", "ELDERLY_PARENT_SUPPORT", "FIRST_TIME_BUYER", "NEWBORN"]
+                updatedAt: "2026-12-08T00:00:00+09:00"
+                announcementRevision: 1
+                lastSeenAt: "2026-12-08T00:00:00+09:00"
+                noticeAddress: "서울특별시 영등포구 문래동3가 27-1번지 일원"
+                cancellationNoticeUrl: null
+                complexes:
+                - id: "1101"
+                  name: "해링턴 플레이스 문래"
+                  address: "서울특별시 영등포구 문래동3가 27-1번지 일원"
+                  associationStatus: "VERIFIED"
+                  housingModels:
+                  - id: "3101"
+                    name: "084.9409A"
+                    exclusiveAreaM2: 84.9409
+                    topPriceWon: 1827000000
+                    specialHouseholdTotal: 59
+                    supplyQuantities:
+                    - {"supplyId": "2050", "householdCount": 51, "status": "CONFIRMED"}
+                    - {"supplyId": "2051", "householdCount": 11, "status": "CONFIRMED"}
+                    - {"supplyId": "2052", "householdCount": 11, "status": "CONFIRMED"}
+                    - {"supplyId": "2053", "householdCount": 16, "status": "CONFIRMED"}
+                    - {"supplyId": "2054", "householdCount": 3, "status": "CONFIRMED"}
+                    - {"supplyId": "2055", "householdCount": 7, "status": "CONFIRMED"}
+                    - {"supplyId": "2056", "householdCount": 11, "status": "CONFIRMED"}
+                  - id: "3102"
+                    name: "084.9708B"
+                    exclusiveAreaM2: 84.9708
+                    topPriceWon: 1785000000
+                    specialHouseholdTotal: 29
+                    supplyQuantities:
+                    - {"supplyId": "2050", "householdCount": 25, "status": "CONFIRMED"}
+                    - {"supplyId": "2051", "householdCount": 5, "status": "CONFIRMED"}
+                    - {"supplyId": "2052", "householdCount": 5, "status": "CONFIRMED"}
+                    - {"supplyId": "2053", "householdCount": 8, "status": "CONFIRMED"}
+                    - {"supplyId": "2054", "householdCount": 2, "status": "CONFIRMED"}
+                    - {"supplyId": "2055", "householdCount": 4, "status": "CONFIRMED"}
+                    - {"supplyId": "2056", "householdCount": 5, "status": "CONFIRMED"}
+                  - id: "3103"
+                    name: "084.9894C"
+                    exclusiveAreaM2: 84.9894
+                    topPriceWon: 1775000000
+                    specialHouseholdTotal: 29
+                    supplyQuantities:
+                    - {"supplyId": "2050", "householdCount": 25, "status": "CONFIRMED"}
+                    - {"supplyId": "2051", "householdCount": 5, "status": "CONFIRMED"}
+                    - {"supplyId": "2052", "householdCount": 5, "status": "CONFIRMED"}
+                    - {"supplyId": "2053", "householdCount": 8, "status": "CONFIRMED"}
+                    - {"supplyId": "2054", "householdCount": 2, "status": "CONFIRMED"}
+                    - {"supplyId": "2055", "householdCount": 4, "status": "CONFIRMED"}
+                    - {"supplyId": "2056", "householdCount": 5, "status": "CONFIRMED"}
+                unassignedHousingModels: []
+                supplies:
+                - {"id": "2050", "type": "GENERAL"}
+                - {"id": "2051", "type": "INSTITUTION_RECOMMENDATION"}
+                - {"id": "2052", "type": "MULTI_CHILD"}
+                - {"id": "2053", "type": "NEWLYWED"}
+                - {"id": "2054", "type": "ELDERLY_PARENT_SUPPORT"}
+                - {"id": "2055", "type": "FIRST_TIME_BUYER"}
+                - {"id": "2056", "type": "NEWBORN"}
+                schedules:
+                - {"id": "4101", "supplyId": null, "type": "RECEIPT", "startsOn": "2026-11-23", "endsOn": "2026-11-26", "area": null}
+                - {"id": "4102", "supplyId": null, "type": "SPECIAL_RECEIPT", "startsOn": "2026-11-23", "endsOn": "2026-11-23", "area": null}
+                - {"id": "4103", "supplyId": "2050", "type": "PRIORITY_1_RECEIPT", "startsOn": "2026-11-24", "endsOn": "2026-11-24", "area": "LOCAL"}
+                - {"id": "4104", "supplyId": "2050", "type": "PRIORITY_1_RECEIPT", "startsOn": "2026-11-25", "endsOn": "2026-11-25", "area": "OTHER_AREA"}
+                - {"id": "4105", "supplyId": "2050", "type": "PRIORITY_2_RECEIPT", "startsOn": "2026-11-26", "endsOn": "2026-11-26", "area": "LOCAL"}
+                - {"id": "4106", "supplyId": "2050", "type": "PRIORITY_2_RECEIPT", "startsOn": "2026-11-26", "endsOn": "2026-11-26", "area": "OTHER_AREA"}
+                - {"id": "4107", "supplyId": null, "type": "WINNER", "startsOn": "2026-12-02", "endsOn": "2026-12-02", "area": null}
+                - {"id": "4108", "supplyId": null, "type": "CONTRACT", "startsOn": "2026-12-14", "endsOn": "2026-12-16", "area": null}
+                missingFields: []
         '400': {$ref: '#/components/responses/FirstBadRequest'}
         '404': {$ref: '#/components/responses/FirstNotFound'}
     parameters:
@@ -172,14 +256,14 @@ paths:
       - AC-04
       - AC-05
       summary: 저장된 비회원 답변으로 공급 유형의 조건 확인
-      description: 민영 일반공급의 성년·신청 대상 지역·해당지역 우선 조건과 선택 주택형의 통장 요건을 평가하고 공고상 접수 경로를 안내합니다. 종합 상태는 NEEDS_REVIEW입니다. 생애최초는 일반공급 통합 검증 후 승인된 규칙이 등록된 범위에서만 활성화하며 신혼부부와 그 밖의 유형은 조회를 지원합니다. 출처 미확인 공고는 MISSING_NOTICE_EVIDENCE와 빈 checks를 반환합니다.
+      description: 민영 일반공급의 성년·신청 대상 지역·해당지역 우선 조건과 선택 주택형의 통장 요건을 평가합니다. 종합 상태는 NEEDS_REVIEW이며 순위 미확인으로 개인별 후보를 비웁니다. 공식 접수 일정은 공고 상세에서 확인합니다. 생애최초는 일반공급 통합 검증 후 승인된 규칙이 등록된 범위에서만 활성화하며 신혼부부와 그 밖의 유형은 조회를 지원합니다. 출처 미확인 공고는 MISSING_NOTICE_EVIDENCE와 빈 checks를 반환합니다.
       parameters:
       - {$ref: '#/components/parameters/Origin'}
       - name: housingModelId
         in: query
         required: false
         schema: {$ref: '#/components/schemas/ResourceId'}
-        description: 선택 주택형입니다. 생략 시 주택형별 통장 조건은 미입력으로 처리하고 접수 경로는 비웁니다. 다른 공고 소속 또는 확인된 공급 연결이 없는 주택형은 RESOURCE_NOT_FOUND입니다.
+        description: 선택 주택형입니다. 생략 시 주택형별 통장 조건은 미입력으로 처리하고 개인별 접수 후보는 비웁니다. 다른 공고 소속 또는 확인된 공급 연결이 없는 주택형은 RESOURCE_NOT_FOUND입니다.
       security:
       - guestDraft: []
       responses:
@@ -274,6 +358,19 @@ components:
               - {level: HOUSING_AREA, regionCode: '41110', since: null}
               overseasStayExceeded: 'NO'
   responses:
+    ScaffoldingNotImplemented:
+      description: 개발·테스트·시연 설정의 미구현 응답입니다. 공통 입력·보안 가드가 통과된 뒤 반환합니다.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, message]
+            properties:
+              code: {type: string, enum: [NOT_IMPLEMENTED]}
+              message: {type: string, minLength: 1}
+          example: {code: NOT_IMPLEMENTED, message: 아직 구현되지 않은 기능입니다.}
     FirstBadRequest:
       description: 입력값 오류 또는 잘못된 요청 경로 값. 오류 코드 INVALID_REQUEST.
       headers:
@@ -370,10 +467,12 @@ components:
       - name
       - address
       - housingModels
+      - associationStatus
       properties:
         id: {$ref: '#/components/schemas/ResourceId'}
         name: {type: string, nullable: true}
         address: {type: string, nullable: true}
+        associationStatus: {type: string, enum: [NOTICE_GROUP, VERIFIED], description: 공고 기준 자동 묶음과 근거를 확인한 실제 단지를 구분합니다.}
         housingModels:
           type: array
           items: {$ref: '#/components/schemas/HousingModel'}
@@ -427,7 +526,7 @@ components:
           - OTHER_AREA
           - null
           nullable: true
-          description: LOCAL은 공고 원천의 해당지역, PROVINCE는 별도 경기지역, OTHER_AREA는 원천의 기타지역 일정입니다. 지역 분기가 없으면 null입니다.
+          description: LOCAL은 해당지역, PROVINCE는 원천의 별도 경기지역 칸, OTHER_AREA는 기타지역 일정입니다. 원문상 공통 일정이면 null입니다.
     Residence:
       type: object
       additionalProperties: false
@@ -545,9 +644,10 @@ components:
         housingModelId: {type: string, pattern: '^[1-9][0-9]{0,18}$', nullable: true, description: 분석 요청에서 선택한 주택형 ID입니다.}
         receiptRouteScheduleIds:
           type: array
+          maxItems: 0
           uniqueItems: true
           items: {$ref: '#/components/schemas/ResourceId'}
-          description: 상세 schedules의 원문 대조된 접수 후보 ID입니다. 신청 가능이나 순위 확정을 의미하지 않습니다. 주택형 미선택·물량 불확실·일정 근거 부족·지원하지 않는 유형은 빈 배열입니다.
+          description: 첫 통합은 순위가 미확인이라 빈 배열을 반환합니다. 공식 일정은 공고 상세의 schedules에서 확인합니다.
         referenceDate: {type: string, format: date, nullable: true}
         officialUrl: {type: string, format: uri, nullable: true}
         status:
@@ -566,7 +666,8 @@ components:
           description: >
             취소 확인은 NOTICE_CANCELED를 반환합니다. 그 외 출처 미확인은 조건을 평가하지 않고
             MISSING_NOTICE_EVIDENCE를 반환합니다. ACTIVE 공고의 이유는 미지원 공급, 공고 근거 누락,
-            규칙 미검증, 필수 입력 부족, 부분 검증 순으로 고릅니다.
+            평가 가능한 검증 규칙 없음, 검증된 규칙의 필수 입력 부족, 부분 검증 순으로 고릅니다.
+            주택형별 평가에 필요한 주택형을 생략하면 MORE_INPUT_REQUIRED입니다. PARTIAL_RULES는 적용 가능한 검증 조건을 평가했으나 나머지 조건의 검증이 남은 경우입니다.
         checks:
           type: array
           items: {$ref: '#/components/schemas/FirstConditionCheck'}
@@ -643,12 +744,14 @@ components:
       - GENERAL
       - FIRST_TIME_BUYER
       - NEWLYWED
+      - NEWBORN
+      - YOUTH
       - MULTI_CHILD
       - ELDERLY_PARENT_SUPPORT
       - INSTITUTION_RECOMMENDATION
       - RELOCATED_INSTITUTION
       - SPECIAL_OTHER
-      description: 확인된 공급 세부 유형입니다. SPECIAL_OTHER는 원천에서 기타 유형이 확인된 경우에만 사용합니다.
+      description: 확인된 공급 세부 유형입니다. NEWBORN과 YOUTH는 공식 공고에서 별도로 배정한 물량을 대조했을 때 사용하며, 이 유형의 조회 가능 여부와 자격 분석 지원 여부는 별개입니다. SPECIAL_OTHER는 원천에서 기타 유형이 확인된 경우에만 사용합니다.
     ModelSupplyQuantity:
       type: object
       required: [supplyId, householdCount, status]
@@ -658,22 +761,35 @@ components:
         status:
           type: string
           enum: [CONFIRMED, SOURCE_EMPTY, UNVERIFIED_MAPPING]
-          description: CONFIRMED만 0 이상의 수량을 반환하며 나머지는 null입니다.
+          description: CONFIRMED는 0 이상의 비어 있지 않은 수량이어야 하며 SOURCE_EMPTY와 UNVERIFIED_MAPPING은 수량이 null입니다. supplyId는 같은 공고의 supplies에 속해야 합니다.
     FirstAnnouncementDetail:
       allOf:
       - {$ref: '#/components/schemas/AnnouncementSummary'}
       - type: object
         required:
         - updatedAt
+        - noticeAddress
+        - cancellationNoticeUrl
+        - announcementRevision
+        - lastSeenAt
         - complexes
+        - unassignedHousingModels
         - supplies
         - schedules
         - missingFields
         properties:
+          noticeAddress: {type: string, nullable: true, description: 단지 소속과 독립적인 공고 원천 공급주소입니다.}
+          cancellationNoticeUrl: {type: string, format: uri, nullable: true, description: 공고 전체 취소를 확인한 공식 근거 URL입니다.}
           updatedAt: {type: string, format: date-time}
+          announcementRevision: {type: integer, format: int64, minimum: 1, description: 분석과 버전이 다르면 상세를 다시 조회합니다.}
+          lastSeenAt: {type: string, format: date-time, description: 원천에서 공고를 마지막으로 정상 수신한 시각입니다.}
           complexes:
             type: array
             items: {$ref: '#/components/schemas/Complex'}
+          unassignedHousingModels:
+            type: array
+            description: 공고 소속은 확인했고 단지 소속이 미확인인 주택형입니다. 같은 주택형을 단지 배열과 중복 반환하지 않습니다.
+            items: {$ref: '#/components/schemas/HousingModel'}
           supplies:
             type: array
             items: {$ref: '#/components/schemas/FirstSupply'}

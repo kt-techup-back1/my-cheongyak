@@ -114,6 +114,83 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AnnouncementDetail'}
+              example:
+                id: "1024"
+                title: "해링턴 플레이스 문래"
+                region: "SEOUL"
+                noticeDate: "2026-11-13"
+                officialUrl: "https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1"
+                sourceStatus: "ACTIVE"
+                supplyTypes: ["GENERAL", "INSTITUTION_RECOMMENDATION", "MULTI_CHILD", "NEWLYWED", "ELDERLY_PARENT_SUPPORT", "FIRST_TIME_BUYER", "NEWBORN"]
+                updatedAt: "2026-12-08T00:00:00+09:00"
+                announcementRevision: 1
+                lastSeenAt: "2026-12-08T00:00:00+09:00"
+                noticeAddress: "서울특별시 영등포구 문래동3가 27-1번지 일원"
+                cancellationNoticeUrl: null
+                complexes:
+                - id: "1101"
+                  name: "해링턴 플레이스 문래"
+                  address: "서울특별시 영등포구 문래동3가 27-1번지 일원"
+                  associationStatus: "VERIFIED"
+                  housingModels:
+                  - id: "3101"
+                    name: "084.9409A"
+                    exclusiveAreaM2: 84.9409
+                    topPriceWon: 1827000000
+                    specialHouseholdTotal: 59
+                    supplyQuantities:
+                    - {"supplyId": "2050", "householdCount": 51, "status": "CONFIRMED"}
+                    - {"supplyId": "2051", "householdCount": 11, "status": "CONFIRMED"}
+                    - {"supplyId": "2052", "householdCount": 11, "status": "CONFIRMED"}
+                    - {"supplyId": "2053", "householdCount": 16, "status": "CONFIRMED"}
+                    - {"supplyId": "2054", "householdCount": 3, "status": "CONFIRMED"}
+                    - {"supplyId": "2055", "householdCount": 7, "status": "CONFIRMED"}
+                    - {"supplyId": "2056", "householdCount": 11, "status": "CONFIRMED"}
+                  - id: "3102"
+                    name: "084.9708B"
+                    exclusiveAreaM2: 84.9708
+                    topPriceWon: 1785000000
+                    specialHouseholdTotal: 29
+                    supplyQuantities:
+                    - {"supplyId": "2050", "householdCount": 25, "status": "CONFIRMED"}
+                    - {"supplyId": "2051", "householdCount": 5, "status": "CONFIRMED"}
+                    - {"supplyId": "2052", "householdCount": 5, "status": "CONFIRMED"}
+                    - {"supplyId": "2053", "householdCount": 8, "status": "CONFIRMED"}
+                    - {"supplyId": "2054", "householdCount": 2, "status": "CONFIRMED"}
+                    - {"supplyId": "2055", "householdCount": 4, "status": "CONFIRMED"}
+                    - {"supplyId": "2056", "householdCount": 5, "status": "CONFIRMED"}
+                  - id: "3103"
+                    name: "084.9894C"
+                    exclusiveAreaM2: 84.9894
+                    topPriceWon: 1775000000
+                    specialHouseholdTotal: 29
+                    supplyQuantities:
+                    - {"supplyId": "2050", "householdCount": 25, "status": "CONFIRMED"}
+                    - {"supplyId": "2051", "householdCount": 5, "status": "CONFIRMED"}
+                    - {"supplyId": "2052", "householdCount": 5, "status": "CONFIRMED"}
+                    - {"supplyId": "2053", "householdCount": 8, "status": "CONFIRMED"}
+                    - {"supplyId": "2054", "householdCount": 2, "status": "CONFIRMED"}
+                    - {"supplyId": "2055", "householdCount": 4, "status": "CONFIRMED"}
+                    - {"supplyId": "2056", "householdCount": 5, "status": "CONFIRMED"}
+                unassignedHousingModels: []
+                supplies:
+                - {"id": "2050", "type": "GENERAL"}
+                - {"id": "2051", "type": "INSTITUTION_RECOMMENDATION"}
+                - {"id": "2052", "type": "MULTI_CHILD"}
+                - {"id": "2053", "type": "NEWLYWED"}
+                - {"id": "2054", "type": "ELDERLY_PARENT_SUPPORT"}
+                - {"id": "2055", "type": "FIRST_TIME_BUYER"}
+                - {"id": "2056", "type": "NEWBORN"}
+                schedules:
+                - {"id": "4101", "supplyId": null, "type": "RECEIPT", "startsOn": "2026-11-23", "endsOn": "2026-11-26", "area": null}
+                - {"id": "4102", "supplyId": null, "type": "SPECIAL_RECEIPT", "startsOn": "2026-11-23", "endsOn": "2026-11-23", "area": null}
+                - {"id": "4103", "supplyId": "2050", "type": "PRIORITY_1_RECEIPT", "startsOn": "2026-11-24", "endsOn": "2026-11-24", "area": "LOCAL"}
+                - {"id": "4104", "supplyId": "2050", "type": "PRIORITY_1_RECEIPT", "startsOn": "2026-11-25", "endsOn": "2026-11-25", "area": "OTHER_AREA"}
+                - {"id": "4105", "supplyId": "2050", "type": "PRIORITY_2_RECEIPT", "startsOn": "2026-11-26", "endsOn": "2026-11-26", "area": "LOCAL"}
+                - {"id": "4106", "supplyId": "2050", "type": "PRIORITY_2_RECEIPT", "startsOn": "2026-11-26", "endsOn": "2026-11-26", "area": "OTHER_AREA"}
+                - {"id": "4107", "supplyId": null, "type": "WINNER", "startsOn": "2026-12-02", "endsOn": "2026-12-02", "area": null}
+                - {"id": "4108", "supplyId": null, "type": "CONTRACT", "startsOn": "2026-12-14", "endsOn": "2026-12-16", "area": null}
+                missingFields: []
         '400': {$ref: '#/components/responses/BadRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
       x-stage: first-integration
@@ -240,6 +317,11 @@ paths:
         Bearer 토큰을 받으면 회원 프로필을 사용하고, 전달된 토큰이 유효하지 않으면 401입니다.
       parameters:
       - {$ref: '#/components/parameters/Origin'}
+      - name: housingModelId
+        in: query
+        required: false
+        schema: {$ref: '#/components/schemas/ResourceId'}
+        description: 선택 주택형입니다. 생략 시 주택형별 통장 조건은 미입력으로 처리하고 개인별 접수 후보는 비웁니다. 다른 공고 소속 또는 확인된 공급 연결이 없는 주택형은 RESOURCE_NOT_FOUND입니다.
       security:
       - guestDraft: []
       - bearerAuth: []
@@ -254,6 +336,8 @@ paths:
               example:
                 announcementId: '1024'
                 supplyId: '2050'
+                housingModelId: null
+                receiptRouteScheduleIds: []
                 referenceDate: '2026-11-13'
                 officialUrl: https://example.org/notices/1024
                 status: NEEDS_REVIEW
@@ -436,7 +520,8 @@ paths:
       x-stage: mvp-draft
       x-requirements:
       - FR-01
-      summary: Refresh 폐기 및 로그아웃
+      summary: 현재 브라우저 로그아웃
+      description: 현재 브라우저 세션의 Access와 Refresh 사용을 즉시 종료합니다.
       security:
       - refreshToken: []
       - {}
@@ -482,6 +567,7 @@ paths:
       tags:
       - 회원·인증
       operationId: confirmPasswordReset
+      description: 재설정 완료 시 기존 모든 브라우저 세션의 Access와 Refresh 사용을 즉시 종료합니다.
       x-stage: mvp-draft
       x-requirements:
       - FR-01
@@ -533,8 +619,8 @@ paths:
       x-requirements:
       - FR-01
       summary: 카카오 로그인 결과 처리
-      description: 공급자와 서버가 확인한 state 및 거래 쿠키를 검증합니다. 토큰을 URL에 포함하지 않고 Refresh 쿠키를 발행한 뒤 웹 화면으로 이동합니다. 카카오 앱 설정과
-        충돌 계정 처리 정책은 검토 중입니다.
+      description: 공급자와 서버가 확인한 state 및 거래 쿠키를 검증합니다. 토큰을 URL에 포함하지 않습니다. 이메일이 기존 회원과 일치하면 첫 카카오 로그인 흐름에서 기존 계정 로그인과 연결 동의를 완료한 뒤 연결합니다.
+        기존 계정 본인 확인과 동의가 필요한 동안 회원 세션을 발급하지 않습니다. 로그인 또는 연결이 완료되면 Refresh 쿠키를 발행합니다.
       security: []
       parameters:
       - name: code
@@ -570,7 +656,7 @@ paths:
       x-requirements:
       - FR-01
       summary: 회원 탈퇴
-      description: 최근 재인증을 요구합니다. 재인증 인정 시간과 수단은 팀 검토 항목입니다.
+      description: 최근 재인증을 요구합니다. 탈퇴 완료 시 기존 모든 브라우저 세션의 Access와 Refresh 사용을 즉시 종료합니다. 재인증 인정 시간과 수단은 팀 검토 항목입니다.
       security:
       - bearerAuth: []
       requestBody:
@@ -1188,12 +1274,17 @@ paths:
       x-stage: mvp-draft
       x-requirements:
       - FR-07
-      summary: 내 관심 공고 목록
+      summary: 내 즐겨찾기 또는 신청 기록 조회
       security:
       - bearerAuth: []
       parameters:
       - {$ref: '#/components/parameters/Page'}
       - {$ref: '#/components/parameters/Size'}
+      - name: view
+        in: query
+        required: false
+        schema: {type: string, enum: [BOOKMARKED, APPLICATIONS], default: BOOKMARKED}
+        description: APPLICATIONS는 즐겨찾기 여부와 관계없이 사용자가 입력한 신청 기록을 조회합니다.
       responses:
         '200':
           description: 요청 성공
@@ -1213,7 +1304,7 @@ paths:
       x-requirements:
       - FR-07
       summary: 내 관심 공고 등록 또는 신청 상태 갱신
-      description: 동일 회원·공고는 한 건입니다. 신청 상태는 사용자 기록입니다.
+      description: 동일 회원·공고는 한 건입니다. 즐겨찾기 여부와 사용자가 기록한 신청 상태를 구분해 갱신합니다.
       security:
       - bearerAuth: []
       parameters:
@@ -1245,7 +1336,7 @@ paths:
       x-requirements:
       - FR-07
       summary: 내 관심 공고 해제
-      description: 관심 해제 후 신청 상태를 보존할지 팀 검토 중입니다.
+      description: 즐겨찾기를 해제하고 즐겨찾기 기반 알림을 중단합니다. 사용자 신청 상태는 유지합니다.
       security:
       - bearerAuth: []
       parameters:
@@ -1536,15 +1627,28 @@ components:
       - type: object
         required:
         - updatedAt
+        - noticeAddress
+        - cancellationNoticeUrl
+        - announcementRevision
+        - lastSeenAt
         - complexes
+        - unassignedHousingModels
         - supplies
         - schedules
         - missingFields
         properties:
+          noticeAddress: {type: string, nullable: true, description: 단지 소속과 독립적인 공고 원천 공급주소입니다.}
+          cancellationNoticeUrl: {type: string, format: uri, nullable: true, description: 공고 전체 취소를 확인한 공식 근거 URL입니다.}
           updatedAt: {type: string, format: date-time}
+          announcementRevision: {type: integer, format: int64, minimum: 1, description: 분석과 버전이 다르면 상세를 다시 조회합니다.}
+          lastSeenAt: {type: string, format: date-time, description: 원천에서 공고를 마지막으로 정상 수신한 시각입니다.}
           complexes:
             type: array
             items: {$ref: '#/components/schemas/Complex'}
+          unassignedHousingModels:
+            type: array
+            description: 공고 소속은 확인했고 단지 소속이 미확인인 주택형입니다. 같은 주택형을 단지 배열과 중복 반환하지 않습니다.
+            items: {$ref: '#/components/schemas/HousingModel'}
           supplies:
             type: array
             items: {$ref: '#/components/schemas/Supply'}
@@ -1565,10 +1669,12 @@ components:
       - name
       - address
       - housingModels
+      - associationStatus
       properties:
         id: {$ref: '#/components/schemas/ResourceId'}
         name: {type: string, nullable: true}
         address: {type: string, nullable: true}
+        associationStatus: {type: string, enum: [NOTICE_GROUP, VERIFIED], description: 공고 기준 자동 묶음과 근거를 확인한 실제 단지를 구분합니다.}
         housingModels:
           type: array
           items: {$ref: '#/components/schemas/HousingModel'}
@@ -1631,7 +1737,7 @@ components:
           - OTHER_AREA
           - null
           nullable: true
-          description: LOCAL은 공고 원천의 해당지역, PROVINCE는 별도 경기지역, OTHER_AREA는 원천의 기타지역 일정입니다. 지역 분기가 없으면 null입니다.
+          description: LOCAL은 해당지역, PROVINCE는 원천의 별도 경기지역 칸, OTHER_AREA는 기타지역 일정입니다. 원문상 공통 일정이면 null입니다.
     GuestAnswers:
       type: object
       additionalProperties: false
@@ -1647,17 +1753,7 @@ components:
           nullable: true
           items: {$ref: '#/components/schemas/WinningRecord'}
           maxItems: 30
-        subscription:
-          type: object
-          additionalProperties: false
-          properties:
-            hasAccount: {type: boolean, nullable: true}
-            type: {type: string, nullable: true, maxLength: 40}
-            openedOn: {type: string, nullable: true, format: date}
-            recognizedPaymentCount: {type: integer, nullable: true, minimum: 0}
-            recognizedPaymentWon: {type: integer, nullable: true, format: int64, minimum: 0}
-            depositWon: {type: integer, nullable: true, format: int64, minimum: 0}
-          nullable: true
+        subscriptionAccount: {$ref: '#/components/schemas/SubscriptionAnswer'}
         household:
           type: array
           nullable: true
@@ -1672,17 +1768,7 @@ components:
             marriedOn: {type: string, format: date, nullable: true}
             ownsHome: {type: boolean, nullable: true}
             birthDate: {type: string, nullable: true, format: date}
-            subscription:
-              type: object
-              additionalProperties: false
-              properties:
-                hasAccount: {type: boolean, nullable: true}
-                type: {type: string, nullable: true, maxLength: 40}
-                openedOn: {type: string, nullable: true, format: date}
-                recognizedPaymentCount: {type: integer, nullable: true, minimum: 0}
-                recognizedPaymentWon: {type: integer, nullable: true, format: int64, minimum: 0}
-                depositWon: {type: integer, nullable: true, format: int64, minimum: 0}
-              nullable: true
+            subscriptionAccount: {$ref: '#/components/schemas/SubscriptionAnswer'}
           additionalProperties: false
         marriagePlannedOn: {type: string, nullable: true, format: date}
         paidIncomeTaxForFiveYears: {type: boolean, nullable: true}
@@ -1730,6 +1816,8 @@ components:
       required:
       - announcementId
       - supplyId
+      - housingModelId
+      - receiptRouteScheduleIds
       - referenceDate
       - officialUrl
       - status
@@ -1744,6 +1832,12 @@ components:
       properties:
         announcementId: {$ref: '#/components/schemas/ResourceId'}
         supplyId: {$ref: '#/components/schemas/ResourceId'}
+        housingModelId: {type: string, pattern: '^[1-9][0-9]{0,18}$', nullable: true, description: 분석 요청에서 선택한 주택형 ID입니다.}
+        receiptRouteScheduleIds:
+          type: array
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/ResourceId'}
+          description: 상세 schedules의 검증된 개인별 후보 일정 ID입니다. 순위 미확인·주택형 미선택·물량 0 또는 미확인·일정 근거 부족·미지원 유형이면 빈 배열입니다.
         referenceDate: {type: string, format: date, nullable: true}
         officialUrl: {type: string, format: uri, nullable: true}
         status:
@@ -1768,8 +1862,8 @@ components:
             ACTIVE 공고에서 필수 신청 자격을 전부 확인해 충족하면 MET과 ALL_REQUIRED_CONDITIONS_MET,
             적용이 확인된 필수 신청 자격이 명백히 미충족이면 NOT_MET과 REQUIRED_CONDITION_NOT_MET입니다.
             그 외에는 NEEDS_REVIEW와 취소 확인, 미지원 공급, 공고 근거 누락, 규칙 미검증,
-            필수 입력 부족, 부분 검증 순의 사유를 사용합니다. 취소·미지원·공고 근거 부족을 먼저 확인합니다.
-            첫 통합은 독립 계약에 따라 출처 미확인 공고의 조건 평가를 보류합니다.
+            필수 입력 부족, 부분 검증 순의 사유를 사용합니다. 취소·출처 미확인·미지원·공고 근거 부족을 먼저 확인합니다.
+            평가 가능한 검증 규칙이 없으면 RULE_NOT_VERIFIED, 검증된 규칙의 필수 입력이 부족하면 MORE_INPUT_REQUIRED입니다. PARTIAL_RULES는 검증된 조건 일부를 평가했지만 나머지 조건 검증이 남은 경우입니다.
         checks:
           type: array
           items: {$ref: '#/components/schemas/ConditionCheck'}
@@ -1810,6 +1904,7 @@ components:
           enum:
           - APPLICATION
           - REGIONAL_PRIORITY
+          - SUBSCRIPTION_ACCOUNT
           - RANK
           - SCORE
         status:
@@ -1939,17 +2034,7 @@ components:
           nullable: true
           items: {$ref: '#/components/schemas/WinningRecord'}
           maxItems: 30
-        subscription:
-          type: object
-          additionalProperties: false
-          properties:
-            hasAccount: {type: boolean, nullable: true}
-            type: {type: string, nullable: true, maxLength: 40}
-            openedOn: {type: string, nullable: true, format: date}
-            recognizedPaymentCount: {type: integer, nullable: true, minimum: 0}
-            recognizedPaymentWon: {type: integer, nullable: true, format: int64, minimum: 0}
-            depositWon: {type: integer, nullable: true, format: int64, minimum: 0}
-          nullable: true
+        subscriptionAccount: {$ref: '#/components/schemas/SubscriptionAnswer'}
         household:
           type: array
           nullable: true
@@ -1964,17 +2049,7 @@ components:
             marriedOn: {type: string, format: date, nullable: true}
             ownsHome: {type: boolean, nullable: true}
             birthDate: {type: string, nullable: true, format: date}
-            subscription:
-              type: object
-              additionalProperties: false
-              properties:
-                hasAccount: {type: boolean, nullable: true}
-                type: {type: string, nullable: true, maxLength: 40}
-                openedOn: {type: string, nullable: true, format: date}
-                recognizedPaymentCount: {type: integer, nullable: true, minimum: 0}
-                recognizedPaymentWon: {type: integer, nullable: true, format: int64, minimum: 0}
-                depositWon: {type: integer, nullable: true, format: int64, minimum: 0}
-              nullable: true
+            subscriptionAccount: {$ref: '#/components/schemas/SubscriptionAnswer'}
           additionalProperties: false
         marriagePlannedOn: {type: string, nullable: true, format: date}
         paidIncomeTaxForFiveYears: {type: boolean, nullable: true}
@@ -2066,13 +2141,15 @@ components:
       - GENERAL
       - FIRST_TIME_BUYER
       - NEWLYWED
+      - NEWBORN
+      - YOUTH
       - MULTI_CHILD
       - ELDERLY_PARENT_SUPPORT
       - INSTITUTION_RECOMMENDATION
       - RELOCATED_INSTITUTION
       - SPECIAL_OTHER
       - RENTAL
-      description: 확인된 공급 세부 유형입니다. SPECIAL_OTHER는 원천에서 기타 유형이 확인된 경우에만 사용합니다.
+      description: 확인된 공급 세부 유형입니다. NEWBORN과 YOUTH는 공식 공고에서 별도로 배정한 물량을 대조했을 때 사용하며, 이 유형의 조회 가능 여부와 자격 분석 지원 여부는 별개입니다. SPECIAL_OTHER는 원천에서 기타 유형이 확인된 경우에만 사용합니다.
     ModelSupplyQuantity:
       type: object
       required: [supplyId, householdCount, status]
@@ -2082,7 +2159,7 @@ components:
         status:
           type: string
           enum: [CONFIRMED, SOURCE_EMPTY, UNVERIFIED_MAPPING]
-          description: CONFIRMED만 0 이상의 수량을 반환하며 나머지는 null입니다.
+          description: CONFIRMED는 0 이상의 비어 있지 않은 수량이어야 하며 SOURCE_EMPTY와 UNVERIFIED_MAPPING은 수량이 null입니다. supplyId는 같은 공고의 supplies에 속해야 합니다.
     ReceiptStatus:
       type: string
       enum:
@@ -2295,6 +2372,7 @@ components:
       - type: object
         required:
         - eligibilityStatus
+        - confirmationItems
         - matchedFacilityCount
         - averageWalkingSeconds
         properties:
@@ -2304,6 +2382,17 @@ components:
             - MET
             - NEEDS_REVIEW
             - NOT_MET
+          confirmationItems:
+            type: array
+            description: 추가 확인 후보의 공급별 안내입니다. 사용자 답변과 공식 원문 확인을 구분합니다.
+            items:
+              type: object
+              required: [supplyId, conditionCode, action, message]
+              properties:
+                supplyId: {$ref: '#/components/schemas/ResourceId'}
+                conditionCode: {type: string, minLength: 1}
+                action: {type: string, enum: [USER_INPUT, OFFICIAL_NOTICE]}
+                message: {type: string, minLength: 1}
           matchedFacilityCount: {type: integer, minimum: 0}
           averageWalkingSeconds: {type: integer, minimum: 0, nullable: true}
     DiscoveryPage:
@@ -2314,7 +2403,16 @@ components:
       - size
       - totalElements
       - map
+      - walkingEvaluation
       properties:
+        walkingEvaluation:
+          type: object
+          nullable: true
+          required: [evaluatedAnnouncementCount, truncated]
+          properties:
+            evaluatedAnnouncementCount: {type: integer, minimum: 0, description: 지정한 지역·지도 영역·자격 조건에서 실제 경로 평가를 수행한 공고 수입니다.}
+            truncated: {type: boolean, description: 상한으로 인해 검색 범위 일부만 평가했음을 나타냅니다.}
+          description: 도보 순위를 사용하지 않은 경우 null입니다. 목록과 지도는 같은 평가 범위를 사용합니다.
         items:
           type: array
           items: {$ref: '#/components/schemas/MatchItem'}
@@ -2344,7 +2442,7 @@ components:
       - interestCount
       - profileComplete
       properties:
-        candidateCount: {type: integer, minimum: 0}
+        candidateCount: {type: integer, minimum: 0, description: 모집 예정 또는 접수 중인 검증된 공급의 결과를 공고당 한 번 집계합니다.}
         score:
           type: object
           nullable: true
@@ -2401,11 +2499,13 @@ components:
     FinanceAssumptions:
       type: object
       properties:
+        assumedLoanWon: {type: integer, format: int64, minimum: 0, description: 적용 가능한 공식 대출 기준이 미확인이면 사용자 가정으로 사용합니다.}
         loanRatioPercent: {type: number, minimum: 0, maximum: 100}
         annualInterestPercent: {type: number, minimum: 0, maximum: 100}
         assumedContractWon: {type: integer, format: int64, minimum: 0}
       additionalProperties: false
     FinanceResult:
+      description: 공식 기본값은 적용일·대상·한도를 확인한 경우에만 사용합니다. 미확인 값과 사용자 가정을 구분하며 임대료·보증금 누락은 null입니다.
       type: object
       required:
       - status
@@ -2523,16 +2623,19 @@ components:
       - status
       properties:
         status: {$ref: '#/components/schemas/InterestStatus'}
+        bookmarked: {type: boolean, description: 즐겨찾기 여부입니다.}
       additionalProperties: false
     Interest:
       type: object
       required:
       - announcementId
       - status
+      - bookmarked
       - updatedAt
       properties:
         announcementId: {$ref: '#/components/schemas/ResourceId'}
         status: {$ref: '#/components/schemas/InterestStatus'}
+        bookmarked: {type: boolean, description: 즐겨찾기 여부입니다.}
         updatedAt: {type: string, format: date-time}
     InterestPage:
       type: object
@@ -2563,7 +2666,9 @@ components:
       - type
       - createdAt
       - readAt
+      - scheduleChanged
       properties:
+        scheduleChanged: {type: boolean, description: 이 인앱 알림의 공식 일정이 표시 이후 정정됐음을 나타냅니다.}
         id: {$ref: '#/components/schemas/ResourceId'}
         announcementId: {$ref: '#/components/schemas/ResourceId'}
         type: {$ref: '#/components/schemas/NotificationType'}
@@ -2609,14 +2714,20 @@ components:
       additionalProperties: false
     SubscriptionAnswer:
       type: object
+      nullable: true
       additionalProperties: false
       properties:
         hasAccount: {type: boolean, nullable: true}
-        type: {type: string, nullable: true, maxLength: 40}
-        openedOn: {type: string, nullable: true, format: date}
+        type:
+          type: string
+          nullable: true
+          enum: [HOUSING_SUBSCRIPTION_SAVINGS, SUBSCRIPTION_DEPOSIT, SUBSCRIPTION_INSTALLMENT, NONE, null]
+        qualifyingJoinedOn: {type: string, format: date, nullable: true, description: 공고 기준 가입기간 산정 시작일입니다.}
+        recognizedAmountWon: {type: integer, format: int64, minimum: 0, nullable: true, description: 공고의 인정 시점 기준 예치금 또는 인정 납입액입니다.}
+        openedOn: {type: string, nullable: true, format: date, description: 가입일 원본이며 공고 적용 시작일과 구분합니다.}
         recognizedPaymentCount: {type: integer, nullable: true, minimum: 0}
         recognizedPaymentWon: {type: integer, nullable: true, format: int64, minimum: 0}
-        depositWon: {type: integer, nullable: true, format: int64, minimum: 0}
+        depositWon: {type: integer, nullable: true, format: int64, minimum: 0, description: 자기신고 통장 예치금이며 공고 기준 인정 금액과 구분합니다.}
     WinningRecord:
       type: object
       additionalProperties: false
