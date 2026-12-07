@@ -94,7 +94,7 @@ Before Gradle initialization, repository-sonar.yml uses the official SHA-pinned 
 - GitHub Actions는 저장소 수준에서 전체 길이 commit SHA 고정을 강제한다. 신규 Action 도입 및 Dependabot 갱신 후 실제 실행을 검증한다.
 - 비공개 취약점 신고 기능을 활성화하고 SECURITY.md에 신고 방법을 명시한다.
 - main에 CODEOWNERS 및 zizmor 워크플로가 반영된 뒤 main의 소유자 승인 및 필수 검사 정책을 동일하게 적용한다. 선행 설정으로 발표용 PR을 막지 않는다.
-- 관리자 우회 정책, 기존 필수 검사, 일반 PR 승인 수는 변경하지 않는다. Sonar 및 Java 빌드 검사 필수화는 초기화 후 실제 실행 검증을 거쳐 결정한다.
+- 보호 브랜치 main/develop의 강제 push 및 삭제는 별도 Ruleset에서 모든 사용자에게 금지한다. PR 승인·필수 검사 우회는 ci-maintainers 팀(현재 1wxxk 단독)의 PR-only 권한으로 제한하고 비상 상황에만 사용한다. 관리자 전체 우회는 제거했으며 다른 조직 관리자가 규칙 자체를 수정할 권한은 별개다. 기존 필수 검사와 리뷰 1명 승인, CODEOWNERS(develop), 대화 해결 요구를 유지한다. Sonar 및 Java 빌드 검사 필수화는 초기화 후 실제 실행 검증을 거쳐 결정한다.
 ## CI 실행 최적화 및 OpenAPI 검사
 
 - 일반 CI는 workflow/ref별 Concurrency로 오래된 실행을 취소한다. 자동 분류는 이벤트 유실 방지를 위해 제외하고, backend-ci 재사용 워크플로의 Concurrency는 초기화 PR의 호출부에서만 설정한다.
