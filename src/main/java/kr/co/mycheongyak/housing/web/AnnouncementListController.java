@@ -23,7 +23,7 @@ import java.util.Set;
  *
  * <h2>왜 개발 프로필에서만 켜지나요?</h2>
  * {@code @Profile(ScaffoldingProfiles.DEVELOPMENT)} 때문에 local·shared-dev·development·test 프로필에서만 Bean이 만들어집니다.
- * 미완성 API가 데모·운영 형태 실행에 노출되지 않게 하려는 것이며, 그 밖의 프로필에서 이 URL은 404입니다.
+ * 데모·운영 형태 실행에서 이 경로를 요청하면 보안 규칙에 따라 403입니다.
  * 보안 등록은 {@code ApiSecurity}에 이미 되어 있습니다(새 API를 만들 때 등록 절차는 docs/LEARNING_GUIDE.md "새 API 체크리스트").
  *
  * <h2>요청 예시</h2>

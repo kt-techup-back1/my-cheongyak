@@ -55,7 +55,7 @@ public class AnnouncementQueryService {
      *       {@code application.yml}에서 {@code open-in-view: false}로 두었기 때문에, 트랜잭션이 없으면 아래에서
      *       {@code notice.supplies()} 같은 지연 로딩 목록을 읽는 순간 DB 연결이 없어 실패합니다
      *       (Mutation 실험 M7: 이 어노테이션을 지우자 200 대신 500이 나와 통합 테스트가 잡아냄).</li>
-     *   <li>{@code readOnly = true}: 조회만 한다는 표시입니다. JPA가 변경 감지를 생략해 조금 가벼워지고, 실수로 값을 바꿔도 저장되지 않습니다.</li>
+     *   <li>{@code readOnly = true}: 조회 작업임을 Spring과 JPA에 알려 주는 힌트입니다.</li>
      *   <li>{@code isolation = REPEATABLE_READ}: 상세를 만들 때 공고, 공급, 일정, 수량을 여러 번의 SELECT로 나눠 읽습니다.
      *       그 사이 수집 작업이 공고를 갱신하면, 앞쪽은 옛 버전·뒤쪽은 새 버전을 읽어 "공고 정보와 공급 수량이 서로
      *       맞지 않는" 응답이 만들어질 수 있습니다. PostgreSQL의 REPEATABLE READ는 트랜잭션이 처음 읽은 시점의
@@ -76,40 +76,33 @@ public class AnnouncementQueryService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AnnouncementDetail getAnnouncement(long id) {
-        // 1. findById는 Optional을 돌려줍니다. Optional은 "값이 있을 수도, 없을 수도 있음"을 표현하는 상자이며,
-        //    orElseThrow는 비어 있으면 지정한 예외를 던집니다. null 검사를 잊어 NullPointerException이 나는 실수를 줄여 줍니다.
         var notice = repository.findById(id).orElseThrow(ApiException::resourceNotFound);
-        // 2. Stream + Lambda: 목록의 각 항목(it)을 응답용 record로 바꿔(map) 새 목록(toList)으로 모읍니다.
-        //    DB의 숫자 ID는 공개 API 계약에 맞춰 문자열로 바꿉니다(큰 bigint를 JavaScript가 정확히 다루지 못하는 문제도 피함).
+        // bigint ID는 JavaScript에서 정밀도를 잃을 수 있어 계약의 문자열 형태로 반환합니다.
         var supplies = notice.supplies().stream()
-                .map(it -> new AnnouncementDetail.Supply(it.id().toString(), it.type())).toList();
+                .map(supply -> new AnnouncementDetail.Supply(supply.id().toString(), supply.type())).toList();
+        var housingModels = notice.models();
         var complexes = notice.complexes().stream()
-                .map(it -> new AnnouncementDetail.Complex(it.id().toString(), it.name(), it.address(),
-                        it.associationStatus(), models(notice.models(), it.id()))).toList();
-        // 일정의 supplyId는 null일 수 있습니다(공급과 연결되지 않은 공통 일정). Objects.toString(값, null)은 null을 그대로 둡니다.
+                .map(complex -> new AnnouncementDetail.Complex(complex.id().toString(), complex.name(), complex.address(),
+                        complex.associationStatus(), modelsForComplex(housingModels, complex.id()))).toList();
         var schedules = notice.schedules().stream()
-                .map(it -> new AnnouncementDetail.Schedule(it.id().toString(), Objects.toString(it.supplyId(), null),
-                        it.type(), it.startsOn(), it.endsOn(), it.area())).toList();
-        // 원천(청약홈)에서 받지 못한 필드 목록. 값이 없다는 사실 자체를 사용자에게 알려 잘못된 판단을 막습니다.
-        // (Mutation M4: field와 cause 순서를 뒤바꾸자 통합 테스트의 JSON 비교가 잡아냄)
+                .map(schedule -> new AnnouncementDetail.Schedule(schedule.id().toString(),
+                        Objects.toString(schedule.supplyId(), null), schedule.type(),
+                        schedule.startsOn(), schedule.endsOn(), schedule.area())).toList();
         var missingFields = notice.missingFields().stream()
-                .map(it -> new AnnouncementDetail.MissingField(it.field(), it.cause())).toList();
-        // 3. 취소 공고 링크: 상태가 "공식 취소 확정"이고 근거가 있을 때만 공개합니다.
-        //    특정 공급만 취소된 부분 취소 근거가 있어도 공고 전체는 ACTIVE이므로 취소 링크를 보여 주면 안 됩니다
-        //    (Mutation M2: 상태 조건을 지우자 통합 테스트가 잡아냄).
+                .map(missing -> new AnnouncementDetail.MissingField(missing.field(), missing.cause())).toList();
+        // 전체 취소가 확정된 공고에만 공식 취소 링크를 공개합니다.
         var evidence = notice.cancellationEvidence();
         String cancellationUrl = null;
         if ("CANCELED_CONFIRMED".equals(notice.sourceStatus()) && evidence != null) {
             cancellationUrl = NoticeLinks.publicLink(evidence.get("officialUrl"));
         }
-        // 4. 응답 조립. models(..., null)은 어느 단지에도 연결되지 않은 주택형(unassignedHousingModels)입니다.
-        //    단지 연결 근거가 없는 주택형을 임의로 단지에 넣지 않고 따로 보여 주는 것이 계약입니다(Mutation M3).
+        var unassignedHousingModels = modelsForComplex(housingModels, null);
         return new AnnouncementDetail(notice.id().toString(), notice.title(), notice.region(), notice.noticeDate(),
                 NoticeLinks.publicLink(notice.officialUrl()), notice.sourceStatus(),
                 supplies.stream().map(AnnouncementDetail.Supply::type).toList(),
                 notice.updatedAt().atZoneSameInstant(SEOUL).toOffsetDateTime(), notice.revision(),
                 notice.lastSeenAt().atZoneSameInstant(SEOUL).toOffsetDateTime(), notice.sourceAddress(), cancellationUrl,
-                complexes, models(notice.models(), null), supplies, schedules, missingFields);
+                complexes, unassignedHousingModels, supplies, schedules, missingFields);
     }
 
     /**
@@ -120,12 +113,14 @@ public class AnnouncementQueryService {
      *                  ({@code Objects.equals}는 양쪽이 모두 null이어도 안전하게 비교합니다)
      * @return 해당 단지의 주택형과 공급별 세대 수
      */
-    private static List<AnnouncementDetail.HousingModel> models(List<NoticeHousingModel> models, Long complexId) {
+    private static List<AnnouncementDetail.HousingModel> modelsForComplex(List<NoticeHousingModel> models,
+                                                                         Long complexId) {
         return models.stream().filter(model -> Objects.equals(model.noticeComplexId(), complexId))
                 .map(model -> new AnnouncementDetail.HousingModel(model.id().toString(), model.name(),
                         model.exclusiveAreaM2(), model.topPriceWon(), model.specialHouseholdTotal(),
-                        model.quantities().stream().map(it -> new AnnouncementDetail.Quantity(it.supplyId().toString(),
-                                it.householdCount(), it.status())).toList())).toList();
+                        model.quantities().stream().map(quantity -> new AnnouncementDetail.Quantity(
+                                quantity.supplyId().toString(), quantity.householdCount(), quantity.status()))
+                                .toList())).toList();
     }
 
     /**
@@ -155,6 +150,7 @@ public class AnnouncementQueryService {
         //   2) 공고일 내림차순(null은 맨 뒤), 같은 날짜는 ID 내림차순, page·size로 자른다.
         //   3) AnnouncementPage.Summary로 옮긴다. id는 문자열, officialUrl은 NoticeLinks.publicLink를 거친다.
         //   4) 공고마다 공급을 따로 읽으면 N+1이 되므로 실행 쿼리 수를 확인한다.
+        //   5) 큰 page에서도 오프셋을 int로 곱하거나 변환해 500이 나지 않는지 테스트한다.
         throw ApiException.notImplemented();
     }
 
@@ -169,7 +165,7 @@ public class AnnouncementQueryService {
      * <pre>
      *   (1024, 2050, 3101)  → 문래 공고 · 일반공급 · 84A 주택형 정보, revision 포함
      *   (1024, 2050, null)  → 주택형을 고르지 않은 요청. 06 청약규칙은 분석에 필요한 주택형 생략을 MORE_INPUT_REQUIRED로
- *                         보므로, null일 때 무엇을 반환할지 자격 담당(박상민)과 먼저 합의합니다
+     *                         보므로, null일 때 무엇을 반환할지 자격 담당(박상민)과 먼저 합의합니다.
      *   (1024, 9999, ...)   → 다른 공고의 공급이거나 없는 공급 → 404 RESOURCE_NOT_FOUND
      *   (1024, 2050, 다른 공고의 주택형 ID) → 404, 해당 공급과 수량 연결이 확인되지 않은 주택형 → 404
      * </pre>

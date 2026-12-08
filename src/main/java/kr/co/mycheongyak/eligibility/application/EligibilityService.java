@@ -45,6 +45,7 @@ public class EligibilityService {
         // TODO: [자격 1] 아래 순서로 검증한다. 개인 입력을 먼저 확인해야 한다(03 보안 요구사항 1절).
         //   1) drafts.requireActiveAnswers(cookieToken). 404는 그대로 전달한다.
         //   2) announcements.requireEligibilitySource로 소속·revision·기준일을 받는다.
+        //   이 호출들을 외부 트랜잭션으로 감싸면 공고 조회가 요구하는 REPEATABLE_READ가 적용되는지 확인해야 한다.
         // TODO: [자격 2] 공고 상태·개정·검증된 규칙으로 EligibilityResult를 조립한다.
         //   3) 공식 취소는 NOTICE_CANCELED, 그 밖의 출처 미확인은 MISSING_NOTICE_EVIDENCE이며 checks는 빈 목록이다.
         //   4) 정상 공고는 rules.select → evaluator.evaluate 순으로 호출한다.

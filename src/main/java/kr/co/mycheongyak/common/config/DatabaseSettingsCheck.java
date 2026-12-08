@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * DB에 연결하기 전에 접속 설정의 흔한 실수를 검사하고, 문제가 있으면 원인과 해결 방법을 알려 주며 시작을 멈춥니다.
@@ -24,6 +25,8 @@ import java.util.List;
  */
 @Component
 class DatabaseSettingsCheck implements BeanFactoryPostProcessor, EnvironmentAware {
+    private static final Pattern LOCAL_JDBC_URL = Pattern.compile(
+            "jdbc:postgresql://(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::[0-9]+)?/[^/?#]+(?:\\?.*)?");
     private Environment environment;
 
     @Override
@@ -55,13 +58,24 @@ class DatabaseSettingsCheck implements BeanFactoryPostProcessor, EnvironmentAwar
             if (usernameReadable && url.contains(".pooler.supabase.com") && !username.contains(".")) {
                 problems.add("Supabase pooler에 접속할 때 DATABASE_USERNAME은 '역할이름.PROJECT-REF' 형식이어야 합니다.");
             }
-            // local은 Flyway를 자동 실행합니다. 환경변수로 주소가 덮여 공용 DB가 바뀌는 사고를 막습니다.
-            if (environment.acceptsProfiles(Profiles.of("local")) && url.contains(".supabase.co")) {
-                problems.add("local 프로필은 DB 구조를 자동으로 바꾸므로 Supabase에 연결할 수 없습니다. "
-                        + "공용 DB는 shared-dev 프로필로 실행하세요.");
+        }
+        if (environment.acceptsProfiles(Profiles.of("local"))) {
+            if (urlReadable) {
+                checkLocalUrl("DATABASE_URL", url, problems);
+            }
+            // 두 설정은 기본 DataSource 주소와 별도로 실제 연결 대상을 바꿀 수 있습니다.
+            for (String property : List.of("spring.datasource.hikari.jdbc-url", "spring.flyway.url")) {
+                binder.bind(property, String.class).ifBound(value -> checkLocalUrl(property, value, problems));
             }
         }
         return problems;
+    }
+
+    private static void checkLocalUrl(String name, String url, List<String> problems) {
+        if (!LOCAL_JDBC_URL.matcher(url).matches()) {
+            problems.add("local 프로필에서는 " + name + "에 단일 루프백 PostgreSQL 주소만 사용할 수 있습니다. "
+                    + "공용 DB는 shared-dev 프로필로 실행하세요.");
+        }
     }
 
     private static boolean checkValue(String name, String value, List<String> problems) {
