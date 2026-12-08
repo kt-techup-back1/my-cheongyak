@@ -1,24 +1,143 @@
-# my-cheongyak
+<div align="center">
 
-마이청약(주택 청약 서비스) 백엔드입니다. KT cloud TECH UP 백엔드 3기 1조 기본 프로젝트 레포입니다.
+<img src="docs/assets/readme/logo.svg" width="96" alt="마이청약 로고: 집 모양 안의 체크 표시">
 
-- 요구사항·설계와 작업별 읽는 순서: [산출물 README](산출물/README.md)
-- 협업 규칙과 시작 방법: [docs/GUIDE.md](docs/GUIDE.md)
-- 코드 구조·요청 흐름·테스트·새 API·DB 변경 절차(비전공자용 학습 안내): [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md)
-- 기본 브랜치: `develop` (기능 PR은 여기로), 발표용: `main`
+# 마이청약
 
-## 로컬 실행
+**청약 공고를 찾고, "내가 넣을 수 있는지와 그 이유"를 공식 근거와 함께 확인하는 서비스의 백엔드**
 
-JDK 21과 Docker(Linux 컨테이너 모드)가 필요합니다. 저장소 루트에서 실행합니다.
+[![CI](https://github.com/kt-techup-back1/my-cheongyak/actions/workflows/repository-checks.yml/badge.svg?branch=develop)](https://github.com/kt-techup-back1/my-cheongyak/actions/workflows/repository-checks.yml)
+![Java 21](https://img.shields.io/badge/Java-21-437291)
+![Spring Boot 4.1](https://img.shields.io/badge/Spring_Boot-4.1-6DB33F?logo=springboot&logoColor=white)
+![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
+
+[빠른 시작](#빠른-시작) · [구현 상태](#구현-상태) · [아키텍처](#아키텍처) · [문서](#문서) · [개발자 포털](https://1wxxk.pages.dev/my-cheongyak/)
+
+</div>
+
+KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2027-01-07).
+
+> [!IMPORTANT]
+> **개발 중입니다.** 첫 통합 API 7개 중 **공고 상세 조회 1개가 동작**하고, 나머지 6개는 입력·보안 검사 뒤 `501 NOT_IMPLEMENTED`를 반환합니다. 공고 자동 수집, 자격 판정, 회원 로그인(JWT), 배포는 아직 없습니다. ([상세 상태](#구현-상태))
+
+## 해결하려는 문제
+
+청약을 처음 하는 사람은 공고문의 자격 조건을 읽고도 자신이 해당하는지 판단하기 어렵습니다. 필요한 자금, 주변 생활환경, 접수 일정은 따로 찾아야 합니다.
+
+마이청약은 서울·경기 공고를 대상으로 이 흐름을 하나로 잇는 것을 목표로 합니다. 실제 신청과 대출 심사는 공식 기관에 맡깁니다.
+
+| 설계 원칙 | 의미 |
+| --- | --- |
+| **이유와 근거를 함께** | 합격·불합격 한 줄 대신 조건별 상태, 판단 이유, 공식 출처를 제공합니다. |
+| **모르면 모른다고** | 미입력·미확인·누락을 0이나 미충족으로 바꾸지 않습니다. 첫 통합의 종합 결과는 `NEEDS_REVIEW`(추가 확인 필요)입니다. |
+| **확실할 때만 상태 변경** | 외부 수집이 일부 실패해도 기존 공고를 "사라짐"으로 처리하지 않도록 설계했습니다. |
+
+기존 서비스와의 비교 초안과 전체 기획은 [서비스 기획서](산출물/02_설계문서/01_서비스기획서.md)에 있습니다.
+
+### 화면 미리보기 (UI 프로토타입)
+
+> [!NOTE]
+> 아래는 **예시 데이터로 만든 HTML 데모**이며 이 백엔드와 연결되어 있지 않습니다. 공고, 시설, 자격 판정, 금융 계산은 모두 가상입니다. 직접 눌러 보려면 [프로토타입 HTML](산출물/03_UI_프로토타입/마이청약_프로토타입.html)을 내려받아 브라우저로 여세요.
+
+| 공고 탐색 | 자격 · 필요 자금 |
+| :---: | :---: |
+| <img src="docs/assets/readme/prototype-home.webp" alt="프로토타입 홈: 검색 필터, 지도, 공고 목록"> | <img src="docs/assets/readme/prototype-analysis.webp" alt="프로토타입 공고 상세: 조건별 자격 결과와 주택형별 필요 자금 계산"> |
+
+<sub>지도 이미지: [XIIIfromTOKYO · OpenStreetMap contributors](https://commons.wikimedia.org/wiki/File:Map_Seoul.jpg), [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)</sub>
+
+## 구현 상태
+
+<!-- 갱신 위치: API를 완성한 PR에서 아래 표와 상단 IMPORTANT 문구의 개수를 함께 고칩니다. -->
+
+첫 통합은 **공고 조회 → 비회원 정보 입력 → 민영 일반공급 자격 사전점검**까지입니다. 요청·응답의 기준은 [첫 통합 OpenAPI](산출물/02_설계문서/openapi-first-integration.yaml)입니다.
+
+| 기능 | API (`/api/v1`) | 상태 | 담당 이슈 |
+| --- | --- | --- | --- |
+| 공고 상세 | `GET /announcements/{id}` | ✅ 동작 | [#42](https://github.com/kt-techup-back1/my-cheongyak/issues/42) |
+| 공고 목록 | `GET /announcements` | 🚧 입력 검증까지 | [#57](https://github.com/kt-techup-back1/my-cheongyak/issues/57) |
+| 비회원 임시 입력 | `POST` `GET` `PUT` `DELETE /guest/draft` | 🚧 입력 검증·보안 필터까지 | [#59](https://github.com/kt-techup-back1/my-cheongyak/issues/59) |
+| 자격 분석 | `POST /announcements/{id}/supplies/{supplyId}/eligibility` | 🚧 입력 검증·서비스 연결까지 | [#60](https://github.com/kt-techup-back1/my-cheongyak/issues/60) |
+| 청약홈 공고 수집 | (API 아님, 배치) | 🚧 클래스 뼈대와 TODO | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58) |
+| 회원·JWT 인증 | 전체 MVP 계약 | ⬜ 예정 | [#74](https://github.com/kt-techup-back1/my-cheongyak/issues/74) |
+
+회원, 순위·가점, 자금, 생활환경·지도, 알림을 포함한 전체 MVP는 [42개 API 초안](산출물/02_설계문서/openapi.yaml)과 [MVP 기능 정의서](산출물/02_설계문서/04_MVP_기능정의서.md)에서 관리합니다.
+
+## 아키텍처
+
+서버는 하나, 내부는 업무 도메인별로 나눈 **모듈형 모놀리스**입니다. 5명이 기능을 나눠 개발하면서 배포·운영 복잡도는 늘리지 않기 위해서입니다.
+
+```mermaid
+flowchart LR
+    client([클라이언트]) --> security[Spring Security<br/>기본 거부 · 개인 경로 필터]
+
+    subgraph app[Spring Boot 단일 서버]
+        security --> housing[housing<br/>공고]
+        security -.-> guest[member.guest<br/>비회원 입력]
+        security -.-> eligibility[eligibility<br/>자격 분석]
+        collector[integration.cheongyakhome<br/>수집]
+        eligibility -.-> guest
+        eligibility -.-> housing
+        collector -.-> housing
+    end
+
+    source[(청약홈 공공 API)] -.-> collector
+    housing --> db[(PostgreSQL)]
+    guest -.-> db
+```
+
+실선은 지금 동작하는 흐름(공고 상세 조회), 점선은 구현 중이거나 예정인 흐름입니다.
+
+- 각 도메인은 `web → application → persistence` 한 방향으로만 호출합니다.
+- 다른 도메인의 데이터는 그 도메인의 **Service**를 통해서만 가져옵니다.
+- 위 두 규칙은 [`ArchitectureTest`](src/test/java/kr/co/mycheongyak/ArchitectureTest.java)가 빌드에서 검사합니다.
+
+요청 하나가 처리되는 순서, 수집 상태 전이, 자격 분석 흐름은 [학습 가이드 3~5절](docs/LEARNING_GUIDE.md#3-요청이-db를-거쳐-응답이-되기까지)의 다이어그램을 보세요. 데이터 모델은 [ERD·스키마 정의서](산출물/02_설계문서/02_ERD_스키마정의서.md), 실제 테이블은 [Flyway 마이그레이션](src/main/resources/db/migration)에 있습니다.
+
+## 기술 스택
+
+| 영역 | 사용 기술 | 선택 이유 |
+| --- | --- | --- |
+| 언어·프레임워크 | Java 21, Spring Boot 4.1.3, [Gradle Wrapper](gradle/wrapper/gradle-wrapper.properties) | 팀 확정 버전. Toolchain과 CI를 같은 Java 21로 고정 |
+| 데이터 | PostgreSQL 17.12, Spring Data JPA | 팀 공용 Supabase, 로컬 Compose, 테스트 컨테이너의 DB 버전을 일치 |
+| 스키마 | Flyway + Hibernate `validate` | 변경 이력을 파일로 남기고, 앱은 테이블을 만들지 않고 검사만 함 |
+| 보안 | Spring Security (JWT는 예정) | 등록하지 않은 경로는 모두 거부 |
+| API 문서 | OpenAPI YAML, springdoc 3.1.1 | 승인한 계약 파일 하나를 Swagger와 테스트가 함께 사용 |
+| 테스트 | JUnit 5, Mockito, Testcontainers, ArchUnit | DB 동작은 실제 PostgreSQL로, 계층 규칙은 코드로 검증 |
+| 품질·CI | Checkstyle, JaCoCo, SonarQube Cloud, GitHub Actions | 병합 전에 같은 기준을 자동 적용 |
+
+PostGIS(위치 검색)와 Docker 배포는 이후 단계에서 도입합니다. 전체 선정 기준은 [아키텍처·기술 스택](산출물/02_설계문서/05_시스템아키텍처_기술스택.md)에 있습니다.
+
+## 빠른 시작
+
+### 준비물
+
+| 도구 | 확인 명령 | 기대 결과 |
+| --- | --- | --- |
+| Git | `git --version` | 버전 표시 |
+| JDK 21 | `java -version` | `21`로 시작 |
+| Docker Desktop (Linux 컨테이너 모드) | `docker info` | 오류 없이 정보 표시 |
+
+Gradle 설치, 공공데이터 API 키, 환경변수 설정은 **필요 없습니다.**
+
+### 1. DB와 서버 실행
+
+Windows PowerShell 기준입니다.
 
 ```powershell
+git clone https://github.com/kt-techup-back1/my-cheongyak.git
+cd my-cheongyak
+
 docker compose up -d --wait db
 .\gradlew.bat bootRun
 ```
 
-`bootRun`은 프로필을 지정하지 않으면 `local`(내 PC의 Docker DB, 포트 15432)로 시작하고 Flyway 마이그레이션을 자동 적용합니다. WSL·macOS·Linux에서는 `./gradlew`와 `curl`을 사용합니다. IntelliJ에서는 실행 구성 `MyCheongyak (local)`을 고릅니다.
+macOS·Linux·WSL에서는 `.\gradlew.bat` 대신 `./gradlew`를 씁니다. 로그에 `Started MyCheongyakApplication`이 보이면 성공이며, 이 터미널은 켜 둡니다.
 
-서버가 뜨면 별도 터미널에서 문래 Fixture를 로딩합니다. 반복해도 같은 데이터가 추가되지 않습니다.
+`bootRun`은 프로필을 지정하지 않으면 `local`(내 PC의 Docker DB, 포트 15432)로 시작하고 Flyway 마이그레이션을 자동 적용합니다.
+
+### 2. 표본 데이터 넣고 호출
+
+**새 터미널**에서 실행합니다. 여러 번 실행해도 데이터가 중복되지 않습니다.
 
 ```powershell
 docker compose cp fixtures/munrae.sql db:/tmp/mycheongyak-munrae.sql
@@ -26,24 +145,98 @@ docker compose exec -T db psql -v ON_ERROR_STOP=1 -U mycheongyak -d mycheongyak 
 curl.exe http://localhost:8080/api/v1/announcements/1024
 ```
 
-**처음 설정하거나 실행이 안 되면 [개발 환경 설정과 실행](docs/LOCAL_SETUP.md)을 보세요.** IntelliJ 설정, 팀 공용 Supabase 연결, 오류별 해결 방법이 있습니다.
+macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해링턴 플레이스 문래"`가 포함된 JSON이 나오면 끝입니다.
 
-- [API 검증 화면](http://localhost:8080/dev/verify)에서 200·400·404와 비회원 생성 501을 호출합니다. 화면은 공개 상세 응답과 허용한 오류 코드만 표시합니다.
-- [Swagger](http://localhost:8080/swagger-ui.html)는 승인된 첫 통합 명세와 개발 전용 501을 표시합니다. 요청은 같은 출처의 검증 화면과 터미널에서 실행합니다.
-- 공고번호 `2026000560`은 해링턴 플레이스 문래의 원천 번호입니다. API 상세 ID는 `1024`, 일반공급 ID는 `2050`, 84A ID는 `3101`입니다.
-- 종료할 때 서버 터미널에서 Ctrl+C를 누르고 `docker compose down`으로 DB 컨테이너를 정리합니다.
+| 확인할 것 | 주소·값 |
+| --- | --- |
+| API 검증 화면 | <http://localhost:8080/dev/verify> |
+| Swagger UI (문서 열람용, 실행 버튼 없음) | <http://localhost:8080/swagger-ui.html> |
+| 표본 ID | 공고 `1024`, 일반공급 `2050`, 주택형 84A `3101` (원천 공고번호 `2026000560`) |
 
-팀 공용 Supabase는 `.env.example`을 `.env.shared-dev`로 복사해 채우고 `shared-dev` 프로필로 연결합니다. Flyway 자동 적용은 `local`에만 활성화되며 공용 DB는 스키마 담당자가 적용한 뒤 사용합니다. `demo`에서는 상세 API만 공개하고 Swagger에도 상세만 표시합니다. 앱과 검증 화면은 같은 주소로 접속하며 로컬 기본 출처는 `http://localhost:8080`입니다. 팀 공용 DB와 로컬·테스트 DB는 PostgreSQL 17.12로 맞춥니다.
+### 3. 종료
 
-## 테스트와 팀 개발
+서버 터미널에서 `Ctrl+C`를 누른 뒤 `docker compose down`을 실행합니다. 데이터는 남습니다.
 
-```powershell
-.\gradlew.bat test
-.\gradlew.bat integrationTest
-.\gradlew.bat clean check assemble
-python .github/scripts/verify-backend-reports.py
+> [!WARNING]
+> `docker compose down -v`는 로컬 DB 데이터를 삭제합니다. 같은 PC의 모든 클론과 Git worktree가 이 DB 하나를 함께 씁니다.
+
+### IntelliJ, 공용 DB, 실행 오류
+
+- **IntelliJ**: DB를 켠 뒤 실행 구성 `MyCheongyak (local)`을 고릅니다. `main` 옆의 ▶는 프로필이 없어 실패합니다.
+- **팀 공용 Supabase**: `shared-dev` 프로필을 사용하며 `.env.shared-dev`에 `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `SERVICE_ORIGIN`을 설정합니다([예시](.env.example)). 공용 DB 스키마는 스키마 담당자만 적용합니다.
+- **청약홈 수집**: 직접 실행할 때만 `DATA_GO_SERVICE_KEY`가 필요합니다(수집은 아직 구현 전).
+
+설정 절차와 오류 문구별 해결 방법은 [개발 환경 설정과 실행](docs/LOCAL_SETUP.md)에 있습니다.
+
+## 테스트와 품질 관리
+
+| 명령 (macOS·Linux·WSL은 `./gradlew`) | 하는 일 | Docker |
+| --- | --- | :---: |
+| `.\gradlew.bat test` | 단위 테스트, 아키텍처 규칙 | 불필요 |
+| `.\gradlew.bat integrationTest` | HTTP → PostgreSQL 통합 테스트 | 필요 |
+| `.\gradlew.bat clean check assemble` | PR 전 전체 검사 (테스트, Checkstyle, 커버리지, 빌드) | 필요 |
+| `python .github/scripts/verify-backend-reports.py` | 위 전체 검사의 리포트 재확인 (Python 필요) | 불필요 |
+
+- 단위·통합 테스트를 합산한 **LINE 커버리지가 70% 미만이면 빌드가 실패**합니다. 리포트는 `build/reports/jacoco/test/html/index.html`에 생성됩니다.
+- 통합 테스트는 일회용 PostgreSQL 컨테이너를 띄우며 로컬·공용 DB를 사용하지 않습니다.
+- PR에서는 비밀값 스캔, 의존성 취약점 검토, OpenAPI 검사, SonarQube Quality Gate가 추가로 실행됩니다([CI/CD 운영 기준](docs/CI_CD.md)).
+- 의존성을 바꾸면 `.\gradlew.bat dependencies --write-locks`로 `gradle.lockfile`을 갱신합니다.
+- 미구현 기능의 테스트는 `@Disabled` 템플릿 상태입니다. 담당자가 기능과 함께 채웁니다.
+
+## 기술적 의사결정
+
+| 결정 | 이유 | 감수한 점 |
+| --- | --- | --- |
+| 등록하지 않은 경로는 모두 거부 ([`ApiSecurity`](src/main/java/kr/co/mycheongyak/common/security/ApiSecurity.java)) | 실수로 열린 경로가 생기지 않게 함 | 새 API를 등록하지 않으면 404 ([해결 순서](docs/LEARNING_GUIDE.md#8-새-api-체크리스트와-404-문제-해결)) |
+| 미구현 API는 빈 200 대신 501 | 가짜 성공을 완료로 오해하지 않게 함 | 개발 프로필에서만 노출하는 별도 규칙 필요 |
+| 다른 공고의 공급·주택형 참조를 복합 FK로 차단 | 애플리케이션 버그가 있어도 DB에서 정합성 유지 | 하위 테이블마다 `announcement_id` 보유 |
+| Flyway 자동 적용은 `local`과 테스트에서만 | 공용 DB가 개인 브랜치의 스키마로 바뀌지 않게 함 | 공용 DB는 담당자가 별도 적용 |
+
+## 트러블슈팅 기록
+
+| 문제 | 원인 | 해결 |
+| --- | --- | --- |
+| 서로 다른 설정 실수가 모두 `'url' must start with "jdbc"`로 보임 ([#48](https://github.com/kt-techup-back1/my-cheongyak/issues/48)) | 값 없는 `${DATABASE_URL}`이 글자 그대로 접속 주소가 됨 | DB 연결 전에 설정을 검사하고 원인과 해결법을 안내 |
+| 거절 응답이 JSON 대신 빈 403 | Spring Security가 `/error` 내부 전달까지 차단 | ERROR 디스패치인 `/error`만 허용 |
+| 줄 커버리지 90%인데 일부러 넣은 결함 8개 중 6개를 놓침 | 코드를 실행만 하고 결과를 충분히 검증하지 않음 | 검증을 보강해 8개 모두 감지 ([기록](docs/LEARNING_GUIDE.md#7-테스트-작성과-실행)) |
+| DB 초기화 중인데 준비 완료로 판정될 수 있음 | 초기화용 임시 서버는 TCP를 열지 않는데 상태 검사가 이를 구분하지 못함 | `pg_isready -h 127.0.0.1`로 TCP 확인 ([compose.yaml](compose.yaml)) |
+
+<!-- 갱신 위치: 새 항목은 이슈·PR·테스트로 확인할 수 있는 것만 추가합니다. -->
+
+## 팀
+
+| 이름 | GitHub | 팀 역할 | 담당 영역 |
+| --- | --- | --- | --- |
+| 강영훈 | [kyhdudgns113](https://github.com/kyhdudgns113) | 팀장 | 청약홈 공고 수집과 상태 전이 |
+| 김한욱 | [1wxxk](https://github.com/1wxxk) | 부팀장 | 공통 기반, 회원 인증, 통합 지원 |
+| 김동윤 | [Dy-990221](https://github.com/Dy-990221) | 팀원 | 공고 목록, 자격 분석용 공고 조회 |
+| 심민승 | [minseung0521](https://github.com/minseung0521) | 문서 관리 | 비회원 임시 답변 API |
+| 박상민 | [Sara03C](https://github.com/Sara03C) | 회의록 | 민영 일반공급 자격 사전점검 |
+
+작업별 시작 파일과 리뷰어는 [팀 개발 준비](docs/TEAM_PREPARATION.md#스켈레톤-기준-시작점), 현재 진행 상황은 [Issues](https://github.com/kt-techup-back1/my-cheongyak/issues)에서 확인합니다.
+
+## 협업 방식
+
+```text
+이슈 → 작업 브랜치(타입/도메인/이슈번호-작업명) → PR(develop) → CI·리뷰 → Squash merge
 ```
 
-`test`는 Docker 없이 단위 테스트와 ArchUnit 계층 규칙을 실행합니다. `integrationTest`는 같은 PostgreSQL 이미지의 독립 컨테이너를 생성하고 Testcontainers JDBC 값으로 Flyway V1·V2를 적용합니다. `check`는 단위·통합 테스트, Checkstyle, JaCoCo 합산 LINE 70%를 검사합니다. [JaCoCo HTML 리포트](build/reports/jacoco/test/html/index.html)는 실행 후 생성됩니다. `build.gradle` 의존성을 변경하면 `.\gradlew.bat dependencies --write-locks`(WSL/macOS/Linux: `./gradlew dependencies --write-locks`)로 `gradle.lockfile`을 함께 갱신합니다.
+- 기본 브랜치는 `develop`, 발표용은 `main`입니다. 두 브랜치에는 직접 push하지 않습니다.
+- 커밋·PR 제목은 `타입: 요약` 형식의 한국어로 쓰고, PR 본문에 `Closes #이슈번호`를 적습니다.
+- 일정과 작업 상태는 조직의 GitHub Projects `마이청약 개발 보드`(팀 비공개)에서 관리합니다.
+- 자세한 규칙은 [협업 가이드](docs/GUIDE.md), AI 에이전트 공통 지침은 [AGENTS.md](AGENTS.md)를 따릅니다.
+- 보안 취약점은 공개 이슈 대신 [보안 정책](SECURITY.md)의 비공개 신고를 이용해 주세요.
 
-담당자는 [팀 준비 문서의 시작 파일과 인수 테스트](docs/TEAM_PREPARATION.md#스켈레톤-기준-시작점)에서 자신의 API 또는 수집 작업을 선택합니다. [인수인계](docs/SKELETON_HANDOFF.md#공용-표본과-기대값)의 S01·S03·S06을 공유하고, `fixtures/`의 입력과 기대값으로 테스트를 작성합니다.
+## 문서
+
+처음 참여한다면 **개발 환경 설정 → 학습 가이드 → 담당 작업** 순서로 읽으세요.
+
+| 알고 싶은 것 | 문서 |
+| --- | --- |
+| 실행·설정·오류 해결 | [개발 환경 설정](docs/LOCAL_SETUP.md) |
+| 코드 구조, 테스트, 새 API, DB 변경 (비전공자용) | [학습 가이드](docs/LEARNING_GUIDE.md) |
+| 담당 작업과 시작점 | [팀 개발 준비](docs/TEAM_PREPARATION.md), [스켈레톤 인수인계](docs/SKELETON_HANDOFF.md) |
+| 기획·요구사항·ERD·보안·청약 규칙 | [산출물 안내](산출물/README.md) |
+| API 계약 | [첫 통합 7개](산출물/02_설계문서/openapi-first-integration.yaml), [전체 MVP 초안](산출물/02_설계문서/openapi.yaml) |
+| 설계 문서를 웹에서 탐색 | [개발자 포털](https://1wxxk.pages.dev/my-cheongyak/) (특정 시점의 사본이며 원본은 이 저장소) |
+| 외부 데이터 사전 조사 | [데이터 API PoC](research/data-api-poc/README.md) |
