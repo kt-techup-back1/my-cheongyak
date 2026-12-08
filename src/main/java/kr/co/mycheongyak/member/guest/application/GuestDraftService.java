@@ -74,7 +74,7 @@ public class GuestDraftService {
     @Transactional
     public Draft replace(String cookieToken, GuestAnswers answers) {
         // TODO: [임시 3] 유효한 초안의 답변 전체를 교체하고 만료 시각은 유지한다.
-        //   만료 확인과 수정이 같은 트랜잭션에서 일어나게 한다.
+        //   수정 조건에도 만료·토큰을 적용한다(03 보안 요구사항 2절). 삭제나 만료와 경합한 경우를 함께 검증한다.
         throw ApiException.notImplemented();
     }
 

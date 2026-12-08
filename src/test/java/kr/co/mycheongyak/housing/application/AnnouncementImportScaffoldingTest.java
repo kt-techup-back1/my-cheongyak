@@ -19,14 +19,7 @@ import static org.mockito.Mockito.mock;
  * 뼈대 확인용: 미구현 메서드가 성공을 흉내 내지 않고 501을 던지는지 검사합니다.
  * 메서드를 구현하면 여기의 해당 줄을 지우고, 모두 구현하면 이 파일을 삭제합니다.
  */
-class HousingScaffoldingTest {
-    @Test
-    void queryStubsDoNotFakeResults() {
-        var service = new AnnouncementQueryService(mock(AnnouncementRepository.class));
-        notImplemented(() -> service.listAnnouncements(null, 0, 20));
-        notImplemented(() -> service.requireEligibilitySource(1024, 2050, null));
-    }
-
+class AnnouncementImportScaffoldingTest {
     @Test
     void importStubsDoNotFakeResults() {
         var service = new AnnouncementImportService(mock(AnnouncementRepository.class),

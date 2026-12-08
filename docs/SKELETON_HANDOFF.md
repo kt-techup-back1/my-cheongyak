@@ -1,12 +1,12 @@
 # 마이청약 첫 통합 스켈레톤 인수인계
 
-이 문서는 스켈레톤을 작업할 새 세션의 시작점입니다. 설계 기준선 PR이 develop에 병합된 뒤, 그 병합 커밋에서 작업 브랜치를 분기합니다. 분기 시 git rev-parse HEAD로 기준 SHA를 기록하고, 이 파일과 두 OpenAPI가 병합본에 있는지 확인합니다. 기준선 작업의 출발점은 develop의 44a0dfbbd1cbd27dce25e489d213d199b4051b1d입니다. [기준선 이슈 #40](https://github.com/kt-techup-back1/my-cheongyak/issues/40)의 닫는 PR에서 리뷰와 최종 병합 SHA를 확인합니다.
+[기준선 #40](https://github.com/kt-techup-back1/my-cheongyak/issues/40)과 [스켈레톤 #42](https://github.com/kt-techup-back1/my-cheongyak/issues/42)가 develop에 반영됐습니다. 기능 구현은 [팀 준비 문서의 담당별 시작점](TEAM_PREPARATION.md#스켈레톤-기준-시작점)과 실제 개발 이슈에서 시작합니다. 아래 A·B 단계와 세션 프롬프트는 스켈레톤 제작 당시의 작업 기준입니다.
 
 ## 읽는 순서와 책임
 
 1. [첫 통합 OpenAPI](../산출물/02_설계문서/openapi-first-integration.yaml)와 [팀 준비 문서](TEAM_PREPARATION.md)로 공개 7개 API와 네 작업의 시작 파일을 확인합니다. [전체 OpenAPI](../산출물/02_설계문서/openapi.yaml)는 공통 계약의 호환성과 후속 범위를 확인하는 문서입니다.
 2. [ERD](../산출물/02_설계문서/02_ERD_스키마정의서.md), [청약규칙](../산출물/02_설계문서/06_청약규칙.md), [보안](../산출물/02_설계문서/03_보안요구사항.md), [기능정의서](../산출물/02_설계문서/04_MVP_기능정의서.md)에서 저장·판정·오류·AC-01~06의 의미를 확인합니다.
-3. [아키텍처](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md), [CI 기준](CI_CD.md), [GitHub 협업 규칙](GUIDE.md)을 적용합니다. Java 21, Spring Boot 4.1.3, Gradle Wrapper 9.8.2, springdoc 3.1.1을 사용합니다. 팀이 확인한 공용 Supabase의 PostgreSQL 버전은 17.12입니다. 로컬 Compose와 독립 Testcontainers는 `postgres:17.12-alpine`을 사용합니다.
+3. [아키텍처](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md), [CI 기준](CI_CD.md), [GitHub 협업 규칙](GUIDE.md)을 적용합니다. Java 21, Spring Boot 4.1.3, springdoc 3.1.1과 저장소의 [Gradle Wrapper](../gradle/wrapper/gradle-wrapper.properties)를 사용합니다. 팀이 확인한 공용 Supabase의 PostgreSQL 버전은 17.12입니다. 로컬 Compose와 독립 Testcontainers는 `postgres:17.12-alpine`을 사용합니다.
 
 | 계약 | 책임과 실패 규약 |
 | --- | --- |
@@ -70,8 +70,8 @@ S03의 다른 사용자 답변과 S06의 변경·누락·취소 입력은 테스
 
 ## 현재 판정
 
-- **첫 통합 스켈레톤 제작 · CONDITIONAL GO**. 설계 기준선 리뷰·필수 검사·병합은 한욱님과 팀이 제작 전 마칩니다.
-- **첫 통합 7개 병렬 개발 · CONDITIONAL GO**. 스켈레톤 PR 인수, 공용 표본·교차 리뷰의 팀 확인, 실제 구현 이슈 등록이 남았습니다. 수집 담당은 F-01·02·04의 인수 기준을 확인합니다.
+- **첫 통합 스켈레톤 제작 완료**. 대표 공고 상세와 개발용 미구현 처리까지 배포 없이 검증할 수 있습니다.
+- **첫 통합 기능 구현 · CONDITIONAL GO**. 공용 표본·교차 리뷰의 팀 확인과 실제 구현 이슈 등록이 남았습니다. 수집 담당은 F-01·02·04의 인수 기준을 확인합니다.
 - **전체 MVP 42개 일괄 개발 · NO-GO**. 첫 통합 결과, 외부 API 조사, 회원 계약을 확인한 뒤 재판정합니다. 회원 설계는 병행할 수 있습니다.
 
 문서 검증과 저장 응답의 변환 검증은 서버·DB·CI 실행 검증과 별도로 기록합니다. 시연 피드백과 최종 컷라인은 42개 API와 선택 과업 6개의 실행 증거에 연결합니다.

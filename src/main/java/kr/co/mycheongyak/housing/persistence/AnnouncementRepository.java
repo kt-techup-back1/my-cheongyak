@@ -14,9 +14,8 @@ import java.util.Optional;
  * 생성자로 주입받아 사용합니다.
  *
  * <h2>왜 {@code JpaRepository}가 아니라 {@code Repository}를 상속하나요?</h2>
- * {@code JpaRepository}는 save·delete·findAll 등 수십 개 메서드를 한꺼번에 열어 줍니다. 공고는 지금 읽기만 하므로,
- * 꼭 필요한 메서드만 선언하는 빈 표식 인터페이스 {@code Repository}를 써서 실수로 삭제·저장하는 길을 막았습니다.
- * 수집이 쓰는 저장·원천 키 조회는 선언해 두었고, 목록 조회 쿼리는 담당자가 아래 표시 자리에 추가합니다.
+ * 상세·수집에 필요한 조회와 저장만 선별해 선언합니다. 전체 삭제처럼 업무 흐름에서 쓰지 않는 연산은 노출하지 않습니다.
+ * 목록 조회 쿼리는 담당자가 아래 TODO 자리에 추가합니다.
  *
  * <p>규칙: Repository는 같은 도메인의 Service만 사용합니다. Controller나 다른 도메인이 직접 쓰면 {@code ArchitectureTest}가 실패합니다.
  */

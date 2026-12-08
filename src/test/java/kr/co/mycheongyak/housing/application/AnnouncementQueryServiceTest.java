@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -33,8 +34,16 @@ class AnnouncementQueryServiceTest {
         var service = new AnnouncementQueryService(repository);
         assertThatThrownBy(() -> service.getAnnouncement(42L))
                 .isInstanceOfSatisfying(ApiException.class,
-                        error -> org.assertj.core.api.Assertions.assertThat(error.error().code())
-                                .isEqualTo("RESOURCE_NOT_FOUND"));
+                        error -> assertThat(error.error().code()).isEqualTo("RESOURCE_NOT_FOUND"));
         verify(repository).findById(42L);
+    }
+
+    @Test
+    void queryStubsDoNotFakeResults() {
+        var service = new AnnouncementQueryService(mock(AnnouncementRepository.class));
+        assertThatThrownBy(() -> service.listAnnouncements(null, 0, 20))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(501));
+        assertThatThrownBy(() -> service.requireEligibilitySource(1024, 2050, null))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(501));
     }
 }

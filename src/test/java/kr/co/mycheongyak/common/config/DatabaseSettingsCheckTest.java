@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -60,12 +61,37 @@ class DatabaseSettingsCheckTest {
     }
 
     /** local은 Flyway를 자동 실행하므로, 환경변수로 주소가 덮여 공용 DB를 가리키면 막아야 합니다. */
-    @Test
-    void refusesToRunTheLocalProfileAgainstSupabase() {
-        var environment = environment(SESSION_POOLER, "app.abcdefgh", "pw");
+    @ParameterizedTest
+    @ValueSource(strings = {
+        SESSION_POOLER,
+        "jdbc:postgresql://db.abcdefgh.supabase.co:5432/postgres",
+        "jdbc:postgresql://db.example.test:5432/postgres"
+    })
+    void refusesToRunTheLocalProfileAgainstARemoteDatabase(String url) {
+        var environment = environment(url, "app.abcdefgh", "pw");
         environment.setActiveProfiles("local");
 
         assertThat(String.join("\n", DatabaseSettingsCheck.problems(environment))).contains("local 프로필");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"spring.flyway.url", "spring.datasource.hikari.jdbc-url"})
+    void refusesARemoteOverrideEvenWhenTheDatasourceIsLocal(String property) {
+        var environment = environment(LOCAL_URL, "mycheongyak", "pw")
+                .withProperty(property, SESSION_POOLER);
+        environment.setActiveProfiles("local");
+
+        assertThat(String.join("\n", DatabaseSettingsCheck.problems(environment)))
+                .contains(property).doesNotContain(SESSION_POOLER);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {LOCAL_URL, "jdbc:postgresql://localhost/db", "jdbc:postgresql://[::1]:5432/db"})
+    void acceptsLoopbackConnectionsInLocalProfile(String url) {
+        var environment = environment(url, "mycheongyak", "pw");
+        environment.setActiveProfiles("local");
+
+        assertThat(DatabaseSettingsCheck.problems(environment)).isEmpty();
     }
 
     @Test
@@ -79,6 +105,19 @@ class DatabaseSettingsCheckTest {
 
         assertThat(output).contains("APPLICATION FAILED TO START", "jdbc:postgresql://", "docs/LOCAL_SETUP.md")
                 .doesNotContain("s3cret", "HikariPool");
+    }
+
+    @Test
+    void stopsLocalStartupBeforeFlywayCanConnectToAnOverride(CapturedOutput output) {
+        var application = new SpringApplicationBuilder(MyCheongyakApplication.class);
+
+        assertThatThrownBy(() -> application.run("--spring.profiles.active=local", "--server.port=0",
+                "--spring.datasource.url=jdbc:postgresql://127.0.0.1:1/review",
+                "--spring.flyway.url=jdbc:postgresql://db.example.test:5432/review"))
+                .isInstanceOf(DatabaseSettingsException.class);
+
+        assertThat(output).contains("APPLICATION FAILED TO START", "spring.flyway.url")
+                .doesNotContain("db.example.test", "HikariPool");
     }
 
     private static MockEnvironment environment(String url, String username, String password) {
