@@ -1,70 +1,44 @@
 # 마이청약 백엔드 AI 에이전트 공통 지침
 
-이 문서는 마이청약 백엔드 저장소에서 작업하는 모든 AI 에이전트(Codex, Claude Code, Antigravity 등)의 단일 공통 기준입니다. 상세 문서를 복제하지 않으므로, 필요할 때 공식 문서를 직접 참조하세요.
+이 저장소에서 작업하는 모든 AI 에이전트(Codex, Claude Code, Antigravity 등)의 단일 공통 기준입니다. 상세 절차는 공식 문서를 참조합니다.
 
-- 협업·브랜치·PR·주석 상세: [docs/GUIDE.md](docs/GUIDE.md)
-- 코드 구조·요청 흐름·테스트·새 API·DB 절차: [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md)
-- 설계·명세 안내 및 읽기 순서: [산출물/README.md](산출물/README.md)
-- 담당자별 시작 파일·TODO·인수 기준: [docs/TEAM_PREPARATION.md](docs/TEAM_PREPARATION.md)
+- 협업·브랜치·PR·주석: [docs/GUIDE.md](docs/GUIDE.md)
+- 코드 구조·테스트·새 API·DB·개인 에이전트 설정: [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md)
+- 설계·명세 안내: [산출물/README.md](산출물/README.md) · 담당별 시작점: [docs/TEAM_PREPARATION.md](docs/TEAM_PREPARATION.md)
 
-## 1. 프로젝트 목적과 범위
+## 1. 작업 전 확인 및 기준 원천
 
-- **서비스**: 공공 청약·주거 데이터를 활용한 개인 맞춤형 청약 및 주거환경 탐색 백엔드(`my-cheongyak`).
-- **현재 기준**: 첫 통합 스켈레톤(7개 API 중 공고 상세 연동, 나머지 6개 501 가드) 완료 상태. 이후 첫 통합 기능 완성 → 전체 MVP 42개 API·선택 과업으로 확장합니다.
-- **계약 기준**: `산출물/02_설계문서/`의 승인 문서(`openapi-first-integration.yaml`, `openapi.yaml`, `02_ERD_스키마정의서.md`, `03_보안요구사항.md`, `06_청약규칙.md`). 문서에 없는 비즈니스 규칙을 임의로 만들지 않습니다.
+- 작업 전 기존 코드, 담당 GitHub Issue, 변경 범위, 미커밋 작업(`git status`)을 확인합니다.
+- 개발 진행 상태, API 목록, 세부 의존성·런타임 버전은 이 문서에 고정하지 않고 실제 코드, `build.gradle`, `gradle/wrapper/gradle-wrapper.properties`, `compose.yaml`, GitHub Issues, `산출물/02_설계문서/`를 기준으로 확인합니다.
+- **불일치 대응**: 설계 문서·OpenAPI·코드가 어긋나면 임의로 추측해 수정하지 않고, 승인 문서(`산출물/02_설계문서/`)와 실제 구현을 대조해 불일치를 보고하고 담당자 확인 후 반영합니다.
+- 기술 조사와 라이브러리 사용법은 공식 문서와 프로젝트의 실제 사용 버전을 기준으로 확인합니다.
 
-## 2. 기술 스택·아키텍처·패키지 책임
+## 2. 아키텍처·구현·협업 원칙
 
-- **스택**: Java 21, Spring Boot 4.1.3, Gradle 9.9.3(의존성 잠금 `STRICT`), PostgreSQL 17.12, Flyway, Spring Data JPA, springdoc 3.1.1, Testcontainers.
-- **아키텍처**: 모듈형 모놀리스(`kr.co.mycheongyak`).
-  - `common`: 공통 예외·입력 검증(`common`), 개발 검증(`common.dev`), 보안·Origin·CSRF(`common.security`), 오류 응답(`common.web`)
-  - `housing`: 청약 공고 조회·수집(`web`, `application`, `persistence`)
-  - `member.guest`: 비회원 임시 입력(`web`, `application`)
-  - `eligibility`: 자격 분석(`web` 등)
-  - `integration.cheongyakhome`: 외부 청약홈 연동 어댑터
-- **계층 규칙**: `web → application → persistence` 단방향만 허용합니다. 다른 도메인은 반드시 `application`(Service)으로만 호출합니다(`ArchitectureTest` 강제).
+- **아키텍처**: Java·Spring Boot·PostgreSQL·Flyway·JPA 기반 모듈형 모놀리스(`kr.co.mycheongyak`: `common`, `housing`, `member.guest`, `eligibility`, `integration.cheongyakhome`).
+- **계층 규칙**: `web → application → persistence` 단방향만 허용하며, 다른 도메인은 `application`(Service)으로만 호출합니다(`ArchitectureTest` 강제).
+- **과도한 설계 금지**: 요청 범위를 넘는 리팩터링, 불필요한 추상화·디자인 패턴·신규 의존성 도입을 피합니다.
+- **외부 데이터·도메인 규칙**: 외부 API 실패·타임아웃·누락 데이터를 전제로 방어적으로 처리하며, 공식 문서나 원천 데이터로 확인되지 않은 청약 비즈니스 규칙·데이터를 임의로 생성하지 않습니다.
+- **주석**: 모든 코드에 과도한 교육용 주석을 강제하지 않고, 핵심 설계 의도·비즈니스 규칙·제약 위주로 간결하게 작성합니다. 상세 규칙과 금지 형식은 [협업 가이드 10절](docs/GUIDE.md#10-주석과-문서-작성-규칙)을 따릅니다.
+- **학습 vs 구현 요청**: 팀원이 학습·개념 이해·힌트를 요청하면 정답 코드를 대신 완성하지 않고 원리와 방향을 안내합니다. 반대로 팀원이 명시적으로 구현을 요청하면 범위에 맞춰 구현하되, 팀원이 이해하고 직접 설명할 수 있도록 변경 이유와 동작 원리를 함께 설명합니다.
 
-## 3. 코딩·주석·학습 원칙
+## 3. 테스트·검증·문서 동기화
 
-- **코딩·주석**: Checkstyle 규칙(`config/checkstyle/checkstyle.xml`)과 [협업 가이드 10절](docs/GUIDE.md#10-주석과-문서-작성-규칙)을 따릅니다.
-  - 한국어로 "왜 필요한가 → 기존 문제 → 해결 방법 → 동작 원리" 순서를 유지하고, 개념 설명은 대표 코드와 [학습 가이드](docs/LEARNING_GUIDE.md)를 참조합니다.
-  - 코드와 주석을 항상 동기화하며, 미구현 기능을 구현된 것처럼 쓰지 않습니다. Java 주석에 `*` 두 개 뒤 `/` 조합, `\u` 조합, 코드형 의사 코드를 쓰지 않습니다.
-- **학습·협업 원칙**: 비전공자 팀원도 AI의 도움을 받아 구현하면서 코드와 설계를 이해하고 직접 설명할 수 있어야 합니다.
-  - 팀원이 학습·구현을 요청할 때는 변경 이유와 동작 원리를 쉽게 설명하고, 팀원 담당 TODO의 정답 코드를 임의로 대신 완성하지 않습니다.
-  - 요청받지 않은 범위의 리팩터링과 불필요한 의존성 추가를 하지 않습니다.
+- **검증 명령**: 단위·아키텍처 테스트 `./gradlew test`(Windows `.\gradlew.bat test`), 전체 검증(Docker 필요) `./gradlew clean check assemble`, 리포트 확인 `python .github/scripts/verify-backend-reports.py`.
+- **기준 약화 금지**: 테스트 통과를 위해 검증 조건, 보안 정책, Checkstyle, ArchUnit, JaCoCo 커버리지 기준 등 필수 품질·CI 게이트를 임의로 약화하거나 우회하지 않습니다.
+- **동시 최신화**: 기능이나 API 계약을 변경하면 관련 OpenAPI, 설계 문서, 테스트, 공식 문서를 함께 최신화합니다.
+- 실제로 실행해 확인한 결과만 통과로 보고하며, 실행하지 못한 항목과 제약은 명시합니다.
 
-## 4. 테스트 및 작업 완료 기준
+## 4. Git·PR·보안·공용 DB 제한
 
-- **단위·아키텍처 테스트**: `./gradlew test`(Windows `.\gradlew.bat test`) — Docker 없이 단위 테스트와 `ArchitectureTest` 실행.
-- **통합·전체 검증**: `./gradlew clean check assemble` — 단위·통합 테스트(Testcontainers PostgreSQL 17.12, Docker 필요), Checkstyle, JaCoCo 합산 LINE 커버리지 70% 이상 검증. 필요 시 `python .github/scripts/verify-backend-reports.py`로 리포트를 확인합니다.
-- **완료 보고 기준**: 실제로 실행해 확인한 테스트·빌드·링크 검증 결과만 통과로 보고합니다. 실행하지 못한 항목과 제약은 숨기지 않고 명시합니다.
+- 기본 통합 브랜치는 `develop`, 발표용은 `main`입니다. 보호 브랜치 직접 push, 강제 푸시(`--force`), PR 임의 승인·병합을 금지합니다.
+- 브랜치 형식(`타입/도메인/이슈번호-작업명`), 한국어 `타입: 요약` 커밋·PR 제목, PR 본문 `Closes #이슈번호` 연결을 준수합니다.
+- CODEOWNERS 대상(`.github/**`, 빌드 파일, `**/security/**`, `**/db/migration/**`)은 요청 없이 수정하지 않습니다. 의존성 변경 시 `./gradlew dependencies --write-locks`로 `gradle.lockfile`을 함께 갱신합니다.
+- 이미 적용된 Flyway 마이그레이션은 주석 포함 수정하지 않으며, 새 버전은 순차 정수로 사전 합의합니다. 새 API는 `common/security/ApiSecurity.java` 등록과 허용·거부 통합 테스트를 함께 작성합니다.
+- 공용 Supabase(`shared-dev`)·운영 환경을 임의로 변경하지 않으며, 비밀값·개인정보를 코드·로그·주석·테스트·문서에 넣지 않습니다.
 
-## 5. Git·Issue·PR·CI 정책
+## 5. 공식 산출물·개인 자료·개인 지침
 
-- **브랜치**: 기본 통합 브랜치는 `develop`, 발표용은 `main`입니다. `develop`·`main` 직접 push, 이력 재작성(`--force`), PR 임의 승인·병합을 금지합니다.
-- **형식**: 작업 브랜치는 `타입/도메인/이슈번호-작업명`(예: `feature/notice/12-collect`, `chore/common/46-cleanup`), 커밋·PR 제목은 `타입: 요약` 한국어 형식을 따릅니다. PR 본문에 `Closes #이슈번호`를 한 줄로 적어야 `이슈 연결 검사`를 통과합니다.
-- **CODEOWNERS·잠금**: `.github/**`, 빌드 파일, `**/security/**`, `**/db/migration/**`는 CODEOWNERS 대상이므로 요청 없이 수정하지 않습니다. 의존성 변경 시 `./gradlew dependencies --write-locks`로 `gradle.lockfile`을 함께 갱신합니다.
-
-## 6. 보안 및 공용 DB 제한
-
-- **Flyway**: 이미 적용된 `V1`, `V2` 마이그레이션은 주석 포함 일절 수정하지 않습니다. 새 마이그레이션은 `V3`, `V4`처럼 순차 정수만 쓰며 스키마 담당과 사전 합의합니다.
-- **보안 엔드포인트**: 새 API는 `common/security/ApiSecurity.java` 등록과 허용·거부 통합 테스트를 함께 작성하며, 기존 보안 정책·필수 CI 검사를 약화하지 않습니다.
-- **환경·비밀값**: 공용 Supabase(`shared-dev`)와 운영 환경을 임의로 변경하지 않습니다. 비밀번호·API 키·토큰·개인정보를 코드·로그·주석·테스트 데이터·문서에 넣지 않습니다.
-
-## 7. 공식 산출물과 개인 작업 자료 구분
-
-- **팀 공식 산출물(Git 추적)**: `산출물/`, `docs/`, `fixtures/`
-- **개인 작업 자료(로컬 전용, Git 제외)**: `.local/reviews/`(AI 코드 리뷰·감사·검증 보고서), `.local/research/`(개인 조사·실험), `.local/scratch/`(임시 계획서·스크립트·중간 결과)
-- 중요한 AI 검증 보고서는 OS 임시 폴더에만 방치하지 말고 `.local/`에 보존합니다.
-- **Git worktree 주의**: 워크트리 내부 `.local/`은 워크트리 삭제 시 함께 사라지므로, 장기 보존할 자료는 메인 클론 루트(`git rev-parse --git-common-dir`의 상위 디렉터리)의 `.local/`에 저장합니다.
-- 개인 AI 보고서 원문을 공식 산출물에 그대로 포함하지 않습니다. 팀 공유가 필요한 결정·개선 결과·테스트 근거만 공식 문서(`docs/`, `산출물/`)나 GitHub Issue·PR에 정리합니다.
-
-## 8. 팀원 개인 지침과의 관계
-
-- 프로젝트의 설계 계약·보안·테스트·Git 정책은 이 `AGENTS.md`와 공식 문서를 우선합니다.
-- 말투, 출력 선호, 로컬 도구 설정 같은 일반 개인 규칙은 각자의 전역 지침(`~/.codex/`, `~/.claude/`, `~/.gemini/config/`)에서 관리합니다.
-- 이 프로젝트에만 적용할 개인 지침이 필요하면 메인 클론 루트(`git rev-parse --git-common-dir`의 상위 디렉터리)의 `.local/AGENTS.md`(Git 제외)에 작성해 워크트리 간 공유·보존합니다. 개인 지침이 없는 팀원은 별도 설정 없이 이 `AGENTS.md`만으로 작업합니다.
-  - **Claude Code**: 메인 클론 루트의 `CLAUDE.local.md`(Git 제외)에서 `@.local/AGENTS.md`를 import해 `CLAUDE.md`(`@AGENTS.md`)와 함께 로드합니다. 별도 경로의 워크트리에서 외부 절대 경로를 `@import`할 때는 대화형 세션의 외부 파일 승인 후 적용됩니다.
-  - **Antigravity**: 각 워크트리의 `.agents/rules/local-personal.md`(Git 제외)에 `trigger: always_on` frontmatter와 `@[personal-rules](<메인클론>/.local/AGENTS.md)` include를 작성해 `AGENTS.md`와 함께 로드합니다.
-  - **Codex**: 디렉터리당 1개 파일만 로드하며 `AGENTS.override.md`는 `AGENTS.md`를 대체하므로 개인 지침으로 `AGENTS.override.md`를 두지 않습니다. 메인 클론 루트에 `.local/AGENTS.md`가 존재하면 작업 시작 시 추가로 읽어 참고하되, 팀 공통 `AGENTS.md`와 충돌하면 `AGENTS.md`를 우선합니다.
-- 팀 공용 지침이나 공식 문서에 특정 PC의 절대 경로, 개인 환경 설정, 특정 AI 모델·도구 강제를 넣지 않습니다.
+- 팀 공식 산출물은 `산출물/`, `docs/`, `fixtures/`에 관리합니다. 개인 AI 리뷰(`.local/reviews/`), 조사(`.local/research/`), 임시 작업(`.local/scratch/`)은 `.local/`(Git 제외)에 보관하며, 개인 AI 보고서 원문을 공식 산출물에 그대로 포함하지 않습니다.
+- 프로젝트의 설계 계약·보안·테스트·Git 정책은 이 `AGENTS.md`와 공식 문서를 우선합니다. 개인 지침이 없는 팀원은 별도 설정 없이 `AGENTS.md`만으로 작업합니다.
+- 개인 프로젝트 지침(`.local/AGENTS.md`) 연결 및 에이전트별(Claude Code·Antigravity·Codex)·Git worktree 설정 절차는 [학습 가이드 15절](docs/LEARNING_GUIDE.md#15-ai-에이전트-개인-지침-및-로컬-자료-설정)을 참고합니다.
