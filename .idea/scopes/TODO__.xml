@@ -1,0 +1,3 @@
+<component name="DependencyValidationManager">
+  <scope name="TODO 공고 조회" pattern="file:*java/kr/co/mycheongyak/housing/web/AnnouncementListController.java||file:*java/kr/co/mycheongyak/housing/application/AnnouncementQueryService.java||file:*java/kr/co/mycheongyak/housing/persistence/AnnouncementRepository.java||file:*java/kr/co/mycheongyak/AnnouncementListTest.java||file:*java/kr/co/mycheongyak/housing/application/HousingScaffoldingTest.java" />
+</component>

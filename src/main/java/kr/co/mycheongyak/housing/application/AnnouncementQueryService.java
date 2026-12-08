@@ -18,7 +18,7 @@ import java.util.Objects;
  * <ul>
  *   <li>{@link #getAnnouncement(long)}: 공고 상세 API의 실제 처리(완성된 대표 예제).</li>
  *   <li>{@link #requireEligibilitySource(long, long, Long)}: 자격 분석 도메인에 공고 정보를 넘겨 주는 공개 계약(김동윤 담당, 미구현).</li>
- *   <li>공고 목록 조회 메서드도 이 클래스에 추가할 예정입니다({@code AnnouncementListController}의 [공고 1] 안내 참고).</li>
+ *   <li>{@link #listAnnouncements(String, int, int)}: 공고 목록 API의 처리(김동윤 담당, 미구현).</li>
  * </ul>
  *
  * <h2>왜 Entity를 그대로 응답하지 않고 {@code AnnouncementDetail}로 바꾸나요? (Entity와 DTO)</h2>
@@ -129,6 +129,36 @@ public class AnnouncementQueryService {
     }
 
     /**
+     * 지역별 공고를 최신순 한 페이지로 돌려줍니다. <b>현재 미구현(501)</b>, 담당: 김동윤(공고 목록).
+     *
+     * <h2>입력과 기대 결과</h2>
+     * 근거: OpenAPI listAnnouncements, docs/TEAM_PREPARATION.md 작업 표 "공고 목록".
+     * <ul>
+     *   <li>region=SEOUL → 서울 공고만. 날짜가 같으면 ID가 큰 공고가 먼저이고 공식 취소 공고는 없습니다.</li>
+     *   <li>범위를 넘은 page는 400이 아니라 빈 items와 실제 총건수입니다.</li>
+     *   <li>supplyTypes는 공급 행에서 파생합니다. 공급 행이 없으면 빈 배열입니다.</li>
+     * </ul>
+     *
+     * <h2>작성할 테스트와 완료 기준</h2>
+     * {@code AnnouncementListTest}의 비활성 시나리오를 채우고 {@code @Disabled}를 제거합니다.
+     * {@code ./gradlew check}가 통과하고 501 대신 계약 예시 형태의 200을 돌려주면 완료입니다.
+     *
+     * @param region SEOUL 또는 GYEONGGI. null이면 전체 지역(Controller에서 검증됨)
+     * @param page 0부터 시작하는 페이지 번호
+     * @param size 페이지 크기(1~50)
+     * @return 목록 한 페이지와 전체 건수
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AnnouncementPage listAnnouncements(String region, int page, int size) {
+        // TODO: [공고 1] 지역·취소 필터, 날짜/ID 정렬, 페이징과 총건수를 구현한다.
+        //   1) AnnouncementRepository에 목록 쿼리를 추가한다.
+        //   2) 공고일 내림차순(null은 맨 뒤), 같은 날짜는 ID 내림차순, page·size로 자른다.
+        //   3) AnnouncementPage.Summary로 옮긴다. id는 문자열, officialUrl은 NoticeLinks.publicLink를 거친다.
+        //   4) 공고마다 공급을 따로 읽으면 N+1이 되므로 실행 쿼리 수를 확인한다.
+        throw ApiException.notImplemented();
+    }
+
+    /**
      * 자격 분석 도메인에 "분석에 필요한 공고 정보"를 같은 공고 버전으로 묶어 제공합니다. <b>현재 미구현(501)</b>입니다.
      *
      * <h2>담당과 목적</h2>
@@ -154,7 +184,7 @@ public class AnnouncementQueryService {
      * </ol>
      *
      * <h2>작성할 테스트와 완료 기준</h2>
-     * 신규 {@code AnnouncementListTest}(또는 별도 조회 테스트)에서 정상 반환, 다른 공고 소속 공급·주택형 404,
+     * {@code AnnouncementListTest}에서 정상 반환, 다른 공고 소속 공급·주택형 404,
      * 반환 revision이 상세 응답의 announcementRevision과 같은지 확인합니다. 자격 담당과 반환 예시를 먼저 합의하세요.
      * 참고: {@code docs/TEAM_PREPARATION.md} "합의할 경계", {@code docs/SKELETON_HANDOFF.md} 계약 표.
      *
@@ -164,10 +194,12 @@ public class AnnouncementQueryService {
      * @return 같은 revision으로 묶인 공고·공급·주택형·일정 정보
      * @throws ApiException 현재는 항상 501. 구현 후에는 없거나 다른 공고 소속이면 404
      */
-    // TODO [공고 2] 공고, 공급, 선택 주택형과 수량·일정을 동일 스냅샷으로 읽는다.
-    //  다른 공고 소속 또는 확인된 공급 연결이 없는 주택형은 RESOURCE_NOT_FOUND.
-    //  구현 시 신규 작성할 AnnouncementListTest의 소속·버전 확인으로 실제 구현을 검증한다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public EligibilitySource requireEligibilitySource(long announcementId, long supplyId, Long housingModelId) {
+        // TODO: [공고 2] 공고, 공급, 선택 주택형과 수량·일정을 동일 스냅샷으로 읽는다.
+        //   다른 공고 소속 또는 확인된 공급 연결이 없는 주택형은 RESOURCE_NOT_FOUND(ApiException.resourceNotFound).
+        //   지문·주택 분류·주택건설지역 코드는 Announcement의 noticeFingerprint·housingClassification·housingAreaCodes를 쓴다.
+        //   AnnouncementListTest의 소속·버전 시나리오로 검증한다.
         throw ApiException.notImplemented();
     }
 }

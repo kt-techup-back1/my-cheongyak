@@ -1,6 +1,9 @@
 package kr.co.mycheongyak.housing.persistence;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -12,10 +15,22 @@ import jakarta.persistence.Table;
 @Table(name = "announcement_supply")
 public class NoticeSupply {
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Column(name = "announcement_id")
+    private Long announcementId;
     private String type;
 
     protected NoticeSupply() { }
+
+    public NoticeSupply(Long announcementId, String type) {
+        this.announcementId = announcementId;
+        this.type = type;
+    }
+
+    public Long announcementId() {
+        return announcementId;
+    }
 
     public Long id() {
         return id;
