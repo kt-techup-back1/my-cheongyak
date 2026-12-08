@@ -31,15 +31,15 @@ class DevelopmentDocsController {
 
     static JsonNode scaffold(ObjectNode document, boolean demo) {
         JsonNode config = document.path("x-scaffolding-contract").path("notImplemented");
-        String responseStatus = config.path("statusCode").asText();
+        String responseStatus = Integer.toString(config.path("statusCode").asInt());
         var listed = new HashSet<String>();
-        config.path("operationIds").forEach(operation -> listed.add(operation.asText()));
+        config.path("operationIds").forEach(operation -> listed.add(operation.asString()));
         var paths = (ObjectNode) document.path("paths");
         for (String path : new ArrayList<>(paths.propertyNames())) {
             var operations = (ObjectNode) paths.path(path);
             for (String method : METHODS) {
                 if (operations.get(method) instanceof ObjectNode operation
-                        && listed.contains(operation.path("operationId").asText())) {
+                        && listed.contains(operation.path("operationId").asString())) {
                     if (demo) {
                         operations.remove(method);
                     } else {
