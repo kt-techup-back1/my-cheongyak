@@ -80,7 +80,7 @@ public class GuestDraftController {
     }
 
     private ResponseEntity<Draft> created(GuestDraftService.CreatedDraft created) {
-        // TODO(minseung0521, #66): [임시 1] 201 응답과 Set-Cookie를 만든다.
+        // TODO(심민승, #66): [임시 1] 201 응답과 Set-Cookie를 만든다.
         //   쿠키 속성은 03 보안 요구사항 2절(HttpOnly·Secure·SameSite=Lax·host-only·Path=/api/v1)을 따르고
         //   Max-Age는 최초 보존 기간을 넘기지 않는다. local의 http에서 Secure를 어떻게 둘지 리뷰어와 확인한다.
         //   본문은 body(created.draft())를 쓰고 토큰은 본문·로그에 넣지 않는다.
@@ -88,16 +88,16 @@ public class GuestDraftController {
     }
 
     private Draft body(GuestDraftService.Draft draft) {
-        // TODO(minseung0521, #66): [임시 1] 서비스 결과를 응답으로 옮긴다. answers는 생략/null을 보존한 JSON이고 PUT은 쿠키를 재발급하지 않는다.
+        // TODO(심민승, #66): [임시 1] 서비스 결과를 응답으로 옮긴다. answers는 생략/null을 보존한 JSON이고 PUT은 쿠키를 재발급하지 않는다.
         throw ApiException.notImplemented();
     }
 
     private ResponseEntity<Void> expired() {
-        // TODO(minseung0521, #67): [임시 4] 같은 이름·경로의 만료 쿠키를 실어 204를 돌려준다.
+        // TODO(심민승, #67): [임시 4] 같은 이름·경로의 만료 쿠키를 실어 204를 돌려준다.
         throw ApiException.notImplemented();
     }
 
-    // TODO(minseung0521, #68): [임시 5] 요청 제한(429 RATE_LIMITED와 Retry-After)을 적용한다.
+    // TODO(심민승, #68): [임시 5] 요청 제한(429 RATE_LIMITED와 Retry-After)을 적용한다.
     //   제한값과 적용 위치(필터 또는 서비스)가 미정이므로 공통 담당과 정한 뒤 시작한다(03 보안 요구사항 2절).
 
     /** 초안 응답. answers는 생략/null을 보존한 JSON, expiresAt은 최초 저장 시각 + 168시간입니다. */

@@ -41,7 +41,7 @@ class EligibilityApiTest {
     @Test
     @Disabled("[자격 1] 초안 조회([임시 2]) 병합 뒤 작성합니다.")
     void requiresActiveDraftBeforeReadingTheNotice() {
-        // TODO(Sara03C, #69): [자격 1] 초안 확인이 공고 조회보다 먼저인지 확인한다.
+        // TODO(박상민, #69): [자격 1] 초안 확인이 공고 조회보다 먼저인지 확인한다.
 
         // Given: 표본을 적재한다. 만료 쿠키는 초안을 만든 뒤 created_at을 지금-169시간, expires_at을 지금-1시간으로
         //   함께 UPDATE해 재현한다.
@@ -58,7 +58,7 @@ class EligibilityApiTest {
     @Test
     @Disabled("[자격 1] 초안 저장·조회([임시 1·2])와 공고 조회([공고 2]) 병합 뒤 작성합니다.")
     void rejectsSupplyOutsideTheNotice() {
-        // TODO(Sara03C, #69): [자격 1] no-store도 함께 확인한다.
+        // TODO(박상민, #69): [자격 1] no-store도 함께 확인한다.
 
         // Given: 표본 2개를 적재하고 s03 seoulAtBoundary의 answers로 초안을 만든다.
         // When: 쿠키와 Origin을 넣어 아래를 각각 POST한다.
@@ -73,7 +73,7 @@ class EligibilityApiTest {
     @Test
     @Disabled("[자격 2] 초안 교체([임시 3])와 공고 조회([공고 2]) 병합 뒤 작성합니다.")
     void returnsNeedsReviewWithLatestAnswers() {
-        // TODO(Sara03C, #71): [자격 2] 같은 공고 버전 반복 요청의 결과가 같은지 확인한다.
+        // TODO(박상민, #71): [자격 2] 같은 공고 버전 반복 요청의 결과가 같은지 확인한다.
 
         // Given: 표본을 적재하고 s03 seoulAtBoundary(예치금 3,000,000원)의 answers로 초안을 만든다.
         // When: POST /api/v1/announcements/1024/supplies/2050/eligibility?housingModelId=3101 을 호출한다.

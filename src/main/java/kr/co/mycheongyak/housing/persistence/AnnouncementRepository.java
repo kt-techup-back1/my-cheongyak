@@ -32,7 +32,7 @@ public interface AnnouncementRepository extends Repository<Announcement, Long> {
 
     Announcement save(Announcement announcement);
 
-    // TODO(Dy-990221, #61): [공고 1] 목록 조회 쿼리 메서드를 여기에 선언한다.
+    // TODO(김동윤, #61): [공고 1] 목록 조회 쿼리 메서드를 여기에 선언한다.
     //   조건: 취소(CANCELED_CONFIRMED) 제외, region이 null이면 전체 지역.
     //   정렬: notice_date DESC NULLS LAST, id DESC. 총건수는 같은 조건으로 센다.
     //   Spring Data의 Pageable을 입력, Page<Announcement>를 반환으로 두면 총건수를 함께 받는다.

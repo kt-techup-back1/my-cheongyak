@@ -42,7 +42,7 @@ class GuestDraftApiTest {
     @Test
     @Disabled("[임시 1] 기능 구현과 함께 작성합니다.")
     void createsDraftOnceAndIssuesCookie() {
-        // TODO(minseung0521, #66): [임시 1] 상태·Set-Cookie 속성·no-store를 확인한다.
+        // TODO(심민승, #66): [임시 1] 상태·Set-Cookie 속성·no-store를 확인한다.
 
         // Given: guest_draft가 비어 있고, 본문은 OpenAPI FirstGuestAnswers 예시 같은 가상 답변이다.
         // When: Origin을 넣어 POST /api/v1/guest/draft를 호출하고, 받은 쿠키를 붙여 한 번 더 POST한다.
@@ -60,7 +60,7 @@ class GuestDraftApiTest {
     @Test
     @Disabled("[임시 3] 조회([임시 2])와 교체를 모두 구현한 뒤 작성합니다.")
     void restoresAndReplacesWithoutExtendingExpiry() {
-        // TODO(minseung0521, #67): [임시 3] 교체 전후 expiresAt과 answers를 비교한다.
+        // TODO(심민승, #67): [임시 3] 교체 전후 expiresAt과 answers를 비교한다.
 
         // Given: 일부 값은 null(예: overseasStayExceeded), 일부 키는 생략(예: subscriptionAccount)한 답변으로 초안을 만들고
         //   쿠키와 expiresAt을 기억한다.
@@ -78,7 +78,7 @@ class GuestDraftApiTest {
     @Test
     @Disabled("[임시 2] 기능 구현과 함께 작성합니다.")
     void hidesMissingForeignAndExpiredDrafts() {
-        // TODO(minseung0521, #66): [임시 2] 세 경우의 응답이 같은지 확인한다.
+        // TODO(심민승, #66): [임시 2] 세 경우의 응답이 같은지 확인한다.
 
         // Given: 초안 하나를 만든다. 만료는 그 행의 created_at을 지금-169시간, expires_at을 지금-1시간으로 함께
         //   UPDATE해 재현한다(DB CHECK가 두 값의 차이를 168시간으로 강제). 서버가 발급한 적 없는 쿠키 값도 준비한다.
@@ -93,7 +93,7 @@ class GuestDraftApiTest {
     @Test
     @Disabled("[임시 4] 기능 구현과 함께 작성합니다.")
     void deletesIdempotently() {
-        // TODO(minseung0521, #67): [임시 4] 해당 행만 삭제되는지 확인한다.
+        // TODO(심민승, #67): [임시 4] 해당 행만 삭제되는지 확인한다.
 
         // Given: 서로 다른 초안 A, B를 만들어 두 쿠키를 보관한다.
         // When: Origin을 넣어 DELETE를 A 쿠키로 두 번, 쿠키 없이 한 번 호출한다.
@@ -109,7 +109,7 @@ class GuestDraftApiTest {
     @Test
     @Disabled("[임시 5] 제한값과 적용 위치를 정한 뒤 작성합니다.")
     void limitsRequestRate() {
-        // TODO(minseung0521, #68): [임시 5] 제한값을 합의한 뒤 확인한다.
+        // TODO(심민승, #68): [임시 5] 제한값을 합의한 뒤 확인한다.
 
         // Given: 제한값(횟수·시간 창)과 적용 위치는 아직 정해지지 않았다(03 보안 요구사항 2절).
         //   공통 담당과 먼저 합의해 이슈 #68에 남기고, 테스트에서는 합의한 값을 설정으로 작게 낮춰 쓴다.

@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class RuleSetCatalog {
     public Selection select(EligibilitySource source) {
-        // TODO(Sara03C, #70): [자격 2] 공고 기준일·주택 분류·공급 유형에 맞는 법령 집합을 고른다.
+        // TODO(박상민, #70): [자격 2] 공고 기준일·주택 분류·공급 유형에 맞는 법령 집합을 고른다.
         //   공고별 집합은 저장한 지문이 source.noticeFingerprint와 같을 때만 적용한다.
         //   규칙 파일의 형식과 위치를 정하고 승인된 조건만 등록한다.
         throw ApiException.notImplemented();

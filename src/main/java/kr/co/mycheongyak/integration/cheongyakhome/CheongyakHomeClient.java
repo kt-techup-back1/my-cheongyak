@@ -37,7 +37,7 @@ public class CheongyakHomeClient {
 
     /** 모집공고일 범위의 공고 한 페이지를 읽습니다. */
     public RawPage fetchAnnouncements(LocalDate from, LocalDate to, String region, int page) {
-        // TODO(kyhdudgns113, #63): [수집 1] 모집공고일 범위(cond[RCRIT_PBLANC_DE::GTE·LTE])와 지역 조건으로 공고 API를 호출한다.
+        // TODO(강영훈, #63): [수집 1] 모집공고일 범위(cond[RCRIT_PBLANC_DE::GTE·LTE])와 지역 조건으로 공고 API를 호출한다.
         //   지역 조건 필드는 공식 명세로 확인한다. 타임아웃·제한된 재시도를 설정하고,
         //   실패한 페이지는 빈 성공으로 바꾸지 않고 succeeded=false로 돌려준다.
         //   필터 조회의 기대 건수는 matchCount를 쓴다(totalCount는 필터 전 건수).
@@ -46,7 +46,7 @@ public class CheongyakHomeClient {
 
     /** 공고 하나의 주택형 한 페이지를 읽습니다. */
     public RawPage fetchModels(String houseManageNo, String noticeNo, int page) {
-        // TODO(kyhdudgns113, #63): [수집 1] HOUSE_MANAGE_NO·PBLANC_NO 조건으로 주택형 API를 호출한다. 실패 처리는 공고 조회와 같다.
+        // TODO(강영훈, #63): [수집 1] HOUSE_MANAGE_NO·PBLANC_NO 조건으로 주택형 API를 호출한다. 실패 처리는 공고 조회와 같다.
         throw ApiException.notImplemented();
     }
 

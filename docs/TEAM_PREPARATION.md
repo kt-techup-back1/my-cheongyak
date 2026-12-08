@@ -206,7 +206,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | 심민승 | `GuestDraftService`의 메서드부터 구현하고 `GuestDraftController`의 응답·쿠키 TODO를 연결합니다. 입력 검증(`GuestAnswersValidator`)은 구현되어 있습니다. `GuestAnswersValidatorTest`와 `FirstIntegrationTest`의 개인 경로 가드가 출발점입니다. 해시·7일 만료·교체·삭제·429를 실제 테스트에 연결합니다. 검증기는 행정안전부 법정동 코드표의 현행 시·도/시·군·구와 경기 일반구의 시 매핑을 사용합니다. |
 | 박상민 | `EligibilityService.analyze`, `RuleSetCatalog.select`, `EligibilityEvaluator.evaluate`를 구현하며 두 제공자 서비스는 이미 주입되어 있습니다. `fixtures/s03.json`을 `GuidedFixtureContractTest`의 계약 기대값과 비교한 뒤 실제 평가기에 연결합니다. 쿠키 → 공고·공급·주택형 소속 → 공고별 근거·개정 → 조건 평가 순으로 확인합니다. |
 
-담당 영역마다 상위 이슈를 두고 [협업 가이드의 이슈 구성](GUIDE.md#이슈-구성)에 따라 하위 이슈로 나눕니다. 아래 GitHub ID는 이슈 담당자를 지정할 때 참고하며, 코드 TODO에는 해당 이슈에 실제 등록된 담당자를 씁니다.
+담당 영역마다 상위 이슈를 두고 [협업 가이드의 이슈 구성](GUIDE.md#이슈-구성)에 따라 하위 이슈로 나눕니다. 아래 GitHub ID는 이슈 담당자를 지정할 때 참고하며, 코드 TODO에는 해당 이슈에 실제 등록된 담당자의 실명을 씁니다.
 
 | 담당 | GitHub ID |
 | --- | --- |

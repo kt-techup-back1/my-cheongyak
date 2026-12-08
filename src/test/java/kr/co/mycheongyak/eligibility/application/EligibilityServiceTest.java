@@ -31,7 +31,7 @@ class EligibilityServiceTest {
     @Test
     @Disabled("[자격 1] 기능 구현과 함께 작성합니다.")
     void checksDraftBeforeNotice() {
-        // TODO(Sara03C, #69): [자격 1] Mockito의 호출 순서와 미호출을 확인한다.
+        // TODO(박상민, #69): [자격 1] Mockito의 호출 순서와 미호출을 확인한다.
 
         // Given: drafts.requireActiveAnswers가 ApiException.guestDraftNotFound를 던지도록 설정한다.
         // When: 서비스의 analyze를 (1024, 2050, 3101, 가상 토큰)으로 호출한다.
@@ -47,7 +47,7 @@ class EligibilityServiceTest {
     @Test
     @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void skipsEvaluationForCanceledOrMissingNotice() {
-        // TODO(Sara03C, #71): [자격 2] 평가기를 호출하지 않는지 확인한다.
+        // TODO(박상민, #71): [자격 2] 평가기를 호출하지 않는지 확인한다.
 
         // Given: drafts는 가상 답변을, announcements.requireEligibilitySource는 sourceStatus가
         //   CANCELED_CONFIRMED인 경우와 MISSING_UNCONFIRMED인 경우의 EligibilitySource를 돌려주도록 설정한다.

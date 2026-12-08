@@ -40,7 +40,7 @@ class GuestDraftPersistenceTest {
     @Test
     @Disabled("[임시 1] 기능 구현과 함께 작성합니다.")
     void storesOnlyTheTokenHash() {
-        // TODO(minseung0521, #66): [임시 1] 생성 후 DB 행을 직접 읽어 확인한다.
+        // TODO(심민승, #66): [임시 1] 생성 후 DB 행을 직접 읽어 확인한다.
 
         // Given: guest_draft가 비어 있고, 가상 답변을 GuestAnswersValidator로 검증해 만든다.
         // When: GuestDraftService.create를 현재 토큰 null로 호출하고 반환된 token을 기억한다.
@@ -56,7 +56,7 @@ class GuestDraftPersistenceTest {
     @Test
     @Disabled("[임시 2] 기능 구현과 함께 작성합니다.")
     void keepsDraftAcrossRestartUntilAbsoluteExpiry() {
-        // TODO(minseung0521, #66): [임시 2] 저장 후 새 컨텍스트 또는 새 서비스에서 읽어 확인한다.
+        // TODO(심민승, #66): [임시 2] 저장 후 새 컨텍스트 또는 새 서비스에서 읽어 확인한다.
 
         // Given: create로 초안을 저장하고 token과 DB에서 읽은 expires_at을 기억한다.
         // When: 메모리 상태를 이어받지 않도록 GuestDraftService를 새로 만들어(Repository는 주입받은 것) get을 호출한다.

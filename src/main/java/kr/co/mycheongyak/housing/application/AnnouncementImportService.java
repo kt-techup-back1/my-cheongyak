@@ -106,16 +106,16 @@ public class AnnouncementImportService {
      * @throws ApiException 현재는 항상 501
      */
     public SyncResult apply(AnnouncementBatch batch) {
-        // TODO(kyhdudgns113, #64): [수집 2] 실행 증거를 저장하고 공고마다 transaction 안에서 upsert를 호출해 SyncResult를 만든다.
+        // TODO(강영훈, #64): [수집 2] 실행 증거를 저장하고 공고마다 transaction 안에서 upsert를 호출해 SyncResult를 만든다.
         //   [수집 3] 전에는 missing·canceled가 0이며, cancellations가 있으면 무시하지 말고 501을 유지한다.
         //   AnnouncementSyncTest의 [수집 2] 시나리오로 ID·revision·lastSeenAt을 비교한다.
-        // TODO(kyhdudgns113, #65): [수집 3] markMissing·applyCancellation 호출을 연결하고 SyncResult의 missing·canceled를 채운다.
+        // TODO(강영훈, #65): [수집 3] markMissing·applyCancellation 호출을 연결하고 SyncResult의 missing·canceled를 채운다.
         throw ApiException.notImplemented();
     }
 
     /** 공고 1건과 하위 행을 저장합니다. 호출자가 연 트랜잭션 안에서 실행합니다. */
     Change upsert(String source, Notice notice, Instant observedAt) {
-        // TODO(kyhdudgns113, #64): [수집 2] 원천 키로 기존 공고를 찾아 없으면 만들고, 지문과 상태가 의미 있게 바뀐 경우만 revision을 올린다.
+        // TODO(강영훈, #64): [수집 2] 원천 키로 기존 공고를 찾아 없으면 만들고, 지문과 상태가 의미 있게 바뀐 경우만 revision을 올린다.
         //   내용이 같으면 markSeen만 한다. 주택형은 modelKey, 일정은 eventKey, 공급은 type으로 찾아 ID를 유지한다.
         //   단지 연결·공급 등록·수량 상태·신생아 검산은 ERD 2절 규칙을 따른다.
         throw ApiException.notImplemented();
@@ -123,14 +123,14 @@ public class AnnouncementImportService {
 
     /** 완전 수집 범위에서 빠진 기존 공고를 미확인으로 바꾸고 그 건수를 돌려줍니다. */
     int markMissing(AnnouncementBatch batch) {
-        // TODO(kyhdudgns113, #65): [수집 3] evidence.outcome이 COMPLETE이고 조회 범위가 확인된 공고만 MISSING_UNCONFIRMED로 바꾼다.
+        // TODO(강영훈, #65): [수집 3] evidence.outcome이 COMPLETE이고 조회 범위가 확인된 공고만 MISSING_UNCONFIRMED로 바꾼다.
         //   PARTIAL·FAILED, 날짜 창 밖, 범위 포함을 입증할 수 없는 공고는 상태를 유지한다(ERD 4절).
         throw ApiException.notImplemented();
     }
 
     /** 검토된 취소 근거 1건을 반영합니다. 공고 전체 상태를 바꿨으면 true입니다. */
     boolean applyCancellation(String source, Cancellation cancellation) {
-        // TODO(kyhdudgns113, #65): [수집 3] entireNotice=true이고 원천 키가 일치하는 공식 근거만 CANCELED_CONFIRMED로 바꾼다.
+        // TODO(강영훈, #65): [수집 3] entireNotice=true이고 원천 키가 일치하는 공식 근거만 CANCELED_CONFIRMED로 바꾼다.
         //   근거의 구조는 V2 CHECK 제약(key·officialUrl·publishedOn·verifiedAt·entireNotice)과 맞춘다.
         //   취소 후 단순 재등장과 부분 취소는 공고 전체 상태를 바꾸지 않는다.
         throw ApiException.notImplemented();

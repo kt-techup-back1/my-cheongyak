@@ -24,7 +24,7 @@ class GuestDraftServiceTest {
     @Test
     @Disabled("[임시 2] 기능 구현과 함께 작성합니다.")
     void expiresExactlyAt168Hours() {
-        // TODO(minseung0521, #66): [임시 2] Clock.fixed로 두 경계를 재현한다.
+        // TODO(심민승, #66): [임시 2] Clock.fixed로 두 경계를 재현한다.
 
         // Given: 생성 시각을 정해(예: 2026-12-01T00:00:00Z) 만료가 정확히 168시간 뒤인 GuestDraft를 만들고,
         //   repository.findByTokenHash가 어떤 해시에도 그 초안을 돌려주도록 설정한다.
@@ -42,7 +42,7 @@ class GuestDraftServiceTest {
     @Test
     @Disabled("[임시 2] 기능 구현과 함께 작성합니다.")
     void returnsDefensiveCopyOfLatestAnswers() {
-        // TODO(minseung0521, #66): [임시 2] 반환값을 수정해도 저장값이 바뀌지 않는지 확인한다.
+        // TODO(심민승, #66): [임시 2] 반환값을 수정해도 저장값이 바뀌지 않는지 확인한다.
 
         // Given: birthDate 값, residence는 null, subscriptionAccount 키는 없는 answers를 가진 유효한 초안을
         //   repository가 돌려주도록 설정하고, 시계는 만료 전으로 고정한다(Map.of는 null 값을 받지 않는다).

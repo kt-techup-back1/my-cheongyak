@@ -21,7 +21,7 @@ class EligibilityEvaluatorTest {
     @Test
     @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void appliesSeoulResidenceBoundary() {
-        // TODO(Sara03C, #70): [자격 2] s03의 seoulAtBoundary·seoulNextDay를 평가한다.
+        // TODO(박상민, #70): [자격 2] s03의 seoulAtBoundary·seoulNextDay를 평가한다.
 
         // Given: s03의 seoulAtBoundary(서울 시작일 2024-11-13)와 seoulNextDay(2024-11-14), 위의 문래 source와 규칙.
         // When: 두 입력으로 evaluate를 각각 호출한다.
@@ -37,7 +37,7 @@ class EligibilityEvaluatorTest {
     @Test
     @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void appliesDepositBoundary() {
-        // TODO(Sara03C, #70): [자격 2] s03의 depositOneWonShort를 평가한다.
+        // TODO(박상민, #70): [자격 2] s03의 depositOneWonShort를 평가한다.
 
         // Given: s03의 seoulAtBoundary(예치금 3,000,000원)와 depositOneWonShort(2,999,999원). 선택 주택형은 3101(84.9409㎡).
         // When: 두 입력으로 evaluate를 각각 호출한다.
@@ -51,7 +51,7 @@ class EligibilityEvaluatorTest {
     @Test
     @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void separatesUnknownFromNotAnswered() {
-        // TODO(Sara03C, #70): [자격 2] s03의 나머지 시나리오에서 UNKNOWN·NOT_ANSWERED와 unknownCause를 확인한다.
+        // TODO(박상민, #70): [자격 2] s03의 나머지 시나리오에서 UNKNOWN·NOT_ANSWERED와 unknownCause를 확인한다.
 
         // Given: s03의 overseasStayExceeded(YES), overseasStayUnknown(null), overseasStayNotAnswered(키 생략),
         //   incheonCurrentOnly. 네 입력 모두 통장 답변이 없다.
@@ -71,7 +71,7 @@ class EligibilityEvaluatorTest {
     @Test
     @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void holdsUnsupportedOrUnverifiedConditions() {
-        // TODO(Sara03C, #70): [자격 2] reason 우선순위와 주택형 생략의 MORE_INPUT_REQUIRED를 확인한다.
+        // TODO(박상민, #70): [자격 2] reason 우선순위와 주택형 생략의 MORE_INPUT_REQUIRED를 확인한다.
 
         // Given: 답변은 s03 seoulAtBoundary를 쓰고 source·규칙을 하나씩 바꾼다.
         //   - housingClassification이 NATIONAL, UNKNOWN인 GENERAL 공급

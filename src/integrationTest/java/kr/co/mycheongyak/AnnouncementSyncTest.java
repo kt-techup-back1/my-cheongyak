@@ -43,7 +43,7 @@ class AnnouncementSyncTest {
     @Test
     @Disabled("[수집 2] 기능 구현과 함께 작성합니다.")
     void repeatedImportKeepsIdsAndRevision() {
-        // TODO(kyhdudgns113, #64): [수집 2] 문래 표본을 두 번 적용해 중복이 없고 하위 ID가 같은지 확인한다.
+        // TODO(강영훈, #64): [수집 2] 문래 표본을 두 번 적용해 중복이 없고 하위 ID가 같은지 확인한다.
 
         // Given: 문래 원천 키(2026000560, 2026000560)의 Notice 1건을 담은 COMPLETE 배치를 만든다.
         //   값은 fixtures/munrae.sql을 참고하고 주택형 01(084.9409A)과 일정 PRIORITY_1_RECEIPT:LOCAL(2026-11-24)을 넣는다.
@@ -62,7 +62,7 @@ class AnnouncementSyncTest {
     @Test
     @Disabled("[수집 3] 기능 구현과 함께 작성합니다.")
     void incompleteEvidenceKeepsExistingState() {
-        // TODO(kyhdudgns113, #65): [수집 3] 부분 실패·중복 페이지·범위 밖 입력을 적용한다.
+        // TODO(강영훈, #65): [수집 3] 부분 실패·중복 페이지·범위 밖 입력을 적용한다.
 
         // Given: 위 테스트의 initial 배치를 적용해 둔다. 이어서 적용할 배치는 모두 공고 목록에서 문래 공고를 뺀다.
         //   (넣어 두면 누락 처리가 잘못돼도 통과한다.)
@@ -80,7 +80,7 @@ class AnnouncementSyncTest {
     @Test
     @Disabled("[수집 3] 기능 구현과 함께 작성합니다.")
     void completeImportMarksMissingAndRestoresOnReappearance() {
-        // TODO(kyhdudgns113, #65): [수집 3] 상태·revision과 날짜 정정 후 같은 일정 ID를 확인한다.
+        // TODO(강영훈, #65): [수집 3] 상태·revision과 날짜 정정 후 같은 일정 ID를 확인한다.
 
         // Given: initial 배치를 적용하고 공고 ID와 1순위 해당지역 일정 ID를 기억한다.
         // When: 아래 배치를 차례로 apply한다. Scope는 initial과 같게 둔다.
@@ -100,7 +100,7 @@ class AnnouncementSyncTest {
     @Test
     @Disabled("[수집 3] 기능 구현과 함께 작성합니다.")
     void onlyReviewedEntireCancellationChangesNoticeState() {
-        // TODO(kyhdudgns113, #65): [수집 3] 부분 취소는 유지, 전체 취소는 CANCELED_CONFIRMED와 근거 저장, 재등장 후에도 유지를 확인한다.
+        // TODO(강영훈, #65): [수집 3] 부분 취소는 유지, 전체 취소는 CANCELED_CONFIRMED와 근거 저장, 재등장 후에도 유지를 확인한다.
 
         // Given: s06의 initial → completeMissing → reappears → dateCorrection을 적용해 revision 4를 만든다.
         //   취소 근거는 fixtures/s06.json의 cancellationEvidence 값으로 Cancellation을 만든다.

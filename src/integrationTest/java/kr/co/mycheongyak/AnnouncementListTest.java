@@ -43,7 +43,7 @@ class AnnouncementListTest {
     @Test
     @Disabled("[공고 1] 기능 구현과 함께 작성합니다.")
     void filtersByRegionAndExcludesCanceledNotices() {
-        // TODO(Dy-990221, #61): [공고 1] 표본을 넣고 지역 필터와 취소 제외를 확인한다.
+        // TODO(김동윤, #61): [공고 1] 표본을 넣고 지역 필터와 취소 제외를 확인한다.
 
         // Given: fixtures/munrae.sql(1024, 서울 ACTIVE)과 announcement-detail-variants.sql(1025 서울 취소 확정,
         //   1026 서울 ACTIVE)을 적재하고, GYEONGGI·ACTIVE 가상 공고 1건을 announcement에 직접 넣는다.
@@ -61,7 +61,7 @@ class AnnouncementListTest {
     @Test
     @Disabled("[공고 1] 기능 구현과 함께 작성합니다.")
     void ordersByNoticeDateThenIdWithNullDatesLast() {
-        // TODO(Dy-990221, #61): [공고 1] 응답 items의 ID 순서를 확인한다.
+        // TODO(김동윤, #61): [공고 1] 응답 items의 ID 순서를 확인한다.
 
         // Given: ACTIVE 가상 공고를 직접 넣는다. 같은 notice_date 2건(ID가 서로 다름), 더 이른 날짜 1건,
         //   notice_date가 null인 1건. 정렬이 우연히 맞지 않도록 ID 크기와 날짜 순서를 섞는다.
@@ -76,7 +76,7 @@ class AnnouncementListTest {
     @Test
     @Disabled("[공고 1] 기능 구현과 함께 작성합니다.")
     void returnsEmptyPageWithRealTotalBeyondRange() {
-        // TODO(Dy-990221, #61): [공고 1] 페이지·총건수와 공급 유형 요약, 공급 없는 공고의 빈 배열을 확인한다.
+        // TODO(김동윤, #61): [공고 1] 페이지·총건수와 공급 유형 요약, 공급 없는 공고의 빈 배열을 확인한다.
 
         // Given: fixtures/munrae.sql과 announcement-detail-variants.sql을 적재한다.
         //   목록 대상은 1024(공급 7종)와 1026(공급 없음) 2건이다.
@@ -94,7 +94,7 @@ class AnnouncementListTest {
     @Test
     @Disabled("[공고 2] 기능 구현과 함께 작성합니다.")
     void returnsEligibilitySourceFromOneRevision() {
-        // TODO(Dy-990221, #62): [공고 2] requireEligibilitySource의 값과 상세의 announcementRevision을 비교한다.
+        // TODO(김동윤, #62): [공고 2] requireEligibilitySource의 값과 상세의 announcementRevision을 비교한다.
 
         // Given: fixtures/munrae.sql을 적재하고 AnnouncementQueryService를 주입받는다.
         // When: requireEligibilitySource에 (1024, 2050, 3101)을 넘기고, GET /api/v1/announcements/1024도 호출한다.
@@ -114,7 +114,7 @@ class AnnouncementListTest {
     @Test
     @Disabled("[공고 2] 기능 구현과 함께 작성합니다.")
     void rejectsSupplyOrModelOfAnotherNotice() {
-        // TODO(Dy-990221, #62): [공고 2] 공급·주택형 소속이 틀린 조합을 확인한다.
+        // TODO(김동윤, #62): [공고 2] 공급·주택형 소속이 틀린 조합을 확인한다.
 
         // Given: fixtures/munrae.sql과 announcement-detail-variants.sql을 적재한다. 공급 2059와 주택형 3109는 공고 1025 소속이다.
         //   연결 없는 주택형은 1024에 가상 주택형 1건을 넣고 housing_model_supply 행은 만들지 않아 재현한다.
