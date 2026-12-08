@@ -135,13 +135,13 @@ macOS·Linux·WSL에서는 `.\gradlew.bat` 대신 `./gradlew`를 씁니다. 로�
 
 `bootRun`은 프로필을 지정하지 않으면 `local`(내 PC의 Docker DB, 포트 15432)로 시작하고 Flyway 마이그레이션을 자동 적용합니다.
 
-### 2. 표본 데이터 넣고 호출
+### 2. API 호출
 
-**새 터미널**에서 실행합니다. 여러 번 실행해도 데이터가 중복되지 않습니다.
+`local`로 켜면 서버가 표본 공고 60건을 자동으로 넣습니다. `1024`는 실제 공고(해링턴 플레이스 문래) 표본이고, `9001`~`9059`는 제목이 `[샘플]`로 시작하는 가상 공고입니다. 이미 있는 공고는 건너뛰므로 직접 바꾼 값은 유지됩니다.
+
+**새 터미널**에서 실행합니다.
 
 ```powershell
-docker compose cp fixtures/munrae.sql db:/tmp/mycheongyak-munrae.sql
-docker compose exec -T db psql -v ON_ERROR_STOP=1 -U mycheongyak -d mycheongyak -f /tmp/mycheongyak-munrae.sql
 curl.exe http://localhost:8080/api/v1/announcements/1024
 ```
 
@@ -152,6 +152,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 | API 검증 화면 | <http://localhost:8080/dev/verify> |
 | Swagger UI (문서 열람용, 실행 버튼 없음) | <http://localhost:8080/swagger-ui.html> |
 | 표본 ID | 공고 `1024`, 일반공급 `2050`, 주택형 84A `3101` (원천 공고번호 `2026000560`) |
+| 가상 표본 | `9001`~`9009` 특수 사례, `9010`~`9059` 조합 사례 ([목록](docs/LOCAL_SETUP.md#표본-데이터)) |
 
 ### 3. 종료
 

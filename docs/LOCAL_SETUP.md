@@ -47,11 +47,11 @@ Started MyCheongyakApplication
 - 두 번째 실행부터는 `Schema "public" is up to date. No migration necessary.`가 정상입니다.
 - DB(`mycheongyak`)와 계정은 ①이 처음 실행될 때 `compose.yaml`이 만들고, 테이블은 ②의 Flyway가 만듭니다. 직접 `CREATE DATABASE`를 할 일은 없습니다.
 
-**새 터미널**에서 표본 데이터를 넣고 API를 호출합니다. 여러 번 실행해도 데이터가 중복되지 않습니다.
+`local`로 켜면 서버가 표본 공고 60건을 자동으로 넣습니다. `1024`는 실제 공고(해링턴 플레이스 문래) 표본이고, `9001`~`9059`는 제목이 `[샘플]`로 시작하는 가상 공고입니다. 이미 있는 공고는 건너뛰므로 직접 바꾼 값은 유지됩니다.
+
+**새 터미널**에서 API를 호출합니다.
 
 ```powershell
-docker compose cp fixtures/munrae.sql db:/tmp/mycheongyak-munrae.sql
-docker compose exec -T db psql -v ON_ERROR_STOP=1 -U mycheongyak -d mycheongyak -f /tmp/mycheongyak-munrae.sql
 curl.exe http://localhost:8080/api/v1/announcements/1024
 ```
 
@@ -64,6 +64,28 @@ curl.exe http://localhost:8080/api/v1/announcements/1024
 | DB를 처음부터 다시 만들기 (**내 PC 데이터 삭제**) | `docker compose down -v` |
 
 같은 PC에 저장소를 여러 번 클론했거나 Git worktree를 쓰면 **DB 하나를 함께 씁니다**(`compose.yaml`의 `name`). 한 곳의 `down -v`는 모두의 로컬 데이터를 지웁니다.
+
+### 표본 데이터
+
+| ID | 확인할 수 있는 상황 |
+| --- | --- |
+| `1024` | 문래 기준 표본(상세·자격 분석 기대값) |
+| `9001` | 서울, 접수 중, 일반+특별공급 |
+| `9002` | 경기, 특별공급 0세대 |
+| `9003` | 경기, 접수 예정 |
+| `9004` | 서울, 국민주택 |
+| `9005` | 경기, 일정·가격·주소 누락, 단지에 연결되지 않은 주택형 |
+| `9006` | 서울, 공고일 없음 |
+| `9007` | `9001`과 같은 공고일 |
+| `9008` | 서울, 원천 미확인(`MISSING_UNCONFIRMED`) |
+| `9009` | 경기, 공식 취소(목록 제외 대상) |
+| `9010`~`9059` | 지역·접수 상태·주택 구분·공급 유형·주택형 수의 조합 |
+
+- 접수 상태의 날짜는 **처음 넣은 날** 기준입니다. 시간이 지나 어긋나면 DB를 다시 만듭니다(아래 표의 `down -v`).
+- 표본 SQL을 고쳐도 이미 들어간 공고는 바뀌지 않습니다. 반영하려면 DB를 다시 만듭니다.
+- 표본 없이 켜려면 `.\gradlew.bat bootRun --args='--my-cheongyak.sample-data.enabled=false'`를 씁니다. 이미 들어간 행은 지워지지 않습니다.
+- `shared-dev`·`demo`·`test`에서는 넣지 않습니다.
+- 가상 공고에는 자격 판정 근거가 없습니다. 자격 분석은 `1024`로 확인합니다.
 
 ## 3. IntelliJ에서 실행하기
 

@@ -46,7 +46,7 @@ src/main/resources/
 └─ reference/residence-codes.properties  행정구역 코드표
 src/test/java                     단위 테스트 (DB 없이)
 src/integrationTest/java          통합 테스트 (Testcontainers PostgreSQL)
-fixtures/                         공용 표본: munrae.sql, s03.json, s06.json
+fixtures/                         공용 표본: munrae.sql, local-samples.sql, s03.json, s06.json
 ```
 
 각 도메인은 `web → application → persistence` 세 층으로 나뉩니다. 식당에 비유하면 web은 주문을 받는 홀 직원, application은 조리 규칙을 아는 주방장, persistence는 창고 관리자입니다. 홀 직원이 창고에 직접 들어가지 않듯, Controller는 Repository를 직접 부르지 않습니다. 이 규칙은 `ArchitectureTest`가 자동으로 검사합니다.

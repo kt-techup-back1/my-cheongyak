@@ -93,6 +93,14 @@ tasks.named('processResources') {
     }
 }
 
+// local 프로필의 SampleDataLoader가 시작할 때 읽는 표본 SQL입니다. 원본은 fixtures/에만 둡니다.
+tasks.named('processResources') {
+    from('fixtures') {
+        include 'munrae.sql', 'local-samples.sql'
+        into 'sample'
+    }
+}
+
 // 공용 Fixture(루트 fixtures/)를 테스트 리소스로 복사합니다. S03·S06은 단위 테스트, 문래 SQL은 통합 테스트용입니다.
 tasks.named('processTestResources') {
     from('fixtures') {
