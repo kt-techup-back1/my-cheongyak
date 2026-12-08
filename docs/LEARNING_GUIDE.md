@@ -2,7 +2,7 @@
 
 Java·Spring 기초는 배웠지만 실제 프로젝트 경험이 적은 팀원이, 이 문서와 코드 주석만으로 스캐폴딩을 이해하고 자기 기능을 구현하도록 돕는 안내서입니다.
 
-- 실행 방법은 [README](../README.md), 담당 작업과 계약은 [팀 준비 문서](TEAM_PREPARATION.md), 표본 기대값은 [인수인계](SKELETON_HANDOFF.md), 브랜치·커밋·PR 규칙은 [협업 가이드](GUIDE.md), CI 정책은 [CI/CD 운영 기준](CI_CD.md)에 있습니다. 이 문서는 그 내용을 반복하지 않고 **왜 그렇게 되어 있는지와 코드가 실제로 어떻게 움직이는지**를 설명합니다.
+- 실행 방법과 실행 오류 해결은 [개발 환경 설정](LOCAL_SETUP.md), 담당 작업과 계약은 [팀 준비 문서](TEAM_PREPARATION.md), 표본 기대값은 [인수인계](SKELETON_HANDOFF.md), 브랜치·커밋·PR 규칙은 [협업 가이드](GUIDE.md), CI 정책은 [CI/CD 운영 기준](CI_CD.md)에 있습니다. 이 문서는 그 내용을 반복하지 않고 **왜 그렇게 되어 있는지와 코드가 실제로 어떻게 움직이는지**를 설명합니다.
 - 규칙의 근거는 `산출물/02_설계문서/`의 승인 문서(ERD, 03 보안 요구사항, 06 청약 규칙, OpenAPI)입니다. 이 문서와 승인 문서가 다르면 승인 문서가 우선이며, 차이를 발견하면 Issue로 알려 주세요.
 - **아직 구현되지 않은 기능**(공고 목록, 수집, 비회원 초안, 자격 분석)은 "계획" 또는 "TODO"로 표시합니다. 현재 실제로 동작하는 API는 공고 상세 조회(`GET /api/v1/announcements/{id}`) 하나이고, 나머지는 입력 검증 뒤 501을 돌려줍니다.
 
@@ -91,7 +91,9 @@ sequenceDiagram
 
 **의존성 주입(DI)이 필요한 이유** · Controller가 `new AnnouncementQueryService(new ...Repository())`처럼 직접 만들면, 테스트에서 가짜 Repository로 바꿀 방법이 없고 객체 생성 순서도 직접 관리해야 합니다. Spring은 시작할 때 필요한 객체(Bean)를 한 번 만들어 두고, 생성자의 매개변수 타입을 보고 알맞은 Bean을 넣어 줍니다. 이 프로젝트는 모든 곳에서 **생성자 주입**을 씁니다. 필드를 `final`로 둘 수 있고, 테스트에서는 `new AnnouncementQueryService(mock(AnnouncementRepository.class))`처럼 가짜를 직접 넣을 수 있습니다(`AnnouncementQueryServiceTest` 참고).
 
-**프로필** · 같은 코드를 상황별로 다르게 띄우는 스위치입니다. 정확한 의미는 `ScaffoldingProfiles.java` 주석에 표로 정리되어 있습니다. 요약하면 `local`·`shared-dev`·`development`·`test`에서만 미완성 API가 켜지고, `demo`가 섞이거나 프로필이 없으면 가장 엄격하게 동작합니다.
+**프로필** · 같은 코드를 상황별로 다르게 띄우는 스위치입니다. 정확한 의미는 `ScaffoldingProfiles.java` 주석에 표로 정리되어 있습니다. 요약하면 `local`·`shared-dev`·`development`·`test`에서만 미완성 API가 켜지고, `demo`가 섞이거나 프로필이 없으면 가장 엄격하게 동작합니다. 단, 개발용 `gradlew bootRun`은 프로필을 지정하지 않으면 `local`로 실행합니다(`build.gradle`).
+
+**DB 설정 검사** · DB에 연결하기 전에 `common/config/DatabaseSettingsCheck`가 접속 주소·계정의 흔한 실수를 확인하고, 문제가 있으면 원인과 해결 방법을 알려 주며 시작을 멈춥니다.
 
 ## 3. 요청이 DB를 거쳐 응답이 되기까지
 
@@ -340,6 +342,8 @@ flowchart LR
 | `build.gradle`, `gradle.lockfile` | 의존성, 테스트·커버리지 작업 | 의존성 추가는 PR로 가능, CODEOWNERS 승인 필요 |
 | `src/main/resources/application.yml` | DB·JPA·보안 관련 공통 설정 | 공통 담당과 합의 후. 개인 실험은 실행 인자·환경변수로 |
 | `compose.yaml` | 로컬 PostgreSQL | CODEOWNERS 승인 필요 |
+| `.env.example` | `shared-dev` 접속 변수의 예시 | `application.yml`의 변수와 함께 변경(테스트가 검사). 실제 값은 `.env.shared-dev`에만 |
+| `.run/*.run.xml` | IntelliJ 공유 실행 구성 | 개인 설정은 별도 구성을 만들어 사용 |
 | `db/migration/*.sql` | 스키마 이력 | 새 파일 추가만, 번호 사전 합의, CODEOWNERS 승인 |
 | `common/security/**` | 보안 정책 | 새 경로 등록만, 정책 변경 금지, CODEOWNERS 승인 |
 | `config/checkstyle/checkstyle.xml` | 코드 모양 규칙 | CODEOWNERS 승인 필요 |
@@ -364,6 +368,7 @@ flowchart LR
 | 빌드 시 의존성 잠금(lock state) 오류 | 의존성 변경 후 잠금 파일 미갱신 | `dependencies --write-locks` |
 | Checkstyle 실패 | 탭, 미사용 import, `*` import, 중괄호 없는 if | `build/reports/checkstyle` 위치 확인 |
 | local 실행 시 DB 연결 실패 | DB 컨테이너가 안 떴거나 15432 포트 충돌 | `docker compose ps`, 다른 PostgreSQL 종료 |
+| `DB 접속 설정이 잘못되었습니다` | 프로필 미지정, `.env.shared-dev` 누락, `jdbc:`가 아닌 주소 | 화면의 Action과 [개발 환경 설정](LOCAL_SETUP.md#6-실행이-안-될-때) |
 
 ## 14. 용어집
 

@@ -73,6 +73,18 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
+// 개발용 실행(bootRun)은 프로필을 지정하지 않으면 local(내 PC의 Docker DB)로 띄웁니다.
+// --args=--spring.profiles.active=... 나 SPRING_PROFILES_ACTIVE 환경변수를 주면 그 값이 우선합니다.
+// jar 실행에는 적용되지 않아, 배포 환경의 "프로필 없음 = 가장 엄격" 기본값은 그대로입니다.
+tasks.named('bootRun') {
+    systemProperty 'spring.profiles.default', 'local'
+}
+
+// EnvExampleContractTest가 읽는 파일입니다. 이 파일만 바꿔도 테스트가 다시 실행되게 등록합니다.
+tasks.named('test') {
+    inputs.file('.env.example')
+}
+
 // 승인된 OpenAPI 계약 파일을 앱 리소스(contracts/)로 복사합니다. 문서 화면과 계약 테스트가 같은 원본을 쓰게 하려는 것입니다.
 // 계약 원본은 산출물/02_설계문서에만 두고, 복사본을 직접 고치지 않습니다.
 tasks.named('processResources') {

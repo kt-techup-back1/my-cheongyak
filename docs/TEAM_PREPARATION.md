@@ -154,8 +154,8 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 | 용도 | 환경과 실행 방법 |
 | --- | --- |
-| 기본 개발 | `local` 프로필과 Docker Compose PostgreSQL. README에 `docker compose up -d db`와 실행 방법 제공 |
-| 대체 개발 및 팀 공용 DB | `shared-dev` 프로필과 Supabase PostgreSQL. Docker 설치가 어려운 팀원은 Spring Boot만 실행하고 서버 환경변수로 연결. 가상 데이터와 승인된 접근 권한 사용 |
+| 기본 개발 | `local` 프로필과 Docker Compose PostgreSQL. 실행 방법은 [개발 환경 설정](LOCAL_SETUP.md) |
+| 대체 개발 및 팀 공용 DB | `shared-dev` 프로필과 Supabase PostgreSQL. Docker 설치가 어려운 팀원은 Spring Boot만 실행하고 `.env.shared-dev` 또는 환경변수로 연결([절차](LOCAL_SETUP.md#4-팀-공용-supabase로-실행하기-shared-dev)). 가상 데이터와 승인된 접근 권한 사용 |
 | 로컬 단위 테스트 | `gradlew.bat test` 또는 `./gradlew test`. JUnit + Mockito. Docker·DB 연결 없이 실행 |
 | DB 통합 테스트 | `gradlew.bat integrationTest` 또는 `./gradlew integrationTest`. Testcontainers가 지정한 PostgreSQL 이미지를 띄우고 Flyway 적용. 로컬 실행은 선택 |
 | GitHub Actions | `./gradlew check integrationTest jacocoTestReport`로 단위·DB 통합 테스트를 모두 실행. 컨테이너 기동 실패나 DB 테스트 미실행은 검증 실패로 처리 |
