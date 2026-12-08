@@ -62,5 +62,9 @@
 ## 8. 팀원 개인 지침과의 관계
 
 - 프로젝트의 설계 계약·보안·테스트·Git 정책은 이 `AGENTS.md`와 공식 문서를 우선합니다.
-- 말투, 출력 선호, 로컬 도구 설정 같은 개인 규칙은 각자의 전역 지침(`~/.codex/`, `~/.claude/`, `~/.gemini/config/`)이나 `.gitignore`로 제외된 프로젝트 로컬 파일(`CLAUDE.local.md`, `AGENTS.override.md`)에서 관리합니다.
+- 말투, 출력 선호, 로컬 도구 설정 같은 일반 개인 규칙은 각자의 전역 지침(`~/.codex/`, `~/.claude/`, `~/.gemini/config/`)에서 관리합니다.
+- 이 프로젝트에만 적용할 개인 지침이 필요하면 메인 클론 루트(`git rev-parse --git-common-dir`의 상위 디렉터리)의 `.local/AGENTS.md`(Git 제외)에 작성해 워크트리 간 공유·보존합니다. 개인 지침이 없는 팀원은 별도 설정 없이 이 `AGENTS.md`만으로 작업합니다.
+  - **Claude Code**: 메인 클론 루트의 `CLAUDE.local.md`(Git 제외)에서 `@.local/AGENTS.md`를 import해 `CLAUDE.md`(`@AGENTS.md`)와 함께 로드합니다. 별도 경로의 워크트리에서 외부 절대 경로를 `@import`할 때는 대화형 세션의 외부 파일 승인 후 적용됩니다.
+  - **Antigravity**: 각 워크트리의 `.agents/rules/local-personal.md`(Git 제외)에 `trigger: always_on` frontmatter와 `@[personal-rules](<메인클론>/.local/AGENTS.md)` include를 작성해 `AGENTS.md`와 함께 로드합니다.
+  - **Codex**: 디렉터리당 1개 파일만 로드하며 `AGENTS.override.md`는 `AGENTS.md`를 대체하므로 개인 지침으로 `AGENTS.override.md`를 두지 않습니다. 메인 클론 루트에 `.local/AGENTS.md`가 존재하면 작업 시작 시 추가로 읽어 참고하되, 팀 공통 `AGENTS.md`와 충돌하면 `AGENTS.md`를 우선합니다.
 - 팀 공용 지침이나 공식 문서에 특정 PC의 절대 경로, 개인 환경 설정, 특정 AI 모델·도구 강제를 넣지 않습니다.

@@ -53,3 +53,4 @@ application-secret.yml
 CLAUDE.local.md
 AGENTS.override.md
 .claude/settings.local.json
+/.agents/rules/local-*.md
