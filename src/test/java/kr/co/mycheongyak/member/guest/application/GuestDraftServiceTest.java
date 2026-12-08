@@ -23,7 +23,7 @@ class GuestDraftServiceTest {
     @Test
     @Disabled("[임시 2] 기능 구현과 함께 작성합니다.")
     void expiresExactlyAt168Hours() {
-        // TODO: [임시 2] Clock.fixed로 두 경계를 재현한다.
+        // TODO(minseung0521, #66): [임시 2] Clock.fixed로 두 경계를 재현한다.
         fail("[임시 2] 시나리오를 작성하세요.");
     }
 
@@ -31,7 +31,7 @@ class GuestDraftServiceTest {
     @Test
     @Disabled("[임시 2] 기능 구현과 함께 작성합니다.")
     void returnsDefensiveCopyOfLatestAnswers() {
-        // TODO: [임시 2] 반환값을 수정해도 저장값이 바뀌지 않는지 확인한다.
+        // TODO(minseung0521, #66): [임시 2] 반환값을 수정해도 저장값이 바뀌지 않는지 확인한다.
         fail("[임시 2] 시나리오를 작성하세요.");
     }
 }

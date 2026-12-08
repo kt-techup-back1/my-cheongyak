@@ -16,7 +16,7 @@ class EligibilityEvaluatorTest {
     @Test
     @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void appliesSeoulResidenceBoundary() {
-        // TODO: [자격 2] s03의 seoulAtBoundary·seoulNextDay를 평가한다.
+        // TODO(Sara03C, #70): [자격 2] s03의 seoulAtBoundary·seoulNextDay를 평가한다.
         fail("[자격 2] 시나리오를 작성하세요.");
     }
 
@@ -24,7 +24,7 @@ class EligibilityEvaluatorTest {
     @Test
     @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void appliesDepositBoundary() {
-        // TODO: [자격 2] s03의 depositOneWonShort를 평가한다.
+        // TODO(Sara03C, #70): [자격 2] s03의 depositOneWonShort를 평가한다.
         fail("[자격 2] 시나리오를 작성하세요.");
     }
 
@@ -32,7 +32,7 @@ class EligibilityEvaluatorTest {
     @Test
     @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void separatesUnknownFromNotAnswered() {
-        // TODO: [자격 2] s03의 나머지 시나리오에서 UNKNOWN·NOT_ANSWERED와 unknownCause를 확인한다.
+        // TODO(Sara03C, #70): [자격 2] s03의 나머지 시나리오에서 UNKNOWN·NOT_ANSWERED와 unknownCause를 확인한다.
         fail("[자격 2] 시나리오를 작성하세요.");
     }
 
@@ -40,7 +40,7 @@ class EligibilityEvaluatorTest {
     @Test
     @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void holdsUnsupportedOrUnverifiedConditions() {
-        // TODO: [자격 2] reason 우선순위와 주택형 생략의 MORE_INPUT_REQUIRED를 확인한다.
+        // TODO(Sara03C, #70): [자격 2] reason 우선순위와 주택형 생략의 MORE_INPUT_REQUIRED를 확인한다.
         fail("[자격 2] 시나리오를 작성하세요.");
     }
 }

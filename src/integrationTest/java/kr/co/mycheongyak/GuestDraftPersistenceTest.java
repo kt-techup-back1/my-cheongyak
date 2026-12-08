@@ -37,7 +37,7 @@ class GuestDraftPersistenceTest {
     @Test
     @Disabled("[임시 1] 기능 구현과 함께 작성합니다.")
     void storesOnlyTheTokenHash() {
-        // TODO: [임시 1] 생성 후 DB 행을 직접 읽어 확인한다.
+        // TODO(minseung0521, #66): [임시 1] 생성 후 DB 행을 직접 읽어 확인한다.
         fail("[임시 1] 시나리오를 작성하세요.");
     }
 
@@ -45,7 +45,7 @@ class GuestDraftPersistenceTest {
     @Test
     @Disabled("[임시 2] 기능 구현과 함께 작성합니다.")
     void keepsDraftAcrossRestartUntilAbsoluteExpiry() {
-        // TODO: [임시 2] 저장 후 새 컨텍스트 또는 새 서비스에서 읽어 확인한다.
+        // TODO(minseung0521, #66): [임시 2] 저장 후 새 컨텍스트 또는 새 서비스에서 읽어 확인한다.
         fail("[임시 2] 시나리오를 작성하세요.");
     }
 }

@@ -22,7 +22,7 @@ public class EligibilityEvaluator {
      * @return 조건별 결과, 종합 사유, 지역 우선 그룹
      */
     public Evaluation evaluate(EligibilitySource source, GuestAnswers answers, RuleSetCatalog.Selection rules) {
-        // TODO: [자격 2] 답변 상태(생략/null/값)와 공고 근거로 조건별 ConditionCheck를 만든다.
+        // TODO(Sara03C, #70): [자격 2] 답변 상태(생략/null/값)와 공고 근거로 조건별 ConditionCheck를 만든다.
         //   근거 부족은 UNKNOWN과 unknownCause로 표시한다. 거주 기간 계산은 06 청약 규칙 "거주 입력과 계산"을 따른다.
         //   reason은 미지원 공급 → 공고 근거 누락 → 검증 규칙 없음 → 필수 입력 부족(필요한 주택형 생략 포함)
         //   → 부분 검증 순으로 고른다. 민영 규칙은 PRIVATE의 GENERAL에만 적용한다.

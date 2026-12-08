@@ -37,7 +37,7 @@ class GuestDraftApiTest {
     @Test
     @Disabled("[임시 1] 기능 구현과 함께 작성합니다.")
     void createsDraftOnceAndIssuesCookie() {
-        // TODO: [임시 1] 상태·Set-Cookie 속성·no-store를 확인한다.
+        // TODO(minseung0521, #66): [임시 1] 상태·Set-Cookie 속성·no-store를 확인한다.
         fail("[임시 1] 시나리오를 작성하세요.");
     }
 
@@ -45,7 +45,7 @@ class GuestDraftApiTest {
     @Test
     @Disabled("[임시 3] 조회([임시 2])와 교체를 모두 구현한 뒤 작성합니다.")
     void restoresAndReplacesWithoutExtendingExpiry() {
-        // TODO: [임시 3] 교체 전후 expiresAt과 answers를 비교한다.
+        // TODO(minseung0521, #67): [임시 3] 교체 전후 expiresAt과 answers를 비교한다.
         fail("[임시 3] 시나리오를 작성하세요.");
     }
 
@@ -53,7 +53,7 @@ class GuestDraftApiTest {
     @Test
     @Disabled("[임시 2] 기능 구현과 함께 작성합니다.")
     void hidesMissingForeignAndExpiredDrafts() {
-        // TODO: [임시 2] 세 경우의 응답이 같은지 확인한다.
+        // TODO(minseung0521, #66): [임시 2] 세 경우의 응답이 같은지 확인한다.
         fail("[임시 2] 시나리오를 작성하세요.");
     }
 
@@ -61,7 +61,7 @@ class GuestDraftApiTest {
     @Test
     @Disabled("[임시 4] 기능 구현과 함께 작성합니다.")
     void deletesIdempotently() {
-        // TODO: [임시 4] 해당 행만 삭제되는지 확인한다.
+        // TODO(minseung0521, #67): [임시 4] 해당 행만 삭제되는지 확인한다.
         fail("[임시 4] 시나리오를 작성하세요.");
     }
 
@@ -69,7 +69,7 @@ class GuestDraftApiTest {
     @Test
     @Disabled("[임시 5] 제한값과 적용 위치를 정한 뒤 작성합니다.")
     void limitsRequestRate() {
-        // TODO: [임시 5] 제한값을 합의한 뒤 확인한다.
+        // TODO(minseung0521, #68): [임시 5] 제한값을 합의한 뒤 확인한다.
         fail("[임시 5] 시나리오를 작성하세요.");
     }
 }

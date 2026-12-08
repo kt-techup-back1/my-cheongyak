@@ -55,7 +55,7 @@ public class GuestDraftService {
      */
     @Transactional
     public CreatedDraft create(GuestAnswers answers, String currentToken) {
-        // TODO: [임시 1] 유효한 기존 초안이 있으면 ApiException.guestDraftExists, 없거나 만료면 새로 저장한다.
+        // TODO(minseung0521, #66): [임시 1] 유효한 기존 초안이 있으면 ApiException.guestDraftExists, 없거나 만료면 새로 저장한다.
         //   암호학적으로 안전한 불투명 토큰을 만들고 해시만 저장한다.
         //   만료는 clock 기준 최초 저장 + 168시간이다(DB CHECK와 같아야 함).
         //   answers.json()을 Entity의 Map으로 바꿀 때 키 생략과 명시적 null을 보존한다.
@@ -65,7 +65,7 @@ public class GuestDraftService {
     /** @return 쿠키가 소유한 유효한 초안. 없거나 만료면 404 GUEST_DRAFT_NOT_FOUND */
     @Transactional(readOnly = true)
     public Draft get(String cookieToken) {
-        // TODO: [임시 2] 토큰 해시로 찾고 서버 시각이 expiresAt 이상이면 없는 것으로 본다.
+        // TODO(minseung0521, #66): [임시 2] 토큰 해시로 찾고 서버 시각이 expiresAt 이상이면 없는 것으로 본다.
         //   누락·무효·만료는 모두 ApiException.guestDraftNotFound. requireActiveAnswers와 같은 확인을 공유한다.
         throw ApiException.notImplemented();
     }
@@ -73,7 +73,7 @@ public class GuestDraftService {
     /** 답변 전체를 교체합니다. 만료 시각은 늘어나지 않습니다. */
     @Transactional
     public Draft replace(String cookieToken, GuestAnswers answers) {
-        // TODO: [임시 3] 유효한 초안의 답변 전체를 교체하고 만료 시각은 유지한다.
+        // TODO(minseung0521, #67): [임시 3] 유효한 초안의 답변 전체를 교체하고 만료 시각은 유지한다.
         //   수정 조건에도 만료·토큰을 적용한다(03 보안 요구사항 2절). 삭제나 만료와 경합한 경우를 함께 검증한다.
         throw ApiException.notImplemented();
     }
@@ -81,7 +81,7 @@ public class GuestDraftService {
     /** 쿠키가 소유한 초안을 삭제합니다. 없거나 만료여도 예외 없이 끝납니다(멱등). */
     @Transactional
     public void delete(String cookieToken) {
-        // TODO: [임시 4] 토큰 해시의 행만 삭제한다. 토큰 누락·없는 행·반복 호출도 정상 종료한다.
+        // TODO(minseung0521, #67): [임시 4] 토큰 해시의 행만 삭제한다. 토큰 누락·없는 행·반복 호출도 정상 종료한다.
         throw ApiException.notImplemented();
     }
 
@@ -94,7 +94,7 @@ public class GuestDraftService {
      */
     @Transactional(readOnly = true)
     public GuestAnswers requireActiveAnswers(String cookieToken) {
-        // TODO: [임시 2] 쿠키 해시와 clock으로 현재 초안의 소유·만료를 확인하고 최신 답변의 방어 복사를 반환한다.
+        // TODO(minseung0521, #66): [임시 2] 쿠키 해시와 clock으로 현재 초안의 소유·만료를 확인하고 최신 답변의 방어 복사를 반환한다.
         //   GuestDraftApiTest에서 다른 브라우저·만료 경계·교체 이후 최신 값을 검증한다.
         throw ApiException.notImplemented();
     }

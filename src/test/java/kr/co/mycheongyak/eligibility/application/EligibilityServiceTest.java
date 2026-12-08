@@ -27,7 +27,7 @@ class EligibilityServiceTest {
     @Test
     @Disabled("[자격 1] 기능 구현과 함께 작성합니다.")
     void checksDraftBeforeNotice() {
-        // TODO: [자격 1] Mockito의 호출 순서와 미호출을 확인한다.
+        // TODO(Sara03C, #69): [자격 1] Mockito의 호출 순서와 미호출을 확인한다.
         fail("[자격 1] 시나리오를 작성하세요.");
     }
 
@@ -35,7 +35,7 @@ class EligibilityServiceTest {
     @Test
     @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void skipsEvaluationForCanceledOrMissingNotice() {
-        // TODO: [자격 2] 평가기를 호출하지 않는지 확인한다.
+        // TODO(Sara03C, #71): [자격 2] 평가기를 호출하지 않는지 확인한다.
         fail("[자격 2] 시나리오를 작성하세요.");
     }
 }

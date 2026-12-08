@@ -38,7 +38,7 @@ class AnnouncementListTest {
     @Test
     @Disabled("[공고 1] 기능 구현과 함께 작성합니다.")
     void filtersByRegionAndExcludesCanceledNotices() {
-        // TODO: [공고 1] 표본을 넣고 지역 필터와 취소 제외를 확인한다.
+        // TODO(Dy-990221, #61): [공고 1] 표본을 넣고 지역 필터와 취소 제외를 확인한다.
         fail("[공고 1] 시나리오를 작성하세요.");
     }
 
@@ -46,7 +46,7 @@ class AnnouncementListTest {
     @Test
     @Disabled("[공고 1] 기능 구현과 함께 작성합니다.")
     void ordersByNoticeDateThenIdWithNullDatesLast() {
-        // TODO: [공고 1] 응답 items의 ID 순서를 확인한다.
+        // TODO(Dy-990221, #61): [공고 1] 응답 items의 ID 순서를 확인한다.
         fail("[공고 1] 시나리오를 작성하세요.");
     }
 
@@ -54,7 +54,7 @@ class AnnouncementListTest {
     @Test
     @Disabled("[공고 1] 기능 구현과 함께 작성합니다.")
     void returnsEmptyPageWithRealTotalBeyondRange() {
-        // TODO: [공고 1] 페이지·총건수와 공급 유형 요약, 공급 없는 공고의 빈 배열을 확인한다.
+        // TODO(Dy-990221, #61): [공고 1] 페이지·총건수와 공급 유형 요약, 공급 없는 공고의 빈 배열을 확인한다.
         fail("[공고 1] 시나리오를 작성하세요.");
     }
 
@@ -62,7 +62,7 @@ class AnnouncementListTest {
     @Test
     @Disabled("[공고 2] 기능 구현과 함께 작성합니다.")
     void returnsEligibilitySourceFromOneRevision() {
-        // TODO: [공고 2] requireEligibilitySource의 값과 상세의 announcementRevision을 비교한다.
+        // TODO(Dy-990221, #62): [공고 2] requireEligibilitySource의 값과 상세의 announcementRevision을 비교한다.
         fail("[공고 2] 시나리오를 작성하세요.");
     }
 
@@ -70,7 +70,7 @@ class AnnouncementListTest {
     @Test
     @Disabled("[공고 2] 기능 구현과 함께 작성합니다.")
     void rejectsSupplyOrModelOfAnotherNotice() {
-        // TODO: [공고 2] 공급·주택형 소속이 틀린 조합을 확인한다.
+        // TODO(Dy-990221, #62): [공고 2] 공급·주택형 소속이 틀린 조합을 확인한다.
         fail("[공고 2] 시나리오를 작성하세요.");
     }
 }

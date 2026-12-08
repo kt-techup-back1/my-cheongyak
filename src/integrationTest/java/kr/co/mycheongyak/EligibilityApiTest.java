@@ -37,7 +37,7 @@ class EligibilityApiTest {
     @Test
     @Disabled("[자격 1] 초안 조회([임시 2]) 병합 뒤 작성합니다.")
     void requiresActiveDraftBeforeReadingTheNotice() {
-        // TODO: [자격 1] 초안 확인이 공고 조회보다 먼저인지 확인한다.
+        // TODO(Sara03C, #69): [자격 1] 초안 확인이 공고 조회보다 먼저인지 확인한다.
         fail("[자격 1] 시나리오를 작성하세요.");
     }
 
@@ -45,7 +45,7 @@ class EligibilityApiTest {
     @Test
     @Disabled("[자격 1] 초안 저장·조회([임시 1·2])와 공고 조회([공고 2]) 병합 뒤 작성합니다.")
     void rejectsSupplyOutsideTheNotice() {
-        // TODO: [자격 1] no-store도 함께 확인한다.
+        // TODO(Sara03C, #69): [자격 1] no-store도 함께 확인한다.
         fail("[자격 1] 시나리오를 작성하세요.");
     }
 
@@ -53,7 +53,7 @@ class EligibilityApiTest {
     @Test
     @Disabled("[자격 2] 초안 교체([임시 3])와 공고 조회([공고 2]) 병합 뒤 작성합니다.")
     void returnsNeedsReviewWithLatestAnswers() {
-        // TODO: [자격 2] 같은 공고 버전 반복 요청의 결과가 같은지 확인한다.
+        // TODO(Sara03C, #71): [자격 2] 같은 공고 버전 반복 요청의 결과가 같은지 확인한다.
         fail("[자격 2] 시나리오를 작성하세요.");
     }
 }

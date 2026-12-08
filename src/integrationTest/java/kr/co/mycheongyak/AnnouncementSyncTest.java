@@ -38,7 +38,7 @@ class AnnouncementSyncTest {
     @Test
     @Disabled("[수집 2] 기능 구현과 함께 작성합니다.")
     void repeatedImportKeepsIdsAndRevision() {
-        // TODO: [수집 2] 문래 표본을 두 번 적용해 중복이 없고 하위 ID가 같은지 확인한다.
+        // TODO(kyhdudgns113, #64): [수집 2] 문래 표본을 두 번 적용해 중복이 없고 하위 ID가 같은지 확인한다.
         fail("[수집 2] 시나리오를 작성하세요.");
     }
 
@@ -46,7 +46,7 @@ class AnnouncementSyncTest {
     @Test
     @Disabled("[수집 3] 기능 구현과 함께 작성합니다.")
     void incompleteEvidenceKeepsExistingState() {
-        // TODO: [수집 3] 부분 실패·중복 페이지·범위 밖 입력을 적용한다.
+        // TODO(kyhdudgns113, #65): [수집 3] 부분 실패·중복 페이지·범위 밖 입력을 적용한다.
         fail("[수집 3] 시나리오를 작성하세요.");
     }
 
@@ -54,7 +54,7 @@ class AnnouncementSyncTest {
     @Test
     @Disabled("[수집 3] 기능 구현과 함께 작성합니다.")
     void completeImportMarksMissingAndRestoresOnReappearance() {
-        // TODO: [수집 3] 상태·revision과 날짜 정정 후 같은 일정 ID를 확인한다.
+        // TODO(kyhdudgns113, #65): [수집 3] 상태·revision과 날짜 정정 후 같은 일정 ID를 확인한다.
         fail("[수집 3] 시나리오를 작성하세요.");
     }
 
@@ -62,7 +62,7 @@ class AnnouncementSyncTest {
     @Test
     @Disabled("[수집 3] 기능 구현과 함께 작성합니다.")
     void onlyReviewedEntireCancellationChangesNoticeState() {
-        // TODO: [수집 3] 부분 취소는 유지, 전체 취소는 CANCELED_CONFIRMED와 근거 저장, 재등장 후에도 유지를 확인한다.
+        // TODO(kyhdudgns113, #65): [수집 3] 부분 취소는 유지, 전체 취소는 CANCELED_CONFIRMED와 근거 저장, 재등장 후에도 유지를 확인한다.
         fail("[수집 3] 시나리오를 작성하세요.");
     }
 }

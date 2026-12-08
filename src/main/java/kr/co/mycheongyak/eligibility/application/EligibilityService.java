@@ -42,11 +42,11 @@ public class EligibilityService {
      * @throws ApiException 초안이 없거나 만료면 404, 다른 공고 소속이면 404, 현재는 501
      */
     public EligibilityResult analyze(long announcementId, long supplyId, Long housingModelId, String cookieToken) {
-        // TODO: [자격 1] 아래 순서로 검증한다. 개인 입력을 먼저 확인해야 한다(03 보안 요구사항 1절).
+        // TODO(Sara03C, #69): [자격 1] 아래 순서로 검증한다. 개인 입력을 먼저 확인해야 한다(03 보안 요구사항 1절).
         //   1) drafts.requireActiveAnswers(cookieToken). 404는 그대로 전달한다.
         //   2) announcements.requireEligibilitySource로 소속·revision·기준일을 받는다.
         //   이 호출들을 외부 트랜잭션으로 감싸면 공고 조회가 요구하는 REPEATABLE_READ가 적용되는지 확인해야 한다.
-        // TODO: [자격 2] 공고 상태·개정·검증된 규칙으로 EligibilityResult를 조립한다.
+        // TODO(Sara03C, #71): [자격 2] 공고 상태·개정·검증된 규칙으로 EligibilityResult를 조립한다.
         //   3) 공식 취소는 NOTICE_CANCELED, 그 밖의 출처 미확인은 MISSING_NOTICE_EVIDENCE이며 checks는 빈 목록이다.
         //   4) 정상 공고는 rules.select → evaluator.evaluate 순으로 호출한다.
         //   5) announcementRevision에는 분석에 쓴 공고 버전을 기록한다. 같은 버전의 반복 요청은 같은 결과다.

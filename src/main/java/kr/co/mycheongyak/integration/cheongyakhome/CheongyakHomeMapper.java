@@ -21,7 +21,7 @@ public class CheongyakHomeMapper {
      * @return 정규화된 공고
      */
     public Notice toNotice(JsonNode announcement, List<JsonNode> models) {
-        // TODO: [수집 1] 원천 키·공급주소·공식 URL을 문자열 그대로 옮기고 수량·일정 슬롯을 정규화한다.
+        // TODO(kyhdudgns113, #63): [수집 1] 원천 키·공급주소·공식 URL을 문자열 그대로 옮기고 수량·일정 슬롯을 정규화한다.
         //   HOUSE_DTL_SECD 01 → PRIVATE, 03 → NATIONAL, 그 밖은 UNKNOWN(ERD 3절).
         //   공급 수량 필드 대응과 전용면적 해석은 ERD 2절, 일정 슬롯 키는 ERD 3절 "청약홈 APT 일정 매핑"을 따른다.
         //   시작일이 없거나 날짜가 역전된 일정은 제외하고 missingFields에 사유를 남긴다.

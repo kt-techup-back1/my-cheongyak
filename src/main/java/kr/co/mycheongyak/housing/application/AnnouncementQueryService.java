@@ -145,7 +145,7 @@ public class AnnouncementQueryService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AnnouncementPage listAnnouncements(String region, int page, int size) {
-        // TODO: [공고 1] 지역·취소 필터, 날짜/ID 정렬, 페이징과 총건수를 구현한다.
+        // TODO(Dy-990221, #61): [공고 1] 지역·취소 필터, 날짜/ID 정렬, 페이징과 총건수를 구현한다.
         //   1) AnnouncementRepository에 목록 쿼리를 추가한다.
         //   2) 공고일 내림차순(null은 맨 뒤), 같은 날짜는 ID 내림차순, page·size로 자른다.
         //   3) AnnouncementPage.Summary로 옮긴다. id는 문자열, officialUrl은 NoticeLinks.publicLink를 거친다.
@@ -192,7 +192,7 @@ public class AnnouncementQueryService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public EligibilitySource requireEligibilitySource(long announcementId, long supplyId, Long housingModelId) {
-        // TODO: [공고 2] 공고, 공급, 선택 주택형과 수량·일정을 동일 스냅샷으로 읽는다.
+        // TODO(Dy-990221, #62): [공고 2] 공고, 공급, 선택 주택형과 수량·일정을 동일 스냅샷으로 읽는다.
         //   다른 공고 소속 또는 확인된 공급 연결이 없는 주택형은 RESOURCE_NOT_FOUND(ApiException.resourceNotFound).
         //   지문·주택 분류·주택건설지역 코드는 Announcement의 noticeFingerprint·housingClassification·housingAreaCodes를 쓴다.
         //   AnnouncementListTest의 소속·버전 시나리오로 검증한다.
