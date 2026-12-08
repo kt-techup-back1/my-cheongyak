@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: actions-security-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Detect changed files
+        id: changes
+        run: python3 .github/scripts/ci-changes.py
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        if: steps.changes.outputs.workflow != 'false'
         with:
           version: '1.33.1'
           inputs: .github
@@ -31,3 +36,6 @@ jobs:
           advanced-security: false
           annotations: true
           min-severity: medium
+      - name: Explain skipped Actions audit
+        if: steps.changes.outputs.workflow == 'false'
+        run: echo 'No CI configuration changes; Actions audit not needed.' >> "$GITHUB_STEP_SUMMARY"

@@ -39,6 +39,7 @@ jobs:
 - Gradle에 `test`, `integrationTest`, `jacocoTestReport`, `jacocoTestCoverageVerification`, Checkstyle을 연결한다. JaCoCo XML을 활성화하고 두 테스트 실행 데이터와 production class를 합산한다. LINE/COVEREDRATIO 최소 0.70. 검증 작업은 실제 테스트/리포트 작업에 의존한다.
 - 기본 단위 테스트 JUnit5/Mockito, 통합 테스트 Testcontainers/PostgreSQL/Flyway. 운영/공용 Supabase 연결 금지. 컨테이너 기동 실패와 테스트 0건/전부 skip은 실패한다.
 - 재사용 CI가 실제 테스트 XML과 aggregate JaCoCo XML의 LINE 수치까지 독립적으로 검사한다. Gradle 기본 보고서 경로와 동일하게 설정한다.
+- 문서·OpenAPI만 변경하는 PR은 저장소 검사와 계약 예제로 검증한다. 첫 백엔드·스켈레톤 PR부터 대표 상세 200/400/404, 개발 계약 501, 격리 PostgreSQL에서 Flyway와 실제 조회를 실행하며 전체 프로덕션 LINE 70%를 적용한다. 테스트 태스크별 JaCoCo 실행 데이터가 각각 존재하고 집계 리포트에 둘 다 입력됐음을 확인한다. 한쪽을 제거하면 검증이 실패하는 경우를 인수에 포함한다.
 - 최초 호출 PR에서 실제 성공 및 의도된 실패(0건, 70% 미달, 실패 테스트)를 검증하고 GitHub Actions의 실제 체크 이름을 develop/main 필수 체크로 추가한다. 현재 미존재 체크를 등록해 병합을 막지는 않는다.
 - Gradle resolved dependency graph 제출, Dependabot Gradle 추가, 기존 의존성 취약점 검사. Java CodeQL 적용 검증.
 - Postman/Newman E2E는 API와 테스트 서버 준비 후 연결한다. Dockerfile 작성 시 Trivy 검사 추가. k6는 별도 실행.
@@ -94,4 +95,18 @@ Before Gradle initialization, repository-sonar.yml uses the official SHA-pinned 
 - GitHub Actions는 저장소 수준에서 전체 길이 commit SHA 고정을 강제한다. 신규 Action 도입 및 Dependabot 갱신 후 실제 실행을 검증한다.
 - 비공개 취약점 신고 기능을 활성화하고 SECURITY.md에 신고 방법을 명시한다.
 - main에 CODEOWNERS 및 zizmor 워크플로가 반영된 뒤 main의 소유자 승인 및 필수 검사 정책을 동일하게 적용한다. 선행 설정으로 발표용 PR을 막지 않는다.
-- 관리자 우회 정책, 기존 필수 검사, 일반 PR 승인 수는 변경하지 않는다. Sonar 및 Java 빌드 검사 필수화는 초기화 후 실제 실행 검증을 거쳐 결정한다.
+- 보호 브랜치 main/develop의 강제 push 및 삭제는 별도 Ruleset에서 모든 사용자에게 금지한다. PR 승인·필수 검사 우회는 ci-maintainers 팀(현재 1wxxk 단독)의 PR-only 권한으로 제한하고 비상 상황에만 사용한다. 관리자 전체 우회는 제거했으며 다른 조직 관리자가 규칙 자체를 수정할 권한은 별개다. 기존 필수 검사와 리뷰 1명 승인, CODEOWNERS(develop), 대화 해결 요구를 유지한다. Sonar 및 Java 빌드 검사 필수화는 초기화 후 실제 실행 검증을 거쳐 결정한다.
+## CI 실행 최적화 및 OpenAPI 검사
+
+- 일반 CI는 workflow/ref별 Concurrency로 오래된 실행을 취소한다. 자동 분류는 이벤트 유실 방지를 위해 제외하고, backend-ci 재사용 워크플로의 Concurrency는 초기화 PR의 호출부에서만 설정한다.
+- PR은 base SHA와 merge commit, push는 before SHA와 HEAD의 변경 경로를 비교한다. 문서만 변경하면 Actionlint, zizmor 및 초기화 전 Sonar 분석의 불필요한 단계를 생략한다. 수동 실행, 비교 실패 또는 불명확한 이벤트는 전체 검사한다. 필수 체크 이름은 유지하며 Secret scan과 Dependency review는 기존대로 실행한다.
+- Redocly CLI는 .github/tools/openapi에 정확한 버전과 npm lockfile을 두고, npm ci --ignore-scripts로 설치한다. 두 OpenAPI 명세를 minimal 규칙으로 검증하며 오류는 실패, 경고는 리뷰 참고로 처리한다. 신규 명세 검사는 실제 PR 성공 후 병합 조건 등록을 검토한다.
+- CI 요약은 GitHub Actions Job Summary에서 확인한다. 주요 백엔드 JUnit XML, JaCoCo 및 Checkstyle 결과는 60일 보존한다. Scorecard 보존 기간은 기존 14일을 유지한다.
+- 초기화 이후 Gradle 캐싱, Java 테스트 필수 체크, Dependency Submission, Java CodeQL, Gradle Sonar, API 계약 및 E2E 테스트를 실제 실행으로 검증한다. 배포 단계에 Docker Buildx, Hadolint, Trivy, GHCR, 헬스 체크 및 롤백을 검토한다.
+
+## KT 선택 과업 완료 기준
+
+기존 필수 검사와 중간 발표 범위는 유지합니다. 다음은 후속 통합 검증 계획이며 현재 완료된 결과가 아닙니다.
+
+- k6: 격리된 테스트 서버와 가상 공고 1만 건을 준비하고 목록·상세·복합 검색의 고정 요청 조합으로 동시 가상 사용자 20명, 3분 유지 부하를 우선 제안합니다. 워밍업과 측정 구간을 분리하고 동일 데이터·환경·시나리오로 개선 전후 p95, 요청/초, 오류율, 변경 근거를 기록합니다. 목표 p95 500ms 이하·오류율 1% 미만은 팀 검토 후 확정합니다. 운영 서버에 무단 부하를 가하지 않습니다.
+- Docker·GitHub Actions: Gradle 빌드·단위/통합 테스트 및 커버리지 검증 → Docker 이미지 빌드·검사 → 승인된 테스트/배포 환경에 이미지 배포 → Health Check 및 대표 API 스모크 테스트 순으로 검증합니다. 실패 시 기존 정상 이미지로 복구할 절차를 검증하고 실행 로그를 증거로 남깁니다. 서버·레지스트리 선정 전 CD 보류 결정을 유지합니다.
