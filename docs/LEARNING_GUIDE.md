@@ -386,3 +386,31 @@ flowchart LR
 | Contract-First | API 계약(OpenAPI)을 먼저 정하고 코드를 맞추는 방식 |
 | Mutation 테스트 | 코드를 일부러 망가뜨려 테스트가 잡는지 보는 방법 |
 | CODEOWNERS | 특정 경로 변경 시 승인이 필요한 관리자 목록 |
+
+## 15. AI 에이전트 개인 지침 및 로컬 자료 설정
+
+팀 공통 AI 지침은 루트의 `AGENTS.md`(Claude Code는 `CLAUDE.md`의 `@AGENTS.md`로 참조)입니다. 개인 지침이 필요 없는 팀원은 별도 설정 없이 그대로 작업하면 됩니다.
+
+### 메인 클론 루트 확인 (Git worktree 사용 시)
+
+Git worktree 내부의 `.local/`은 워크트리를 삭제하면 함께 사라집니다. 장기 보존할 개인 리뷰·조사 자료와 개인 프로젝트 지침(`.local/AGENTS.md`)은 **메인 클론 루트**의 `.local/`에 보관합니다.
+
+`git rev-parse --git-common-dir`는 메인 클론 루트에서 상대 경로(`.git`)를 반환하므로, 모든 위치와 운영체제(Windows·macOS·Linux)에서 일관되게 메인 클론 절대 경로를 얻으려면 아래 명령을 사용합니다.
+
+```bash
+# 모든 Git 버전·OS 공통: 첫 번째 'worktree <경로>' 줄이 메인 클론 루트
+git worktree list --porcelain
+
+# Git 2.31 이상: 반환된 .git 경로의 상위 디렉터리가 메인 클론 루트
+git rev-parse --path-format=absolute --git-common-dir
+```
+
+### 에이전트별 개인 지침(`.local/AGENTS.md`) 연결 방법
+
+일반 말투·도구 선호는 각자의 전역 지침(`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/config/`)에서 관리하고, 이 프로젝트에만 필요한 개인 규칙은 `<메인클론>/.local/AGENTS.md`(Git 제외)에 작성합니다. 팀 공통 `AGENTS.md`와 충돌하면 항상 팀 공통 지침이 우선합니다.
+
+- **Claude Code**: 메인 클론 루트에 `CLAUDE.local.md`(Git 제외)를 만들고 `@.local/AGENTS.md`를 적으면 `CLAUDE.md`(`@AGENTS.md`)와 함께 자동 로드됩니다. 다른 경로의 워크트리에서 외부 절대 경로를 `@import`할 때는 대화형 세션의 외부 파일 승인 후 적용됩니다.
+- **Antigravity**: 각 워크트리의 `.agents/rules/local-personal.md`(Git 제외)에 `trigger: always_on` frontmatter와 `@[personal-rules](<메인클론>/.local/AGENTS.md)` include를 작성하면 `AGENTS.md`와 함께 자동 로드됩니다.
+- **Codex**: 디렉터리당 최대 1개 파일만 로드하며 `AGENTS.override.md`가 있으면 `AGENTS.md`를 대체하므로 개인 지침으로 `AGENTS.override.md`를 단독 생성하지 않습니다. `AGENTS.md`를 유지한 채 필요 시 작업 시작 시점에 `<메인클론>/.local/AGENTS.md`를 함께 참고하도록 지시합니다.
+
+`.local/`, `CLAUDE.local.md`, `AGENTS.override.md`, `.claude/settings.local.json`, `/.agents/rules/local-*.md`는 팀 공용 `.gitignore`에 등록되어 GitHub에 업로드되지 않습니다. 팀 공용 문서나 지침에 개인 PC의 절대 경로를 넣지 않습니다.

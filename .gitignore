@@ -47,3 +47,10 @@ application-local.properties
 application-secret.yml
 *.pem
 *.key
+
+# Local personal AI reviews, research, scratch & local agent overrides
+/.local/
+CLAUDE.local.md
+AGENTS.override.md
+.claude/settings.local.json
+/.agents/rules/local-*.md

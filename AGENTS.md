@@ -1,28 +1,44 @@
-# 마이청약 백엔드 에이전트 지침
+# 마이청약 백엔드 AI 에이전트 공통 지침
 
-이 저장소에서 작업하는 AI 코딩 에이전트(Claude Code, Codex 등)를 위한 프로젝트 지침입니다. 사람용 규칙은 [협업 가이드](docs/GUIDE.md), 구조와 절차는 [학습 가이드](docs/LEARNING_GUIDE.md)에 있습니다.
+이 저장소에서 작업하는 모든 AI 에이전트(Codex, Claude Code, Antigravity 등)의 단일 공통 기준입니다. 상세 절차는 공식 문서를 참조합니다.
 
-## 프로젝트 기준
+- 협업·브랜치·PR·주석: [docs/GUIDE.md](docs/GUIDE.md)
+- 코드 구조·테스트·새 API·DB·개인 에이전트 설정: [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md)
+- 설계·명세 안내: [산출물/README.md](산출물/README.md) · 담당별 시작점: [docs/TEAM_PREPARATION.md](docs/TEAM_PREPARATION.md)
 
-- Spring Boot 4.1.3, Java 21, PostgreSQL 17.12, Flyway, Gradle 9.8.2(의존성 잠금 STRICT). 기본 브랜치는 `develop`입니다.
-- 계약과 규칙의 근거는 `산출물/02_설계문서/`의 승인 문서(OpenAPI, ERD, 03 보안 요구사항, 06 청약 규칙)입니다. 문서에 없는 비즈니스 규칙을 만들지 않습니다.
-- 계층 규칙: `web → application → persistence`. 다른 도메인은 Service로만 호출합니다(`ArchitectureTest`).
-- 검증: `./gradlew clean check assemble`(Windows `.\gradlew.bat`). 통합 테스트는 Docker가 필요합니다.
+## 1. 작업 전 확인 및 기준 원천
 
-## 변경 시 지켜야 할 것
+- 작업 전 기존 코드, 담당 GitHub Issue, 변경 범위, 미커밋 작업(`git status`)을 확인합니다.
+- 개발 진행 상태, API 목록, 세부 의존성·런타임 버전은 이 문서에 고정하지 않고 실제 코드, `build.gradle`, `gradle/wrapper/gradle-wrapper.properties`, `compose.yaml`, GitHub Issues, `산출물/02_설계문서/`를 기준으로 확인합니다.
+- **불일치 대응**: 설계 문서·OpenAPI·코드가 어긋나면 임의로 추측해 수정하지 않고, 승인 문서(`산출물/02_설계문서/`)와 실제 구현을 대조해 불일치를 보고하고 담당자 확인 후 반영합니다.
+- 기술 조사와 라이브러리 사용법은 공식 문서와 프로젝트의 실제 사용 버전을 기준으로 확인합니다.
 
-- 이미 적용된 Flyway 파일(`V1`, `V2`)은 수정하지 않습니다(주석 포함). 새 마이그레이션은 `V3`, `V4`처럼 순차 정수만 쓰며 번호는 스키마 담당과 사전 합의합니다.
-- 새 엔드포인트는 `common/security/ApiSecurity.java` 등록과 허용·거부 통합 테스트가 함께 있어야 합니다. 기존 보안 정책은 바꾸지 않습니다.
-- `.github/**`, 빌드 파일, `**/security/**`, `**/db/migration/**`는 CODEOWNERS 대상입니다. 요청받지 않았다면 수정하지 않습니다.
-- 공용 Supabase(`shared-dev`)와 운영 환경을 변경하지 않습니다. 비밀값·개인정보를 코드·로그·주석·테스트 데이터에 넣지 않습니다.
-- 팀원 담당 TODO의 정답 구현을 대신 작성하지 않습니다. 요청받은 범위 밖의 리팩터링을 하지 않습니다.
+## 2. 아키텍처·구현·협업 원칙
 
-## 주석·문서 작성 원칙
+- **아키텍처**: Java·Spring Boot·PostgreSQL·Flyway·JPA 기반 모듈형 모놀리스(`kr.co.mycheongyak`: `common`, `housing`, `member.guest`, `eligibility`, `integration.cheongyakhome`).
+- **계층 규칙**: `web → application → persistence` 단방향만 허용하며, 다른 도메인은 `application`(Service)으로만 호출합니다(`ArchitectureTest` 강제).
+- **과도한 설계 금지**: 요청 범위를 넘는 리팩터링, 불필요한 추상화·디자인 패턴·신규 의존성 도입을 피합니다.
+- **외부 데이터·도메인 규칙**: 외부 API 실패·타임아웃·누락 데이터를 전제로 방어적으로 처리하며, 공식 문서나 원천 데이터로 확인되지 않은 청약 비즈니스 규칙·데이터를 임의로 생성하지 않습니다.
+- **주석**: 모든 코드에 과도한 교육용 주석을 강제하지 않고, 핵심 설계 의도·비즈니스 규칙·제약 위주로 간결하게 작성합니다. 상세 규칙과 금지 형식은 [협업 가이드 10절](docs/GUIDE.md#10-주석과-문서-작성-규칙)을 따릅니다.
+- **학습 vs 구현 요청**: 팀원이 학습·개념 이해·힌트를 요청하면 정답 코드를 대신 완성하지 않고 원리와 방향을 안내합니다. 반대로 팀원이 명시적으로 구현을 요청하면 범위에 맞춰 구현하되, 팀원이 이해하고 직접 설명할 수 있도록 변경 이유와 동작 원리를 함께 설명합니다.
 
-독자는 Java·Spring 기초는 알지만 실무 경험이 적은 팀원입니다. 자세한 규칙은 [협업 가이드 10절](docs/GUIDE.md#10-주석과-문서-작성-규칙)을 따릅니다.
+## 3. 테스트·검증·문서 동기화
 
-- 자연스러운 한국어로 "왜 필요한가 → 기존 방식의 문제 → 해결 방법 → 동작 원리" 순서로 씁니다. 이 프로젝트의 실제 값으로 예시를 듭니다.
-- 클래스 Javadoc에는 역할·책임·호출 관계·요청 흐름의 위치·하면 안 되는 일을, 공개 메서드에는 입력·출력·실패 결과와 `@param`·`@return`·`@throws`를 적습니다.
-- 개념 설명(Spring, JPA, 보안, 테스트)은 대표 코드와 학습 가이드에 한 번만 쓰고 다른 파일에서는 참조합니다.
-- 미구현 기능을 구현된 것처럼 쓰지 않습니다. 주석은 실제 코드와 일치해야 하며, 코드를 바꾸면 주석도 함께 고칩니다.
-- Java 주석 안에 별표 두 개 뒤 슬래시가 붙은 문자열, 역슬래시 u 조합, 세미콜론·중괄호가 있는 의사 코드를 쓰지 않습니다.
+- **검증 명령**: 단위·아키텍처 테스트 `./gradlew test`(Windows `.\gradlew.bat test`), 전체 검증(Docker 필요) `./gradlew clean check assemble`, 리포트 확인 `python .github/scripts/verify-backend-reports.py`.
+- **기준 약화 금지**: 테스트 통과를 위해 검증 조건, 보안 정책, Checkstyle, ArchUnit, JaCoCo 커버리지 기준 등 필수 품질·CI 게이트를 임의로 약화하거나 우회하지 않습니다.
+- **동시 최신화**: 기능이나 API 계약을 변경하면 관련 OpenAPI, 설계 문서, 테스트, 공식 문서를 함께 최신화합니다.
+- 실제로 실행해 확인한 결과만 통과로 보고하며, 실행하지 못한 항목과 제약은 명시합니다.
+
+## 4. Git·PR·보안·공용 DB 제한
+
+- 기본 통합 브랜치는 `develop`, 발표용은 `main`입니다. 보호 브랜치 직접 push, 강제 푸시(`--force`), PR 임의 승인·병합을 금지합니다.
+- 브랜치 형식(`타입/도메인/이슈번호-작업명`), 한국어 `타입: 요약` 커밋·PR 제목, PR 본문 `Closes #이슈번호` 연결을 준수합니다.
+- CODEOWNERS 대상(`.github/**`, 빌드 파일, `**/security/**`, `**/db/migration/**`)은 요청 없이 수정하지 않습니다. 의존성 변경 시 `./gradlew dependencies --write-locks`로 `gradle.lockfile`을 함께 갱신합니다.
+- 이미 적용된 Flyway 마이그레이션은 주석 포함 수정하지 않으며, 새 버전은 순차 정수로 사전 합의합니다. 새 API는 `common/security/ApiSecurity.java` 등록과 허용·거부 통합 테스트를 함께 작성합니다.
+- 공용 Supabase(`shared-dev`)·운영 환경을 임의로 변경하지 않으며, 비밀값·개인정보를 코드·로그·주석·테스트·문서에 넣지 않습니다.
+
+## 5. 공식 산출물·개인 자료·개인 지침
+
+- 팀 공식 산출물은 `산출물/`, `docs/`, `fixtures/`에 관리합니다. 개인 AI 리뷰(`.local/reviews/`), 조사(`.local/research/`), 임시 작업(`.local/scratch/`)은 `.local/`(Git 제외)에 보관하며, 개인 AI 보고서 원문을 공식 산출물에 그대로 포함하지 않습니다.
+- 프로젝트의 설계 계약·보안·테스트·Git 정책은 이 `AGENTS.md`와 공식 문서를 우선합니다. 개인 지침이 없는 팀원은 별도 설정 없이 `AGENTS.md`만으로 작업합니다.
+- 개인 프로젝트 지침(`.local/AGENTS.md`) 연결 및 에이전트별(Claude Code·Antigravity·Codex)·Git worktree 설정 절차는 [학습 가이드 15절](docs/LEARNING_GUIDE.md#15-ai-에이전트-개인-지침-및-로컬-자료-설정)을 참고합니다.
