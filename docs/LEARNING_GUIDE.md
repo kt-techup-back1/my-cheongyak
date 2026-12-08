@@ -39,7 +39,7 @@ src/main/java/kr/co/mycheongyak/
 │  └─ persistence/                Entity, Repository (DB 매핑)
 ├─ member/guest/                  비회원 임시 입력 도메인
 ├─ eligibility/                   자격 분석 도메인
-└─ integration/cheongyakhome/     외부(청약홈) 연동 – 현재 비어 있음
+└─ integration/cheongyakhome/     외부(청약홈) 연동 – 뼈대만 있음
 src/main/resources/
 ├─ application.yml                설정
 ├─ db/migration/V1__…, V2__…      Flyway 스키마 이력 (수정 금지)
@@ -54,7 +54,7 @@ fixtures/                         공용 표본: munrae.sql, s03.json, s06.json
 ```mermaid
 flowchart LR
     subgraph eligibility
-        EW[web] --> EA[application]
+        EW[web] --> EA[application] --> ED[domain]
     end
     subgraph member.guest
         GW[web] --> GA[application] --> GP[persistence]
@@ -128,7 +128,7 @@ sequenceDiagram
 
 ## 4. 계획된 공고 수집 흐름
 
-> 아직 구현 전입니다(담당: 강영훈, TODO [수집 1~3]). 아래는 설계 문서와 `AnnouncementImportService` 주석에 정리된 목표입니다.
+> 아직 구현 전입니다(담당: 강영훈, [수집 1~3]). 아래 클래스는 뼈대와 TODO만 있으며, 그림은 설계 문서에 정리된 목표입니다.
 
 ```mermaid
 flowchart LR
@@ -155,20 +155,20 @@ stateDiagram-v2
 
 ## 5. 계획된 비회원 입력 → 자격 분석 흐름
 
-> 아직 구현 전입니다(임시 입력: 심민승 TODO [임시 1~4], 자격 분석: 박상민 TODO [자격 1~2]). 현재는 입력 검증과 보안 필터까지만 동작합니다.
+> 아직 구현 전입니다(임시 입력: 심민승 [임시 1~5], 자격 분석: 박상민 [자격 1~2]). 현재는 입력 검증·보안 필터·서비스 연결까지만 동작하고 서비스가 501을 돌려줍니다.
 
 ```mermaid
 sequenceDiagram
     participant B as 브라우저
     participant G as GuestDraftController
     participant GS as GuestDraftService
-    participant E as EligibilityController
+    participant E as EligibilityService
     participant Q as AnnouncementQueryService
     B->>G: POST /api/v1/guest/draft (답변 JSON)
     G->>G: 본문 검증 (GuestAnswersRequest → Validator, 틀리면 400)
     G->>GS: 저장 (토큰 해시, 만료 = 지금 + 168시간)
     GS-->>B: 201 + 쿠키
-    B->>E: POST …/supplies/2050/eligibility (쿠키)
+    B->>E: POST …/supplies/2050/eligibility (쿠키, EligibilityController 경유)
     E->>GS: requireActiveAnswers(쿠키) – 없거나 만료면 404
     E->>Q: requireEligibilitySource(공고, 공급, 주택형) – 다른 공고 소속이면 404
     E->>E: 취소·출처 확인 → 기준일·규칙 집합 → 조건별 판정
@@ -184,12 +184,12 @@ sequenceDiagram
 | 공고 → 단지 → 주택형, 공고 → 공급 | 한 공고에 단지·공급(일반·특별)이 여러 개. 주택형은 단지에 속하지만 소속이 불명확하면 `notice_complex_id`가 null이며 추정하지 않음 | `AnnouncementDetail`, ERD |
 | 일반공급 / 특별공급 | 공급 세부 유형(`GENERAL`, `NEWLYWED` 등)에서 파생. 한 공고에 같은 유형은 하나 | `NoticeSupply`, 06 청약 규칙 |
 | 기준일 | 자격 판단 날짜는 **공식 공고일**. 예: S03 공고일 2026-11-13 | `EligibilitySource`, S03 |
-| MET / NOT_MET / NOT_ANSWERED / UNKNOWN | 충족 / 미충족 / 사용자가 답하지 않음(키 생략) / 판단 불가(값이 null이거나 근거 부족) | `EligibilityController`, 06 청약 규칙 151행 |
+| MET / NOT_MET / NOT_ANSWERED / UNKNOWN | 충족 / 미충족 / 사용자가 답하지 않음(키 생략) / 판단 불가(값이 null이거나 근거 부족) | `ConditionCheck`, 06 청약 규칙 151행 |
 | null / 0 / 미답변 / 누락 | 세대 수 0은 "0세대 확인", null은 "모름". 원천에서 받지 못한 필드는 `missingFields`에 기록 | `NoticeQuantity`, `AnnouncementDetail` |
 | 원천 데이터 vs 서비스 데이터 | 원천 키(`house_manage_no`, `notice_no`)와 원문 URL은 근거, ID·revision은 우리 서비스가 부여 | V2 마이그레이션, ERD |
 | revision | 공고 내용·상태가 의미 있게 바뀔 때만 증가. 자격 결과에 어떤 버전으로 판단했는지 기록 | `AnnouncementImportService` |
 | 비회원 초안 소유·만료 | 쿠키 토큰의 해시로 소유 확인, 최초 저장 후 168시간 만료, 교체해도 연장 없음 | `GuestDraftService`, 03 보안 요구사항 |
-| 잘못된 판정 방지 | 모르면 UNKNOWN. 근거 없이 NOT_MET으로 단정하지 않음. 1차 통합 종합 결과는 항상 NEEDS_REVIEW | `EligibilityController` |
+| 잘못된 판정 방지 | 모르면 UNKNOWN. 근거 없이 NOT_MET으로 단정하지 않음. 1차 통합 종합 결과는 항상 NEEDS_REVIEW | `EligibilityEvaluator`, `EligibilityResult` |
 
 ## 7. 테스트 작성과 실행
 

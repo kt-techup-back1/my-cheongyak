@@ -12,7 +12,8 @@ hs_err_pid*
 replay_pid*
 
 # IntelliJ
-.idea/
+.idea/*
+!.idea/scopes/
 *.iml
 *.ipr
 *.iws
