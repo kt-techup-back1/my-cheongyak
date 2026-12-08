@@ -16,7 +16,7 @@
 - Gradle Wrapper, 로컬·테스트 프로필, 초기 마이그레이션과 공통 오류
   응답을 기반 PR에 담습니다. 다른 팀원이 새 체크아웃에서 DB 연결과
   첫 테스트를 재현하면 완료입니다.
-- JDK는 Java 21로 확정했습니다. Gradle Toolchain과 GitHub Actions에 Java 21을 지정합니다. Spring Boot는 4.1.3으로 확정했습니다. Gradle Wrapper·springdoc 세부 버전은 호환성을 확인한 뒤 결정합니다. PostgreSQL 메이저 버전은 공용 Supabase를 기준으로 확인합니다. 로컬은 Compose를 기본으로, Supabase를 대안으로 제공합니다. Flyway와 Testcontainers를 사용합니다. 첫 통합은 일반 PostgreSQL로 진행하고, 지도·거리 검색 단계에 PostGIS를 적용합니다. 공간 검색 설계는
+- JDK는 Java 21로 확정했습니다. Gradle Toolchain과 GitHub Actions에 Java 21을 지정합니다. Spring Boot 4.1.3, Gradle Wrapper 9.8.2, springdoc 3.2.1을 사용합니다. 팀 공용 Supabase는 PostgreSQL 17.12이며 로컬 Compose와 Testcontainers도 같은 17.12를 사용합니다. Flyway와 Testcontainers를 사용합니다. 첫 통합은 일반 PostgreSQL로 진행하고, 지도·거리 검색 단계에 PostGIS를 적용합니다. 공간 검색 설계는
   기존 [아키텍처](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md)를
   기준으로 검토합니다.
 
@@ -57,9 +57,8 @@
 
 ## 개발 환경과 코드 작성 기준
 
-현재 `develop`에는 서비스 실행용 Gradle Wrapper와 DB 실행 설정이
-없습니다. 기반 PR에서 합의된 버전, DB 기동·마이그레이션, 서버 실행·
-테스트 명령과 필수 환경변수 이름을 루트 README에 기록합니다.
+Gradle Wrapper와 개발 DB를 실행하는 방법, 마이그레이션, 서버·테스트 명령과
+환경변수는 [루트 README](../README.md)를 따릅니다.
 
 - 시작 전 `git --version`, `java -version`으로 설치 상태를 확인합니다.
   컨테이너 방식을 채택하면 Docker 버전과 실행 상태도 확인합니다.
@@ -161,7 +160,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | DB 통합 테스트 | `gradlew.bat integrationTest` 또는 `./gradlew integrationTest`. Testcontainers가 지정한 PostgreSQL 이미지를 띄우고 Flyway 적용. 로컬 실행은 선택 |
 | GitHub Actions | `./gradlew check integrationTest jacocoTestReport`로 단위·DB 통합 테스트를 모두 실행. 컨테이너 기동 실패나 DB 테스트 미실행은 검증 실패로 처리 |
 
-공용 Supabase의 PostgreSQL 서버 버전을 연결 시 확인하고, 같은 메이저 버전의 Compose·Testcontainers 이미지 태그를 저장소에 고정합니다. 통합 테스트는 컨테이너가 발급한 JDBC 연결만 사용합니다. Flyway 마이그레이션은 저장소에서 관리하며 로컬 DB와 일회용 테스트 DB에는 자동 적용합니다. 공용 DB는 초기 담당자인 한욱님이 검토된 마이그레이션을 적용하고 앱 시작 시에는 스키마를 검증합니다. Supabase는 PostgreSQL 호스팅으로 사용하고 Spring의 인증·인가를 따릅니다. 팀원마다 공용 DB 접속 계정을 발급하고 앱 실행에 필요한 테이블의 읽기·쓰기 권한만 부여합니다. 공용 DB의 스키마 변경 권한은 한욱님 계정에만 부여합니다. 연결 자격은 각자의 서버 환경변수로 관리합니다.
+팀이 확인한 공용 Supabase 서버 버전은 PostgreSQL 17.12입니다. Compose와 Testcontainers는 동일한 `postgres:17.12-alpine` 이미지를 사용합니다. 통합 테스트는 컨테이너가 발급한 JDBC 연결만 사용합니다. Flyway 마이그레이션은 저장소에서 관리하며 로컬 DB와 일회용 테스트 DB에는 자동 적용합니다. 공용 DB는 초기 담당자인 한욱님이 검토된 마이그레이션을 적용하고 앱 시작 시에는 스키마를 검증합니다. Supabase는 PostgreSQL 호스팅으로 사용하고 Spring의 인증·인가를 따릅니다. 팀원마다 공용 DB 접속 계정을 발급하고 앱 실행에 필요한 테이블의 읽기·쓰기 권한만 부여합니다. 공용 DB의 스키마 변경 권한은 한욱님 계정에만 부여합니다. 연결 자격은 각자의 서버 환경변수로 관리합니다.
 
 ### 개발 샘플 데이터
 
@@ -191,6 +190,19 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | 자격 분석 | `eligibility/{web/EligibilityController,application/EligibilityService,domain/EligibilityEvaluator,domain/RuleSetCatalog}`와 공고 조회 계약. 1. 쿠키 뒤 공급 소속 확인. 2. 취소·출처 미확인 분기 후 기준일·지문으로 규칙 집합 선택. 3. 입력 상태와 조건 근거 평가 후 계약 우선순위로 사유 반환. | `EligibilityEvaluatorTest`, `EligibilityServiceTest`, `EligibilityApiTest`. AC-02~05, 규칙 06의 생년월일·거주 경계, 최신 답변, 같은 버전 반복, 출처 미확인 빈 checks, 잘못된 공급 소속을 검증. |
 
 공통 설정 → 스캐폴딩·대표 예제 → 공고/임시 입력/자격 병렬 구현 → 4단계 첫 통합 → 후속 MVP 점진 확장 → 전체 통합 순서입니다. 병렬 작업 동안 자격 담당은 가상 공고·답변 대역으로 작업하며, 첫 통합에서는 실제 구현끼리 연결합니다. 최초 공통 PR과 뼈대 PR 뒤, 공고·임시 입력 제공자 PR과 자격 소비자 PR을 검증 순서대로 합칩니다. GitHub 작업은 실제 팀 작업 승인 후 [협업 가이드](GUIDE.md) 절차를 따릅니다.
+
+### 스켈레톤 기준 시작점
+
+대표 구현은 `AnnouncementController → AnnouncementQueryService → AnnouncementRepository`입니다. API 공개 ID를 문자열로 검증하고, 상세를 읽는 동안 PostgreSQL의 같은 스냅샷을 사용합니다. 공급 유형은 공급 행에서 파생하며, DB의 복합 FK가 공고 경계를 지킵니다.
+
+| 담당 | 첫 변경과 검증 |
+| --- | --- |
+| 김동윤 | `AnnouncementListController`의 `ListQuery`를 조회 서비스에 연결합니다. `FirstIntegrationTest#listValidatesAllowedFiltersBeforeReturning501`의 입력 가드 검증을 유지하고, 지역·취소·null 날짜·동일 날짜·빈 페이지를 격리 DB에서 검증합니다. `requireEligibilitySource`는 공급과 모델의 소속·연결 및 같은 revision을 확인합니다. |
+| 강영훈 | `integration.cheongyakhome`의 번호별 TODO와 `AnnouncementImportService.apply`부터 시작합니다. `fixtures/s06.json`의 입력 변형을 원천 응답에 주입해 DB 상태를 비교합니다. `GuidedFixtureContractTest`가 현재 기대값을 확인합니다. |
+| 심민승 | `GuestDraftController`, `GuestAnswersValidator`, `GuestDraftService`부터 시작합니다. `GuestAnswersValidatorTest`와 `FirstIntegrationTest`의 개인 경로 가드가 출발점입니다. 해시·7일 만료·교체·삭제·429를 실제 테스트에 연결합니다. 검증기는 행정안전부 법정동 코드표의 현행 시·도/시·군·구와 경기 일반구의 시 매핑을 사용합니다. |
+| 박상민 | `EligibilityController.Query`와 두 제공자 서비스를 사용합니다. `fixtures/s03.json`을 `GuidedFixtureContractTest`의 계약 기대값과 비교한 뒤 실제 평가기에 연결합니다. 쿠키 → 공고·공급·주택형 소속 → 공고별 근거·개정 → 조건 평가 순으로 확인합니다. |
+
+미구현 operation을 완성한 PR에서 해당 스캐폴딩 프로필 제약, 501 매핑과 기대값을 함께 갱신합니다. 공고 수집·자격 평가 계약 Fixture에는 가상 변형을 사용합니다.
 
 ### 첫 팀 작업 배정과 중간 발표 범위
 

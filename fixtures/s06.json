@@ -1,0 +1,22 @@
+{
+  "source": "CHEONGYAKHOME",
+  "houseManageNo": "2026000560",
+  "noticeNo": "2026000560",
+  "announcementId": "1024",
+  "scheduleId": "4103",
+  "steps": [
+    {"event": "initial", "expectedState": "ACTIVE", "revision": 1, "startsOn": "2026-11-24"},
+    {"event": "repeat", "expectedState": "ACTIVE", "revision": 1, "startsOn": "2026-11-24"},
+    {"event": "partialFailure", "expectedState": "ACTIVE", "revision": 1, "startsOn": "2026-11-24"},
+    {"event": "duplicatePages", "expectedState": "ACTIVE", "revision": 1, "startsOn": "2026-11-24"},
+    {"event": "outsideScope", "expectedState": "ACTIVE", "revision": 1, "startsOn": "2026-11-24"},
+    {"event": "completeMissing", "expectedState": "MISSING_UNCONFIRMED", "revision": 2, "startsOn": "2026-11-24"},
+    {"event": "reappears", "expectedState": "ACTIVE", "revision": 3, "startsOn": "2026-11-24"},
+    {"event": "dateCorrection", "expectedState": "ACTIVE", "revision": 4, "startsOn": "2026-11-25"},
+    {"event": "partialCancellation", "expectedState": "ACTIVE", "revision": 4, "startsOn": "2026-11-25"},
+    {"event": "officialCancellation", "expectedState": "CANCELED_CONFIRMED", "revision": 5, "startsOn": "2026-11-25",
+     "listed": false, "cancellationNoticeUrl": "https://example.org/fixtures/cancellation", "eligibilityReason": "NOTICE_CANCELED"},
+    {"event": "reappearsAfterCancellation", "expectedState": "CANCELED_CONFIRMED", "revision": 5, "startsOn": "2026-11-25",
+     "listed": false, "cancellationNoticeUrl": "https://example.org/fixtures/cancellation", "eligibilityReason": "NOTICE_CANCELED"}
+  ]
+}

@@ -1,0 +1,58 @@
+spring:
+  autoconfigure:
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: Asia/Seoul
+  flyway:
+    enabled: false
+  mvc:
+    log-request-details: false
+server:
+  error:
+    include-message: never
+    include-stacktrace: never
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+my-cheongyak:
+  origin: ${SERVICE_ORIGIN:}
+  max-json-bytes: 16384
+---
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:15432/mycheongyak
+    username: mycheongyak
+    password: local-only-placeholder
+  flyway:
+    enabled: true
+server:
+  address: 127.0.0.1
+my-cheongyak:
+  origin: ${SERVICE_ORIGIN:http://localhost:8080}
+---
+spring:
+  config:
+    activate:
+      on-profile: local | shared-dev | development | test | demo
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+    url: /dev/openapi
+    disable-swagger-default-url: true
+    persist-authorization: false
+    supported-submit-methods: []

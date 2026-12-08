@@ -1,0 +1,20 @@
+{
+  "referenceDate": "2026-11-13",
+  "exclusiveAreaM2": 84.9409,
+  "announcementId": "1024",
+  "supplyId": "2050",
+  "housingModelId": "3101",
+  "scenarios": [
+    {"case": "seoulAtBoundary", "sido": "11", "since": "2024-11-13", "amountWon": 3000000,
+     "expectedResidence": "MET", "expectedDeposit": "MET", "priorityGroup": "LOCAL"},
+    {"case": "seoulNextDay", "sido": "11", "since": "2024-11-14", "amountWon": 3000000,
+     "expectedResidence": "NOT_MET", "expectedDeposit": "MET", "priorityGroup": "UNKNOWN"},
+    {"case": "depositOneWonShort", "sido": "11", "since": "2024-11-13", "amountWon": 2999999,
+     "expectedResidence": "MET", "expectedDeposit": "NOT_MET", "priorityGroup": "LOCAL"},
+    {"case": "incheonCurrentOnly", "sido": "28", "since": null, "amountWon": null,
+     "expectedResidence": "UNKNOWN", "expectedDeposit": "NOT_ANSWERED", "priorityGroup": "UNKNOWN"}
+  ],
+  "expectedStatus": "NEEDS_REVIEW",
+  "expectedRank": "UNKNOWN",
+  "expectedScheduleIds": []
+}
