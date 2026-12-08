@@ -17,12 +17,12 @@ docker compose up -d --wait db
 .\gradlew.bat bootRun --args="--spring.profiles.active=local"
 ```
 
-WSL·macOS·Linux에서는 `./gradlew`를 사용합니다. 서버가 뜨면 별도 터미널에서 문래 Fixture를 로딩합니다. 로컬 프로필의 시작 로그에서 Flyway V1 적용을 확인할 수 있습니다. Fixture 로딩을 반복해도 같은 데이터가 추가되지 않습니다.
+WSL·macOS·Linux에서는 `./gradlew`와 `curl`을 사용합니다. 서버가 뜨면 별도 터미널에서 문래 Fixture를 로딩합니다. 로컬 프로필의 시작 로그에서 Flyway V1 적용을 확인할 수 있습니다. Fixture 로딩을 반복해도 같은 데이터가 추가되지 않습니다.
 
 ```powershell
 docker compose cp fixtures/munrae.sql db:/tmp/mycheongyak-munrae.sql
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U mycheongyak -d mycheongyak -f /tmp/mycheongyak-munrae.sql
-curl http://localhost:8080/api/v1/announcements/1024
+curl.exe http://localhost:8080/api/v1/announcements/1024
 ```
 
 - [API 검증 화면](http://localhost:8080/dev/verify)에서 200·400·404와 비회원 생성 501을 호출합니다. 화면은 공개 상세 응답과 허용한 오류 코드만 표시합니다.
