@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import kr.co.mycheongyak.common.ApiException.ApiError;
 import org.springframework.boot.webmvc.error.ErrorController;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
@@ -20,8 +21,19 @@ class ApiErrorController implements ErrorController {
         this.errors = errors;
     }
 
-    @RequestMapping("/error")
-    void error(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    @RequestMapping(path = "/error", method = {RequestMethod.GET, RequestMethod.HEAD, RequestMethod.OPTIONS})
+    void safeError(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        render(request, response);
+    }
+
+    @RequestMapping(path = "/error", method = {
+            RequestMethod.POST, RequestMethod.PUT, RequestMethod.DELETE, RequestMethod.PATCH
+    })
+    void unsafeError(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        render(request, response);
+    }
+
+    private void render(HttpServletRequest request, HttpServletResponse response) throws IOException {
         if (request.getDispatcherType() != DispatcherType.ERROR) {
             errors.write(response, 403, new ApiError("FORBIDDEN", "접근이 허용되지 않습니다."));
             return;

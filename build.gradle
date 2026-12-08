@@ -140,5 +140,7 @@ sonar {
     properties {
         property 'sonar.tests', 'src/test/java,src/integrationTest/java'
         property 'sonar.java.test.binaries', 'build/classes/java/test,build/classes/java/integrationTest'
+        // Exclude CI helper/test scripts from Java JaCoCo coverage denominator; static analysis still runs on them.
+        property 'sonar.coverage.exclusions', '.github/**'
     }
 }
