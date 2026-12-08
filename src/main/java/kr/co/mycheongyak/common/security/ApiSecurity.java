@@ -6,7 +6,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -25,9 +25,7 @@ class ApiSecurity {
         return http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(cache -> cache.disable())
-                // These routes use the exact-Origin guard, including when no cookie exists yet.
-                .csrf(csrf -> csrf.ignoringRequestMatchers(personal))
-                .addFilterBefore(new PersonalRequestFilter(personal, origin, jsonMapper), AuthorizationFilter.class)
+                .addFilterBefore(new PersonalRequestFilter(personal, origin, jsonMapper), CsrfFilter.class)
                 .authorizeHttpRequests(authorize -> {
                     authorize.requestMatchers(paths.matcher("/api/v1/announcements/{announcementId}")).permitAll();
                     if (development) {

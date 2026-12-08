@@ -6,12 +6,14 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import kr.co.mycheongyak.common.ApiException;
 import org.springframework.http.MediaType;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 
 final class PersonalRequestFilter extends OncePerRequestFilter {
@@ -35,14 +37,18 @@ final class PersonalRequestFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         response.setHeader("Cache-Control", "no-store");
-        if (CHECK_ORIGIN.contains(request.getMethod())
-                && (origin.isBlank() || "null".equals(origin)
-                || !Collections.list(request.getHeaders("Origin")).equals(java.util.List.of(origin)))) {
-            ApiException rejected = ApiException.invalidOrigin();
-            response.setStatus(rejected.status().value());
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            json.writeValue(response.getOutputStream(), rejected.error());
-            return;
+        if (CHECK_ORIGIN.contains(request.getMethod())) {
+            if (origin.isBlank() || "null".equals(origin)
+                    || !Collections.list(request.getHeaders("Origin")).equals(List.of(origin))) {
+                ApiException rejected = ApiException.invalidOrigin();
+                response.setStatus(rejected.status().value());
+                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                json.writeValue(response.getOutputStream(), rejected.error());
+                return;
+            }
+            // The contract uses exact Origin checks for personal writes. Only this validated
+            // request can proceed without the default token check.
+            CsrfFilter.skipRequest(request);
         }
         chain.doFilter(request, response);
     }

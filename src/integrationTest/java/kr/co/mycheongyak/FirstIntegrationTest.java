@@ -148,6 +148,17 @@ class FirstIntegrationTest {
     }
 
     @Test
+    void rejectsDuplicateOriginAndKeepsDefaultCsrfOnOtherRoutes() throws Exception {
+        var duplicate = HttpRequest.newBuilder(URI.create("http://localhost:" + port + GUEST))
+                .headers("Origin", ORIGIN, "Origin", ORIGIN, "Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+        var response = HTTP.send(duplicate, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        verifyError(response, 403, "REQUEST_ORIGIN_REJECTED");
+        assertPersonal(response);
+        assertThat(request("POST", DETAIL, ORIGIN, null).statusCode()).isEqualTo(403);
+    }
+
+    @Test
     void servesSwaggerAndVerificationPageOnTheApiOrigin() throws Exception {
         var swagger = request("GET", "/swagger-ui/index.html", null, null);
         assertThat(swagger.statusCode()).isEqualTo(200);
