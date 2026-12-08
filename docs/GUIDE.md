@@ -171,6 +171,7 @@ develop 쪽 코드
 - 커밋은 작게, push는 자주
 - 비밀번호·API 키·`.env`는 절대 커밋하지 않기 (`application-local.yml` 등은 .gitignore에 있음)
 - 할 일은 GitHub Issues에 올리고, PR 본문에 `Closes #이슈번호`를 적으면 머지 때 자동으로 닫힙니다.
+- 팀 공식 산출물·설계 문서는 `산출물/`·`docs/`에 두고, 개인 AI 코드 리뷰·기술 감사 보고서(`.local/reviews/`), 개인 기술 조사·실험 결과(`.local/research/`), 임시 작업 파일(`.local/scratch/`)은 `.local/`에 보관합니다. `.local/`은 `.gitignore`로 제외되며(Git worktree 사용 시 유실 방지를 위해 장기 보관 자료는 메인 클론 루트의 `.local/`에 저장), 개인 AI 보고서 원문을 그대로 공식 산출물에 넣지 않고 팀에 공유할 결정과 근거만 공식 문서나 GitHub Issue·PR에 남깁니다.
 
 ## 10. 주석과 문서 작성 규칙
 
