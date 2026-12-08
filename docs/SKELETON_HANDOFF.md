@@ -6,7 +6,7 @@
 
 1. [첫 통합 OpenAPI](../산출물/02_설계문서/openapi-first-integration.yaml)와 [팀 준비 문서](TEAM_PREPARATION.md)로 공개 7개 API와 네 작업의 시작 파일을 확인합니다. [전체 OpenAPI](../산출물/02_설계문서/openapi.yaml)는 공통 계약의 호환성과 후속 범위를 확인하는 문서입니다.
 2. [ERD](../산출물/02_설계문서/02_ERD_스키마정의서.md), [청약규칙](../산출물/02_설계문서/06_청약규칙.md), [보안](../산출물/02_설계문서/03_보안요구사항.md), [기능정의서](../산출물/02_설계문서/04_MVP_기능정의서.md)에서 저장·판정·오류·AC-01~06의 의미를 확인합니다.
-3. [아키텍처](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md), [CI 기준](CI_CD.md), [GitHub 협업 규칙](GUIDE.md)을 적용합니다. Java 21, Spring Boot 4.1.3, Gradle Wrapper 9.8.2, springdoc 3.2.1을 사용합니다. 팀이 확인한 공용 Supabase의 PostgreSQL 버전은 17.12입니다. 로컬 Compose와 독립 Testcontainers는 `postgres:17.12-alpine`을 사용합니다.
+3. [아키텍처](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md), [CI 기준](CI_CD.md), [GitHub 협업 규칙](GUIDE.md)을 적용합니다. Java 21, Spring Boot 4.1.3, Gradle Wrapper 9.8.2, springdoc 3.1.1을 사용합니다. 팀이 확인한 공용 Supabase의 PostgreSQL 버전은 17.12입니다. 로컬 Compose와 독립 Testcontainers는 `postgres:17.12-alpine`을 사용합니다.
 
 | 계약 | 책임과 실패 규약 |
 | --- | --- |

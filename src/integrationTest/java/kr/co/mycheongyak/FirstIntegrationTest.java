@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.SpringBootVersion;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.io.ClassPathResource;
@@ -74,6 +75,7 @@ class FirstIntegrationTest {
 
     @Test
     void s01ReturnsTheApprovedExampleThroughPostgres() throws Exception {
+        assertThat(SpringBootVersion.getVersion()).isEqualTo("4.1.3");
         assertThat(jdbc.queryForObject(
                 "select count(*) from flyway_schema_history where version = '1' and success", Long.class))
                 .isEqualTo(1);

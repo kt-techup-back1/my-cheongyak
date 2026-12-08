@@ -16,7 +16,7 @@
 - Gradle Wrapper, 로컬·테스트 프로필, 초기 마이그레이션과 공통 오류
   응답을 기반 PR에 담습니다. 다른 팀원이 새 체크아웃에서 DB 연결과
   첫 테스트를 재현하면 완료입니다.
-- JDK는 Java 21로 확정했습니다. Gradle Toolchain과 GitHub Actions에 Java 21을 지정합니다. Spring Boot 4.1.3, Gradle Wrapper 9.8.2, springdoc 3.2.1을 사용합니다. 팀 공용 Supabase는 PostgreSQL 17.12이며 로컬 Compose와 Testcontainers도 같은 17.12를 사용합니다. Flyway와 Testcontainers를 사용합니다. 첫 통합은 일반 PostgreSQL로 진행하고, 지도·거리 검색 단계에 PostGIS를 적용합니다. 공간 검색 설계는
+- JDK는 Java 21로 확정했습니다. Gradle Toolchain과 GitHub Actions에 Java 21을 지정합니다. Spring Boot 4.1.3, Gradle Wrapper 9.8.2, springdoc 3.1.1을 사용합니다. 팀 공용 Supabase는 PostgreSQL 17.12이며 로컬 Compose와 Testcontainers도 같은 17.12를 사용합니다. Flyway와 Testcontainers를 사용합니다. 첫 통합은 일반 PostgreSQL로 진행하고, 지도·거리 검색 단계에 PostGIS를 적용합니다. 공간 검색 설계는
   기존 [아키텍처](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md)를
   기준으로 검토합니다.
 

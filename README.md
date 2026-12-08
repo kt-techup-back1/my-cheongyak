@@ -8,7 +8,7 @@
 
 ## 로컬 실행
 
-JDK 21과 Docker의 Linux 컨테이너 모드가 필요합니다. 저장소의 Gradle Wrapper 9.8.2로 Spring Boot 4.1.3을 빌드합니다. 팀 공용 Supabase와 같은 PostgreSQL 17.12를 사용하며 로컬 DB는 루프백의 15432 포트에 연결합니다. Swagger UI는 springdoc 3.2.1로 제공합니다.
+JDK 21과 Docker의 Linux 컨테이너 모드가 필요합니다. 저장소의 Gradle Wrapper 9.8.2로 Spring Boot 4.1.3을 빌드합니다. 팀 공용 Supabase와 같은 PostgreSQL 17.12를 사용하며 로컬 DB는 루프백의 15432 포트에 연결합니다. Swagger UI는 springdoc 3.1.1로 제공합니다.
 
 ```powershell
 java -version

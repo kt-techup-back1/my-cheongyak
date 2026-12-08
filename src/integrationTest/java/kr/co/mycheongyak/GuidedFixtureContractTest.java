@@ -59,6 +59,7 @@ class GuidedFixtureContractTest {
                 .isEqualTo(LocalDate.parse(after.path("since").asString()));
         assertThat(at.path("expectedResidence").asString()).isEqualTo("MET");
         assertThat(after.path("expectedResidence").asString()).isEqualTo("NOT_MET");
+        assertThat(after.path("priorityGroup").asString()).isEqualTo("METROPOLITAN_OTHER");
         assertThat(at.path("amountWon").asInt() - shortDeposit.path("amountWon").asInt()).isEqualTo(1);
         assertThat(at.path("expectedDeposit").asString()).isEqualTo("MET");
         assertThat(shortDeposit.path("expectedDeposit").asString()).isEqualTo("NOT_MET");

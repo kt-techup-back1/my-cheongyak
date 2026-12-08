@@ -8,7 +8,7 @@
     {"case": "seoulAtBoundary", "sido": "11", "since": "2024-11-13", "amountWon": 3000000,
      "expectedResidence": "MET", "expectedDeposit": "MET", "priorityGroup": "LOCAL"},
     {"case": "seoulNextDay", "sido": "11", "since": "2024-11-14", "amountWon": 3000000,
-     "expectedResidence": "NOT_MET", "expectedDeposit": "MET", "priorityGroup": "UNKNOWN"},
+     "expectedResidence": "NOT_MET", "expectedDeposit": "MET", "priorityGroup": "METROPOLITAN_OTHER"},
     {"case": "depositOneWonShort", "sido": "11", "since": "2024-11-13", "amountWon": 2999999,
      "expectedResidence": "MET", "expectedDeposit": "NOT_MET", "priorityGroup": "LOCAL"},
     {"case": "incheonCurrentOnly", "sido": "28", "since": null, "amountWon": null,
