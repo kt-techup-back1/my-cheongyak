@@ -7,6 +7,25 @@ import org.junit.jupiter.api.Test;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
+/**
+ * 패키지 사이의 "누가 누구를 불러도 되는가" 규칙을 자동으로 검사하는 ArchUnit 테스트입니다.
+ *
+ * <h2>왜 필요한가요?</h2>
+ * 규칙을 문서로만 적어 두면, 바쁠 때 Controller에서 Repository를 바로 부르는 지름길이 생기고 곧 모두가 따라 합니다.
+ * ArchUnit은 컴파일된 클래스의 import·호출 관계를 읽어 규칙 위반을 테스트 실패로 만듭니다(DB·Spring 없이 수 초 내 실행).
+ *
+ * <h2>검사하는 규칙</h2>
+ * <ol>
+ *   <li>application(업무 로직)은 web·서블릿·Spring MVC를 모른다 → 업무 로직을 HTTP 없이 테스트·재사용할 수 있게.</li>
+ *   <li>web은 persistence(Entity·Repository)를 직접 쓰지 않고, 다른 도메인도 남의 persistence를 쓰지 않는다
+ *       → 예: eligibility가 공고 DB 구조를 직접 읽으면, 공고 테이블 변경 한 번에 자격 기능이 깨진다. 반드시 상대 Service를 통한다.</li>
+ *   <li>최상위 패키지(common, housing, member, eligibility, integration) 사이에 순환 의존이 없다.</li>
+ * </ol>
+ * 1차 감사에서 위반 코드 5종을 일부러 넣어 보았고 모두 이 테스트가 실패로 잡아냈습니다.
+ *
+ * <p>실패했다면: 메시지에 나온 "어떤 클래스가 어떤 클래스에 의존"을 확인하고, 규칙을 끄지 말고 호출 경로를 Service 경유로 바꾸세요.
+ * 규칙 자체를 바꿔야 한다면 공통 담당(김한욱)과 먼저 합의합니다.
+ */
 class ArchitectureTest {
     private static final String ROOT = "kr.co.mycheongyak";
     private static final String[] DOMAINS = {"housing", "member", "eligibility", "integration"};

@@ -11,33 +11,99 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
 
+/**
+ * 공고 데이터를 읽어 다른 계층·도메인이 쓸 수 있는 형태로 만들어 주는 조회 서비스입니다.
+ *
+ * <h2>이 클래스가 하는 일</h2>
+ * <ul>
+ *   <li>{@link #getAnnouncement(long)}: 공고 상세 API의 실제 처리(완성된 대표 예제).</li>
+ *   <li>{@link #requireEligibilitySource(long, long, Long)}: 자격 분석 도메인에 공고 정보를 넘겨 주는 공개 계약(김동윤 담당, 미구현).</li>
+ *   <li>공고 목록 조회 메서드도 이 클래스에 추가할 예정입니다({@code AnnouncementListController}의 [공고 1] 안내 참고).</li>
+ * </ul>
+ *
+ * <h2>왜 Entity를 그대로 응답하지 않고 {@code AnnouncementDetail}로 바꾸나요? (Entity와 DTO)</h2>
+ * Entity({@code Announcement})는 DB 테이블과 1:1로 연결된 객체입니다. 그대로 JSON으로 내보내면
+ * (1) DB 열을 바꿀 때마다 API 계약이 함께 바뀌고, (2) 공개하면 안 되는 내부 열이 새고, (3) 지연 로딩된 연관 데이터를
+ * 트랜잭션 밖에서 읽다가 오류가 날 수 있습니다. 그래서 응답 전용 객체(DTO, 여기서는 record)로 옮겨 담습니다.
+ *
+ * <h2>{@code @Service}와 다른 도메인과의 관계</h2>
+ * {@code @Service}는 비즈니스 로직을 담은 Bean이라는 표시입니다. 자격 분석({@code eligibility})이나 수집
+ * ({@code integration}) 도메인은 공고의 Repository·Entity에 직접 접근하지 않고 반드시 이 서비스의 공개 메서드만
+ * 호출합니다. 그래야 공고 저장 구조가 바뀌어도 다른 팀원의 코드가 깨지지 않습니다({@code ArchitectureTest}가 강제).
+ */
 @Service
 public class AnnouncementQueryService {
+    /** 응답의 시각은 한국 시간대(+09:00)로 표시합니다. DB에는 시간대가 있는 timestamptz로 저장돼 있습니다. */
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final AnnouncementRepository repository;
 
+    /**
+     * Service가 Repository 객체를 직접 생성하지 않고 Spring으로부터 전달받습니다(의존성 주입).
+     * 그래서 단위 테스트({@code AnnouncementQueryServiceTest})에서는 실제 DB 대신 Mockito로 만든 가짜 Repository를
+     * 넣어, DB 없이 "공고가 없으면 404" 같은 서비스 로직만 빠르게 검증할 수 있습니다.
+     */
     public AnnouncementQueryService(AnnouncementRepository repository) {
         this.repository = repository;
     }
 
+    /**
+     * 공고 하나와 그에 딸린 단지·주택형·공급·일정·누락 필드를 읽어 상세 응답을 만듭니다.
+     *
+     * <h2>트랜잭션 설정을 이렇게 한 이유</h2>
+     * <ul>
+     *   <li>{@code @Transactional}: 메서드 시작부터 끝까지 DB 작업을 하나의 묶음(트랜잭션)으로 처리합니다.
+     *       {@code application.yml}에서 {@code open-in-view: false}로 두었기 때문에, 트랜잭션이 없으면 아래에서
+     *       {@code notice.supplies()} 같은 지연 로딩 목록을 읽는 순간 DB 연결이 없어 실패합니다
+     *       (Mutation 실험 M7: 이 어노테이션을 지우자 200 대신 500이 나와 통합 테스트가 잡아냄).</li>
+     *   <li>{@code readOnly = true}: 조회만 한다는 표시입니다. JPA가 변경 감지를 생략해 조금 가벼워지고, 실수로 값을 바꿔도 저장되지 않습니다.</li>
+     *   <li>{@code isolation = REPEATABLE_READ}: 상세를 만들 때 공고, 공급, 일정, 수량을 여러 번의 SELECT로 나눠 읽습니다.
+     *       그 사이 수집 작업이 공고를 갱신하면, 앞쪽은 옛 버전·뒤쪽은 새 버전을 읽어 "공고 정보와 공급 수량이 서로
+     *       맞지 않는" 응답이 만들어질 수 있습니다. PostgreSQL의 REPEATABLE READ는 트랜잭션이 처음 읽은 시점의
+     *       스냅샷을 끝까지 보여 주므로, 한 응답 안의 모든 데이터가 같은 시점(같은 revision)을 가리킵니다.</li>
+     * </ul>
+     *
+     * <h2>처리 단계</h2>
+     * <ol>
+     *   <li>공고를 ID로 찾고, 없으면 {@code 404 RESOURCE_NOT_FOUND}.</li>
+     *   <li>공급·단지(+단지별 주택형)·일정·누락 필드를 응답 record로 옮깁니다(Stream의 map → toList).</li>
+     *   <li>공식 취소가 확정된 공고에만 취소 공고 링크를 붙입니다.</li>
+     *   <li>링크는 안전한 http/https 주소일 때만 공개합니다({@code NoticeLinks}).</li>
+     * </ol>
+     *
+     * @param id 검증된 공고 ID
+     * @return 공고 상세 응답
+     * @throws ApiException 공고가 없으면 404
+     */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AnnouncementDetail getAnnouncement(long id) {
+        // 1. findById는 Optional을 돌려줍니다. Optional은 "값이 있을 수도, 없을 수도 있음"을 표현하는 상자이며,
+        //    orElseThrow는 비어 있으면 지정한 예외를 던집니다. null 검사를 잊어 NullPointerException이 나는 실수를 줄여 줍니다.
         var notice = repository.findById(id).orElseThrow(ApiException::resourceNotFound);
+        // 2. Stream + Lambda: 목록의 각 항목(it)을 응답용 record로 바꿔(map) 새 목록(toList)으로 모읍니다.
+        //    DB의 숫자 ID는 공개 API 계약에 맞춰 문자열로 바꿉니다(큰 bigint를 JavaScript가 정확히 다루지 못하는 문제도 피함).
         var supplies = notice.supplies().stream()
                 .map(it -> new AnnouncementDetail.Supply(it.id().toString(), it.type())).toList();
         var complexes = notice.complexes().stream()
                 .map(it -> new AnnouncementDetail.Complex(it.id().toString(), it.name(), it.address(),
                         it.associationStatus(), models(notice.models(), it.id()))).toList();
+        // 일정의 supplyId는 null일 수 있습니다(공급과 연결되지 않은 공통 일정). Objects.toString(값, null)은 null을 그대로 둡니다.
         var schedules = notice.schedules().stream()
                 .map(it -> new AnnouncementDetail.Schedule(it.id().toString(), Objects.toString(it.supplyId(), null),
                         it.type(), it.startsOn(), it.endsOn(), it.area())).toList();
+        // 원천(청약홈)에서 받지 못한 필드 목록. 값이 없다는 사실 자체를 사용자에게 알려 잘못된 판단을 막습니다.
+        // (Mutation M4: field와 cause 순서를 뒤바꾸자 통합 테스트의 JSON 비교가 잡아냄)
         var missingFields = notice.missingFields().stream()
                 .map(it -> new AnnouncementDetail.MissingField(it.field(), it.cause())).toList();
+        // 3. 취소 공고 링크: 상태가 "공식 취소 확정"이고 근거가 있을 때만 공개합니다.
+        //    특정 공급만 취소된 부분 취소 근거가 있어도 공고 전체는 ACTIVE이므로 취소 링크를 보여 주면 안 됩니다
+        //    (Mutation M2: 상태 조건을 지우자 통합 테스트가 잡아냄).
         var evidence = notice.cancellationEvidence();
         String cancellationUrl = null;
         if ("CANCELED_CONFIRMED".equals(notice.sourceStatus()) && evidence != null) {
             cancellationUrl = NoticeLinks.publicLink(evidence.get("officialUrl"));
         }
+        // 4. 응답 조립. models(..., null)은 어느 단지에도 연결되지 않은 주택형(unassignedHousingModels)입니다.
+        //    단지 연결 근거가 없는 주택형을 임의로 단지에 넣지 않고 따로 보여 주는 것이 계약입니다(Mutation M3).
         return new AnnouncementDetail(notice.id().toString(), notice.title(), notice.region(), notice.noticeDate(),
                 NoticeLinks.publicLink(notice.officialUrl()), notice.sourceStatus(),
                 supplies.stream().map(AnnouncementDetail.Supply::type).toList(),
@@ -46,6 +112,14 @@ public class AnnouncementQueryService {
                 complexes, models(notice.models(), null), supplies, schedules, missingFields);
     }
 
+    /**
+     * 공고의 주택형 중 특정 단지에 속한 것만 골라 응답 형태로 바꿉니다.
+     *
+     * @param models 공고의 전체 주택형
+     * @param complexId 단지 ID. {@code null}이면 "단지에 연결되지 않은 주택형"을 고릅니다
+     *                  ({@code Objects.equals}는 양쪽이 모두 null이어도 안전하게 비교합니다)
+     * @return 해당 단지의 주택형과 공급별 세대 수
+     */
     private static List<AnnouncementDetail.HousingModel> models(List<NoticeHousingModel> models, Long complexId) {
         return models.stream().filter(model -> Objects.equals(model.noticeComplexId(), complexId))
                 .map(model -> new AnnouncementDetail.HousingModel(model.id().toString(), model.name(),
@@ -55,10 +129,44 @@ public class AnnouncementQueryService {
     }
 
     /**
-     * TODO [공고 2] 공고, 공급, 선택 주택형과 수량·일정을 동일 스냅샷으로 읽는다.
-     * 다른 공고 소속 또는 확인된 공급 연결이 없는 주택형은 RESOURCE_NOT_FOUND.
-     * 구현 시 신규 작성할 AnnouncementListTest의 소속·버전 확인으로 실제 구현을 검증한다.
+     * 자격 분석 도메인에 "분석에 필요한 공고 정보"를 같은 공고 버전으로 묶어 제공합니다. <b>현재 미구현(501)</b>입니다.
+     *
+     * <h2>담당과 목적</h2>
+     * 담당: 김동윤(리뷰 강영훈). 박상민님의 자격 분석은 이 메서드의 반환값만 보고 판정하므로, 여기서 잘못된 공급·주택형을
+     * 섞어 돌려주면 사용자는 엉뚱한 공고 기준으로 "신청 가능" 안내를 받게 됩니다. 소속 확인이 이 메서드의 핵심입니다.
+     *
+     * <h2>입력과 기대 결과</h2>
+     * <pre>
+     *   (1024, 2050, 3101)  → 문래 공고 · 일반공급 · 84A 주택형 정보, revision 포함
+     *   (1024, 2050, null)  → 주택형을 고르지 않은 요청. 06 청약규칙은 분석에 필요한 주택형 생략을 MORE_INPUT_REQUIRED로
+ *                         보므로, null일 때 무엇을 반환할지 자격 담당(박상민)과 먼저 합의합니다
+     *   (1024, 9999, ...)   → 다른 공고의 공급이거나 없는 공급 → 404 RESOURCE_NOT_FOUND
+     *   (1024, 2050, 다른 공고의 주택형 ID) → 404, 해당 공급과 수량 연결이 확인되지 않은 주택형 → 404
+     * </pre>
+     *
+     * <h2>구현 순서 가이드(정답 코드가 아니라 생각할 순서)</h2>
+     * <ol>
+     *   <li>{@link #getAnnouncement(long)}처럼 읽기 전용 + REPEATABLE_READ 트랜잭션을 사용해, 공고·공급·주택형·수량·일정을
+     *       같은 스냅샷에서 읽습니다. 반환하는 revision도 그 스냅샷의 값이어야 합니다.</li>
+     *   <li>공급이 이 공고 소속인지, 주택형이 이 공고 소속이고 해당 공급과 수량 행(housing_model_supply)으로 연결됐는지 확인합니다.</li>
+     *   <li>필요한 값을 {@link EligibilitySource}로 옮깁니다. 접수 일정은 해당 공급에 연결된 일정만 넣습니다.
+     *       값이 원천에 없으면 추정해서 채우지 말고 null(미확인)로 둡니다.</li>
+     * </ol>
+     *
+     * <h2>작성할 테스트와 완료 기준</h2>
+     * 신규 {@code AnnouncementListTest}(또는 별도 조회 테스트)에서 정상 반환, 다른 공고 소속 공급·주택형 404,
+     * 반환 revision이 상세 응답의 announcementRevision과 같은지 확인합니다. 자격 담당과 반환 예시를 먼저 합의하세요.
+     * 참고: {@code docs/TEAM_PREPARATION.md} "합의할 경계", {@code docs/SKELETON_HANDOFF.md} 계약 표.
+     *
+     * @param announcementId 공고 ID
+     * @param supplyId 공급 ID(같은 공고 소속이어야 함)
+     * @param housingModelId 선택한 주택형 ID. 선택하지 않았으면 {@code null}
+     * @return 같은 revision으로 묶인 공고·공급·주택형·일정 정보
+     * @throws ApiException 현재는 항상 501. 구현 후에는 없거나 다른 공고 소속이면 404
      */
+    // TODO [공고 2] 공고, 공급, 선택 주택형과 수량·일정을 동일 스냅샷으로 읽는다.
+    //  다른 공고 소속 또는 확인된 공급 연결이 없는 주택형은 RESOURCE_NOT_FOUND.
+    //  구현 시 신규 작성할 AnnouncementListTest의 소속·버전 확인으로 실제 구현을 검증한다.
     public EligibilitySource requireEligibilitySource(long announcementId, long supplyId, Long housingModelId) {
         throw ApiException.notImplemented();
     }

@@ -162,7 +162,9 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 팀이 확인한 공용 Supabase 서버 버전은 PostgreSQL 17.12입니다. Compose와 Testcontainers는 동일한 `postgres:17.12-alpine` 이미지를 사용합니다. 통합 테스트는 컨테이너가 발급한 JDBC 연결만 사용합니다. Flyway 마이그레이션은 저장소에서 관리하며 로컬 DB와 일회용 테스트 DB에는 자동 적용합니다. 공용 DB는 초기 담당자인 한욱님이 검토된 마이그레이션을 적용하고 앱 시작 시에는 스키마를 검증합니다. Supabase는 PostgreSQL 호스팅으로 사용하고 Spring의 인증·인가를 따릅니다. 팀원마다 공용 DB 접속 계정을 발급하고 앱 실행에 필요한 테이블의 읽기·쓰기 권한만 부여합니다. 공용 DB의 스키마 변경 권한은 한욱님 계정에만 부여합니다. 연결 자격은 각자의 서버 환경변수로 관리합니다.
 
-**Flyway 마이그레이션 협업 및 버전 충돌 방지 규칙** · 이미 공유·병합된 `V1__first_integration.sql`과 `V2__protect_announcement_source_evidence.sql`은 직접 수정하지 않습니다. 스키마 변경이 필요한 팀원은 PR 전 스키마 담당자(김한욱)와 버전 번호를 사전 협의하고 `V3__...` 이후 순번 또는 `VYYYYMMDD_N__...` 형식의 새 마이그레이션 파일로 추가합니다. 공용 `shared-dev` Supabase 적용은 `develop` 병합 후 스키마 담당자 1인이 수행하므로, 병합 전 브랜치 변경은 로컬 `local` DB와 Testcontainers 통합 테스트로 먼저 검증합니다.
+**Flyway 마이그레이션 협업 및 버전 충돌 방지 규칙** · 이미 공유·병합된 `V1__first_integration.sql`과 `V2__protect_announcement_source_evidence.sql`은 직접 수정하지 않습니다(주석 한 줄도 체크섬을 바꿔 기존 DB의 검증을 실패시킵니다). 새 마이그레이션은 `V3__설명.sql`, `V4__설명.sql`, `V5__설명.sql`처럼 **순차 정수 번호만** 사용하고 날짜형 버전(`VYYYYMMDD_N`)은 섞지 않습니다. 날짜형 `V20261209_1`은 숫자로 `V3`보다 훨씬 커서, 날짜형이 한 번 적용된 DB에는 이후 `V3`·`V4`가 "이미 지난 낮은 버전"이 되어 Flyway 검증이 실패하거나 적용되지 않습니다. 스키마 변경이 필요한 팀원은 PR 전 스키마 담당자(김한욱)와 다음 번호를 사전 협의해 예약하고, 같은 번호를 두 PR이 쓰지 않게 합니다. 공용 `shared-dev` Supabase 적용은 `develop` 병합 후 스키마 담당자 1인이 수행하므로, 병합 전 브랜치 변경은 로컬 `local` DB와 Testcontainers 통합 테스트로 먼저 검증합니다. 절차와 실패 사례는 [학습 가이드의 DB 스키마 변경](LEARNING_GUIDE.md#9-db-스키마-변경과-flyway)을 따릅니다.
+
+**새 API 보안 등록 규칙** · `ApiSecurity`는 등록되지 않은 경로를 모두 거부(deny-by-default)하므로, 새 엔드포인트는 Controller만 만들면 404가 납니다. 새 API를 추가하는 PR은 `ApiSecurity` 경로·메서드 등록과 허용·거부 통합 테스트를 함께 포함하고, `**/security/**` 변경이라 CODEOWNERS 리뷰를 받습니다. 기존 보안 정책(개인 경로 Origin·CSRF·no-store 등)은 바꾸지 않습니다. 체크리스트와 404 문제 해결 순서는 [학습 가이드의 새 API 체크리스트](LEARNING_GUIDE.md#8-새-api-체크리스트와-404-문제-해결)를 따릅니다.
 
 ### 개발 샘플 데이터
 

@@ -13,24 +13,65 @@ import java.util.Map;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+/**
+ * DB의 {@code announcement} 테이블 한 행을 Java 객체로 표현한 JPA Entity입니다(공고 1건).
+ *
+ * <h2>ORM·JPA·Hibernate란?</h2>
+ * DB는 표(테이블)로, Java는 객체로 데이터를 다룹니다. 둘 사이를 자동으로 번역해 주는 기술을 ORM이라고 하며,
+ * JPA는 Java의 ORM 표준 규칙, Hibernate는 그 규칙을 실제로 구현한 라이브러리입니다.
+ * {@code repository.findById(1024)}를 호출하면 Hibernate가 {@code select ... from announcement where id = ?} SQL을
+ * 만들어 실행하고, 결과 행을 이 클래스의 객체로 채워 줍니다.
+ *
+ * <h2>이 클래스의 설계 선택</h2>
+ * <ul>
+ *   <li><b>읽기 전용 매핑</b>: setter가 없고, 연관 목록의 {@code @JoinColumn}에 {@code insertable = false, updatable = false}를 둬
+ *       이 Entity로는 데이터를 바꿀 수 없습니다. 현재 공고 쓰기는 수집 기능(AnnouncementImportService)에서 설계할 예정입니다.</li>
+ *   <li><b>{@code protected} 기본 생성자</b>: JPA가 DB 값을 채울 빈 객체를 만들 때 사용합니다. 외부 코드가 반쯤 빈 공고를 만들지 못하게 protected로 둡니다.</li>
+ *   <li><b>일부 열만 매핑</b>: notice_fingerprint, housing_classification 같은 열은 아직 상세 응답에 필요 없어 매핑하지 않았습니다.
+ *       {@code application.yml}의 {@code ddl-auto: validate}는 "매핑한 열이 실제 DB에 있는지"만 검사합니다.
+ *       필드 이름 {@code noticeDate}는 Spring의 기본 이름 규칙으로 열 {@code notice_date}에 자동 연결됩니다.</li>
+ *   <li><b>JSON 열</b>: {@code @JdbcTypeCode(SqlTypes.JSON)}으로 PostgreSQL jsonb 열을 Map·List로 읽습니다.</li>
+ * </ul>
+ *
+ * <h2>연관관계와 지연 로딩, N+1 문제</h2>
+ * 공고 1건은 단지·주택형·공급·일정을 여러 개 가집니다(1:N, {@code @OneToMany}). JPA의 OneToMany는 기본이 <b>지연 로딩</b>이라,
+ * {@code supplies()}를 처음 읽는 순간에야 별도 SELECT가 실행됩니다. 그래서 반드시 트랜잭션 안에서 읽어야 합니다
+ * ({@code AnnouncementQueryService.getAnnouncement}의 {@code @Transactional}).
+ * 목록 N건 각각에 대해 추가 쿼리가 1번씩 더 나가면 쿼리가 N+1번 실행되는데, 이를 <b>N+1 문제</b>라고 합니다.
+ * 상세 조회는 공고 1건이라 컬렉션마다 쿼리 1번이지만, 주택형별 수량은 {@code NoticeHousingModel}의 {@code @BatchSize}로 묶어 읽습니다.
+ * 공고 <b>목록</b> API를 구현할 때 각 공고의 공급 유형을 이런 식으로 하나씩 읽으면 N+1이 생기므로 쿼리 수를 꼭 확인하세요.
+ *
+ * <h2>{@code @OrderBy}가 중요한 이유</h2>
+ * SQL은 ORDER BY가 없으면 행 순서를 보장하지 않습니다. 순서가 실행마다 바뀌면 같은 공고의 응답이 달라지고,
+ * 화면과 계약 테스트가 흔들립니다(1차 감사 Mutation M6: 공급 정렬을 DESC로 바꾸면 통합 테스트가 잡아냄).
+ *
+ * <p>DB 제약(PK·FK·UNIQUE·CHECK)은 {@code db/migration/V1__first_integration.sql}과 V2에 있으며, 설명은
+ * {@code docs/LEARNING_GUIDE.md}의 "DB 스키마와 마이그레이션"을 참고하세요.
+ */
 @Entity
 @Table(name = "announcement")
 public class Announcement {
+    /** 기본 키(PK). 테이블에서 행 하나를 유일하게 가리키는 번호이며, API의 공고 ID(예: 1024)입니다. */
     @Id
     private Long id;
     private String title;
     private String region;
     private LocalDate noticeDate;
     private String officialUrl;
+    /** ACTIVE / MISSING_UNCONFIRMED / CANCELED_CONFIRMED. 전이 규칙은 AnnouncementImportService 설명 참고. */
     private String sourceStatus;
+    /** 공고 버전. 조회·분석에 의미 있는 변경이 있을 때마다 1씩 오릅니다. */
     private long revision;
     private OffsetDateTime updatedAt;
+    /** 원천에서 이 공고를 마지막으로 정상 수신한 시각. 같은 내용을 재수집하면 이 값만 갱신됩니다. */
     private OffsetDateTime lastSeenAt;
     private String sourceAddress;
+    /** 공식 취소 근거(JSON). V2 제약상 CANCELED_CONFIRMED이면 원천 키·공식 URL·공고일·확인 시각·entireNotice=true가 필수입니다. */
     @JdbcTypeCode(SqlTypes.JSON)
     private Map<String, Object> cancellationEvidence;
     @JdbcTypeCode(SqlTypes.JSON)
     private List<NoticeMissingField> missingFields;
+    // 자식 테이블의 announcement_id 열(FK)로 이 공고에 속한 행을 찾습니다. 읽기 전용이므로 insertable/updatable=false.
     @OneToMany
     @JoinColumn(name = "announcement_id", insertable = false, updatable = false)
     @OrderBy("id ASC")
@@ -48,6 +89,7 @@ public class Announcement {
     @OrderBy("id ASC")
     private List<NoticeSchedule> schedules;
 
+    /** JPA 전용 기본 생성자. 직접 호출하지 않습니다. */
     protected Announcement() { }
 
     public Long id() {

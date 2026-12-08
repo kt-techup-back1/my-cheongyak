@@ -15,6 +15,21 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+/**
+ * Flyway 마이그레이션 V2가 기존(V1) 데이터를 안전하게 옮기는지 검사합니다.
+ *
+ * <h2>왜 마이그레이션도 테스트하나요?</h2>
+ * 공용 개발 DB에는 이미 V1 데이터가 있습니다. V2가 그 데이터를 지우거나, 일부만 바꾼 채 실패하면 복구가 어렵습니다.
+ *
+ * <ul>
+ *   <li>v2KeepsV1DataAndRequiresMatchingCompleteCancellationEvidence: V1까지만 적용 → 표본 입력 → V2 적용 후 데이터 유지,
+ *       원천 키(source·house_manage_no·notice_no)에 공백만 넣는 값이 거부되는지, 그리고 CANCELED_CONFIRMED 상태는
+ *       원천 키가 일치하고 URL·공고일·확인 시각·entireNotice=true를 모두 갖춘 취소 근거가 있어야만 저장되는지.</li>
+ *   <li>v2FailsWithoutPartiallyMigratingOnAnInvalidV1Row: V2 규칙을 어기는 V1 행이 있으면 V2 전체가 실패하고 반쯤 바뀐 상태가 남지 않는지
+ *       (PostgreSQL은 DDL도 트랜잭션으로 되돌릴 수 있음).</li>
+ * </ul>
+ * 새 마이그레이션(V3 이상)이 기존 데이터를 바꾼다면 같은 방식의 테스트를 추가하세요(docs/LEARNING_GUIDE.md "DB 스키마 변경").
+ */
 @Testcontainers
 class AnnouncementMigrationTest {
     private static final String VALID_EVIDENCE = """

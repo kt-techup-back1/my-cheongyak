@@ -17,6 +17,16 @@ import java.net.http.HttpResponse;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * 개발 프로필이 아닐 때 미완성(스캐폴딩) API가 열리지 않는지 실제 앱을 띄워 검사합니다.
+ *
+ * <p>Given 프로필 없음("") 또는 development+demo → When 상세·목록·초안·자격 경로 호출 →
+ * Then 구현된 상세는 정상 동작(잘못된 ID 0 → 400), 미완성 경로는 403.
+ * development에 demo를 섞으면 개발 기능이 꺼져야 한다는 규칙({@code ScaffoldingProfiles.DEVELOPMENT}의 {@code & !demo})도 함께 검사합니다.
+ *
+ * <p>프로필마다 설정이 달라 {@code @SpringBootTest} 대신 SpringApplicationBuilder로 앱을 직접 띄우고 try-with-resources로 닫습니다.
+ * 1차 감사 Mutation M5(모든 프로필에서 개발 경로 개방)를 {@code expected 403 but was 501}로 잡아냅니다.
+ */
 @Testcontainers
 class ScaffoldingProfileIntegrationTest {
     @Container

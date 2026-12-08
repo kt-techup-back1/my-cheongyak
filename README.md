@@ -4,6 +4,7 @@
 
 - 요구사항·설계와 작업별 읽는 순서: [산출물 README](산출물/README.md)
 - 협업 규칙과 시작 방법: [docs/GUIDE.md](docs/GUIDE.md)
+- 코드 구조·요청 흐름·테스트·새 API·DB 변경 절차(비전공자용 학습 안내): [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md)
 - 기본 브랜치: `develop` (기능 PR은 여기로), 발표용: `main`
 
 ## 로컬 실행

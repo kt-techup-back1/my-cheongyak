@@ -11,6 +11,17 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * {@code /error} 처리기의 상태 코드 → 공개 오류 코드 변환과 정보 비노출을 검사합니다.
+ *
+ * <ul>
+ *   <li>rejectsNonErrorDirectDispatch: 사용자가 /error를 직접 호출하면(오류 전달이 아닌 일반 요청) 403.</li>
+ *   <li>mapsErrorStatusCodesWithoutLeakingDetails: 400·403·404·405·406·415·422·503이 각각 정해진 코드로 바뀌고,
+ *       응답에 예외 메시지·경로 같은 내부 정보가 없는지 확인. 표에 없는 5xx(예: 503)는 INTERNAL_ERROR로 묶입니다.</li>
+ *   <li>fallsBackToInternalErrorWhenStatusMissingOrOutOfRange: 상태가 없거나 범위를 벗어나면 500 INTERNAL_ERROR.</li>
+ * </ul>
+ * 실패했다면 ApiErrorController의 상태 표와 ApiErrorResponse의 본문 형식을 확인하세요.
+ */
 class ApiErrorControllerTest {
     private final JsonMapper json = new JsonMapper();
     private final ApiErrorController controller = new ApiErrorController(new ApiErrorResponse(json));

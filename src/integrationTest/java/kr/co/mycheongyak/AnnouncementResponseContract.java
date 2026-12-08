@@ -7,6 +7,11 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * 공고 상세 응답 JSON의 "구조적 약속"을 검사하는 테스트 도우미입니다(테스트 클래스가 아님).
+ * 예: supplyTypes가 실제 공급 목록과 같은 집합인지, 주택형이 존재하지 않는 공급 ID를 가리키지 않는지, 주택형 ID 중복이 없는지.
+ * 예시 JSON 비교만으로는 놓치는 "참조 관계"를 확인합니다. FirstIntegrationTest가 실제 응답에, AnnouncementResponseContractTest가 일부러 틀린 JSON에 사용합니다.
+ */
 final class AnnouncementResponseContract {
     private AnnouncementResponseContract() { }
 

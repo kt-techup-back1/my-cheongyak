@@ -1,3 +1,11 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Gradle 빌드 설정. 자주 쓰는 명령(Windows는 .\gradlew.bat, WSL·macOS는 ./gradlew):
+//   test             단위 테스트(DB 불필요)
+//   integrationTest  통합 테스트(Docker 필요, Testcontainers가 PostgreSQL을 띄움)
+//   check            위 둘 + Checkstyle + 커버리지 검사(LINE 70%) - PR 전에 반드시 실행
+//   bootRun --args='--spring.profiles.active=local'  로컬 실행
+// 변경 권한: 이 파일과 gradle.lockfile은 .github/CODEOWNERS에 등록된 관리자 리뷰가 필요합니다. 의존성 추가는 PR에서 이유를 설명하세요.
+// ─────────────────────────────────────────────────────────────────────────────
 plugins {
     id 'java'
     id 'checkstyle'
@@ -18,12 +26,16 @@ repositories {
     mavenCentral()
 }
 
+// 의존성 잠금: 실제 사용 버전을 gradle.lockfile에 고정합니다. 오늘과 내일 빌드 결과가 같아야 하기 때문입니다.
+// STRICT라서 잠금 파일에 없는 의존성을 추가하면 빌드가 실패합니다. 의존성을 추가·변경했다면
+//   ./gradlew dependencies --write-locks  로 잠금 파일을 갱신하고 함께 커밋합니다.
 dependencyLocking {
     lockAllConfigurations()
     lockMode = LockMode.STRICT
 }
 
 dependencies {
+    // Spring Boot BOM: 아래 starter들의 버전을 Boot가 검증한 조합으로 맞춥니다(그래서 대부분 버전을 적지 않음).
     implementation enforcedPlatform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
@@ -39,6 +51,7 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+// 통합 테스트를 src/integrationTest에 분리합니다. 느리고 Docker가 필요한 테스트를 단위 테스트와 따로 실행하기 위해서입니다.
 sourceSets {
     integrationTest {
         compileClasspath += sourceSets.main.output + sourceSets.test.output
@@ -60,12 +73,15 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
+// 승인된 OpenAPI 계약 파일을 앱 리소스(contracts/)로 복사합니다. 문서 화면과 계약 테스트가 같은 원본을 쓰게 하려는 것입니다.
+// 계약 원본은 산출물/02_설계문서에만 두고, 복사본을 직접 고치지 않습니다.
 tasks.named('processResources') {
     from(fileTree('산출물/02_설계문서') { include 'openapi-first-integration.yaml' }) {
         into 'contracts'
     }
 }
 
+// 공용 Fixture(루트 fixtures/)를 테스트 리소스로 복사합니다. S03·S06은 단위 테스트, 문래 SQL은 통합 테스트용입니다.
 tasks.named('processTestResources') {
     from('fixtures') {
         include 's03.json', 's06.json'
@@ -92,9 +108,11 @@ def integration = tasks.register('integrationTest', Test) {
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    // 테스트를 하나도 찾지 못하면 실패시킵니다. 설정 실수로 "0개 실행 = 성공"이 되는 것을 막습니다.
     failOnNoDiscoveredTests = true
 }
 
+// Checkstyle: 코드 모양 규칙 검사(규칙은 config/checkstyle/checkstyle.xml).
 checkstyle {
     toolVersion = '10.26.1'
 }
@@ -103,6 +121,7 @@ tasks.named('check') {
     dependsOn integration, jacocoTestCoverageVerification
 }
 
+// 커버리지는 단위 + 통합 테스트 실행 기록을 합쳐 계산합니다. 기록 파일이 비어 있으면 "0%인데 통과" 같은 착시를 막기 위해 실패시킵니다.
 def coverageInputs = files(tasks.named('test').map { it.jacoco.destinationFile },
         integration.map { it.jacoco.destinationFile })
 tasks.withType(JacocoReportBase).configureEach {
@@ -124,6 +143,8 @@ tasks.named('jacocoTestReport') {
     }
 }
 
+// 줄(LINE) 커버리지 70% 미만이면 check 실패. 단, 커버리지가 높아도 검증(assert)이 약하면 결함을 놓칩니다.
+// 1차 감사에서 커버리지 90%인데도 변형(Mutation) 6개가 살아남았습니다. 자세한 이야기는 docs/LEARNING_GUIDE.md 참고.
 tasks.named('jacocoTestCoverageVerification') {
     dependsOn jacocoTestReport
     violationRules {
@@ -136,6 +157,7 @@ tasks.named('jacocoTestCoverageVerification') {
     }
 }
 
+// SonarCloud 정적 분석 설정(CI에서 실행, Quality Gate 통과가 병합 조건).
 sonar {
     properties {
         property 'sonar.tests', 'src/test/java,src/integrationTest/java'

@@ -1,3 +1,6 @@
+# Dependabot: 의존성 새 버전을 매주 확인해 자동으로 PR을 만들어 줍니다.
+# cooldown 7일: 막 나온 버전은 일주일 기다린 뒤 제안합니다(배포 직후 발견되는 문제·악성 버전 위험을 줄임).
+# 자동 PR도 일반 PR과 같은 CI·리뷰를 거쳐야 병합됩니다. Gradle 업데이트 PR은 gradle.lockfile 갱신이 함께 필요할 수 있습니다.
 version: 2
 updates:
   - package-ecosystem: github-actions

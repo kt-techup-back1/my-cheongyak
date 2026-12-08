@@ -2,6 +2,15 @@
 <!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
     "https://checkstyle.org/dtds/configuration_1_3.dtd">
 <module name="Checker">
+    <!--
+      코드 모양 규칙(일부러 최소한만 둠). 위반 시 ./gradlew check 가 실패하고 build/reports/checkstyle 에 위치가 나옵니다.
+      FileTabCharacter: 탭 대신 공백(편집기마다 들여쓰기 폭이 달라 보이는 문제 방지)
+      NewlineAtEndOfFile: 파일 끝 줄바꿈(Git diff의 "No newline" 잡음 방지)
+      AvoidStarImport·UnusedImports: 어떤 클래스를 쓰는지 import만 보고 알 수 있게
+      NeedBraces: if·for 한 줄이어도 중괄호 필수(나중에 줄을 추가할 때 생기는 실수 방지)
+      OneStatementPerLine: 한 줄에 문장 하나
+      줄 길이 규칙은 없습니다. 규칙 추가·변경은 CODEOWNERS 관리자 리뷰가 필요합니다.
+    -->
     <module name="FileTabCharacter"/>
     <module name="NewlineAtEndOfFile"/>
     <module name="TreeWalker">

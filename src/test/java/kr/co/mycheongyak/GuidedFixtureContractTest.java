@@ -18,6 +18,25 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * 팀원이 구현할 기능의 "정답 데이터(Fixture)"가 공개 계약(OpenAPI)과 어긋나지 않는지 미리 검사하는 안내용 테스트입니다.
+ *
+ * <h2>왜 구현도 없는데 테스트가 있나요?</h2>
+ * 자격 분석(S03)·재수집(S06)의 기대값을 구현 전에 고정해 두면, 구현자는 "무엇이 정답인가"를 고민하지 않고
+ * 그 값에 맞추는 데 집중할 수 있습니다. 또 Fixture에 계약에 없는 코드·ID가 들어가는 실수를 지금 잡습니다.
+ *
+ * <ul>
+ *   <li>s03BoundaryInputsAndExpectedResultsMatchThePublicContract: S03 거주·통장 경계(서울 거주 시작일 2024-11-13과 다음 날,
+ *       예치금 3,000,000원과 2,999,999원)와 기대 조건 상태가 계약의 열거값 안에 있는지 확인.
+ *       시나리오 7개: 서울 경계일·다음 날, 예치금 1원 부족, 해외 체류 초과(YES)·모름(null)·미답변(생략), 인천 현재 주소만 있음.
+ *       미답변과 모름이 서로 다른 시나리오로 나뉘어 있다는 점이 핵심입니다.</li>
+ *   <li>s06ExpectedTransitionsRetainPublicIdsAndCancellationEvidence: fixtures/s06.json 단계(steps)를 순서대로 확인합니다.
+ *       0 최초 수집 → 1 반복·2 부분 실패·3 중복 페이지·4 범위 밖(revision 1·ACTIVE 그대로) → 5 완전 수집 누락(MISSING_UNCONFIRMED, revision 2) → 6 재등장(ACTIVE, 3)
+ *       → 7 날짜 정정(4, 일정 ID 유지) → 8 특정 공급만 취소(entireNotice=false, 공고는 ACTIVE 유지)
+ *       → 9 공고 전체 공식 취소(CANCELED_CONFIRMED, revision 5, 목록 제외) → 10 취소 후 재등장(취소 상태 유지).</li>
+ * </ul>
+ * 아래 [자격 2]·[수집 3] 표시 자리는 담당자가 실제 평가기·수집 서비스를 연결할 지점입니다. 연결 후에도 이 검사는 지우지 않습니다.
+ */
 class GuidedFixtureContractTest {
     private static JsonNode contract;
     private static JsonNode detail;

@@ -4,6 +4,18 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Properties;
 
+/**
+ * 행정안전부 행정구역 코드표({@code src/main/resources/reference/residence-codes.properties}, 2026-12-08 기준)를 읽어 둔 조회용 클래스입니다.
+ *
+ * <ul>
+ *   <li>파일 형식은 {@code 코드=주택건설지역 코드}입니다. 대부분 자기 자신을 가리키고,
+ *       경기도의 일반구는 상위 시를 가리킵니다. 예: {@code 41111=41110}(수원시 장안구 → 수원시).</li>
+ *   <li>{@code static final} 필드라 클래스가 처음 쓰일 때 한 번만 읽습니다. 파일이 없으면 앱이 바로 실패하게 해
+ *       코드 검증 없이 잘못 동작하는 일을 막습니다.</li>
+ *   <li>코드표를 갱신할 때는 출처와 기준일 주석을 함께 바꾸고 {@code GuestAnswersValidatorTest}를 실행합니다.</li>
+ * </ul>
+ * 같은 패키지에서만 쓰도록 접근 제한자를 생략(package-private)했습니다.
+ */
 final class ResidenceCodes {
     private static final Properties CODES = load();
 

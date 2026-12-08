@@ -1,3 +1,6 @@
+# 로컬 개발용 PostgreSQL(변경은 .github/CODEOWNERS 관리자 리뷰 필요). 실행: docker compose up -d  /  중지: docker compose down
+# 데이터는 local-db 볼륨에 남습니다. 완전히 초기화하려면 docker compose down -v (내 PC의 로컬 DB만 지워짐).
+# 운영과 같은 PostgreSQL 17.12를 써서 "내 PC에선 되는데 서버에선 안 되는" 차이를 줄입니다.
 services:
   db:
     image: postgres:17.12-alpine
@@ -6,7 +9,9 @@ services:
       POSTGRES_USER: mycheongyak
       POSTGRES_PASSWORD: local-only-placeholder
     ports:
+      # 내 PC(127.0.0.1)의 15432 → 컨테이너 5432. 기본 5432를 피해 다른 PostgreSQL 설치와 충돌하지 않게 했습니다.
       - "127.0.0.1:15432:5432"
+    # DB가 접속을 받을 준비가 되었는지 주기적으로 확인합니다(docker compose ps에서 healthy 표시).
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U mycheongyak -d mycheongyak"]
       interval: 3s
