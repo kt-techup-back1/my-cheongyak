@@ -2,6 +2,7 @@ package kr.co.mycheongyak.eligibility.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
 import kr.co.mycheongyak.common.ApiInput;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,12 +14,12 @@ import java.util.List;
 import java.util.Set;
 
 @RestController
-@Profile("(local | shared-dev | development | test) & !demo")
+@Profile(ScaffoldingProfiles.DEVELOPMENT)
 public class EligibilityController {
     /**
      * TODO [자격 1] 분석 요청을 GuestDraftService → AnnouncementQueryService 순서로 검증한다.
      * TODO [자격 2] 공고 상태·개정·검증된 규칙으로 조건별 Result를 조립한다.
-     * EligibilityContractTest의 S03 기대값에 실제 평가기를 연결한다.
+     * GuidedFixtureContractTest의 fixtures/s03.json 기대값을 바탕으로 신규 EligibilityEvaluatorTest·EligibilityApiTest를 작성해 실제 평가기를 연결한다.
      */
     @PostMapping("/api/v1/announcements/{announcementId}/supplies/{supplyId}/eligibility")
     public Result analyzeGuestEligibility(@PathVariable String announcementId, @PathVariable String supplyId,

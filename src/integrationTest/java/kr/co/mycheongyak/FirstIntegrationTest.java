@@ -65,6 +65,8 @@ class FirstIntegrationTest {
         fixture.setSeparator(ScriptUtils.EOF_STATEMENT_SEPARATOR);
         fixture.execute(dataSource);
         fixture.execute(dataSource);
+        new ResourceDatabasePopulator(new ClassPathResource("fixtures/announcement-detail-variants.sql"))
+                .execute(dataSource);
     }
 
     @Autowired
@@ -75,7 +77,7 @@ class FirstIntegrationTest {
 
     @Test
     void s01ReturnsTheApprovedExampleThroughPostgres() throws Exception {
-        assertThat(SpringBootVersion.getVersion()).isEqualTo("4.1.3");
+        assertThat(SpringBootVersion.getVersion()).isEqualTo(System.getProperty("my-cheongyak.expected-boot-version"));
         assertThat(jdbc.queryForObject(
                 "select count(*) from flyway_schema_history where version = '1' and success", Long.class))
                 .isEqualTo(1);
@@ -159,6 +161,57 @@ class FirstIntegrationTest {
     }
 
     @Test
+    void unknownAndUnacceptableRequestsKeepTheirStatus() throws Exception {
+        verifyError(request("GET", "/api/v1/unknown", null, null), 404, "RESOURCE_NOT_FOUND");
+        verifyError(request("GET", DETAIL + "/", null, null), 404, "RESOURCE_NOT_FOUND");
+        var xml = HttpRequest.newBuilder(URI.create("http://localhost:" + port + DETAIL))
+                .header("Accept", "application/xml").GET().build();
+        verifyError(HTTP.send(xml, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)),
+                406, "NOT_ACCEPTABLE");
+    }
+
+    @Test
+    void unsupportedPersonalMethodsKeep405AndNoStore() throws Exception {
+        var patch = request("PATCH", GUEST, ORIGIN, null);
+        verifyError(patch, 405, "METHOD_NOT_ALLOWED");
+        assertPersonal(patch);
+        assertThat(patch.headers().firstValue("Allow")).hasValueSatisfying(value -> assertThat(value).contains("POST"));
+        var get = request("GET", ELIGIBILITY, null, null);
+        verifyError(get, 405, "METHOD_NOT_ALLOWED");
+        assertPersonal(get);
+    }
+
+    @Test
+    void databaseFailureDoesNotLeakInternalDetails() throws Exception {
+        jdbc.execute("alter table announcement rename to temporarily_unavailable");
+        try {
+            var response = request("GET", DETAIL, null, null);
+            verifyError(response, 500, "INTERNAL_ERROR");
+            assertThat(response.body()).doesNotContain("SQL", "stackTrace", "jdbc", "announcement");
+        } finally {
+            jdbc.execute("alter table temporarily_unavailable rename to announcement");
+        }
+    }
+
+    @Test
+    void publishesMissingFieldsAndUnassignedModelsWithoutLeakingUnsafeLinks() throws Exception {
+        var cancelled = request("GET", "/api/v1/announcements/1025", null, null);
+        assertThat(cancelled.statusCode()).isEqualTo(200);
+        try (var expected = new ClassPathResource("fixtures/announcement-detail-cancelled.json").getInputStream()) {
+            assertThat(JSON.readTree(cancelled.body())).isEqualTo(JSON.readTree(expected));
+        }
+        AnnouncementResponseContract.verify(JSON.readTree(cancelled.body()));
+        var active = request("GET", "/api/v1/announcements/1026", null, null);
+        assertThat(active.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(active.body()).path("cancellationNoticeUrl").isNull()).isTrue();
+    }
+
+    @Test
+    void directErrorEndpointRemainsForbidden() throws Exception {
+        assertThat(request("GET", "/error", null, null).statusCode()).isEqualTo(403);
+    }
+
+    @Test
     void servesSwaggerAndVerificationPageOnTheApiOrigin() throws Exception {
         var swagger = request("GET", "/swagger-ui/index.html", null, null);
         assertThat(swagger.statusCode()).isEqualTo(200);
@@ -193,19 +246,25 @@ class FirstIntegrationTest {
                 revision, notice_fingerprint, updated_at, last_seen_at)
                 values (9401, 'FIXTURE', 'cross', 'cross', 'Other', 'SEOUL', 'ACTIVE', 1, 'cross', now(), now())
                 """);
-        jdbc.update("insert into announcement_supply (id, announcement_id, type) values (9402, 9401, 'GENERAL')");
-        jdbc.update("insert into housing_model (id, announcement_id, model_key, model_no, source_supply_counts)"
-                + " values (9403, 9401, 'cross', 'cross', '{}')");
-        assertThatThrownBy(() -> jdbc.update("update announcement_schedule set supply_id = 9402 where id = 4103"))
-                .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("foreign key");
-        assertThatThrownBy(() -> jdbc.update("update housing_model_supply set supply_id = 9402 where housing_model_id"
-                + " = 3101 and supply_id = 2050")).isInstanceOf(DataIntegrityViolationException.class)
-                .hasStackTraceContaining("foreign key");
-        assertThatThrownBy(() -> jdbc.update("update housing_model_supply set housing_model_id = 9403 where"
-                + " housing_model_id = 3101 and supply_id = 2050")).isInstanceOf(DataIntegrityViolationException.class)
-                .hasStackTraceContaining("foreign key");
-        assertThatThrownBy(() -> jdbc.update("update housing_model set notice_complex_id = 1101 where id = 9403"))
-                .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("foreign key");
+        try {
+            jdbc.update("insert into announcement_supply (id, announcement_id, type) values (9402, 9401, 'GENERAL')");
+            jdbc.update("insert into housing_model (id, announcement_id, model_key, model_no, source_supply_counts)"
+                    + " values (9403, 9401, 'cross', 'cross', '{}')");
+            assertThatThrownBy(() -> jdbc.update("update announcement_schedule set supply_id = 9402 where id = 4103"))
+                    .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("foreign key");
+            assertThatThrownBy(() -> jdbc.update("update housing_model_supply set supply_id = 9402 where housing_model_id"
+                    + " = 3101 and supply_id = 2050")).isInstanceOf(DataIntegrityViolationException.class)
+                    .hasStackTraceContaining("foreign key");
+            assertThatThrownBy(() -> jdbc.update("update housing_model_supply set housing_model_id = 9403 where"
+                    + " housing_model_id = 3101 and supply_id = 2050")).isInstanceOf(DataIntegrityViolationException.class)
+                    .hasStackTraceContaining("foreign key");
+            assertThatThrownBy(() -> jdbc.update("update housing_model set notice_complex_id = 1101 where id = 9403"))
+                    .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("foreign key");
+        } finally {
+            jdbc.update("delete from housing_model where id = 9403");
+            jdbc.update("delete from announcement_supply where id = 9402");
+            jdbc.update("delete from announcement where id = 9401");
+        }
     }
 
     private HttpResponse<String> request(String method, String path, String origin, String body)

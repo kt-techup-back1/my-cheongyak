@@ -2,6 +2,7 @@ package kr.co.mycheongyak.housing.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
 import kr.co.mycheongyak.common.ApiInput;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,7 +13,7 @@ import java.util.List;
 import java.util.Set;
 
 @RestController
-@Profile("(local | shared-dev | development | test) & !demo")
+@Profile(ScaffoldingProfiles.DEVELOPMENT)
 public class AnnouncementListController {
     private static final Set<String> REGIONS = Set.of("SEOUL", "GYEONGGI");
 
@@ -30,7 +31,7 @@ public class AnnouncementListController {
     }
 
     private Page list(ListQuery input) {
-        // TODO [공고 1] AnnouncementListTest의 데이터·정렬·빈 페이지 인수 기준을 서비스에 연결.
+        // TODO [공고 1] 구현 시 신규 작성할 AnnouncementListTest의 데이터·정렬·빈 페이지 인수 기준을 서비스에 연결.
         throw ApiException.notImplemented();
     }
 

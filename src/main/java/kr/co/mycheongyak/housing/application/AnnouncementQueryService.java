@@ -3,12 +3,10 @@ package kr.co.mycheongyak.housing.application;
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
 import kr.co.mycheongyak.housing.persistence.NoticeHousingModel;
-import kr.co.mycheongyak.housing.web.AnnouncementDetail;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.net.URI;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
@@ -38,10 +36,10 @@ public class AnnouncementQueryService {
         var evidence = notice.cancellationEvidence();
         String cancellationUrl = null;
         if ("CANCELED_CONFIRMED".equals(notice.sourceStatus()) && evidence != null) {
-            cancellationUrl = publicLink(evidence.get("officialUrl"));
+            cancellationUrl = NoticeLinks.publicLink(evidence.get("officialUrl"));
         }
         return new AnnouncementDetail(notice.id().toString(), notice.title(), notice.region(), notice.noticeDate(),
-                publicLink(notice.officialUrl()), notice.sourceStatus(),
+                NoticeLinks.publicLink(notice.officialUrl()), notice.sourceStatus(),
                 supplies.stream().map(AnnouncementDetail.Supply::type).toList(),
                 notice.updatedAt().atZoneSameInstant(SEOUL).toOffsetDateTime(), notice.revision(),
                 notice.lastSeenAt().atZoneSameInstant(SEOUL).toOffsetDateTime(), notice.sourceAddress(), cancellationUrl,
@@ -56,26 +54,10 @@ public class AnnouncementQueryService {
                                 it.householdCount(), it.status())).toList())).toList();
     }
 
-    private static String publicLink(Object value) {
-        if (!(value instanceof String link)) {
-            return null;
-        }
-        try {
-            URI uri = URI.create(link);
-            if (uri.getHost() != null && uri.getUserInfo() == null
-                    && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
-                return link;
-            }
-        } catch (IllegalArgumentException ignored) {
-            // Invalid stored source links are omitted from the public response.
-        }
-        return null;
-    }
-
     /**
      * TODO [공고 2] 공고, 공급, 선택 주택형과 수량·일정을 동일 스냅샷으로 읽는다.
      * 다른 공고 소속 또는 확인된 공급 연결이 없는 주택형은 RESOURCE_NOT_FOUND.
-     * AnnouncementListTest의 소속·버전 확인을 실제 구현으로 교체한다.
+     * 구현 시 신규 작성할 AnnouncementListTest의 소속·버전 확인으로 실제 구현을 검증한다.
      */
     public EligibilitySource requireEligibilitySource(long announcementId, long supplyId, Long housingModelId) {
         throw ApiException.notImplemented();

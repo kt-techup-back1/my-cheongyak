@@ -18,6 +18,11 @@ repositories {
     mavenCentral()
 }
 
+dependencyLocking {
+    lockAllConfigurations()
+    lockMode = LockMode.STRICT
+}
+
 dependencies {
     implementation enforcedPlatform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
@@ -30,6 +35,7 @@ dependencies {
     runtimeOnly 'org.postgresql:postgresql'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'com.tngtech.archunit:archunit:1.4.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
@@ -60,8 +66,18 @@ tasks.named('processResources') {
     }
 }
 
+tasks.named('processTestResources') {
+    from('fixtures') {
+        include 's03.json', 's06.json'
+        into 'fixtures'
+    }
+}
+
 tasks.named('processIntegrationTestResources') {
-    from('fixtures') { into 'fixtures' }
+    from('fixtures') {
+        include 'munrae.sql'
+        into 'fixtures'
+    }
 }
 
 def integration = tasks.register('integrationTest', Test) {
@@ -69,6 +85,8 @@ def integration = tasks.register('integrationTest', Test) {
     group = 'verification'
     testClassesDirs = sourceSets.integrationTest.output.classesDirs
     classpath = sourceSets.integrationTest.runtimeClasspath
+    systemProperty 'my-cheongyak.expected-boot-version',
+            org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES.tokenize(':').last()
     shouldRunAfter test
 }
 

@@ -1,4 +1,4 @@
-package kr.co.mycheongyak.housing.web;
+package kr.co.mycheongyak.housing.application;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

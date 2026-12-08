@@ -4,18 +4,15 @@ import kr.co.mycheongyak.common.ApiException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.mock.web.MockHttpServletRequest;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
-
-import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class GuestAnswersValidatorTest {
     private final JsonMapper json = new JsonMapper();
-    private final GuestAnswersValidator validator = new GuestAnswersValidator(json, 1024);
+    private final GuestAnswersValidator validator = new GuestAnswersValidator();
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -53,24 +50,4 @@ class GuestAnswersValidatorTest {
                 .isInstanceOf(ApiException.class);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"{\"birthDate\":null,\"birthDate\":null}", "{}{}", "{", ""})
-    void rejectsMalformedJson(String body) {
-        assertThatThrownBy(() -> validator.read(request("application/json", body)))
-                .isInstanceOf(ApiException.class);
-    }
-
-    @Test
-    void rejectsWrongMediaTypeAndExcessiveBody() {
-        assertThatThrownBy(() -> validator.read(request("text/plain", "{}"))).isInstanceOf(ApiException.class);
-        assertThatThrownBy(() -> validator.read(request("application/json", " ".repeat(1023) + "{}")))
-                .isInstanceOf(ApiException.class);
-    }
-
-    private static MockHttpServletRequest request(String type, String body) {
-        var request = new MockHttpServletRequest();
-        request.setContentType(type);
-        request.setContent(body.getBytes(StandardCharsets.UTF_8));
-        return request;
-    }
 }

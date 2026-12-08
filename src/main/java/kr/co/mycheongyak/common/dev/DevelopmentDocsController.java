@@ -16,7 +16,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 @RestController
-@Profile("local | shared-dev | development | test | demo")
+@Profile(ScaffoldingProfiles.DOCUMENTATION)
 class DevelopmentDocsController {
     private static final Set<String> METHODS = Set.of("get", "post", "put", "delete");
     private final JsonNode contract;

@@ -4,15 +4,74 @@
   "announcementId": "1024",
   "supplyId": "2050",
   "housingModelId": "3101",
+  "syntheticAnswers": true,
   "scenarios": [
-    {"case": "seoulAtBoundary", "sido": "11", "since": "2024-11-13", "amountWon": 3000000,
-     "expectedResidence": "MET", "expectedDeposit": "MET", "priorityGroup": "LOCAL"},
-    {"case": "seoulNextDay", "sido": "11", "since": "2024-11-14", "amountWon": 3000000,
-     "expectedResidence": "NOT_MET", "expectedDeposit": "MET", "priorityGroup": "METROPOLITAN_OTHER"},
-    {"case": "depositOneWonShort", "sido": "11", "since": "2024-11-13", "amountWon": 2999999,
-     "expectedResidence": "MET", "expectedDeposit": "NOT_MET", "priorityGroup": "LOCAL"},
-    {"case": "incheonCurrentOnly", "sido": "28", "since": null, "amountWon": null,
-     "expectedResidence": "UNKNOWN", "expectedDeposit": "NOT_ANSWERED", "priorityGroup": "UNKNOWN"}
+    {
+      "case": "seoulAtBoundary",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current": {"sidoCode": "11", "sigunguCode": "11560"}, "overseasStayExceeded": "NO",
+          "continuousSince": [{"level": "SIDO", "regionCode": "11", "since": "2024-11-13"}]},
+        "subscriptionAccount": {"type": "HOUSING_SUBSCRIPTION_SAVINGS", "qualifyingJoinedOn": "2020-01-01",
+          "recognizedAmountWon": 3000000}
+      },
+      "expectedRegionalResidencePriority": "MET", "expectedDeposit": "MET", "priorityGroup": "LOCAL"
+    },
+    {
+      "case": "seoulNextDay",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current": {"sidoCode": "11", "sigunguCode": "11560"}, "overseasStayExceeded": "NO",
+          "continuousSince": [{"level": "SIDO", "regionCode": "11", "since": "2024-11-14"}]},
+        "subscriptionAccount": {"type": "HOUSING_SUBSCRIPTION_SAVINGS", "qualifyingJoinedOn": "2020-01-01",
+          "recognizedAmountWon": 3000000}
+      },
+      "expectedRegionalResidencePriority": "NOT_MET", "expectedDeposit": "MET", "priorityGroup": "METROPOLITAN_OTHER"
+    },
+    {
+      "case": "depositOneWonShort",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current": {"sidoCode": "11", "sigunguCode": "11560"}, "overseasStayExceeded": "NO",
+          "continuousSince": [{"level": "SIDO", "regionCode": "11", "since": "2024-11-13"}]},
+        "subscriptionAccount": {"type": "HOUSING_SUBSCRIPTION_SAVINGS", "qualifyingJoinedOn": "2020-01-01",
+          "recognizedAmountWon": 2999999}
+      },
+      "expectedRegionalResidencePriority": "MET", "expectedDeposit": "NOT_MET", "priorityGroup": "LOCAL"
+    },
+    {
+      "case": "overseasStayExceeded",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current": {"sidoCode": "11", "sigunguCode": "11560"}, "overseasStayExceeded": "YES",
+          "continuousSince": [{"level": "SIDO", "regionCode": "11", "since": "2024-11-13"}]}
+      },
+      "expectedRegionalResidencePriority": "UNKNOWN", "expectedDeposit": "NOT_ANSWERED", "priorityGroup": "UNKNOWN"
+    },
+    {
+      "case": "overseasStayUnknown",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current": {"sidoCode": "11", "sigunguCode": "11560"}, "overseasStayExceeded": null,
+          "continuousSince": [{"level": "SIDO", "regionCode": "11", "since": "2024-11-13"}]}
+      },
+      "expectedRegionalResidencePriority": "UNKNOWN", "expectedDeposit": "NOT_ANSWERED", "priorityGroup": "UNKNOWN"
+    },
+    {
+      "case": "overseasStayNotAnswered",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current": {"sidoCode": "11", "sigunguCode": "11560"},
+          "continuousSince": [{"level": "SIDO", "regionCode": "11", "since": "2024-11-13"}]}
+      },
+      "expectedDeposit": "NOT_ANSWERED", "priorityGroup": "UNKNOWN"
+    },
+    {
+      "case": "incheonCurrentOnly",
+      "answers": {"birthDate": "1990-01-01",
+        "residence": {"current": {"sidoCode": "28"}, "overseasStayExceeded": "NO"}},
+      "expectedRegionalResidencePriority": "UNKNOWN", "expectedDeposit": "NOT_ANSWERED", "priorityGroup": "UNKNOWN"
+    }
   ],
   "expectedStatus": "NEEDS_REVIEW",
   "expectedRank": "UNKNOWN",

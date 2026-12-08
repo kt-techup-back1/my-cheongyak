@@ -1,16 +1,9 @@
 package kr.co.mycheongyak.member.guest.application;
 
-import jakarta.servlet.http.HttpServletRequest;
 import kr.co.mycheongyak.common.ApiException;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.StreamReadFeature;
-import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
-import java.io.IOException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.HashMap;
@@ -20,34 +13,8 @@ import java.util.Set;
 public class GuestAnswersValidator {
     private static final Set<String> ACCOUNT_TYPES = Set.of("HOUSING_SUBSCRIPTION_SAVINGS",
             "SUBSCRIPTION_DEPOSIT", "SUBSCRIPTION_INSTALLMENT", "NONE");
-    private final JsonMapper json;
-    private final int limit;
-
-    public GuestAnswersValidator(JsonMapper json, @Value("${my-cheongyak.max-json-bytes}") int limit) {
-        this.json = json.rebuild().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
-                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
-        this.limit = limit;
-    }
-
-    public GuestAnswers read(HttpServletRequest request) {
-        try {
-            String type = request.getContentType();
-            if (type == null || !MediaType.APPLICATION_JSON.includes(MediaType.parseMediaType(type))
-                    || request.getContentLengthLong() > limit) {
-                throw ApiException.invalidRequest();
-            }
-            byte[] body = request.getInputStream().readNBytes(limit + 1);
-            if (body.length == 0 || body.length > limit) {
-                throw ApiException.invalidRequest();
-            }
-            return validate(json.readTree(body));
-        } catch (IOException | IllegalArgumentException | tools.jackson.core.JacksonException ex) {
-            throw ApiException.invalidRequest();
-        }
-    }
-
     public GuestAnswers validate(JsonNode root) {
-        if (!root.isObject()) {
+        if (root == null || !root.isObject()) {
             throw ApiException.invalidRequest();
         }
         keys(root, "birthDate", "residence", "subscriptionAccount", "firstTimeBuyer");

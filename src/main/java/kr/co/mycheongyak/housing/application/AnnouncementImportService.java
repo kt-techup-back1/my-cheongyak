@@ -14,7 +14,7 @@ public class AnnouncementImportService {
     /**
      * TODO [수집 2] 정규화 데이터를 공고 단위 트랜잭션으로 저장하고 원천 키·일정 ID를 유지한다.
      * TODO [수집 3] COMPLETE 증거와 범위가 확인된 누락만 반영하고 검토된 전체 취소만 처리한다.
-     * AnnouncementSyncTest의 S06 입력을 적용해 ID·revision·상태·lastSeenAt을 비교한다.
+     * 구현 시 신규 작성할 AnnouncementSyncTest에서 fixtures/s06.json 입력을 적용해 ID·revision·상태·lastSeenAt을 비교한다.
      */
     public SyncResult apply(AnnouncementBatch batch) {
         throw ApiException.notImplemented();

@@ -1,5 +1,6 @@
-package kr.co.mycheongyak.common;
+package kr.co.mycheongyak.common.web;
 
+import kr.co.mycheongyak.common.ApiException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;

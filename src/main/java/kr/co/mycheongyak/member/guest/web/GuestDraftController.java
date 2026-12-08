@@ -2,7 +2,7 @@ package kr.co.mycheongyak.member.guest.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import kr.co.mycheongyak.common.ApiException;
-import kr.co.mycheongyak.member.guest.application.GuestAnswersValidator;
+import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,18 +16,18 @@ import java.time.OffsetDateTime;
 
 @RestController
 @RequestMapping("/api/v1/guest/draft")
-@Profile("(local | shared-dev | development | test) & !demo")
+@Profile(ScaffoldingProfiles.DEVELOPMENT)
 public class GuestDraftController {
-    private final GuestAnswersValidator validator;
+    private final GuestAnswersRequest answersRequest;
 
-    public GuestDraftController(GuestAnswersValidator validator) {
-        this.validator = validator;
+    public GuestDraftController(GuestAnswersRequest answersRequest) {
+        this.answersRequest = answersRequest;
     }
 
     /** TODO [임시 1] 검증 답변을 최초 7일 저장하고 201·쿠키를 반환한다. 유효한 기존 초안은 409. */
     @PostMapping
     public Draft createGuestDraft(HttpServletRequest request) {
-        validator.read(request);
+        answersRequest.read(request);
         throw ApiException.notImplemented();
     }
 
@@ -40,7 +40,7 @@ public class GuestDraftController {
     /** TODO [임시 3] 유효한 쿠키의 답변 전체를 교체하고 Draft를 반환한다. 만료는 유지한다. */
     @PutMapping
     public Draft replaceGuestDraft(HttpServletRequest request) {
-        validator.read(request);
+        answersRequest.read(request);
         throw ApiException.notImplemented();
     }
 
