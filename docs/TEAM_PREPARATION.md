@@ -183,15 +183,15 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 1. 루트 README에서 승인 버전과 환경변수 이름, 로컬 DB 실행·마이그레이션, Windows/WSL Wrapper 실행, Swagger와 대표 상세 요청, 표본 ID 확인법을 확인합니다. 공공 API 키 없이 스모크 테스트를 재현합니다.
 2. 이 문서의 담당 작업과 해당 OpenAPI operationId를 확인하고 지정 테스트에서 Given(표본·시계·대역), When(호출), Then(응답·상태·부작용)의 기대값을 먼저 작성합니다.
-3. 각 스캐폴딩 메서드의 Javadoc은 역할·입출력·실패 규약·관련 문서 절을 가리킵니다. 번호가 붙은 TODO는 검증 → 데이터 조회/변경 → 결과 매핑 순서를 안내하고, 아래 관련 코드와 경계 사례를 참조합니다.
+3. 각 스캐폴딩 메서드의 Javadoc은 역할·입출력·실패 규약·관련 문서 절을 가리킵니다. 번호가 붙은 TODO는 구현할 메서드 안에 있으며 검증 → 데이터 조회/변경 → 결과 매핑 순서를 안내합니다. 형식·배정·IntelliJ 필터는 [협업 가이드의 TODO 작성과 관리](GUIDE.md#todo-작성과-관리)를 따릅니다. 지정 테스트 클래스는 시나리오만 적은 `@Disabled` 상태이므로 채운 뒤 `@Disabled`를 제거합니다.
 4. `.\gradlew.bat test --tests '*담당테스트클래스'`로 대상 테스트를 먼저 실행한 뒤 전체 `.\gradlew.bat check`를 실행합니다. DB를 변경한 작업은 로컬에서 Docker를 쓸 수 있으면 `integrationTest`도 실행하고, CI의 통합 테스트 결과를 확인합니다. WSL은 `./gradlew`를 사용합니다. 첫 체크아웃부터 별도 구두 설명 없이 실행하는 것이 온보딩 완료 기준입니다.
 
 | 작업 | 수정 시작점과 번호별 TODO | 테스트 완료 기준 |
 | --- | --- | --- |
-| 공고 목록 | `housing/web/AnnouncementListController`, `housing/application/AnnouncementQueryService`, `housing/persistence/AnnouncementRepository`. 1. region/page/size 허용 및 기본 0/20·상한 50 검증. 2. 취소 제외 후 지역 조건·날짜 DESC NULLS LAST·ID DESC를 적용하고 페이징. 3. 상세 예제의 문자열 ID 변환을 재사용해 목록 DTO와 총건수 반환. | 신규 작성할 `AnnouncementListTest`에서 같은 날짜·null 날짜·취소·타 지역 표본을 준비해 페이지를 요청하고 순서·총건수·빈 페이지를 확인. 잘못된 입력과 미등록 쿼리 키는 400. |
-| 공고 수집 | `integration/cheongyakhome/{CheongyakHomeClient,CheongyakHomeMapper,AnnouncementSyncJob}`, `housing/application/AnnouncementImportService`. 1. 원천 키·응답 완전성·공급 및 일정 슬롯을 검증. 2. 공고 단위 트랜잭션으로 중복 없이 저장. 3. 같은 범위 정상 수집의 누락·재등장·공식 취소를 처리. ERD 2~4절과 PoC 필드 명세 참조. | 신규 작성할 `AnnouncementSyncTest`에서 반복·정정·부분 실패·완전 누락·재등장·공식 취소를 순차 주입해 ID, revision, fingerprint, lastSeenAt, 공개 상태를 비교. |
-| 임시 입력 | `member/guest/{web/GuestDraftController,web/GuestAnswersRequest,application/GuestDraftService,application/GuestAnswersValidator,persistence/GuestDraftRepository}`. 1. 허용 필드와 날짜·지역 조합을 확인하고 생략/null을 보존. 2. 쿠키 해시와 서버 Clock으로 소유·만료 검사 및 저장·전체 교체·삭제 구현. 3. 상태·쿠키 헤더와 제한을 계약대로 연결. 보안 2절과 규칙 거주 입력 참조. | 신규 작성할 `GuestDraftServiceTest`, `GuestDraftApiTest`, `GuestDraftPersistenceTest`. 201/409, 200/404, 만료 직전·경계, 삭제 204, 다른 브라우저, 403·429, no-store, 갱신 없는 만료·재시작 후 유지 확인. |
-| 자격 분석 | `eligibility/{web/EligibilityController,application/EligibilityService,domain/EligibilityEvaluator,domain/RuleSetCatalog}`와 공고 조회 계약. 1. 쿠키 뒤 공급 소속 확인. 2. 취소·출처 미확인 분기 후 기준일·지문으로 규칙 집합 선택. 3. 입력 상태와 조건 근거 평가 후 계약 우선순위로 사유 반환. | 신규 작성할 `EligibilityEvaluatorTest`, `EligibilityServiceTest`, `EligibilityApiTest`. AC-02~05, 규칙 06의 생년월일·거주 경계, 최신 답변, 같은 버전 반복, 출처 미확인 빈 checks, 잘못된 공급 소속을 검증. |
+| 공고 목록 | `housing/web/AnnouncementListController`, `housing/application/AnnouncementQueryService`, `housing/persistence/AnnouncementRepository`. 1. region/page/size 허용 및 기본 0/20·상한 50 검증(Controller에 구현됨). 2. 취소 제외 후 지역 조건·날짜 DESC NULLS LAST·ID DESC를 적용하고 페이징. 3. 상세 예제의 문자열 ID 변환을 재사용해 목록 DTO와 총건수 반환. | `AnnouncementListTest`에서 같은 날짜·null 날짜·취소·타 지역 표본을 준비해 페이지를 요청하고 순서·총건수·빈 페이지를 확인. 잘못된 입력과 미등록 쿼리 키는 400. |
+| 공고 수집 | `integration/cheongyakhome/{CheongyakHomeClient,CheongyakHomeMapper,AnnouncementSyncJob}`, `housing/application/AnnouncementImportService`. 1. 원천 키·응답 완전성·공급 및 일정 슬롯을 검증. 2. 공고 단위 트랜잭션으로 중복 없이 저장. 3. 같은 범위 정상 수집의 누락·재등장·공식 취소를 처리. ERD 2~4절과 PoC 필드 명세 참조. | `AnnouncementSyncTest`에서 반복·정정·부분 실패·완전 누락·재등장·공식 취소를 순차 주입해 ID, revision, fingerprint, lastSeenAt, 공개 상태를 비교. |
+| 임시 입력 | `member/guest/{web/GuestDraftController,web/GuestAnswersRequest,application/GuestDraftService,application/GuestAnswersValidator,persistence/GuestDraftRepository}`. 1. 허용 필드와 날짜·지역 조합을 확인하고 생략/null을 보존. 2. 쿠키 해시와 서버 Clock으로 소유·만료 검사 및 저장·전체 교체·삭제 구현. 3. 상태·쿠키 헤더와 제한을 계약대로 연결. 보안 2절과 규칙 거주 입력 참조. | `GuestDraftServiceTest`, `GuestDraftApiTest`, `GuestDraftPersistenceTest`. 201/409, 200/404, 만료 직전·경계, 삭제 204, 다른 브라우저, 403·429, no-store, 갱신 없는 만료·재시작 후 유지 확인. |
+| 자격 분석 | `eligibility/{web/EligibilityController,application/EligibilityService,domain/EligibilityEvaluator,domain/RuleSetCatalog}`와 공고 조회 계약. 1. 쿠키 뒤 공급 소속 확인. 2. 취소·출처 미확인 분기 후 기준일·지문으로 규칙 집합 선택. 3. 입력 상태와 조건 근거 평가 후 계약 우선순위로 사유 반환. | `EligibilityEvaluatorTest`, `EligibilityServiceTest`, `EligibilityApiTest`. AC-02~05, 규칙 06의 생년월일·거주 경계, 최신 답변, 같은 버전 반복, 출처 미확인 빈 checks, 잘못된 공급 소속을 검증. |
 
 공통 설정 → 스캐폴딩·대표 예제 → 공고/임시 입력/자격 병렬 구현 → 4단계 첫 통합 → 후속 MVP 점진 확장 → 전체 통합 순서입니다. 병렬 작업 동안 자격 담당은 가상 공고·답변 대역으로 작업하며, 첫 통합에서는 실제 구현끼리 연결합니다. 최초 공통 PR과 뼈대 PR 뒤, 공고·임시 입력 제공자 PR과 자격 소비자 PR을 검증 순서대로 합칩니다. GitHub 작업은 실제 팀 작업 승인 후 [협업 가이드](GUIDE.md) 절차를 따릅니다.
 
@@ -201,10 +201,19 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 | 담당 | 첫 변경과 검증 |
 | --- | --- |
-| 김동윤 | `AnnouncementListController`의 `ListQuery`를 조회 서비스에 연결합니다. `FirstIntegrationTest#listValidatesAllowedFiltersBeforeReturning501`의 입력 가드 검증을 유지하고, 지역·취소·null 날짜·동일 날짜·빈 페이지를 격리 DB에서 검증합니다. `requireEligibilitySource`는 공급과 모델의 소속·연결 및 같은 revision을 확인합니다. |
-| 강영훈 | `integration.cheongyakhome`의 번호별 TODO와 `AnnouncementImportService.apply`부터 시작합니다. `fixtures/s06.json`의 입력 변형을 원천 응답에 주입해 DB 상태를 비교합니다. `GuidedFixtureContractTest`가 현재 기대값을 확인합니다. |
-| 심민승 | `GuestDraftController`, `GuestAnswersValidator`, `GuestDraftService`부터 시작합니다. `GuestAnswersValidatorTest`와 `FirstIntegrationTest`의 개인 경로 가드가 출발점입니다. 해시·7일 만료·교체·삭제·429를 실제 테스트에 연결합니다. 검증기는 행정안전부 법정동 코드표의 현행 시·도/시·군·구와 경기 일반구의 시 매핑을 사용합니다. |
-| 박상민 | `EligibilityController.Query`와 두 제공자 서비스를 사용합니다. `fixtures/s03.json`을 `GuidedFixtureContractTest`의 계약 기대값과 비교한 뒤 실제 평가기에 연결합니다. 쿠키 → 공고·공급·주택형 소속 → 공고별 근거·개정 → 조건 평가 순으로 확인합니다. |
+| 김동윤 | `AnnouncementQueryService.listAnnouncements`부터 시작하며 목록 쿼리는 `AnnouncementRepository`의 TODO 자리에 추가합니다. `FirstIntegrationTest#listValidatesAllowedFiltersBeforeReturning501`의 입력 가드 검증을 유지하고, 지역·취소·null 날짜·동일 날짜·빈 페이지를 격리 DB에서 검증합니다. `requireEligibilitySource`는 공급과 모델의 소속·연결 및 같은 revision을 확인합니다. |
+| 강영훈 | `CheongyakHomeClient` → `CheongyakHomeMapper` → `AnnouncementSyncJob` → `AnnouncementImportService.apply` 순으로 번호별 TODO를 구현합니다. 실제 수집에만 환경변수 `DATA_GO_SERVICE_KEY`가 필요합니다. `fixtures/s06.json`의 입력 변형을 원천 응답에 주입해 DB 상태를 비교합니다. `GuidedFixtureContractTest`가 현재 기대값을 확인합니다. |
+| 심민승 | `GuestDraftService`의 메서드부터 구현하고 `GuestDraftController`의 응답·쿠키 TODO를 연결합니다. 입력 검증(`GuestAnswersValidator`)은 구현되어 있습니다. `GuestAnswersValidatorTest`와 `FirstIntegrationTest`의 개인 경로 가드가 출발점입니다. 해시·7일 만료·교체·삭제·429를 실제 테스트에 연결합니다. 검증기는 행정안전부 법정동 코드표의 현행 시·도/시·군·구와 경기 일반구의 시 매핑을 사용합니다. |
+| 박상민 | `EligibilityService.analyze`, `RuleSetCatalog.select`, `EligibilityEvaluator.evaluate`를 구현하며 두 제공자 서비스는 이미 주입되어 있습니다. `fixtures/s03.json`을 `GuidedFixtureContractTest`의 계약 기대값과 비교한 뒤 실제 평가기에 연결합니다. 쿠키 → 공고·공급·주택형 소속 → 공고별 근거·개정 → 조건 평가 순으로 확인합니다. |
+
+담당 영역마다 상위 이슈를 두고 [협업 가이드의 이슈 구성](GUIDE.md#이슈-구성)에 따라 하위 이슈로 나눕니다. 아래 GitHub ID는 이슈 담당자를 지정할 때 참고하며, 코드 TODO에는 해당 이슈에 실제 등록된 담당자를 씁니다.
+
+| 담당 | GitHub ID |
+| --- | --- |
+| 김동윤 | `Dy-990221` |
+| 강영훈 | `kyhdudgns113` |
+| 심민승 | `minseung0521` |
+| 박상민 | `Sara03C` |
 
 미구현 operation을 완성한 PR에서 해당 스캐폴딩 프로필 제약(`ScaffoldingProfiles`), 501 매핑과 기대값을 함께 갱신합니다. 공고 수집·자격 평가 계약 Fixture에는 가상 변형을 사용합니다.
 

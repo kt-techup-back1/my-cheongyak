@@ -1,0 +1,3 @@
+<component name="DependencyValidationManager">
+  <scope name="TODO 자격 분석" pattern="file:*java/kr/co/mycheongyak/eligibility//*||file:*java/kr/co/mycheongyak/EligibilityApiTest.java" />
+</component>

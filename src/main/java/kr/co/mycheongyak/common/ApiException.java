@@ -71,6 +71,15 @@ public final class ApiException extends RuntimeException {
      * 501 · 스캐폴딩 단계에서 아직 팀원이 구현하지 않은 API가 반환합니다.
      * 기능을 완성하는 PR에서 이 호출을 실제 구현으로 바꾸고 관련 501 테스트 기대값도 함께 갱신합니다.
      */
+    /** 비회원 초안이 없거나, 쿠키가 무효하거나, 만료된 경우. 세 경우를 구분해 알려 주지 않습니다. */
+    public static ApiException guestDraftNotFound() {
+        return new ApiException(404, "GUEST_DRAFT_NOT_FOUND", "임시 입력을 찾을 수 없습니다.");
+    }
+
+    public static ApiException guestDraftExists() {
+        return new ApiException(409, "GUEST_DRAFT_EXISTS", "이미 유효한 임시 입력이 있습니다.");
+    }
+
     public static ApiException notImplemented() {
         return new ApiException(501, "NOT_IMPLEMENTED", "아직 구현되지 않은 기능입니다.");
     }

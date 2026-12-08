@@ -1,0 +1,3 @@
+<component name="DependencyValidationManager">
+  <scope name="TODO 임시 입력" pattern="file:*java/kr/co/mycheongyak/member//*||file:*java/kr/co/mycheongyak/GuestDraftApiTest.java||file:*java/kr/co/mycheongyak/GuestDraftPersistenceTest.java" />
+</component>
