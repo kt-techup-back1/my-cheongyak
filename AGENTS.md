@@ -15,7 +15,7 @@
 
 ## 2. 기술 스택·아키텍처·패키지 책임
 
-- **스택**: Java 21, Spring Boot 4.1.3, Gradle 9.8.2(의존성 잠금 `STRICT`), PostgreSQL 17.12, Flyway, Spring Data JPA, springdoc 3.1.1, Testcontainers.
+- **스택**: Java 21, Spring Boot 4.1.3, Gradle 9.9.3(의존성 잠금 `STRICT`), PostgreSQL 17.12, Flyway, Spring Data JPA, springdoc 3.1.1, Testcontainers.
 - **아키텍처**: 모듈형 모놀리스(`kr.co.mycheongyak`).
   - `common`: 공통 예외·입력 검증(`common`), 개발 검증(`common.dev`), 보안·Origin·CSRF(`common.security`), 오류 응답(`common.web`)
   - `housing`: 청약 공고 조회·수집(`web`, `application`, `persistence`)
