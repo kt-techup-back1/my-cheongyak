@@ -114,7 +114,7 @@ GitHub에서 base를 `develop`, compare를 `feature/member/13-signup`으로 지�
 5. 리뷰어는 24시간 안에 봐 주고, Approve 또는 코멘트를 남깁니다.
 6. **브랜치 이름·이슈 연결·PR 제목·PR 본문 검사 통과, 리뷰 대화 해결(Resolve conversation), 승인 1개 이상**을 확인한 뒤 PR 작성자가 직접 **Squash and merge** 합니다.
 
-리뷰 코멘트는 수정하거나 리뷰어와 합의한 뒤 Resolve conversation을 누릅니다. 미해결 대화가 남으면 병합할 수 없습니다. (관리자 우회 권한은 기존 정책 유지)
+리뷰 코멘트는 수정하거나 리뷰어와 합의한 뒤 Resolve conversation을 누릅니다. 미해결 대화가 남으면 병합할 수 없습니다. 승인 없이 병합할 수 있는 우회 권한은 `ci-maintainers` 팀(현재 `1wxxk` 1명)에게만 있고, 팀원은 승인 1개 이상을 받은 뒤 병합합니다.
 
 리뷰 팁: "이렇게 바꾸세요"보다 "이 경우엔 어떻게 되나요?"처럼 묻는 게 좋습니다. 사소한 건 `nit:`을 붙여 선택 사항임을 표시합니다.
 
