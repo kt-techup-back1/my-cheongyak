@@ -1,5 +1,5 @@
 """Validate the outcome of every job contributing to the repository gate."""
-# 설명(한국어): 필수 검사 "Repository CI summary"의 판정 로직입니다.
+# 필수 검사 "Repository CI summary"의 판정 로직입니다.
 #  - 검사마다 기대 결과(success 또는 skipped)를 계산하고 실제 결과가 정확히 같아야 통과합니다.
 #    예: backend는 changes가 "문서만 변경"이라고 판단했을 때만 skipped가 허용되고, dependency-review는 PR에서만 실행됩니다.
 #  - 분류 결과가 true/false가 아니거나 이벤트 종류가 예상 밖이면 실패시킵니다(fail closed).
