@@ -1,9 +1,18 @@
 package kr.co.mycheongyak.housing.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatchRepository;
+import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
+import kr.co.mycheongyak.housing.persistence.NoticeComplexRepository;
+import kr.co.mycheongyak.housing.persistence.NoticeHousingModelRepository;
+import kr.co.mycheongyak.housing.persistence.NoticeQuantityRepository;
+import kr.co.mycheongyak.housing.persistence.NoticeScheduleRepository;
+import kr.co.mycheongyak.housing.persistence.NoticeSupplyRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +53,30 @@ import java.util.Set;
  */
 @Service
 public class AnnouncementImportService {
+    private final AnnouncementRepository announcements;
+    private final AnnouncementImportBatchRepository batches;
+    private final NoticeComplexRepository complexes;
+    private final NoticeHousingModelRepository models;
+    private final NoticeSupplyRepository supplies;
+    private final NoticeQuantityRepository quantities;
+    private final NoticeScheduleRepository schedules;
+    /** 공고 단위 트랜잭션용. 같은 클래스 안에서 부르는 메서드의 {@code @Transactional}은 적용되지 않아 직접 감쌉니다. */
+    private final TransactionTemplate transaction;
+
+    public AnnouncementImportService(AnnouncementRepository announcements, AnnouncementImportBatchRepository batches,
+                                     NoticeComplexRepository complexes, NoticeHousingModelRepository models,
+                                     NoticeSupplyRepository supplies, NoticeQuantityRepository quantities,
+                                     NoticeScheduleRepository schedules, TransactionTemplate transaction) {
+        this.announcements = announcements;
+        this.batches = batches;
+        this.complexes = complexes;
+        this.models = models;
+        this.supplies = supplies;
+        this.quantities = quantities;
+        this.schedules = schedules;
+        this.transaction = transaction;
+    }
+
     /**
      * 정규화된 공고 묶음을 저장하고 상태를 갱신합니다. <b>현재는 항상 501</b>을 던집니다.
      *
@@ -61,7 +94,7 @@ public class AnnouncementImportService {
      * </ol>
      *
      * <h2>작성할 테스트와 완료 기준</h2>
-     * 신규 {@code AnnouncementSyncTest}(Testcontainers 통합 테스트)에서 {@code fixtures/s06.json}의 단계(최초 수집 → 반복 수집 → 부분 실패 →
+     * {@code AnnouncementSyncTest}(Testcontainers 통합 테스트)에서 {@code fixtures/s06.json}의 단계(최초 수집 → 반복 수집 → 부분 실패 →
      * 중복 → 범위 밖 → 완전 누락 → 재등장 → 날짜 정정 → 부분 취소 → 공식 취소 → 취소 후 재등장)를 순서대로 적용하고,
      * 단계마다 공고 ID·revision·상태·last_seen_at·일정 ID를 DB에서 확인합니다. 현재 기대값은 {@code GuidedFixtureContractTest}가 검사합니다.
      * 참고 문서: ERD 2~4절, {@code docs/TEAM_PREPARATION.md} 공고 수집 행, {@code docs/SKELETON_HANDOFF.md} S06.
@@ -70,12 +103,38 @@ public class AnnouncementImportService {
      * @return 신규·갱신·변경 없음·누락·취소 건수
      * @throws ApiException 현재는 항상 501
      */
-    // TODO [수집 2] 정규화 데이터를 공고 단위 트랜잭션으로 저장하고 원천 키·일정 ID를 유지한다.
-    // TODO [수집 3] COMPLETE 증거와 범위가 확인된 누락만 반영하고 검토된 전체 취소만 처리한다.
-    //  구현 시 신규 작성할 AnnouncementSyncTest에서 fixtures/s06.json 입력을 적용해 ID·revision·상태·lastSeenAt을 비교한다.
     public SyncResult apply(AnnouncementBatch batch) {
+        // TODO: [수집 2] 실행 증거를 저장하고 공고마다 transaction 안에서 upsert를 호출해 건수를 모은다.
+        //   그 뒤 [수집 3]의 markMissing과 applyCancellation을 호출해 SyncResult를 만든다.
+        //   AnnouncementSyncTest에서 fixtures/s06.json 단계를 적용해 ID·revision·상태·lastSeenAt을 비교한다.
         throw ApiException.notImplemented();
     }
+
+    /** 공고 1건과 하위 행을 저장합니다. 호출자가 연 트랜잭션 안에서 실행합니다. */
+    Change upsert(String source, Notice notice, Instant observedAt) {
+        // TODO: [수집 2] 원천 키로 기존 공고를 찾아 없으면 만들고, 지문과 상태가 의미 있게 바뀐 경우만 revision을 올린다.
+        //   내용이 같으면 markSeen만 한다. 주택형은 modelKey, 일정은 eventKey, 공급은 type으로 찾아 ID를 유지한다.
+        //   단지 연결·공급 등록·수량 상태·신생아 검산은 ERD 2절 규칙을 따른다.
+        throw ApiException.notImplemented();
+    }
+
+    /** 완전 수집 범위에서 빠진 기존 공고를 미확인으로 바꾸고 그 건수를 돌려줍니다. */
+    int markMissing(AnnouncementBatch batch) {
+        // TODO: [수집 3] evidence.outcome이 COMPLETE이고 조회 범위가 확인된 공고만 MISSING_UNCONFIRMED로 바꾼다.
+        //   PARTIAL·FAILED, 날짜 창 밖, 범위 포함을 입증할 수 없는 공고는 상태를 유지한다(ERD 4절).
+        throw ApiException.notImplemented();
+    }
+
+    /** 검토된 취소 근거 1건을 반영합니다. 공고 전체 상태를 바꿨으면 true입니다. */
+    boolean applyCancellation(String source, Cancellation cancellation) {
+        // TODO: [수집 3] entireNotice=true이고 원천 키가 일치하는 공식 근거만 CANCELED_CONFIRMED로 바꾼다.
+        //   근거의 구조는 V2 CHECK 제약(key·officialUrl·publishedOn·verifiedAt·entireNotice)과 맞춘다.
+        //   취소 후 단순 재등장과 부분 취소는 공고 전체 상태를 바꾸지 않는다.
+        throw ApiException.notImplemented();
+    }
+
+    /** upsert 한 건의 결과. */
+    enum Change { INSERTED, REVISED, UNCHANGED }
 
     /**
      * 한 번의 수집 실행 결과. {@code source}는 원천 이름(예: 청약홈), {@code observedAt}은 수집 시각입니다.
@@ -115,10 +174,17 @@ public class AnnouncementImportService {
     /** 정규화된 공고 1건. sourceAddress는 원천 공급주소 원문으로, 단지 연결과 별개로 보존합니다. */
     public record Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
                          String sourceAddress, String housingClassification, List<Model> models,
-                         List<ScheduleSlot> schedules) { }
+                         List<ScheduleSlot> schedules, List<MissingField> missingFields) { }
 
-    /** 원천 주택형. sourceSupplyCounts는 원천의 공급 유형별 세대 수 원문입니다. */
-    public record Model(String modelNo, String name, Map<String, Integer> sourceSupplyCounts) { }
+    /**
+     * 원천 주택형. sourceSupplyCounts는 원천의 공급 유형별 세대 수 원문이며 값이 null인 항목도 보존합니다.
+     * 면적·가격·특별공급 총계는 확인하지 못하면 null입니다(ERD 2절).
+     */
+    public record Model(String modelNo, String name, BigDecimal exclusiveAreaM2, Long topPriceWon,
+                        Integer specialHouseholdTotal, Map<String, Integer> sourceSupplyCounts) { }
+
+    /** 원천에서 확인하지 못한 상세 응답 경로와 사유. */
+    public record MissingField(String field, String cause) { }
 
     /** 일정 슬롯. key가 같으면 같은 일정으로 보고 ID를 유지합니다(날짜 정정 시 ID 유지). */
     public record ScheduleSlot(String key, String supplyType, String type, String area,

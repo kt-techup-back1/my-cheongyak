@@ -46,6 +46,10 @@ my-cheongyak:
   origin: ${SERVICE_ORIGIN:}
   # 비회원 답변 JSON 본문 상한(바이트). GuestAnswersRequest가 사용합니다.
   max-json-bytes: 16384
+  # 청약홈 수집(CheongyakHomeClient). 키가 비어 있어도 앱은 시작합니다. 키는 파일에 쓰지 않습니다.
+  cheongyakhome:
+    base-url: https://api.odcloud.kr/api
+    service-key: ${DATA_GO_SERVICE_KEY:}
 ---
 # [local] 내 PC의 Docker DB(compose.yaml, 포트 15432)에 붙는 개발용 설정. 공용 DB와 완전히 분리됩니다.
 # 비밀번호는 로컬 전용 자리표시자입니다. 실제 비밀번호를 여기에 쓰지 마세요.

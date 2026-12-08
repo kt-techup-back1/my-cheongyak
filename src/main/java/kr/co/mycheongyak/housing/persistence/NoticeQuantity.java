@@ -29,10 +29,28 @@ public class NoticeQuantity {
     private Long housingModelId;
     @Id
     private Long supplyId;
+    /** 기본 키는 아니지만 복합 FK에 필요한 열입니다. */
+    @Column(name = "announcement_id")
+    private Long announcementId;
     private Integer householdCount;
     private String status;
 
     protected NoticeQuantity() { }
+
+    public NoticeQuantity(Long announcementId, Long housingModelId, Long supplyId) {
+        this.announcementId = announcementId;
+        this.housingModelId = housingModelId;
+        this.supplyId = supplyId;
+    }
+
+    public void apply(Integer newHouseholdCount, String newStatus) {
+        householdCount = newHouseholdCount;
+        status = newStatus;
+    }
+
+    public Long announcementId() {
+        return announcementId;
+    }
 
     /** JPA 복합 키 클래스. 동등 비교가 필요하므로 equals/hashCode를 자동 제공하는 record로 만들었습니다. */
     public record Key(Long housingModelId, Long supplyId) implements java.io.Serializable { }
