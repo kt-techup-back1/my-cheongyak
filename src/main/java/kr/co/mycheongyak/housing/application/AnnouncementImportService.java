@@ -14,6 +14,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Instant;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -174,14 +176,25 @@ public class AnnouncementImportService {
     /** 정규화된 공고 1건. sourceAddress는 원천 공급주소 원문으로, 단지 연결과 별개로 보존합니다. */
     public record Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
                          String sourceAddress, String housingClassification, List<Model> models,
-                         List<ScheduleSlot> schedules, List<MissingField> missingFields) { }
+                         List<ScheduleSlot> schedules, List<MissingField> missingFields) {
+        public Notice {
+            models = List.copyOf(models);
+            schedules = List.copyOf(schedules);
+            missingFields = List.copyOf(missingFields);
+        }
+    }
 
     /**
      * 원천 주택형. sourceSupplyCounts는 원천의 공급 유형별 세대 수 원문이며 값이 null인 항목도 보존합니다.
      * 면적·가격·특별공급 총계는 확인하지 못하면 null입니다(ERD 2절).
      */
     public record Model(String modelNo, String name, BigDecimal exclusiveAreaM2, Long topPriceWon,
-                        Integer specialHouseholdTotal, Map<String, Integer> sourceSupplyCounts) { }
+                        Integer specialHouseholdTotal, Map<String, Integer> sourceSupplyCounts) {
+        public Model {
+            // Map.copyOf는 원천의 명시적 null 수량을 거부합니다.
+            sourceSupplyCounts = Collections.unmodifiableMap(new LinkedHashMap<>(sourceSupplyCounts));
+        }
+    }
 
     /** 원천에서 확인하지 못한 상세 응답 경로와 사유. */
     public record MissingField(String field, String cause) { }

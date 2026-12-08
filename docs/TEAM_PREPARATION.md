@@ -16,7 +16,7 @@
 - Gradle Wrapper, 로컬·테스트 프로필, 초기 마이그레이션과 공통 오류
   응답을 기반 PR에 담습니다. 다른 팀원이 새 체크아웃에서 DB 연결과
   첫 테스트를 재현하면 완료입니다.
-- JDK는 Java 21로 확정했습니다. Gradle Toolchain과 GitHub Actions에 Java 21을 지정합니다. Spring Boot 4.1.3, Gradle Wrapper 9.8.2, springdoc 3.1.1을 사용합니다. 팀 공용 Supabase는 PostgreSQL 17.12이며 로컬 Compose와 Testcontainers도 같은 17.12를 사용합니다. Flyway와 Testcontainers를 사용합니다. 첫 통합은 일반 PostgreSQL로 진행하고, 지도·거리 검색 단계에 PostGIS를 적용합니다. 공간 검색 설계는
+- JDK는 Java 21로 확정했습니다. Gradle Toolchain과 GitHub Actions에 Java 21을 지정합니다. Spring Boot 4.1.3, springdoc 3.1.1과 저장소의 [Gradle Wrapper](../gradle/wrapper/gradle-wrapper.properties)를 사용합니다. 팀 공용 Supabase는 PostgreSQL 17.12이며 로컬 Compose와 Testcontainers도 같은 17.12를 사용합니다. Flyway와 Testcontainers를 사용합니다. 첫 통합은 일반 PostgreSQL로 진행하고, 지도·거리 검색 단계에 PostGIS를 적용합니다. 공간 검색 설계는
   기존 [아키텍처](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md)를
   기준으로 검토합니다.
 
@@ -184,7 +184,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 1. 루트 README에서 승인 버전과 환경변수 이름, 로컬 DB 실행·마이그레이션, Windows/WSL Wrapper 실행, Swagger와 대표 상세 요청, 표본 ID 확인법을 확인합니다. 공공 API 키 없이 스모크 테스트를 재현합니다.
 2. 이 문서의 담당 작업과 해당 OpenAPI operationId를 확인하고 지정 테스트에서 Given(표본·시계·대역), When(호출), Then(응답·상태·부작용)의 기대값을 먼저 작성합니다.
 3. 각 스캐폴딩 메서드의 Javadoc은 역할·입출력·실패 규약·관련 문서 절을 가리킵니다. 번호가 붙은 TODO는 구현할 메서드 안에 있으며 검증 → 데이터 조회/변경 → 결과 매핑 순서를 안내합니다. 형식·배정·IntelliJ 필터는 [협업 가이드의 TODO 작성과 관리](GUIDE.md#todo-작성과-관리)를 따릅니다. 지정 테스트 클래스는 시나리오만 적은 `@Disabled` 상태이므로 채운 뒤 `@Disabled`를 제거합니다.
-4. `.\gradlew.bat test --tests '*담당테스트클래스'`로 대상 테스트를 먼저 실행한 뒤 전체 `.\gradlew.bat check`를 실행합니다. DB를 변경한 작업은 로컬에서 Docker를 쓸 수 있으면 `integrationTest`도 실행하고, CI의 통합 테스트 결과를 확인합니다. WSL은 `./gradlew`를 사용합니다. 첫 체크아웃부터 별도 구두 설명 없이 실행하는 것이 온보딩 완료 기준입니다.
+4. 단위 테스트는 `.\gradlew.bat test --tests '*클래스명'`, DB·HTTP 통합 테스트는 `.\gradlew.bat integrationTest --tests '*클래스명'`으로 좁혀 실행합니다. 통합 테스트와 전체 `.\gradlew.bat check`에는 Docker가 필요합니다. WSL은 `./gradlew`를 사용합니다. 첫 체크아웃부터 별도 구두 설명 없이 실행하는 것이 온보딩 완료 기준입니다.
 
 | 작업 | 수정 시작점과 번호별 TODO | 테스트 완료 기준 |
 | --- | --- | --- |
@@ -202,7 +202,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | 담당 | 첫 변경과 검증 |
 | --- | --- |
 | 김동윤 | `AnnouncementQueryService.listAnnouncements`부터 시작하며 목록 쿼리는 `AnnouncementRepository`의 TODO 자리에 추가합니다. `FirstIntegrationTest#listValidatesAllowedFiltersBeforeReturning501`의 입력 가드 검증을 유지하고, 지역·취소·null 날짜·동일 날짜·빈 페이지를 격리 DB에서 검증합니다. `requireEligibilitySource`는 공급과 모델의 소속·연결 및 같은 revision을 확인합니다. |
-| 강영훈 | `CheongyakHomeClient` → `CheongyakHomeMapper` → `AnnouncementSyncJob` → `AnnouncementImportService.apply` 순으로 번호별 TODO를 구현합니다. 실제 수집에만 환경변수 `DATA_GO_SERVICE_KEY`가 필요합니다. `fixtures/s06.json`의 입력 변형을 원천 응답에 주입해 DB 상태를 비교합니다. `GuidedFixtureContractTest`가 현재 기대값을 확인합니다. |
+| 강영훈 | `CheongyakHomeClient` → `CheongyakHomeMapper` → `AnnouncementSyncJob` → `AnnouncementImportService.apply` 순으로 시작합니다. `CheongyakHomeFlowTest`는 외부 페이지 실패·정규화·완전성 증거의 테스트 시작점입니다. `AnnouncementSyncTest`에서 S06 단계대로 DB를 검증합니다. 실제 수집에만 `DATA_GO_SERVICE_KEY`가 필요합니다. |
 | 심민승 | `GuestDraftService`의 메서드부터 구현하고 `GuestDraftController`의 응답·쿠키 TODO를 연결합니다. 입력 검증(`GuestAnswersValidator`)은 구현되어 있습니다. `GuestAnswersValidatorTest`와 `FirstIntegrationTest`의 개인 경로 가드가 출발점입니다. 해시·7일 만료·교체·삭제·429를 실제 테스트에 연결합니다. 검증기는 행정안전부 법정동 코드표의 현행 시·도/시·군·구와 경기 일반구의 시 매핑을 사용합니다. |
 | 박상민 | `EligibilityService.analyze`, `RuleSetCatalog.select`, `EligibilityEvaluator.evaluate`를 구현하며 두 제공자 서비스는 이미 주입되어 있습니다. `fixtures/s03.json`을 `GuidedFixtureContractTest`의 계약 기대값과 비교한 뒤 실제 평가기에 연결합니다. 쿠키 → 공고·공급·주택형 소속 → 공고별 근거·개정 → 조건 평가 순으로 확인합니다. |
 
@@ -222,7 +222,8 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 팀 규모와 일정에 맞춰 불필요한 추상화(단일 구현 Service 인터페이스, 헥사고날·CQRS 등)를 배제하고, `src/test/java/kr/co/mycheongyak/ArchitectureTest.java`로 다음 핵심 경계만 자동 검증합니다.
 
 - `..application..`은 `..web..`, `jakarta.servlet..`, `org.springframework.web..`에 의존하지 않습니다(HTTP 파싱·오류 응답은 `web` 계층이 담당).
-- `..web..`과 다른 도메인 패키지는 타 도메인의 `..persistence..`에 직접 의존하지 않습니다.
+- `..web..`은 `..persistence..`를 직접 사용하지 않고, `..persistence..`는 `..application..`과 `..web..`에 역으로 의존하지 않습니다.
+- 다른 도메인의 `..web..`, `..domain..`, `..persistence..` 대신 그 도메인의 `application` 계약을 사용합니다.
 - 최상위 도메인 패키지(`common`, `housing`, `member`, `eligibility`, `integration`) 사이에 순환 의존을 허용하지 않습니다.
 
 | 패턴 | 현재 상태 | 도입 시점과 근거 |
@@ -230,10 +231,10 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | Repository · Service Layer · DTO(record) · DI | 적용 완료 | 계층 책임 분리, 불변 응답(`AnnouncementDetail`, `GuestAnswers`), 단위 테스트 격리 |
 | Static Factory Method | 적용 완료 | `ApiException.invalidRequest()` 등으로 계약 오류 코드·상태 일관성 보장 |
 | Chain of Responsibility | 적용 완료 | Spring Security Filter Chain + `PersonalRequestFilter`(no-store, 메서드·Origin 검증, CSRF 제어) |
-| Adapter Pattern | 후속 구현 시 도입 | `integration.cheongyakhome.CheongyakHomeClient`로 외부 공공데이터 API 스키마 변경을 격리 |
-| Strategy Pattern | 공급 유형 확장 시 도입 | 민영 일반공급 단일 구현에서는 단순 클래스를 유지하고, 생애최초·신혼부부 등 다중 공급 유형 판정 추가 시 도입 |
-| Specification Pattern | 규칙/검색 확장 시 도입 | 복합 청약 조건 조합이나 맞춤 검색 다중 필터가 복잡해질 때 도입 |
-| 명시적 상태 전이 (State) | 수집 구현 시 도입 | `AnnouncementImportService`에서 `ACTIVE ↔ MISSING_UNCONFIRMED → CANCELED_CONFIRMED` 전이 불변식을 메서드로 고정 |
+| 외부 API 경계 | 스켈레톤 | Client는 HTTP, Mapper는 원천 값의 변환, SyncJob은 페이지와 수집 증거를 맡습니다. |
+| 명시적 상태 전이 | 스켈레톤 | 수집 구현 시 `AnnouncementImportService`에서 ERD의 상태 전이와 개정 조건을 검증합니다. |
+
+공급 유형이나 검색 조건을 추가할 때는 실제 분기와 중복을 보고 추상화가 필요한지 판단합니다.
 
 **부트캠프 필수 과업 추적 (누락 방지)** · 중간 발표(12/16)는 첫 통합 7개 API(비회원 흐름)에 집중하되, 공식 필수 과업인 **실제 JWT 인증·인가**는 중간 발표 직후 최우선 과제로 착수해 12/24 핵심 통합 전 완료합니다(개인화·서비스 그룹, 김한욱·심민승). **Postman E2E 컬렉션 및 실행 결과**는 12/14 첫 통합 검증에서 1차(7개 API)를 확보하고, 12/24~01/04 전체 흐름으로 확장합니다(전원 공동, 산출물 `03_테스트결과/`).
 

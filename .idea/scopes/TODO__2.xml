@@ -1,3 +1,3 @@
 <component name="DependencyValidationManager">
-  <scope name="TODO 공고 수집" pattern="file:*java/kr/co/mycheongyak/integration/cheongyakhome//*||file:*java/kr/co/mycheongyak/housing/application/AnnouncementImportService.java||file:*java/kr/co/mycheongyak/housing/application/HousingScaffoldingTest.java||file:*java/kr/co/mycheongyak/AnnouncementSyncTest.java" />
+  <scope name="TODO 공고 수집" pattern="file:*java/kr/co/mycheongyak/integration/cheongyakhome//*||file:*java/kr/co/mycheongyak/housing/application/AnnouncementImportService.java||file:*java/kr/co/mycheongyak/housing/application/AnnouncementImportScaffoldingTest.java||file:*java/kr/co/mycheongyak/housing/application/AnnouncementBatchTest.java||file:*java/kr/co/mycheongyak/AnnouncementSyncTest.java" />
 </component>
