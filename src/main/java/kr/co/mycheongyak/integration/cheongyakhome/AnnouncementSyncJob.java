@@ -34,10 +34,10 @@ public class AnnouncementSyncJob {
      * @return 저장 결과 건수
      */
     public SyncResult sync(Scope scope, List<Cancellation> reviewedCancellations) {
-        // TODO: [수집 1] 전체 페이지를 읽어 변환하고 AnnouncementBatch를 만들어 importService.apply에 넘긴다.
+        // TODO(강영훈, #63): [수집 1] 전체 페이지를 읽어 변환하고 AnnouncementBatch를 만들어 importService.apply에 넘긴다.
         //   COMPLETE는 기대 건수 확인, 전체 페이지 성공, 건수·고유 키 일치, 중복·범위 이탈·건수 변동 없음일 때만 쓴다.
         //   그 밖에는 PARTIAL 또는 FAILED로 기록한다(ERD 4절).
-        // TODO: [수집 1] 주기를 팀에서 정한 뒤 스케줄 실행을 연결하고 같은 원천의 실행이 겹치지 않게 한다.
+        // TODO(강영훈, #63): [수집 1] 주기를 팀에서 정한 뒤 스케줄 실행을 연결하고 같은 원천의 실행이 겹치지 않게 한다.
         throw ApiException.notImplemented();
     }
 }

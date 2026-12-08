@@ -183,7 +183,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 1. 루트 README에서 승인 버전과 환경변수 이름, 로컬 DB 실행·마이그레이션, Windows/WSL Wrapper 실행, Swagger와 대표 상세 요청, 표본 ID 확인법을 확인합니다. 공공 API 키 없이 스모크 테스트를 재현합니다.
 2. 이 문서의 담당 작업과 해당 OpenAPI operationId를 확인하고 지정 테스트에서 Given(표본·시계·대역), When(호출), Then(응답·상태·부작용)의 기대값을 먼저 작성합니다.
-3. 각 스캐폴딩 메서드의 Javadoc은 역할·입출력·실패 규약·관련 문서 절을 가리킵니다. 번호가 붙은 TODO는 구현할 메서드 안에 있으며 검증 → 데이터 조회/변경 → 결과 매핑 순서를 안내합니다. 형식·배정·IntelliJ 필터는 [협업 가이드의 TODO 작성과 관리](GUIDE.md#todo-작성과-관리)를 따릅니다. 지정 테스트 클래스는 시나리오만 적은 `@Disabled` 상태이므로 채운 뒤 `@Disabled`를 제거합니다.
+3. 각 스캐폴딩 메서드의 Javadoc은 역할·입출력·실패 규약·관련 문서 절을 가리킵니다. 번호가 붙은 TODO는 구현할 메서드 안에 있으며 검증 → 데이터 조회/변경 → 결과 매핑 순서를 안내합니다. 형식·배정·IntelliJ 필터는 [협업 가이드의 TODO 작성과 관리](GUIDE.md#todo-작성과-관리)를 따릅니다. 지정 테스트의 시나리오는 메서드마다 `@Disabled` 상태이며 Given·When·Then 주석이 있습니다. 채우고 정리하는 순서는 [학습 가이드의 테스트 작성](LEARNING_GUIDE.md#7-테스트-작성과-실행)을 따릅니다.
 4. 단위 테스트는 `.\gradlew.bat test --tests '*클래스명'`, DB·HTTP 통합 테스트는 `.\gradlew.bat integrationTest --tests '*클래스명'`으로 좁혀 실행합니다. 통합 테스트와 전체 `.\gradlew.bat check`에는 Docker가 필요합니다. WSL은 `./gradlew`를 사용합니다. 첫 체크아웃부터 별도 구두 설명 없이 실행하는 것이 온보딩 완료 기준입니다.
 
 | 작업 | 수정 시작점과 번호별 TODO | 테스트 완료 기준 |
@@ -206,7 +206,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | 심민승 | `GuestDraftService`의 메서드부터 구현하고 `GuestDraftController`의 응답·쿠키 TODO를 연결합니다. 입력 검증(`GuestAnswersValidator`)은 구현되어 있습니다. `GuestAnswersValidatorTest`와 `FirstIntegrationTest`의 개인 경로 가드가 출발점입니다. 해시·7일 만료·교체·삭제·429를 실제 테스트에 연결합니다. 검증기는 행정안전부 법정동 코드표의 현행 시·도/시·군·구와 경기 일반구의 시 매핑을 사용합니다. |
 | 박상민 | `EligibilityService.analyze`, `RuleSetCatalog.select`, `EligibilityEvaluator.evaluate`를 구현하며 두 제공자 서비스는 이미 주입되어 있습니다. `fixtures/s03.json`을 `GuidedFixtureContractTest`의 계약 기대값과 비교한 뒤 실제 평가기에 연결합니다. 쿠키 → 공고·공급·주택형 소속 → 공고별 근거·개정 → 조건 평가 순으로 확인합니다. |
 
-담당 영역마다 상위 이슈를 두고 [협업 가이드의 이슈 구성](GUIDE.md#이슈-구성)에 따라 하위 이슈로 나눕니다. 아래 GitHub ID는 이슈 담당자를 지정할 때 참고하며, 코드 TODO에는 해당 이슈에 실제 등록된 담당자를 씁니다.
+담당 영역마다 상위 이슈를 두고 [협업 가이드의 이슈 구성](GUIDE.md#이슈-구성)에 따라 하위 이슈로 나눕니다. 아래 GitHub ID는 이슈 담당자를 지정할 때 참고하며, 코드 TODO에는 해당 이슈에 실제 등록된 담당자의 실명을 씁니다.
 
 | 담당 | GitHub ID |
 | --- | --- |

@@ -144,18 +144,17 @@ class FirstIntegrationTest {
         }
     }
 
-    /** 개인 API는 501이어도 no-store를 지키고, 쿠키를 발급하거나 DB에 저장하지 않는지. */
-    @Test
-    void personalEndpointsReturn501WithoutPersistingOrIssuingCookies() throws Exception {
-        for (String method : Set.of("GET", "POST", "PUT", "DELETE")) {
-            String body = Set.of("POST", "PUT").contains(method) ? "{\"birthDate\":null}" : null;
-            var response = request(method, GUEST, ORIGIN, body);
-            verifyError(response, 501, "NOT_IMPLEMENTED");
-            assertPersonal(response);
-        }
-        var eligibility = request("POST", ELIGIBILITY + "?housingModelId=3101", ORIGIN, null);
-        verifyError(eligibility, 501, "NOT_IMPLEMENTED");
-        assertPersonal(eligibility);
+    /**
+     * 비회원 초안 API는 501이어도 no-store를 지키고, 쿠키를 발급하거나 DB에 저장하지 않는지(담당: 심민승).
+     * 값은 [임시 1~4] 순서입니다. 구현한 메서드의 값만 지우고, 모두 구현하면 이 테스트를 삭제합니다.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"POST", "GET", "PUT", "DELETE"})
+    void guestDraftReturns501WithoutPersistingOrIssuingCookies(String method) throws Exception {
+        String body = Set.of("POST", "PUT").contains(method) ? "{\"birthDate\":null}" : null;
+        var response = request(method, GUEST, ORIGIN, body);
+        verifyError(response, 501, "NOT_IMPLEMENTED");
+        assertPersonal(response);
         assertThat(jdbc.queryForObject("select count(*) from guest_draft", Long.class)).isZero();
     }
 
@@ -187,6 +186,19 @@ class FirstIntegrationTest {
         verifyError(response, 403, "REQUEST_ORIGIN_REJECTED");
         assertPersonal(response);
         assertThat(request("POST", DETAIL, ORIGIN, null).statusCode()).isEqualTo(403);
+    }
+
+    /**
+     * 자격 분석 API는 501이어도 no-store를 지키고, 쿠키를 발급하거나 DB에 저장하지 않는지(담당: 박상민).
+     * [자격 1]과 [임시 2]가 모두 병합되면 쿠키 없는 이 요청은 404 GUEST_DRAFT_NOT_FOUND가 되므로,
+     * 나중에 병합하는 PR에서 이 테스트를 삭제하고 EligibilityApiTest의 시나리오를 켭니다.
+     */
+    @Test
+    void eligibilityReturns501WithoutPersistingOrIssuingCookies() throws Exception {
+        var response = request("POST", ELIGIBILITY + "?housingModelId=3101", ORIGIN, null);
+        verifyError(response, 501, "NOT_IMPLEMENTED");
+        assertPersonal(response);
+        assertThat(jdbc.queryForObject("select count(*) from guest_draft", Long.class)).isZero();
     }
 
     /** 등록되지 않은 경로(/api/v1/unknown, 끝에 / 붙은 경로)는 404, 받을 수 없는 Accept(application/xml)는 406. 새 API를 ApiSecurity에 등록하지 않으면 이 404와 같은 결과가 납니다. */
@@ -223,6 +235,19 @@ class FirstIntegrationTest {
         } finally {
             jdbc.execute("alter table temporarily_unavailable rename to announcement");
         }
+    }
+
+    /** 제약 위반 예외는 서버 로그에 그대로 남으므로, DB가 보낸 실패 행(임시 답변)이 메시지에 실리지 않는지. */
+    @Test
+    void databaseErrorsDoNotEchoStoredAnswers() {
+        assertThatThrownBy(() -> jdbc.update("""
+                insert into guest_draft(token_hash, answers, created_at, expires_at)
+                values ('constraint-probe', '{"birthDate":"1990-01-02"}', now(), now() + interval '1 day')
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .rootCause()
+                .hasMessageContaining("violates check constraint")
+                .hasMessageNotContaining("1990-01-02");
     }
 
     /** 변형 표본: 취소 공고 1025는 기대 JSON 전체와 비교(누락 필드·미배정 주택형·위험 링크 생략·취소 URL), 정상 공고 1026은 취소 URL이 null(M1~M4 탐지). */
