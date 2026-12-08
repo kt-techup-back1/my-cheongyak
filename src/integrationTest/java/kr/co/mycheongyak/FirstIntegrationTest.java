@@ -237,6 +237,19 @@ class FirstIntegrationTest {
         }
     }
 
+    /** 제약 위반 예외는 서버 로그에 그대로 남으므로, DB가 보낸 실패 행(임시 답변)이 메시지에 실리지 않는지. */
+    @Test
+    void databaseErrorsDoNotEchoStoredAnswers() {
+        assertThatThrownBy(() -> jdbc.update("""
+                insert into guest_draft(token_hash, answers, created_at, expires_at)
+                values ('constraint-probe', '{"birthDate":"1990-01-02"}', now(), now() + interval '1 day')
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .rootCause()
+                .hasMessageContaining("violates check constraint")
+                .hasMessageNotContaining("1990-01-02");
+    }
+
     /** 변형 표본: 취소 공고 1025는 기대 JSON 전체와 비교(누락 필드·미배정 주택형·위험 링크 생략·취소 URL), 정상 공고 1026은 취소 URL이 null(M1~M4 탐지). */
     @Test
     void publishesMissingFieldsAndUnassignedModelsWithoutLeakingUnsafeLinks() throws Exception {

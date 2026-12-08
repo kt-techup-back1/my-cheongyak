@@ -16,6 +16,10 @@ spring:
     url: ${DATABASE_URL}
     username: ${DATABASE_USERNAME}
     password: ${DATABASE_PASSWORD}
+    hikari:
+      data-source-properties:
+        # DB 오류의 상세(제약을 어긴 행 전체 등)를 예외 메시지에 싣지 않습니다. 임시 답변이 로그에 남는 것을 막습니다.
+        logServerErrorDetail: false
   jpa:
     # 요청이 끝날 때까지 DB 연결을 붙잡아 두는 기능을 끕니다. 대신 지연 로딩은 Service의 @Transactional 안에서만 동작합니다.
     open-in-view: false
@@ -77,6 +81,9 @@ spring:
     activate:
       on-profile: shared-dev
     import: "optional:file:.env.shared-dev[.properties][encoding=utf-8]"
+server:
+  # 개인 API와 Swagger를 연 채 공용 DB에 붙으므로 내 PC에서만 접속하게 합니다.
+  address: 127.0.0.1
 ---
 # [문서] 개발·테스트·데모 프로필에서 Swagger UI를 켭니다. 문서 내용은 /dev/openapi(DevelopmentDocsController)가 제공합니다.
 # supported-submit-methods: [] 는 Swagger 화면의 "Try it out" 실행을 막아, 문서 화면에서 실수로 요청을 보내지 않게 합니다.

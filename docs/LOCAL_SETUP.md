@@ -121,7 +121,7 @@ DATABASE_PASSWORD = 비밀번호
 .\gradlew.bat bootRun --args="--spring.profiles.active=shared-dev"
 ```
 
-IntelliJ에서는 실행 구성 **`MyCheongyak (shared-dev)`** 를 고릅니다. Docker DB는 필요 없습니다.
+IntelliJ에서는 실행 구성 **`MyCheongyak (shared-dev)`** 를 고릅니다. Docker DB는 필요 없습니다. `local`과 마찬가지로 서버는 내 PC(`127.0.0.1`)에서만 접속됩니다.
 
 - `.env.shared-dev`는 `shared-dev`에서만, 저장소 루트에서 실행할 때 읽습니다. `.gitignore`에 있어 커밋되지 않습니다. 파일 이름을 `.env`로 하면 앱이 읽지 않습니다.
 - 값 앞뒤에 따옴표나 공백을 넣지 않습니다. 비밀번호의 `\`는 `\\`로 씁니다.
