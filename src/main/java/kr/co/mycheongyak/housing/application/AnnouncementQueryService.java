@@ -135,7 +135,7 @@ public class AnnouncementQueryService {
      * </ul>
      *
      * <h2>작성할 테스트와 완료 기준</h2>
-     * {@code AnnouncementListTest}의 비활성 시나리오를 채우고 {@code @Disabled}를 제거합니다.
+     * {@code AnnouncementListTest}의 [공고 1] 시나리오를 채우고 해당 메서드의 {@code @Disabled}를 제거합니다.
      * {@code ./gradlew check}가 통과하고 501 대신 계약 예시 형태의 200을 돌려주면 완료입니다.
      *
      * @param region SEOUL 또는 GYEONGGI. null이면 전체 지역(Controller에서 검증됨)

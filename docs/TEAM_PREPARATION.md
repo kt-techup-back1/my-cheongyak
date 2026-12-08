@@ -183,7 +183,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 1. 루트 README에서 승인 버전과 환경변수 이름, 로컬 DB 실행·마이그레이션, Windows/WSL Wrapper 실행, Swagger와 대표 상세 요청, 표본 ID 확인법을 확인합니다. 공공 API 키 없이 스모크 테스트를 재현합니다.
 2. 이 문서의 담당 작업과 해당 OpenAPI operationId를 확인하고 지정 테스트에서 Given(표본·시계·대역), When(호출), Then(응답·상태·부작용)의 기대값을 먼저 작성합니다.
-3. 각 스캐폴딩 메서드의 Javadoc은 역할·입출력·실패 규약·관련 문서 절을 가리킵니다. 번호가 붙은 TODO는 구현할 메서드 안에 있으며 검증 → 데이터 조회/변경 → 결과 매핑 순서를 안내합니다. 형식·배정·IntelliJ 필터는 [협업 가이드의 TODO 작성과 관리](GUIDE.md#todo-작성과-관리)를 따릅니다. 지정 테스트 클래스는 시나리오만 적은 `@Disabled` 상태이므로 채운 뒤 `@Disabled`를 제거합니다.
+3. 각 스캐폴딩 메서드의 Javadoc은 역할·입출력·실패 규약·관련 문서 절을 가리킵니다. 번호가 붙은 TODO는 구현할 메서드 안에 있으며 검증 → 데이터 조회/변경 → 결과 매핑 순서를 안내합니다. 형식·배정·IntelliJ 필터는 [협업 가이드의 TODO 작성과 관리](GUIDE.md#todo-작성과-관리)를 따릅니다. 지정 테스트의 시나리오는 메서드마다 `@Disabled` 상태입니다. 구현하는 TODO 번호의 시나리오를 채우고 그 메서드의 `@Disabled`만 제거합니다.
 4. 단위 테스트는 `.\gradlew.bat test --tests '*클래스명'`, DB·HTTP 통합 테스트는 `.\gradlew.bat integrationTest --tests '*클래스명'`으로 좁혀 실행합니다. 통합 테스트와 전체 `.\gradlew.bat check`에는 Docker가 필요합니다. WSL은 `./gradlew`를 사용합니다. 첫 체크아웃부터 별도 구두 설명 없이 실행하는 것이 온보딩 완료 기준입니다.
 
 | 작업 | 수정 시작점과 번호별 TODO | 테스트 완료 기준 |

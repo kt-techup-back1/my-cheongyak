@@ -106,9 +106,10 @@ public class AnnouncementImportService {
      * @throws ApiException 현재는 항상 501
      */
     public SyncResult apply(AnnouncementBatch batch) {
-        // TODO: [수집 2] 실행 증거를 저장하고 공고마다 transaction 안에서 upsert를 호출해 건수를 모은다.
-        //   그 뒤 [수집 3]의 markMissing과 applyCancellation을 호출해 SyncResult를 만든다.
-        //   AnnouncementSyncTest에서 fixtures/s06.json 단계를 적용해 ID·revision·상태·lastSeenAt을 비교한다.
+        // TODO: [수집 2] 실행 증거를 저장하고 공고마다 transaction 안에서 upsert를 호출해 SyncResult를 만든다.
+        //   [수집 3] 전에는 missing·canceled가 0이며, cancellations가 있으면 무시하지 말고 501을 유지한다.
+        //   AnnouncementSyncTest의 [수집 2] 시나리오로 ID·revision·lastSeenAt을 비교한다.
+        // TODO: [수집 3] markMissing·applyCancellation 호출을 연결하고 SyncResult의 missing·canceled를 채운다.
         throw ApiException.notImplemented();
     }
 

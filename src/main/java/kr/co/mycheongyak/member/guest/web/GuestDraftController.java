@@ -88,7 +88,7 @@ public class GuestDraftController {
     }
 
     private Draft body(GuestDraftService.Draft draft) {
-        // TODO: [임시 2] 서비스 결과를 응답으로 옮긴다. answers는 생략/null을 보존한 JSON이고 PUT은 쿠키를 재발급하지 않는다.
+        // TODO: [임시 1] 서비스 결과를 응답으로 옮긴다. answers는 생략/null을 보존한 JSON이고 PUT은 쿠키를 재발급하지 않는다.
         throw ApiException.notImplemented();
     }
 
