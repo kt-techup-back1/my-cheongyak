@@ -1,0 +1,22 @@
+:root {
+    color-scheme: light dark;
+    font-family: system-ui, sans-serif;
+    --page: light-dark(#f5f7fa, #111827);
+    --panel: light-dark(#fff, #1f2937);
+    --ink: light-dark(#17233a, #f1f5f9);
+    --link: light-dark(#174aab, #a9c7ff);
+    background: var(--page);
+    color: var(--ink);
+}
+main { max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
+header, form { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+header { justify-content: space-between; }
+h1 { font-size: clamp(1.4rem, 4vw, 2rem); }
+h2 { margin-top: 1.5rem; font-size: 1.1rem; }
+a { color: var(--link); }
+form, pre { padding: 1rem; border-radius: .5rem; background: var(--panel); }
+select, button { padding: .45rem; font: inherit; }
+button { background: #174aab; color: white; border: 1px solid transparent; border-radius: .3rem; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+pre { overflow: auto; max-height: 55vh; white-space: pre-wrap; overflow-wrap: anywhere; }
+#status { margin-left: .5rem; color: var(--link); }

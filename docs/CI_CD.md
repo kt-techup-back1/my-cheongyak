@@ -15,49 +15,30 @@
 - 외부 Actions는 전체 커밋 SHA 고정, CLI 바이너리는 HTTPS 전용 다운로드·리디렉션과 SHA-256 검증, 토큰 최소 권한, PR에 운영 비밀정보 미주입.
 - 비밀정보 발견 시 공개 로그에 원문을 남기지 말고 키 폐기/교체. 테스트에는 가상 데이터만 사용한다.
 
-## 백엔드 초기화 PR에서 연결 (실행 전제)
+## 백엔드 빌드 및 검증
 
-현재 develop에는 Gradle/Java 소스가 없다. 재사용 워크플로를 준비했으며, 초기화 PR에서 아래 호출 워크플로를 추가한다. 루트 단일 Gradle 프로젝트 기준이며 실제 경로가 달라지면 함께 수정한다. 준비된 워크플로는 직접 호출 전에는 실행되지 않으며 가짜 성공 체크를 생성하지 않는다.
+[저장소 보안 및 품질 검사](../.github/workflows/repository-checks.yml)가 PR과 보호 브랜치 push에서 변경 경로(`.github/scripts/ci-changes.py`, `--no-renames`)를 판별하고 [백엔드 워크플로](../.github/workflows/backend-ci.yml)를 호출한다.
 
-```yaml
-name: Backend CI
-on:
-  pull_request:
-    branches: [develop, main]
-  push:
-    branches: [develop, main]
-permissions:
-  contents: read
-jobs:
-  backend:
-    uses: ./.github/workflows/backend-ci.yml
-    secrets:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-```
-
-- Java 21, 검증된 Gradle Wrapper와 Checkstyle 설정(팀 컨벤션)을 루트에 추가한다.
-- Gradle에 `test`, `integrationTest`, `jacocoTestReport`, `jacocoTestCoverageVerification`, Checkstyle을 연결한다. JaCoCo XML을 활성화하고 두 테스트 실행 데이터와 production class를 합산한다. LINE/COVEREDRATIO 최소 0.70. 검증 작업은 실제 테스트/리포트 작업에 의존한다.
-- 기본 단위 테스트 JUnit5/Mockito, 통합 테스트 Testcontainers/PostgreSQL/Flyway. 운영/공용 Supabase 연결 금지. 컨테이너 기동 실패와 테스트 0건/전부 skip은 실패한다.
-- 재사용 CI가 실제 테스트 XML과 aggregate JaCoCo XML의 LINE 수치까지 독립적으로 검사한다. Gradle 기본 보고서 경로와 동일하게 설정한다.
-- 문서·OpenAPI만 변경하는 PR은 저장소 검사와 계약 예제로 검증한다. 첫 백엔드·스켈레톤 PR부터 대표 상세 200/400/404, 개발 계약 501, 격리 PostgreSQL에서 Flyway와 실제 조회를 실행하며 전체 프로덕션 LINE 70%를 적용한다. 테스트 태스크별 JaCoCo 실행 데이터가 각각 존재하고 집계 리포트에 둘 다 입력됐음을 확인한다. 한쪽을 제거하면 검증이 실패하는 경우를 인수에 포함한다.
-- 최초 호출 PR에서 실제 성공 및 의도된 실패(0건, 70% 미달, 실패 테스트)를 검증하고 GitHub Actions의 실제 체크 이름을 develop/main 필수 체크로 추가한다. 현재 미존재 체크를 등록해 병합을 막지는 않는다.
-- Gradle resolved dependency graph 제출, Dependabot Gradle 추가, 기존 의존성 취약점 검사. Java CodeQL 적용 검증.
-- Postman/Newman E2E는 API와 테스트 서버 준비 후 연결한다. Dockerfile 작성 시 Trivy 검사 추가. k6는 별도 실행.
+- **조건부 실행 원칙**: `README.md`, `SECURITY.md`, `docs/**/*.md`, `산출물/**/*.md`만 변경한 경우에만 `backend` 작업을 생략한다. 코드·빌드 설정·lockfile·테스트·마이그레이션·OpenAPI·워크플로·신규/미지 경로·빈 diff·비교 실패 시에는 백엔드 전체 검사를 실행한다.
+- **요약 게이트(`Repository CI summary`)**: `.github/scripts/ci-summary.py`가 `changes`, `workflow-lint`, `secret-scan`, `dependency-review`, `openapi-lint`, `backend`, `gradle-dependency-submission` 결과를 전수 검증한다. 실패·취소·누락·비정상 생략을 모두 실패로 처리하며, 문서 전용 변경의 정당한 `backend` 생략만 통과로 인정한다.
+- **빌드·캐시·잠금**: Java 21, 검증된 Gradle Wrapper 9.8.2, Checkstyle, `dependencyLocking` (`lockAllConfigurations()`, `LockMode.STRICT`, `gradle.lockfile`, CODEOWNERS 보호)을 적용한다. 의존성을 변경한 경우 `./gradlew dependencies --write-locks`로 lockfile을 갱신해 리뷰를 받는다. `gradle/actions/setup-gradle`의 `cache-provider: basic`을 사용하며 PR에서는 `cache-read-only: true`로 캐시 오염을 차단하고 기본 브랜치 push에서만 캐시를 기록한다. 빌드 명령은 `--no-build-cache clean check assemble`로 매번 전체 테스트와 커버리지를 새로 계산한다.
+- **테스트·아키텍처·커버리지**: 단위 테스트(`test`, JUnit5/Mockito + ArchUnit 계층 규칙)와 DB 통합 테스트(`integrationTest`, Testcontainers `postgres:17.12-alpine` + Flyway V1·V2)를 실행한다. 운영/공용 Supabase 연결 금지, 컨테이너 기동 실패·테스트 0건·전부 skip·JaCoCo 실행 파일 누락 시 실패한다. 두 테스트 실행 데이터를 합산해 전체 프로덕션 LINE 70% 이상을 강제하며 `.github/scripts/verify-backend-reports.py`가 JUnit XML과 JaCoCo XML을 독립 재검증한다.
+- **SonarQube Cloud 및 시크릿 정책**: 동일 저장소 PR 및 push에서 `org.sonarqube` 7.6.0.18749로 분석하며 `-Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300`으로 분석 성공과 Quality Gate 통과를 모두 검증한다. fork PR 및 Dependabot PR에서는 `SONAR_TOKEN`이 없으므로 Sonar 단계만 생략하고 빌드·테스트·Checkstyle·JaCoCo·ArchUnit은 그대로 실행한다. 신뢰되지 않은 코드를 높은 권한으로 실행하는 `pull_request_target`은 사용하지 않는다.
+- **의존성 제출 및 Dependabot**: 기본 브랜치 `develop` push에서 백엔드 영향 변경이 있으면 `gradle/actions/dependency-submission`이 resolved dependency graph를 제출한다(`contents: write`는 해당 작업에만 부여). Dependabot Gradle은 주간 확인·7일 cooldown을 적용하며, Spring Boot 4.1 BOM과 충돌하는 `org.springdoc:*` minor/major 갱신은 Boot 업그레이드와 함께 검토하도록 ignore 규칙을 둔다.
+- **향후 도입 항목**: Postman/Newman E2E(부트캠프 필수 과업 — 첫 통합 기능 구현 완료 시 연결), Dockerfile·Docker Buildx·Hadolint·Trivy·GHCR·CD·SBOM·Cosign·Health Check·롤백(배포 환경 확정 후 단계적 적용). k6는 별도 부하 테스트 환경에서 실행한다.
 
 ## SonarQube Cloud 연결 절차
 
 1. 조직 및 프로젝트 등록 확인 완료 (2026-12-06). 조직 키: kt-techup-back1, 프로젝트 키: kt-techup-back1_my-cheongyak.
 2. GitHub Actions 방식으로 분석한다. SonarQube Cloud 프로젝트 설정에서 중복 자동 분석이 꺼져 있는지 확인한다.
 3. SONAR_TOKEN 등록 및 일회성 API 인증 확인 완료. 별도 인증 확인 작업은 제거하고 실제 분석 단계에서만 사용한다. 사용자 지정 유효기간 60일(예상 만료 2027-02-04). 만료 전 교체하고 토큰 원문은 파일/채팅/로그에 넣지 않는다.
-4. 백엔드 초기화 시 Gradle Sonar 플러그인(org.sonarqube, 현재 후보 7.6.0.18749)을 실제 Wrapper와 호환성 확인 후 고정한다. 재사용 CI의 sonar 단계는 컴파일/테스트/커버리지 검증 후 실행되며 JaCoCo XML 및 JUnit 결과 경로와 프로젝트 키를 전달한다. fork PR 및 Dependabot 실행에서는 토큰 분석을 제외한다. pull_request_target로 PR 코드를 실행하지 않는다.
-5. 실제 Java 분석 결과와 Quality Gate를 확인한다. Quality Gate 자체는 현재 참고용이며 분석 실행 오류는 CI 실패로 처리한다. Sonar를 필수 체크로 확대할 경우 누락된 secret이나 외부 서비스 장애 때의 운영 절차도 합의한다.
+4. Gradle Sonar 플러그인 `org.sonarqube` 7.6.0.18749를 사용한다. 재사용 CI의 sonar 단계는 컴파일/테스트/커버리지 검증 후 실행되며 JaCoCo XML 및 JUnit 결과 경로와 프로젝트 키를 전달한다. fork PR 및 Dependabot 실행에서는 토큰 분석을 제외한다. pull_request_target로 PR 코드를 실행하지 않는다.
+5. 실제 Java 분석 결과와 Quality Gate를 `-Dsonar.qualitygate.wait=true`로 함께 검증한다. 분석 실행 오류·토큰 누락(동일 저장소 PR)·Quality Gate 실패는 모두 백엔드 CI 실패로 처리한다. 외부 서비스 장애 시에는 `ci-maintainers` 비상 우회 절차를 따른다.
 
 ## CD
 
 Docker 이미지 빌드/검사, GHCR 게시, 환경별 승인, Health Check 및 롤백은 배포 환경 확정 후 추가한다. PR에서 실제 배포하지 않는다.
-## Repository-only Sonar analysis
-
-Before Gradle initialization, repository-sonar.yml uses the official SHA-pinned SonarScanner action to analyze .github and waits for the real Quality Gate. Automatic Analysis stays disabled. The temporary scanner stops when root Gradle files appear; the initialization PR must remove this temporary workflow and activate the Gradle caller in the same change. It is not a required branch check and does not expose tokens to fork or Dependabot PRs.
+백엔드 초기화에서 임시 저장소 Sonar 스캔을 Gradle 분석으로 전환했다. 중복 자동 분석을 비활성화한 상태로 운영한다.
 
 ## 공통 설정 소유권 및 Actions 보안 감사
 
@@ -74,23 +55,27 @@ Before Gradle initialization, repository-sonar.yml uses the official SHA-pinned 
 - 결과 JSON은 Actions artifact로 14일 보관한다. 별도 PAT, OIDC 쓰기 권한, 외부 결과 공개, 점수 기준의 병합 차단은 사용하지 않는다. 읽기 전용 토큰에서 확인 불가능한 항목은 미확인으로 해석한다.
 - 점수는 보안 취약점의 유무를 뜻하지 않으며, 미구현 릴리스·테스트 관련 항목 때문에 초기 점수가 낮을 수 있다.
 
-## Spring Boot 초기화 이후 후속 체크리스트
+## Spring Boot 초기화 이후 도입·검증 현황 (2026-12-08 기준)
 
-- [ ] Gradle Dependency Locking: 실제 resolved dependencies의 lockfile 생성 및 리뷰, Dependabot 갱신 시 함께 검증.
-- [ ] Gradle Dependency Verification: 신뢰할 수 있는 저장소·artifact를 검증하고 verification-metadata.xml 생성/리뷰. 임의 checksum 승인 금지.
-- [ ] Gradle Dependency Submission + Dependabot Gradle: 실제 프로젝트의 의존성 그래프 제출 후 취약점 조회 및 PR 검사 검증.
-- [ ] Checkstyle: 팀 코딩 컨벤션과 일치하는 규칙 설정.
-- [ ] JaCoCo: 단위·통합 테스트 합산 LINE 70% 이상 및 실제 보고서 검증.
-- [ ] ArchUnit: 실제 패키지 구조에 맞춰 계층/도메인 의존성 규칙 테스트. 초기 스캐폴딩과 허용 의존성을 확인한 후 적용.
-- [ ] Java CodeQL 및 Sonar: 실제 빌드 기반 분석, 기존 repository-only Sonar 제거, Quality Gate 결과 확인.
-- [ ] OSV-Scanner: resolved dependency graph 기반 기존 취약점 검사와 비교하여 탐지 공백이 있을 때 추가.
-- [ ] Postman E2E 및 OWASP ZAP: 테스트 전용 실행 서버 준비 후 검토. 운영 서버 자동 공격 금지.
-- [ ] Docker/Trivy 및 SBOM: Dockerfile과 배포 환경 준비 후 적용. Cosign 및 release automation은 실제 릴리스 정책 결정 후 검토.
+- [x] **Gradle Dependency Locking**: `build.gradle`에 `lockAllConfigurations()` + `LockMode.STRICT` 적용, `gradle.lockfile` 생성 및 CODEOWNERS 보호.
+- [x] **Gradle 빌드·의존성 캐싱**: `setup-gradle` `cache-provider: basic`, PR `cache-read-only: true`, `--no-build-cache`로 테스트 재실행 보장.
+- [x] **Checkstyle**: 팀 코딩 컨벤션(탭 금지, 개행, 와일드카드·미사용 import 금지, 중괄호, 한 줄 한 문장) 적용.
+- [x] **JaCoCo**: 단위·통합 테스트 합산 LINE 70% 이상 및 실행 데이터 양측 존재·독립 검증 스크립트 강제.
+- [x] **ArchUnit**: `ArchitectureTest`로 `application`의 `web`/Servlet/Spring Web 의존 금지, `web` 및 타 도메인의 `persistence` 직접 접근 금지, 최상위 도메인 순환 의존 금지를 `test` 및 CI에서 자동 검증.
+- [x] **SonarQube Cloud Java 분석 및 Quality Gate**: Gradle 플러그인 분석 + `sonar.qualitygate.wait=true` 적용, fork/Dependabot 안전 제외.
+- [x] **조건부 백엔드 실행 및 요약 게이트**: `ci-changes.py` + `ci-summary.py`로 문서 전용 변경만 백엔드 생략 허용, 실패·취소·누락·비정상 생략 차단.
+- [x] **필수 병합 검사 연결**: `develop` Ruleset에 기존 8개 필수 검사 + `Repository CI summary` + `OpenAPI validation` 적용(실제 PR 성공 확인 후 등록).
+- [ ] **Gradle Dependency Submission + Dependabot Gradle (병합 후 검증)**: PR #43의 `develop` 병합 push에서 `Submit Gradle dependencies` 실행과 Dependency Graph·Dependabot Gradle 알림 동작을 확인한다.
+- [ ] **Java CodeQL (병합 후 검증)**: 현재 기본 설정 언어는 `actions`, `python`이다. `develop`에 Java 소스가 병합된 뒤 CodeQL default setup의 Java 자동 감지 여부를 확인하고, 미감지 시 Java 포함 설정을 적용한다.
+- [ ] **Gradle Dependency Verification (보류)**: 미검증 체크섬 일괄 승인 금지 원칙에 따라 자동 생성하지 않았다. PGP 신뢰 키 감사와 Dependabot 공존 절차를 마련한 뒤 후속 도입한다.
+- [ ] **OSV-Scanner (보류)**: PR Dependency Review와 기본 브랜치 Dependency Submission(GHSA/CVE/OSV 연동)과 탐지 범위가 중복된다. 병합 후 Dependency Graph 기반 취약점 탐지에 공백이 확인될 때 추가한다.
+- [ ] **Postman E2E 및 OWASP ZAP (향후 도입)**: 첫 통합 7개 API 구현 완료 시 부트캠프 필수 과업인 Postman E2E 컬렉션과 실행 결과를 연결한다(12/14 통합 검증·12/24 핵심 통합 기준). OWASP ZAP은 격리 테스트 서버 준비 후 검토하며 운영 서버 자동 공격은 금지한다.
+- [ ] **Docker/Trivy/SBOM/Cosign/CD (향후 도입)**: Dockerfile과 배포 환경 확정 후 Docker Buildx, Hadolint, Trivy, GHCR, SBOM, 이미지 서명, Health Check, 롤백을 단계적으로 도입한다.
 
-위 초기화 의존 항목은 현재 실행하지 않는다. 빈 검사나 성공으로 위장하는 placeholder를 추가하지 않으며, 실제 성공/실패 테스트를 확인한 뒤 필수 체크를 등록한다.
-## 저장소 보호 정책 (2026-12-06)
+## 저장소 보호 정책 (2026-12-08 갱신)
 
-- develop의 기존 필수 검사 7개를 유지하고 Actions security audit(zizmor)를 추가하여 총 8개 필수 검사로 운영한다.
+- `develop` Ruleset은 기존 필수 검사 8개(`브랜치 이름 검사`, `이슈 연결 검사`, `PR 제목 검사`, `PR 본문 검사`, `Workflow lint`, `Secret scan`, `Dependency review`, `Actions security audit`)를 유지하고, `Repository CI summary`(백엔드 빌드·테스트·커버리지·Sonar·문서 생략 적정성 검증)와 `OpenAPI validation`을 필수 검사로 추가해 총 10개로 운영한다.
+- `backend / Build, test and coverage`를 직접 필수로 걸면 문서 전용 PR에서 조건부 생략 시 병합이 차단되므로, 모든 하위 작업의 성공과 정당한 생략을 엄격하게 판정하는 `Repository CI summary`를 필수 게이트로 사용한다.
 - develop에서 CODEOWNERS 대상 변경은 지정된 관리자 중 작성자가 아닌 소유자 승인을 받아야 한다. 일반 변경은 기존 팀원 1명 승인 정책을 유지한다.
 - GitHub Actions는 저장소 수준에서 전체 길이 commit SHA 고정을 강제한다. 신규 Action 도입 및 Dependabot 갱신 후 실제 실행을 검증한다.
 - 비공개 취약점 신고 기능을 활성화하고 SECURITY.md에 신고 방법을 명시한다.

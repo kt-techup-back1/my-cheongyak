@@ -16,7 +16,7 @@
 - Gradle Wrapper, 로컬·테스트 프로필, 초기 마이그레이션과 공통 오류
   응답을 기반 PR에 담습니다. 다른 팀원이 새 체크아웃에서 DB 연결과
   첫 테스트를 재현하면 완료입니다.
-- JDK는 Java 21로 확정했습니다. Gradle Toolchain과 GitHub Actions에 Java 21을 지정합니다. Spring Boot는 4.1.3으로 확정했습니다. Gradle Wrapper·springdoc 세부 버전은 호환성을 확인한 뒤 결정합니다. PostgreSQL 메이저 버전은 공용 Supabase를 기준으로 확인합니다. 로컬은 Compose를 기본으로, Supabase를 대안으로 제공합니다. Flyway와 Testcontainers를 사용합니다. 첫 통합은 일반 PostgreSQL로 진행하고, 지도·거리 검색 단계에 PostGIS를 적용합니다. 공간 검색 설계는
+- JDK는 Java 21로 확정했습니다. Gradle Toolchain과 GitHub Actions에 Java 21을 지정합니다. Spring Boot 4.1.3, Gradle Wrapper 9.8.2, springdoc 3.1.1을 사용합니다. 팀 공용 Supabase는 PostgreSQL 17.12이며 로컬 Compose와 Testcontainers도 같은 17.12를 사용합니다. Flyway와 Testcontainers를 사용합니다. 첫 통합은 일반 PostgreSQL로 진행하고, 지도·거리 검색 단계에 PostGIS를 적용합니다. 공간 검색 설계는
   기존 [아키텍처](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md)를
   기준으로 검토합니다.
 
@@ -57,9 +57,8 @@
 
 ## 개발 환경과 코드 작성 기준
 
-현재 `develop`에는 서비스 실행용 Gradle Wrapper와 DB 실행 설정이
-없습니다. 기반 PR에서 합의된 버전, DB 기동·마이그레이션, 서버 실행·
-테스트 명령과 필수 환경변수 이름을 루트 README에 기록합니다.
+Gradle Wrapper와 개발 DB를 실행하는 방법, 마이그레이션, 서버·테스트 명령과
+환경변수는 [루트 README](../README.md)를 따릅니다.
 
 - 시작 전 `git --version`, `java -version`으로 설치 상태를 확인합니다.
   컨테이너 방식을 채택하면 Docker 버전과 실행 상태도 확인합니다.
@@ -161,7 +160,11 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | DB 통합 테스트 | `gradlew.bat integrationTest` 또는 `./gradlew integrationTest`. Testcontainers가 지정한 PostgreSQL 이미지를 띄우고 Flyway 적용. 로컬 실행은 선택 |
 | GitHub Actions | `./gradlew check integrationTest jacocoTestReport`로 단위·DB 통합 테스트를 모두 실행. 컨테이너 기동 실패나 DB 테스트 미실행은 검증 실패로 처리 |
 
-공용 Supabase의 PostgreSQL 서버 버전을 연결 시 확인하고, 같은 메이저 버전의 Compose·Testcontainers 이미지 태그를 저장소에 고정합니다. 통합 테스트는 컨테이너가 발급한 JDBC 연결만 사용합니다. Flyway 마이그레이션은 저장소에서 관리하며 로컬 DB와 일회용 테스트 DB에는 자동 적용합니다. 공용 DB는 초기 담당자인 한욱님이 검토된 마이그레이션을 적용하고 앱 시작 시에는 스키마를 검증합니다. Supabase는 PostgreSQL 호스팅으로 사용하고 Spring의 인증·인가를 따릅니다. 팀원마다 공용 DB 접속 계정을 발급하고 앱 실행에 필요한 테이블의 읽기·쓰기 권한만 부여합니다. 공용 DB의 스키마 변경 권한은 한욱님 계정에만 부여합니다. 연결 자격은 각자의 서버 환경변수로 관리합니다.
+팀이 확인한 공용 Supabase 서버 버전은 PostgreSQL 17.12입니다. Compose와 Testcontainers는 동일한 `postgres:17.12-alpine` 이미지를 사용합니다. 통합 테스트는 컨테이너가 발급한 JDBC 연결만 사용합니다. Flyway 마이그레이션은 저장소에서 관리하며 로컬 DB와 일회용 테스트 DB에는 자동 적용합니다. 공용 DB는 초기 담당자인 한욱님이 검토된 마이그레이션을 적용하고 앱 시작 시에는 스키마를 검증합니다. Supabase는 PostgreSQL 호스팅으로 사용하고 Spring의 인증·인가를 따릅니다. 팀원마다 공용 DB 접속 계정을 발급하고 앱 실행에 필요한 테이블의 읽기·쓰기 권한만 부여합니다. 공용 DB의 스키마 변경 권한은 한욱님 계정에만 부여합니다. 연결 자격은 각자의 서버 환경변수로 관리합니다.
+
+**Flyway 마이그레이션 협업 및 버전 충돌 방지 규칙** · 이미 공유·병합된 `V1__first_integration.sql`과 `V2__protect_announcement_source_evidence.sql`은 직접 수정하지 않습니다(주석 한 줄도 체크섬을 바꿔 기존 DB의 검증을 실패시킵니다). 새 마이그레이션은 `V3__설명.sql`, `V4__설명.sql`, `V5__설명.sql`처럼 **순차 정수 번호만** 사용하고 날짜형 버전(`VYYYYMMDD_N`)은 섞지 않습니다. 날짜형 `V20261209_1`은 숫자로 `V3`보다 훨씬 커서, 날짜형이 한 번 적용된 DB에는 이후 `V3`·`V4`가 "이미 지난 낮은 버전"이 되어 Flyway 검증이 실패하거나 적용되지 않습니다. 스키마 변경이 필요한 팀원은 PR 전 스키마 담당자(김한욱)와 다음 번호를 사전 협의해 예약하고, 같은 번호를 두 PR이 쓰지 않게 합니다. 공용 `shared-dev` Supabase 적용은 `develop` 병합 후 스키마 담당자 1인이 수행하므로, 병합 전 브랜치 변경은 로컬 `local` DB와 Testcontainers 통합 테스트로 먼저 검증합니다. 절차와 실패 사례는 [학습 가이드의 DB 스키마 변경](LEARNING_GUIDE.md#9-db-스키마-변경과-flyway)을 따릅니다.
+
+**새 API 보안 등록 규칙** · `ApiSecurity`는 등록되지 않은 경로를 모두 거부(deny-by-default)하므로, 새 엔드포인트는 Controller만 만들면 404가 납니다. 새 API를 추가하는 PR은 `ApiSecurity` 경로·메서드 등록과 허용·거부 통합 테스트를 함께 포함하고, `**/security/**` 변경이라 CODEOWNERS 리뷰를 받습니다. 기존 보안 정책(개인 경로 Origin·CSRF·no-store 등)은 바꾸지 않습니다. 체크리스트와 404 문제 해결 순서는 [학습 가이드의 새 API 체크리스트](LEARNING_GUIDE.md#8-새-api-체크리스트와-404-문제-해결)를 따릅니다.
 
 ### 개발 샘플 데이터
 
@@ -185,12 +188,45 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 | 작업 | 수정 시작점과 번호별 TODO | 테스트 완료 기준 |
 | --- | --- | --- |
-| 공고 목록 | `housing/web/AnnouncementController`, `housing/application/AnnouncementQueryService`, `housing/persistence/AnnouncementRepository`. 1. region/page/size 허용 및 기본 0/20·상한 50 검증. 2. 취소 제외 후 지역 조건·날짜 DESC NULLS LAST·ID DESC를 적용하고 페이징. 3. 상세 예제의 문자열 ID 변환을 재사용해 목록 DTO와 총건수 반환. | `AnnouncementListTest`에서 같은 날짜·null 날짜·취소·타 지역 표본을 준비해 페이지를 요청하고 순서·총건수·빈 페이지를 확인. 잘못된 입력과 미등록 쿼리 키는 400. |
-| 공고 수집 | `integration/cheongyakhome/{CheongyakHomeClient,CheongyakHomeMapper,AnnouncementSyncJob}`, `housing/application/AnnouncementImportService`. 1. 원천 키·응답 완전성·공급 및 일정 슬롯을 검증. 2. 공고 단위 트랜잭션으로 중복 없이 저장. 3. 같은 범위 정상 수집의 누락·재등장·공식 취소를 처리. ERD 2~4절과 PoC 필드 명세 참조. | `AnnouncementSyncTest`에서 반복·정정·부분 실패·완전 누락·재등장·공식 취소를 순차 주입해 ID, revision, fingerprint, lastSeenAt, 공개 상태를 비교. |
-| 임시 입력 | `member/guest/{web/GuestDraftController,application/GuestDraftService,application/GuestAnswersValidator,persistence/GuestDraftRepository}`. 1. 허용 필드와 날짜·지역 조합을 확인하고 생략/null을 보존. 2. 쿠키 해시와 서버 Clock으로 소유·만료 검사 및 저장·전체 교체·삭제 구현. 3. 상태·쿠키 헤더와 제한을 계약대로 연결. 보안 2절과 규칙 거주 입력 참조. | `GuestDraftServiceTest`, `GuestDraftApiTest`, `GuestDraftPersistenceTest`. 201/409, 200/404, 만료 직전·경계, 삭제 204, 다른 브라우저, 403·429, no-store, 갱신 없는 만료·재시작 후 유지 확인. |
-| 자격 분석 | `eligibility/{web/EligibilityController,application/EligibilityService,domain/EligibilityEvaluator,domain/RuleSetCatalog}`와 공고 조회 계약. 1. 쿠키 뒤 공급 소속 확인. 2. 취소·출처 미확인 분기 후 기준일·지문으로 규칙 집합 선택. 3. 입력 상태와 조건 근거 평가 후 계약 우선순위로 사유 반환. | `EligibilityEvaluatorTest`, `EligibilityServiceTest`, `EligibilityApiTest`. AC-02~05, 규칙 06의 생년월일·거주 경계, 최신 답변, 같은 버전 반복, 출처 미확인 빈 checks, 잘못된 공급 소속을 검증. |
+| 공고 목록 | `housing/web/AnnouncementListController`, `housing/application/AnnouncementQueryService`, `housing/persistence/AnnouncementRepository`. 1. region/page/size 허용 및 기본 0/20·상한 50 검증. 2. 취소 제외 후 지역 조건·날짜 DESC NULLS LAST·ID DESC를 적용하고 페이징. 3. 상세 예제의 문자열 ID 변환을 재사용해 목록 DTO와 총건수 반환. | 신규 작성할 `AnnouncementListTest`에서 같은 날짜·null 날짜·취소·타 지역 표본을 준비해 페이지를 요청하고 순서·총건수·빈 페이지를 확인. 잘못된 입력과 미등록 쿼리 키는 400. |
+| 공고 수집 | `integration/cheongyakhome/{CheongyakHomeClient,CheongyakHomeMapper,AnnouncementSyncJob}`, `housing/application/AnnouncementImportService`. 1. 원천 키·응답 완전성·공급 및 일정 슬롯을 검증. 2. 공고 단위 트랜잭션으로 중복 없이 저장. 3. 같은 범위 정상 수집의 누락·재등장·공식 취소를 처리. ERD 2~4절과 PoC 필드 명세 참조. | 신규 작성할 `AnnouncementSyncTest`에서 반복·정정·부분 실패·완전 누락·재등장·공식 취소를 순차 주입해 ID, revision, fingerprint, lastSeenAt, 공개 상태를 비교. |
+| 임시 입력 | `member/guest/{web/GuestDraftController,web/GuestAnswersRequest,application/GuestDraftService,application/GuestAnswersValidator,persistence/GuestDraftRepository}`. 1. 허용 필드와 날짜·지역 조합을 확인하고 생략/null을 보존. 2. 쿠키 해시와 서버 Clock으로 소유·만료 검사 및 저장·전체 교체·삭제 구현. 3. 상태·쿠키 헤더와 제한을 계약대로 연결. 보안 2절과 규칙 거주 입력 참조. | 신규 작성할 `GuestDraftServiceTest`, `GuestDraftApiTest`, `GuestDraftPersistenceTest`. 201/409, 200/404, 만료 직전·경계, 삭제 204, 다른 브라우저, 403·429, no-store, 갱신 없는 만료·재시작 후 유지 확인. |
+| 자격 분석 | `eligibility/{web/EligibilityController,application/EligibilityService,domain/EligibilityEvaluator,domain/RuleSetCatalog}`와 공고 조회 계약. 1. 쿠키 뒤 공급 소속 확인. 2. 취소·출처 미확인 분기 후 기준일·지문으로 규칙 집합 선택. 3. 입력 상태와 조건 근거 평가 후 계약 우선순위로 사유 반환. | 신규 작성할 `EligibilityEvaluatorTest`, `EligibilityServiceTest`, `EligibilityApiTest`. AC-02~05, 규칙 06의 생년월일·거주 경계, 최신 답변, 같은 버전 반복, 출처 미확인 빈 checks, 잘못된 공급 소속을 검증. |
 
 공통 설정 → 스캐폴딩·대표 예제 → 공고/임시 입력/자격 병렬 구현 → 4단계 첫 통합 → 후속 MVP 점진 확장 → 전체 통합 순서입니다. 병렬 작업 동안 자격 담당은 가상 공고·답변 대역으로 작업하며, 첫 통합에서는 실제 구현끼리 연결합니다. 최초 공통 PR과 뼈대 PR 뒤, 공고·임시 입력 제공자 PR과 자격 소비자 PR을 검증 순서대로 합칩니다. GitHub 작업은 실제 팀 작업 승인 후 [협업 가이드](GUIDE.md) 절차를 따릅니다.
+
+### 스켈레톤 기준 시작점
+
+대표 구현은 `AnnouncementController → AnnouncementQueryService → AnnouncementRepository`입니다. API 공개 ID를 문자열로 검증하고, 상세를 읽는 동안 PostgreSQL의 같은 스냅샷을 사용합니다. 공급 유형은 공급 행에서 파생하며, DB의 복합 FK가 공고 경계를 지킵니다.
+
+| 담당 | 첫 변경과 검증 |
+| --- | --- |
+| 김동윤 | `AnnouncementListController`의 `ListQuery`를 조회 서비스에 연결합니다. `FirstIntegrationTest#listValidatesAllowedFiltersBeforeReturning501`의 입력 가드 검증을 유지하고, 지역·취소·null 날짜·동일 날짜·빈 페이지를 격리 DB에서 검증합니다. `requireEligibilitySource`는 공급과 모델의 소속·연결 및 같은 revision을 확인합니다. |
+| 강영훈 | `integration.cheongyakhome`의 번호별 TODO와 `AnnouncementImportService.apply`부터 시작합니다. `fixtures/s06.json`의 입력 변형을 원천 응답에 주입해 DB 상태를 비교합니다. `GuidedFixtureContractTest`가 현재 기대값을 확인합니다. |
+| 심민승 | `GuestDraftController`, `GuestAnswersValidator`, `GuestDraftService`부터 시작합니다. `GuestAnswersValidatorTest`와 `FirstIntegrationTest`의 개인 경로 가드가 출발점입니다. 해시·7일 만료·교체·삭제·429를 실제 테스트에 연결합니다. 검증기는 행정안전부 법정동 코드표의 현행 시·도/시·군·구와 경기 일반구의 시 매핑을 사용합니다. |
+| 박상민 | `EligibilityController.Query`와 두 제공자 서비스를 사용합니다. `fixtures/s03.json`을 `GuidedFixtureContractTest`의 계약 기대값과 비교한 뒤 실제 평가기에 연결합니다. 쿠키 → 공고·공급·주택형 소속 → 공고별 근거·개정 → 조건 평가 순으로 확인합니다. |
+
+미구현 operation을 완성한 PR에서 해당 스캐폴딩 프로필 제약(`ScaffoldingProfiles`), 501 매핑과 기대값을 함께 갱신합니다. 공고 수집·자격 평가 계약 Fixture에는 가상 변형을 사용합니다.
+
+### 아키텍처 규칙(ArchUnit)과 디자인 패턴 적용 기준
+
+팀 규모와 일정에 맞춰 불필요한 추상화(단일 구현 Service 인터페이스, 헥사고날·CQRS 등)를 배제하고, `src/test/java/kr/co/mycheongyak/ArchitectureTest.java`로 다음 핵심 경계만 자동 검증합니다.
+
+- `..application..`은 `..web..`, `jakarta.servlet..`, `org.springframework.web..`에 의존하지 않습니다(HTTP 파싱·오류 응답은 `web` 계층이 담당).
+- `..web..`과 다른 도메인 패키지는 타 도메인의 `..persistence..`에 직접 의존하지 않습니다.
+- 최상위 도메인 패키지(`common`, `housing`, `member`, `eligibility`, `integration`) 사이에 순환 의존을 허용하지 않습니다.
+
+| 패턴 | 현재 상태 | 도입 시점과 근거 |
+| --- | --- | --- |
+| Repository · Service Layer · DTO(record) · DI | 적용 완료 | 계층 책임 분리, 불변 응답(`AnnouncementDetail`, `GuestAnswers`), 단위 테스트 격리 |
+| Static Factory Method | 적용 완료 | `ApiException.invalidRequest()` 등으로 계약 오류 코드·상태 일관성 보장 |
+| Chain of Responsibility | 적용 완료 | Spring Security Filter Chain + `PersonalRequestFilter`(no-store, 메서드·Origin 검증, CSRF 제어) |
+| Adapter Pattern | 후속 구현 시 도입 | `integration.cheongyakhome.CheongyakHomeClient`로 외부 공공데이터 API 스키마 변경을 격리 |
+| Strategy Pattern | 공급 유형 확장 시 도입 | 민영 일반공급 단일 구현에서는 단순 클래스를 유지하고, 생애최초·신혼부부 등 다중 공급 유형 판정 추가 시 도입 |
+| Specification Pattern | 규칙/검색 확장 시 도입 | 복합 청약 조건 조합이나 맞춤 검색 다중 필터가 복잡해질 때 도입 |
+| 명시적 상태 전이 (State) | 수집 구현 시 도입 | `AnnouncementImportService`에서 `ACTIVE ↔ MISSING_UNCONFIRMED → CANCELED_CONFIRMED` 전이 불변식을 메서드로 고정 |
+
+**부트캠프 필수 과업 추적 (누락 방지)** · 중간 발표(12/16)는 첫 통합 7개 API(비회원 흐름)에 집중하되, 공식 필수 과업인 **실제 JWT 인증·인가**는 중간 발표 직후 최우선 과제로 착수해 12/24 핵심 통합 전 완료합니다(개인화·서비스 그룹, 김한욱·심민승). **Postman E2E 컬렉션 및 실행 결과**는 12/14 첫 통합 검증에서 1차(7개 API)를 확보하고, 12/24~01/04 전체 흐름으로 확장합니다(전원 공동, 산출물 `03_테스트결과/`).
 
 ### 첫 팀 작업 배정과 중간 발표 범위
 

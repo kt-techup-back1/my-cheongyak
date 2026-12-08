@@ -4,7 +4,7 @@ servers:
 - {url: /api/v1}
 security: []
 x-scaffolding-contract:
-  profiles: [development, test, demo]
+  profiles: [local, shared-dev, development, test]
   notImplemented:
     statusCode: 501
     operationIds: [listAnnouncements, createGuestDraft, getGuestDraft, replaceGuestDraft, deleteGuestDraft, analyzeGuestEligibility]

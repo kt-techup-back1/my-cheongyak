@@ -1,4 +1,7 @@
 """Fail closed when Gradle test or coverage evidence is missing."""
+# Gradle이 "성공"이라고 해도, 테스트 결과 XML과 JaCoCo 커버리지 보고서가 실제로 있고
+#  단위·통합 테스트가 각각 1개 이상 실행되었는지 다시 확인합니다. 설정 실수로 테스트가 0개 실행된 빌드를 통과시키지 않기 위해서입니다.
+#  테스트: test_verify_backend_reports.py
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>마이청약 API 검증</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/dev/verify.css">
+    <script type="module" src="/dev/verify.js"></script>
+</head>
+<body>
+<main>
+    <header>
+        <h1>마이청약 API 검증</h1>
+        <a href="/swagger-ui.html">Swagger 명세</a>
+    </header>
+    <form>
+        <label for="scenario">요청 사례</label>
+        <select id="scenario" name="scenario">
+            <option value="detail">문래 상세 · 200</option>
+            <option value="invalid">잘못된 ID · 400</option>
+            <option value="missing">미등록 공고 · 404</option>
+        </select>
+        <button type="submit">요청 보내기</button>
+    </form>
+    <h2>요청</h2>
+    <pre id="request"></pre>
+    <h2>응답 <span id="status" role="status"></span></h2>
+    <pre id="response" tabindex="0"></pre>
+</main>
+</body>
+</html>

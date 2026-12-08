@@ -1,0 +1,80 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# 애플리케이션 설정 파일. "---"로 나뉜 3개 문서로 구성됩니다.
+#   1) 기본(모든 프로필 공통, 가장 엄격한 값) 2) local 전용 3) 개발 문서(Swagger)를 여는 프로필들
+# 프로필은 실행 시 --spring.profiles.active=local 처럼 고르며, 의미는 ScaffoldingProfiles.java 설명을 참고하세요.
+# 비밀번호·접속 주소 같은 비밀값은 이 파일에 쓰지 않고 환경변수(${...})로 받습니다.
+# 변경 권한: 모든 기능이 함께 쓰는 공통 설정이라, 값을 바꾸려면 PR에서 공통 담당(김한욱)과 먼저 합의하세요.
+#   팀원 개인 실험은 이 파일 대신 실행 인자나 환경변수로 덮어씁니다.
+# ─────────────────────────────────────────────────────────────────────────────
+spring:
+  # 기본 계정 자동 생성 기능을 끕니다. 비회원은 쿠키, 회원은 추후 JWT를 쓰므로 Spring 기본 로그인 계정이 필요 없습니다.
+  autoconfigure:
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+  jpa:
+    # 요청이 끝날 때까지 DB 연결을 붙잡아 두는 기능을 끕니다. 대신 지연 로딩은 Service의 @Transactional 안에서만 동작합니다.
+    open-in-view: false
+    hibernate:
+      # validate: 시작할 때 Entity와 실제 테이블이 맞는지 "검사만" 합니다. 테이블을 만들거나 고치지 않습니다.
+      # 스키마 변경은 오직 Flyway 마이그레이션(db/migration/V숫자__설명.sql)으로 합니다.
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: Asia/Seoul
+  flyway:
+    # 기본값은 꺼짐: 실수로 공용·운영 DB에 마이그레이션이 적용되지 않게 합니다. local과 테스트에서만 켭니다.
+    enabled: false
+  mvc:
+    log-request-details: false
+server:
+  # 오류 응답에 예외 메시지·스택을 절대 넣지 않습니다(내부 구조 노출 방지).
+  error:
+    include-message: never
+    include-stacktrace: never
+# Swagger 문서는 기본적으로 끕니다. 아래 세 번째 문서에서 개발용 프로필에만 켭니다.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+my-cheongyak:
+  # 개인 API(POST·PUT·DELETE)를 허용할 브라우저 Origin 하나. 비어 있으면 개인 쓰기 요청은 모두 403입니다.
+  origin: ${SERVICE_ORIGIN:}
+  # 비회원 답변 JSON 본문 상한(바이트). GuestAnswersRequest가 사용합니다.
+  max-json-bytes: 16384
+---
+# [local] 내 PC의 Docker DB(compose.yaml, 포트 15432)에 붙는 개발용 설정. 공용 DB와 완전히 분리됩니다.
+# 비밀번호는 로컬 전용 자리표시자입니다. 실제 비밀번호를 여기에 쓰지 마세요.
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:15432/mycheongyak
+    username: mycheongyak
+    password: local-only-placeholder
+  flyway:
+    enabled: true
+server:
+  # 내 PC에서만 접속 가능(같은 네트워크의 다른 기기 차단).
+  address: 127.0.0.1
+my-cheongyak:
+  origin: ${SERVICE_ORIGIN:http://localhost:8080}
+---
+# [문서] 개발·테스트·데모 프로필에서 Swagger UI를 켭니다. 문서 내용은 /dev/openapi(DevelopmentDocsController)가 제공합니다.
+# supported-submit-methods: [] 는 Swagger 화면의 "Try it out" 실행을 막아, 문서 화면에서 실수로 요청을 보내지 않게 합니다.
+spring:
+  config:
+    activate:
+      on-profile: local | shared-dev | development | test | demo
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+    url: /dev/openapi
+    disable-swagger-default-url: true
+    persist-authorization: false
+    supported-submit-methods: []

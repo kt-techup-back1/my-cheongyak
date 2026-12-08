@@ -1,0 +1,43 @@
+package kr.co.mycheongyak.housing.application;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * 공고 도메인이 자격 분석 도메인에 넘겨 주는 "분석 재료" 묶음입니다({@code AnnouncementQueryService.requireEligibilitySource}의 반환값).
+ *
+ * <h2>왜 Entity 대신 이 record를 넘기나요?</h2>
+ * 자격 분석 코드가 공고 Entity를 직접 받으면 공고 테이블 구조에 묶이고, 트랜잭션 밖에서 지연 로딩 오류가 날 수 있습니다.
+ * 필요한 값만 담은 불변 record를 계약으로 정하면, 두 팀원이 서로의 내부 구현과 무관하게 병렬로 개발할 수 있습니다.
+ * 자격 담당은 구현 전까지 이 record를 Mockito 대역의 반환값으로 만들어 테스트합니다.
+ *
+ * <h2>주요 필드의 의미</h2>
+ * <ul>
+ *   <li>{@code revision}: 공고 버전. 판정 결과에 함께 돌려주며, 같은 입력·같은 revision·같은 규칙이면 결과가 같아야 합니다(NFR-03).</li>
+ *   <li>{@code noticeFingerprint}: 판정에 영향을 주는 공고 내용으로 만든 지문. 정정공고로 내용이 바뀌었는지 알아냅니다.</li>
+ *   <li>{@code noticeDate}: 공고 기준일. 나이·거주 기간을 이 날짜 기준으로 계산합니다(문래 예: 2026-11-13).</li>
+ *   <li>{@code sourceStatus}: ACTIVE / MISSING_UNCONFIRMED / CANCELED_CONFIRMED. 취소 확정 공고는 분석 사유가 NOTICE_CANCELED입니다.</li>
+ *   <li>{@code housingClassification}: PRIVATE(민영) / NATIONAL(국민) / UNKNOWN. 첫 통합의 민영 규칙은 PRIVATE에만 적용합니다.</li>
+ *   <li>{@code housingAreaCodes}: 공고의 주택건설지역 코드. 근거가 없으면 null이며, 빈 목록과 구별합니다.</li>
+ * </ul>
+ *
+ * <h2>compact 생성자의 방어 복사</h2>
+ * {@code List.copyOf}는 수정할 수 없는 새 목록을 만듭니다. 호출자가 원래 목록을 나중에 바꿔도 이 record의 값은
+ * 바뀌지 않습니다. 단, {@code housingAreaCodes}는 "근거 없음(null)"을 보존해야 하므로 null이면 그대로 둡니다.
+ */
+public record EligibilitySource(long announcementId, long revision, String noticeFingerprint,
+                                LocalDate noticeDate, String officialUrl, String region, String sourceStatus,
+                                String housingClassification, List<String> housingAreaCodes, long supplyId,
+                                String supplyType, Model model, List<Schedule> schedules) {
+    public EligibilitySource {
+        housingAreaCodes = housingAreaCodes == null ? null : List.copyOf(housingAreaCodes);
+        schedules = List.copyOf(schedules);
+    }
+
+    /** 선택한 주택형. 전용면적은 예치금 기준 구간을, quantityStatus는 세대 수 값의 확인 상태를 판단하는 데 씁니다. */
+    public record Model(long id, BigDecimal exclusiveAreaM2, Integer householdCount, String quantityStatus) { }
+
+    /** 해당 공급의 접수 일정. 근거가 확인된 일정만 넣습니다. */
+    public record Schedule(long id, String type, LocalDate startsOn, LocalDate endsOn, String area) { }
+}
