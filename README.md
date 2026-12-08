@@ -17,7 +17,7 @@ docker compose up -d --wait db
 .\gradlew.bat bootRun --args="--spring.profiles.active=local"
 ```
 
-WSL·macOS·Linux에서는 `./gradlew`와 `curl`을 사용합니다. 서버가 뜨면 별도 터미널에서 문래 Fixture를 로딩합니다. 로컬 프로필의 시작 로그에서 Flyway V1 적용을 확인할 수 있습니다. Fixture 로딩을 반복해도 같은 데이터가 추가되지 않습니다.
+WSL·macOS·Linux에서는 `./gradlew`와 `curl`을 사용합니다. 서버가 뜨면 별도 터미널에서 문래 Fixture를 로딩합니다. 로컬 프로필의 시작 로그에서 Flyway V1·V2 마이그레이션 적용을 확인할 수 있습니다. Fixture 로딩을 반복해도 같은 데이터가 추가되지 않습니다.
 
 ```powershell
 docker compose cp fixtures/munrae.sql db:/tmp/mycheongyak-munrae.sql
@@ -41,6 +41,6 @@ curl.exe http://localhost:8080/api/v1/announcements/1024
 python .github/scripts/verify-backend-reports.py
 ```
 
-`test`는 Docker 없이 실행합니다. `integrationTest`는 같은 PostgreSQL 이미지의 독립 컨테이너를 생성하고 Testcontainers JDBC 값으로 Flyway를 적용합니다. `check`는 단위·통합 테스트, Checkstyle, JaCoCo 합산 LINE 70%를 검사합니다. [JaCoCo HTML 리포트](build/reports/jacoco/test/html/index.html)는 실행 후 생성됩니다.
+`test`는 Docker 없이 단위 테스트와 ArchUnit 계층 규칙을 실행합니다. `integrationTest`는 같은 PostgreSQL 이미지의 독립 컨테이너를 생성하고 Testcontainers JDBC 값으로 Flyway V1·V2를 적용합니다. `check`는 단위·통합 테스트, Checkstyle, JaCoCo 합산 LINE 70%를 검사합니다. [JaCoCo HTML 리포트](build/reports/jacoco/test/html/index.html)는 실행 후 생성됩니다. `build.gradle` 의존성을 변경하면 `.\gradlew.bat dependencies --write-locks`(WSL/macOS/Linux: `./gradlew dependencies --write-locks`)로 `gradle.lockfile`을 함께 갱신합니다.
 
 담당자는 [팀 준비 문서의 시작 파일과 인수 테스트](docs/TEAM_PREPARATION.md#스켈레톤-기준-시작점)에서 자신의 API 또는 수집 작업을 선택합니다. [인수인계](docs/SKELETON_HANDOFF.md#공용-표본과-기대값)의 S01·S03·S06을 공유하고, `fixtures/`의 입력과 기대값으로 테스트를 작성합니다.

@@ -14,20 +14,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  workflow-lint:
-    name: Workflow lint
+  changes:
+    name: Classify CI changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      workflow: ${{ steps.detect.outputs.workflow }}
+      openapi: ${{ steps.detect.outputs.openapi }}
+      backend: ${{ steps.detect.outputs.backend }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
       - name: Detect changed files
-        id: changes
+        id: detect
         run: python3 .github/scripts/ci-changes.py
+
+  workflow-lint:
+    name: Workflow lint
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install verified actionlint
-        if: steps.changes.outputs.workflow != 'false'
+        if: needs.changes.outputs.workflow != 'false'
         shell: bash
         run: |
           set -euo pipefail
@@ -35,15 +49,15 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
       - name: Lint GitHub Actions workflows
-        if: steps.changes.outputs.workflow != 'false'
+        if: needs.changes.outputs.workflow != 'false'
         run: '"$RUNNER_TEMP/actionlint" -color'
 
       - name: Test report verification script
-        if: steps.changes.outputs.workflow != 'false'
+        if: needs.changes.outputs.workflow != 'false'
         run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
 
       - name: Explain skipped workflow checks
-        if: steps.changes.outputs.workflow == 'false'
+        if: needs.changes.outputs.workflow == 'false'
         run: echo 'Workflow and CI scripts unchanged; checks not needed.' >> "$GITHUB_STEP_SUMMARY"
 
   secret-scan:
@@ -91,41 +105,41 @@ jobs:
 
   openapi-lint:
     name: OpenAPI validation
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Detect changed files
-        id: changes
-        run: python3 .github/scripts/ci-changes.py
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.changes.outputs.openapi != 'false'
+        if: needs.changes.outputs.openapi != 'false'
         with:
           node-version: '24'
           package-manager-cache: false
       - name: Install pinned API linter
-        if: steps.changes.outputs.openapi != 'false'
+        if: needs.changes.outputs.openapi != 'false'
         working-directory: .github/tools/openapi
         run: npm ci --ignore-scripts --no-fund
       - name: Validate API descriptions
-        if: steps.changes.outputs.openapi != 'false'
+        if: needs.changes.outputs.openapi != 'false'
         run: python3 .github/scripts/lint-openapi.py
 
       - name: Explain skipped OpenAPI validation
-        if: steps.changes.outputs.openapi == 'false'
+        if: needs.changes.outputs.openapi == 'false'
         run: echo 'No API or CI configuration changes; validation not needed.' >> "$GITHUB_STEP_SUMMARY"
 
   backend:
+    needs: changes
+    if: needs.changes.outputs.backend != 'false'
     uses: ./.github/workflows/backend-ci.yml
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   gradle-dependency-submission:
     name: Submit Gradle dependencies
-    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: changes
+    if: needs.changes.outputs.backend != 'false' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     permissions:
       contents: write # Dependency Submission API; only runs on the protected default branch
     runs-on: ubuntu-latest
@@ -146,27 +160,20 @@ jobs:
   summary:
     name: Repository CI summary
     if: always()
-    needs: [workflow-lint, secret-scan, dependency-review, openapi-lint, backend]
+    needs: [changes, workflow-lint, secret-scan, dependency-review, openapi-lint, backend, gradle-dependency-submission]
     runs-on: ubuntu-latest
-    timeout-minutes: 2
-    env:
-      WORKFLOW_LINT: ${{ needs.workflow-lint.result }}
-      SECRET_SCAN: ${{ needs.secret-scan.result }}
-      DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
-      OPENAPI: ${{ needs.openapi-lint.result }}
-      BACKEND: ${{ needs.backend.result }}
+    timeout-minutes: 5
     steps:
-      - name: Summarize checks
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify required results
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}
+          CI_DEFAULT_PUSH: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        run: python3 .github/scripts/ci-summary.py
+      - name: Reject cancelled executions
+        if: cancelled()
         run: |
-          {
-            echo '## Repository CI'
-            echo '| Check | Result |'
-            echo '| --- | --- |'
-            echo "| Workflow lint | $WORKFLOW_LINT |"
-            echo "| Secret scan | $SECRET_SCAN |"
-            echo "| Dependency review | $DEPENDENCY_REVIEW |"
-            echo "| OpenAPI validation | $OPENAPI |"
-            echo "| Backend build, tests and coverage | $BACKEND |"
-            echo 'Unchanged files may skip individual steps; see job logs.'
-          } >> "$GITHUB_STEP_SUMMARY"
-          test "$BACKEND" = success
+          echo 'Repository gate cancelled.' >> "$GITHUB_STEP_SUMMARY"
+          exit 1

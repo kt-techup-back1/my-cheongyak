@@ -31,3 +31,7 @@ updates:
     commit-message:
       prefix: "chore(deps): 의존성"
     open-pull-requests-limit: 2
+    # springdoc 3.2+ targets Spring Boot 4.2+; keep minor/major bumps coordinated with Boot upgrades.
+    ignore:
+      - dependency-name: "org.springdoc:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

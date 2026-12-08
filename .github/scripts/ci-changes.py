@@ -5,13 +5,22 @@ import re
 from pathlib import Path
 import subprocess
 
+CHECKS = ("workflow", "openapi", "backend")
+
+
+def documentation(path):
+    return path in {"README.md", "SECURITY.md"} or (
+        path.startswith(("docs/", "산출물/")) and path.lower().endswith(".md")
+    )
+
 
 def select(paths):
     github = any(p.startswith(".github/") for p in paths)
     return {
         "workflow": github,
         "openapi": github or any(p.lower().endswith((".yaml", ".yml", ".json")) for p in paths),
-        "repository": github,
+        # Only proven documentation changes may skip the backend. New or unknown paths run it.
+        "backend": not paths or any(not documentation(p) for p in paths),
     }
 
 
@@ -37,9 +46,9 @@ def detect():
 def main():
     try:
         flags = detect()
-    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
         print(f"Full validation fallback: {error}")
-        flags = dict.fromkeys(("workflow", "openapi", "repository"), True)
+        flags = dict.fromkeys(CHECKS, True)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
         for key, value in flags.items():
             print(f"{key}={str(value).lower()}", file=out)

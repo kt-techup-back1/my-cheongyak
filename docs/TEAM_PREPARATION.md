@@ -162,6 +162,8 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 팀이 확인한 공용 Supabase 서버 버전은 PostgreSQL 17.12입니다. Compose와 Testcontainers는 동일한 `postgres:17.12-alpine` 이미지를 사용합니다. 통합 테스트는 컨테이너가 발급한 JDBC 연결만 사용합니다. Flyway 마이그레이션은 저장소에서 관리하며 로컬 DB와 일회용 테스트 DB에는 자동 적용합니다. 공용 DB는 초기 담당자인 한욱님이 검토된 마이그레이션을 적용하고 앱 시작 시에는 스키마를 검증합니다. Supabase는 PostgreSQL 호스팅으로 사용하고 Spring의 인증·인가를 따릅니다. 팀원마다 공용 DB 접속 계정을 발급하고 앱 실행에 필요한 테이블의 읽기·쓰기 권한만 부여합니다. 공용 DB의 스키마 변경 권한은 한욱님 계정에만 부여합니다. 연결 자격은 각자의 서버 환경변수로 관리합니다.
 
+**Flyway 마이그레이션 협업 및 버전 충돌 방지 규칙** · 이미 공유·병합된 `V1__first_integration.sql`과 `V2__protect_announcement_source_evidence.sql`은 직접 수정하지 않습니다. 스키마 변경이 필요한 팀원은 PR 전 스키마 담당자(김한욱)와 버전 번호를 사전 협의하고 `V3__...` 이후 순번 또는 `VYYYYMMDD_N__...` 형식의 새 마이그레이션 파일로 추가합니다. 공용 `shared-dev` Supabase 적용은 `develop` 병합 후 스키마 담당자 1인이 수행하므로, 병합 전 브랜치 변경은 로컬 `local` DB와 Testcontainers 통합 테스트로 먼저 검증합니다.
+
 ### 개발 샘플 데이터
 
 실제 공공데이터의 공고·공급·주택형·일정 관계와 누락 필드 구조를 본뜬 가상 데이터를 Git으로 버전 관리합니다. Flyway에는 스키마 변경만 기록하고, 샘플은 별도 SQL과 명시적 로딩 명령으로 제공합니다.
@@ -184,10 +186,10 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 | 작업 | 수정 시작점과 번호별 TODO | 테스트 완료 기준 |
 | --- | --- | --- |
-| 공고 목록 | `housing/web/AnnouncementController`, `housing/application/AnnouncementQueryService`, `housing/persistence/AnnouncementRepository`. 1. region/page/size 허용 및 기본 0/20·상한 50 검증. 2. 취소 제외 후 지역 조건·날짜 DESC NULLS LAST·ID DESC를 적용하고 페이징. 3. 상세 예제의 문자열 ID 변환을 재사용해 목록 DTO와 총건수 반환. | `AnnouncementListTest`에서 같은 날짜·null 날짜·취소·타 지역 표본을 준비해 페이지를 요청하고 순서·총건수·빈 페이지를 확인. 잘못된 입력과 미등록 쿼리 키는 400. |
-| 공고 수집 | `integration/cheongyakhome/{CheongyakHomeClient,CheongyakHomeMapper,AnnouncementSyncJob}`, `housing/application/AnnouncementImportService`. 1. 원천 키·응답 완전성·공급 및 일정 슬롯을 검증. 2. 공고 단위 트랜잭션으로 중복 없이 저장. 3. 같은 범위 정상 수집의 누락·재등장·공식 취소를 처리. ERD 2~4절과 PoC 필드 명세 참조. | `AnnouncementSyncTest`에서 반복·정정·부분 실패·완전 누락·재등장·공식 취소를 순차 주입해 ID, revision, fingerprint, lastSeenAt, 공개 상태를 비교. |
-| 임시 입력 | `member/guest/{web/GuestDraftController,application/GuestDraftService,application/GuestAnswersValidator,persistence/GuestDraftRepository}`. 1. 허용 필드와 날짜·지역 조합을 확인하고 생략/null을 보존. 2. 쿠키 해시와 서버 Clock으로 소유·만료 검사 및 저장·전체 교체·삭제 구현. 3. 상태·쿠키 헤더와 제한을 계약대로 연결. 보안 2절과 규칙 거주 입력 참조. | `GuestDraftServiceTest`, `GuestDraftApiTest`, `GuestDraftPersistenceTest`. 201/409, 200/404, 만료 직전·경계, 삭제 204, 다른 브라우저, 403·429, no-store, 갱신 없는 만료·재시작 후 유지 확인. |
-| 자격 분석 | `eligibility/{web/EligibilityController,application/EligibilityService,domain/EligibilityEvaluator,domain/RuleSetCatalog}`와 공고 조회 계약. 1. 쿠키 뒤 공급 소속 확인. 2. 취소·출처 미확인 분기 후 기준일·지문으로 규칙 집합 선택. 3. 입력 상태와 조건 근거 평가 후 계약 우선순위로 사유 반환. | `EligibilityEvaluatorTest`, `EligibilityServiceTest`, `EligibilityApiTest`. AC-02~05, 규칙 06의 생년월일·거주 경계, 최신 답변, 같은 버전 반복, 출처 미확인 빈 checks, 잘못된 공급 소속을 검증. |
+| 공고 목록 | `housing/web/AnnouncementListController`, `housing/application/AnnouncementQueryService`, `housing/persistence/AnnouncementRepository`. 1. region/page/size 허용 및 기본 0/20·상한 50 검증. 2. 취소 제외 후 지역 조건·날짜 DESC NULLS LAST·ID DESC를 적용하고 페이징. 3. 상세 예제의 문자열 ID 변환을 재사용해 목록 DTO와 총건수 반환. | 신규 작성할 `AnnouncementListTest`에서 같은 날짜·null 날짜·취소·타 지역 표본을 준비해 페이지를 요청하고 순서·총건수·빈 페이지를 확인. 잘못된 입력과 미등록 쿼리 키는 400. |
+| 공고 수집 | `integration/cheongyakhome/{CheongyakHomeClient,CheongyakHomeMapper,AnnouncementSyncJob}`, `housing/application/AnnouncementImportService`. 1. 원천 키·응답 완전성·공급 및 일정 슬롯을 검증. 2. 공고 단위 트랜잭션으로 중복 없이 저장. 3. 같은 범위 정상 수집의 누락·재등장·공식 취소를 처리. ERD 2~4절과 PoC 필드 명세 참조. | 신규 작성할 `AnnouncementSyncTest`에서 반복·정정·부분 실패·완전 누락·재등장·공식 취소를 순차 주입해 ID, revision, fingerprint, lastSeenAt, 공개 상태를 비교. |
+| 임시 입력 | `member/guest/{web/GuestDraftController,web/GuestAnswersRequest,application/GuestDraftService,application/GuestAnswersValidator,persistence/GuestDraftRepository}`. 1. 허용 필드와 날짜·지역 조합을 확인하고 생략/null을 보존. 2. 쿠키 해시와 서버 Clock으로 소유·만료 검사 및 저장·전체 교체·삭제 구현. 3. 상태·쿠키 헤더와 제한을 계약대로 연결. 보안 2절과 규칙 거주 입력 참조. | 신규 작성할 `GuestDraftServiceTest`, `GuestDraftApiTest`, `GuestDraftPersistenceTest`. 201/409, 200/404, 만료 직전·경계, 삭제 204, 다른 브라우저, 403·429, no-store, 갱신 없는 만료·재시작 후 유지 확인. |
+| 자격 분석 | `eligibility/{web/EligibilityController,application/EligibilityService,domain/EligibilityEvaluator,domain/RuleSetCatalog}`와 공고 조회 계약. 1. 쿠키 뒤 공급 소속 확인. 2. 취소·출처 미확인 분기 후 기준일·지문으로 규칙 집합 선택. 3. 입력 상태와 조건 근거 평가 후 계약 우선순위로 사유 반환. | 신규 작성할 `EligibilityEvaluatorTest`, `EligibilityServiceTest`, `EligibilityApiTest`. AC-02~05, 규칙 06의 생년월일·거주 경계, 최신 답변, 같은 버전 반복, 출처 미확인 빈 checks, 잘못된 공급 소속을 검증. |
 
 공통 설정 → 스캐폴딩·대표 예제 → 공고/임시 입력/자격 병렬 구현 → 4단계 첫 통합 → 후속 MVP 점진 확장 → 전체 통합 순서입니다. 병렬 작업 동안 자격 담당은 가상 공고·답변 대역으로 작업하며, 첫 통합에서는 실제 구현끼리 연결합니다. 최초 공통 PR과 뼈대 PR 뒤, 공고·임시 입력 제공자 PR과 자격 소비자 PR을 검증 순서대로 합칩니다. GitHub 작업은 실제 팀 작업 승인 후 [협업 가이드](GUIDE.md) 절차를 따릅니다.
 
@@ -202,7 +204,27 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | 심민승 | `GuestDraftController`, `GuestAnswersValidator`, `GuestDraftService`부터 시작합니다. `GuestAnswersValidatorTest`와 `FirstIntegrationTest`의 개인 경로 가드가 출발점입니다. 해시·7일 만료·교체·삭제·429를 실제 테스트에 연결합니다. 검증기는 행정안전부 법정동 코드표의 현행 시·도/시·군·구와 경기 일반구의 시 매핑을 사용합니다. |
 | 박상민 | `EligibilityController.Query`와 두 제공자 서비스를 사용합니다. `fixtures/s03.json`을 `GuidedFixtureContractTest`의 계약 기대값과 비교한 뒤 실제 평가기에 연결합니다. 쿠키 → 공고·공급·주택형 소속 → 공고별 근거·개정 → 조건 평가 순으로 확인합니다. |
 
-미구현 operation을 완성한 PR에서 해당 스캐폴딩 프로필 제약, 501 매핑과 기대값을 함께 갱신합니다. 공고 수집·자격 평가 계약 Fixture에는 가상 변형을 사용합니다.
+미구현 operation을 완성한 PR에서 해당 스캐폴딩 프로필 제약(`ScaffoldingProfiles`), 501 매핑과 기대값을 함께 갱신합니다. 공고 수집·자격 평가 계약 Fixture에는 가상 변형을 사용합니다.
+
+### 아키텍처 규칙(ArchUnit)과 디자인 패턴 적용 기준
+
+팀 규모와 일정에 맞춰 불필요한 추상화(단일 구현 Service 인터페이스, 헥사고날·CQRS 등)를 배제하고, `src/test/java/kr/co/mycheongyak/ArchitectureTest.java`로 다음 핵심 경계만 자동 검증합니다.
+
+- `..application..`은 `..web..`, `jakarta.servlet..`, `org.springframework.web..`에 의존하지 않습니다(HTTP 파싱·오류 응답은 `web` 계층이 담당).
+- `..web..`과 다른 도메인 패키지는 타 도메인의 `..persistence..`에 직접 의존하지 않습니다.
+- 최상위 도메인 패키지(`common`, `housing`, `member`, `eligibility`, `integration`) 사이에 순환 의존을 허용하지 않습니다.
+
+| 패턴 | 현재 상태 | 도입 시점과 근거 |
+| --- | --- | --- |
+| Repository · Service Layer · DTO(record) · DI | 적용 완료 | 계층 책임 분리, 불변 응답(`AnnouncementDetail`, `GuestAnswers`), 단위 테스트 격리 |
+| Static Factory Method | 적용 완료 | `ApiException.invalidRequest()` 등으로 계약 오류 코드·상태 일관성 보장 |
+| Chain of Responsibility | 적용 완료 | Spring Security Filter Chain + `PersonalRequestFilter`(no-store, 메서드·Origin 검증, CSRF 제어) |
+| Adapter Pattern | 후속 구현 시 도입 | `integration.cheongyakhome.CheongyakHomeClient`로 외부 공공데이터 API 스키마 변경을 격리 |
+| Strategy Pattern | 공급 유형 확장 시 도입 | 민영 일반공급 단일 구현에서는 단순 클래스를 유지하고, 생애최초·신혼부부 등 다중 공급 유형 판정 추가 시 도입 |
+| Specification Pattern | 규칙/검색 확장 시 도입 | 복합 청약 조건 조합이나 맞춤 검색 다중 필터가 복잡해질 때 도입 |
+| 명시적 상태 전이 (State) | 수집 구현 시 도입 | `AnnouncementImportService`에서 `ACTIVE ↔ MISSING_UNCONFIRMED → CANCELED_CONFIRMED` 전이 불변식을 메서드로 고정 |
+
+**부트캠프 필수 과업 추적 (누락 방지)** · 중간 발표(12/16)는 첫 통합 7개 API(비회원 흐름)에 집중하되, 공식 필수 과업인 **실제 JWT 인증·인가**는 중간 발표 직후 최우선 과제로 착수해 12/24 핵심 통합 전 완료합니다(개인화·서비스 그룹, 김한욱·심민승). **Postman E2E 컬렉션 및 실행 결과**는 12/14 첫 통합 검증에서 1차(7개 API)를 확보하고, 12/24~01/04 전체 흐름으로 확장합니다(전원 공동, 산출물 `03_테스트결과/`).
 
 ### 첫 팀 작업 배정과 중간 발표 범위
 
