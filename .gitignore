@@ -47,3 +47,6 @@ application-local.properties
 application-secret.yml
 *.pem
 *.key
+
+# Local personal AI reviews, research, scratch
+/.local/
