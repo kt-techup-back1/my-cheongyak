@@ -6,6 +6,7 @@ package kr.co.mycheongyak.common.dev;
  * <h2>프로필이란?</h2>
  * 같은 프로그램을 "내 PC", "팀 공용 DB", "자동 테스트", "발표 시연", "운영"에서 다르게 동작시키기 위한
  * 이름표입니다. 실행할 때 {@code --spring.profiles.active=local}처럼 지정합니다.
+ * 개발용 {@code gradlew bootRun}만 지정이 없으면 local을 씁니다(build.gradle). jar 실행은 "지정 없음" 그대로입니다.
  *
  * <table>
  *   <caption>이 프로젝트의 프로필</caption>

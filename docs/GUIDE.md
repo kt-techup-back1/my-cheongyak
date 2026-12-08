@@ -39,6 +39,8 @@ git switch develop
 
 IntelliJ에서는 `File > Open`으로 레포 폴더를 열고 Gradle 프로젝트로 불러오면 됩니다.
 
+앱 실행에 필요한 도구, DB 준비, IntelliJ 실행 구성, 오류 해결은 [개발 환경 설정과 실행](LOCAL_SETUP.md)을 따릅니다.
+
 ## 4. 브랜치 전략
 
 장기 브랜치는 `main`과 `develop` 두 개만 유지합니다. 세부 팀은 브랜치 이름의 **도메인(담당 기능 영역)** 으로 구분합니다.
