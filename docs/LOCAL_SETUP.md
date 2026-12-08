@@ -138,6 +138,8 @@ IntelliJ에서는 실행 구성 **`MyCheongyak (shared-dev)`** 를 고릅니다.
 
 같은 값이 여러 곳에 있으면 **실행 인자 → OS 환경변수 → `.env.shared-dev` → `application.yml`** 순으로 앞의 것이 이깁니다. `.env.shared-dev`를 고쳐도 반영되지 않으면 예전에 등록한 환경변수가 있는지 확인합니다(PowerShell: `Get-ChildItem Env:DATABASE*, Env:SPRING*`).
 
+청약홈 수집을 직접 실행할 때만 `DATA_GO_SERVICE_KEY`(공공데이터포털 서비스 키)가 필요합니다. 비워 두어도 앱과 테스트는 실행됩니다. `local`에서는 OS 환경변수나 개인 실행 구성에 넣고 파일·커밋·로그에 남기지 않습니다.
+
 ## 6. 실행이 안 될 때
 
 설정 실수는 앱이 `APPLICATION FAILED TO START`와 함께 **Description(원인)** 과 **Action(해결 방법)** 을 알려 줍니다. 로그 위쪽의 긴 줄보다 이 부분을 먼저 읽으세요.

@@ -1,6 +1,9 @@
 package kr.co.mycheongyak.housing.persistence;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
@@ -18,7 +21,12 @@ import java.time.LocalDate;
 @Table(name = "announcement_schedule")
 public class NoticeSchedule {
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Column(name = "announcement_id")
+    private Long announcementId;
+    /** 원천 일정 슬롯 키. 날짜가 정정돼도 같은 키로 찾아 ID를 유지합니다. */
+    private String eventKey;
     private Long supplyId;
     private String type;
     private LocalDate startsOn;
@@ -26,6 +34,30 @@ public class NoticeSchedule {
     private String area;
 
     protected NoticeSchedule() { }
+
+    public NoticeSchedule(Long announcementId, String eventKey) {
+        this.announcementId = announcementId;
+        this.eventKey = eventKey;
+    }
+
+    public void apply(Content content) {
+        supplyId = content.supplyId();
+        type = content.type();
+        startsOn = content.startsOn();
+        endsOn = content.endsOn();
+        area = content.area();
+    }
+
+    /** apply에 넘기는 일정 내용 묶음. */
+    public record Content(Long supplyId, String type, LocalDate startsOn, LocalDate endsOn, String area) { }
+
+    public Long announcementId() {
+        return announcementId;
+    }
+
+    public String eventKey() {
+        return eventKey;
+    }
 
     public Long id() {
         return id;

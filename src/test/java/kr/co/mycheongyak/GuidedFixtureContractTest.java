@@ -35,7 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       → 7 날짜 정정(4, 일정 ID 유지) → 8 특정 공급만 취소(entireNotice=false, 공고는 ACTIVE 유지)
  *       → 9 공고 전체 공식 취소(CANCELED_CONFIRMED, revision 5, 목록 제외) → 10 취소 후 재등장(취소 상태 유지).</li>
  * </ul>
- * 아래 [자격 2]·[수집 3] 표시 자리는 담당자가 실제 평가기·수집 서비스를 연결할 지점입니다. 연결 후에도 이 검사는 지우지 않습니다.
+ * 실제 평가기·수집 서비스 연결은 {@code EligibilityEvaluatorTest}와 {@code AnnouncementSyncTest}에서 합니다.
+ * 연결 후에도 이 검사는 지우지 않습니다.
  */
 class GuidedFixtureContractTest {
     private static JsonNode contract;
@@ -112,7 +113,6 @@ class GuidedFixtureContractTest {
                 "incheonCurrentOnly")) {
             assertThat(scenarios.get(name).path("priorityGroup").asString()).isEqualTo("UNKNOWN");
         }
-        // TODO [자격 2] 이 입력을 실제 평가기에 연결해 각 기대 조건을 비교한다.
     }
 
     @Test
@@ -158,7 +158,6 @@ class GuidedFixtureContractTest {
             assertThat(strings(contract.at("/components/schemas/FirstEligibilityResult/properties/reason/enum")))
                     .contains(canceled.path("eligibilityReason").asString());
         }
-        // TODO [수집 3] 변형된 원천 페이지를 실제 서비스에 넣고 각 스냅샷을 DB에서 비교한다.
     }
 
     private static JsonNode fixture(String file) throws IOException {

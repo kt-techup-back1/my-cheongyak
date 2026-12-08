@@ -2,6 +2,8 @@ package kr.co.mycheongyak.housing.persistence;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
@@ -9,7 +11,10 @@ import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * {@code housing_model} 테이블의 주택형 Entity입니다(예: 84A, 전용 84.9409㎡).
@@ -26,13 +31,22 @@ import org.hibernate.annotations.BatchSize;
 @Table(name = "housing_model")
 public class NoticeHousingModel {
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Column(name = "announcement_id")
+    private Long announcementId;
+    /** 청약홈 MODEL_NO 원문. 재수집 때 같은 주택형을 찾아 ID를 유지합니다. */
+    private String modelKey;
+    private String modelNo;
     private Long noticeComplexId;
     private String name;
     @Column(name = "exclusive_area_m2")
     private BigDecimal exclusiveAreaM2;
     private Long topPriceWon;
     private Integer specialHouseholdTotal;
+    /** 원천 공급 유형별 세대 수 원문. 0, 명시적 null, 키 누락을 구분해 보존합니다. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    private Map<String, Object> sourceSupplyCounts;
     @OneToMany
     @BatchSize(size = 32)
     @JoinColumn(name = "housing_model_id", insertable = false, updatable = false)
@@ -40,6 +54,41 @@ public class NoticeHousingModel {
     private List<NoticeQuantity> quantities;
 
     protected NoticeHousingModel() { }
+
+    public NoticeHousingModel(Long announcementId, String modelKey, String modelNo) {
+        this.announcementId = announcementId;
+        this.modelKey = modelKey;
+        this.modelNo = modelNo;
+    }
+
+    public void apply(Content content) {
+        noticeComplexId = content.noticeComplexId();
+        name = content.name();
+        exclusiveAreaM2 = content.exclusiveAreaM2();
+        topPriceWon = content.topPriceWon();
+        specialHouseholdTotal = content.specialHouseholdTotal();
+        sourceSupplyCounts = content.sourceSupplyCounts();
+    }
+
+    /** apply에 넘기는 주택형 내용 묶음. 원천에 없는 값은 null로 둡니다. */
+    public record Content(Long noticeComplexId, String name, BigDecimal exclusiveAreaM2, Long topPriceWon,
+                          Integer specialHouseholdTotal, Map<String, Object> sourceSupplyCounts) { }
+
+    public Long announcementId() {
+        return announcementId;
+    }
+
+    public String modelKey() {
+        return modelKey;
+    }
+
+    public String modelNo() {
+        return modelNo;
+    }
+
+    public Map<String, Object> sourceSupplyCounts() {
+        return sourceSupplyCounts;
+    }
 
     public Long id() {
         return id;

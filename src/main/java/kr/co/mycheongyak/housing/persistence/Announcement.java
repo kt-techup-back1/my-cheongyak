@@ -1,6 +1,8 @@
 package kr.co.mycheongyak.housing.persistence;
 
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
@@ -24,10 +26,11 @@ import org.hibernate.type.SqlTypes;
  *
  * <h2>이 클래스의 설계 선택</h2>
  * <ul>
- *   <li><b>읽기 전용 매핑</b>: setter가 없고, 연관 목록의 {@code @JoinColumn}에 {@code insertable = false, updatable = false}를 둬
- *       이 Entity로는 데이터를 바꿀 수 없습니다. 현재 공고 쓰기는 수집 기능(AnnouncementImportService)에서 설계할 예정입니다.</li>
+ *   <li><b>쓰기는 수집 기능만</b>: setter 대신 {@code applyContent·applyState·markSeen}을 두며 값만 옮깁니다. 언제 revision을 올리고
+ *       상태를 바꿀지는 {@code AnnouncementImportService}가 정합니다. 연관 목록은 {@code insertable = false, updatable = false}라
+ *       읽기 전용이며, 하위 행은 각자의 Repository로 저장합니다.</li>
  *   <li><b>{@code protected} 기본 생성자</b>: JPA가 DB 값을 채울 빈 객체를 만들 때 사용합니다. 외부 코드가 반쯤 빈 공고를 만들지 못하게 protected로 둡니다.</li>
- *   <li><b>일부 열만 매핑</b>: notice_fingerprint, housing_classification 같은 열은 아직 상세 응답에 필요 없어 매핑하지 않았습니다.
+ *   <li><b>일부 열만 매핑</b>: 규제·택지 원천값 열(speculative_overheated 등)은 아직 쓰는 기능이 없어 매핑하지 않았습니다.
  *       {@code application.yml}의 {@code ddl-auto: validate}는 "매핑한 열이 실제 DB에 있는지"만 검사합니다.
  *       필드 이름 {@code noticeDate}는 Spring의 기본 이름 규칙으로 열 {@code notice_date}에 자동 연결됩니다.</li>
  *   <li><b>JSON 열</b>: {@code @JdbcTypeCode(SqlTypes.JSON)}으로 PostgreSQL jsonb 열을 Map·List로 읽습니다.</li>
@@ -53,7 +56,12 @@ import org.hibernate.type.SqlTypes;
 public class Announcement {
     /** 기본 키(PK). 테이블에서 행 하나를 유일하게 가리키는 번호이며, API의 공고 ID(예: 1024)입니다. */
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    /** 원천 식별 키(source, houseManageNo, noticeNo). 재수집 때 같은 공고를 찾는 기준이며 만든 뒤 바꾸지 않습니다. */
+    private String source;
+    private String houseManageNo;
+    private String noticeNo;
     private String title;
     private String region;
     private LocalDate noticeDate;
@@ -66,6 +74,13 @@ public class Announcement {
     /** 원천에서 이 공고를 마지막으로 정상 수신한 시각. 같은 내용을 재수집하면 이 값만 갱신됩니다. */
     private OffsetDateTime lastSeenAt;
     private String sourceAddress;
+    /** 규칙 입력에 영향을 주는 공고 내용의 지문. 수집 시각·상태 값은 넣지 않습니다(ERD 2절). */
+    private String noticeFingerprint;
+    /** PRIVATE / NATIONAL / UNKNOWN. 새 공고의 기본값은 UNKNOWN입니다. */
+    private String housingClassification = "UNKNOWN";
+    /** 검증된 주택건설지역 코드. 근거가 없으면 null이며 빈 목록과 구별합니다. */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    private List<String> housingAreaCodes;
     /** 공식 취소 근거(JSON). V2 제약상 CANCELED_CONFIRMED이면 원천 키·공식 URL·공고일·확인 시각·entireNotice=true가 필수입니다. */
     @JdbcTypeCode(SqlTypes.JSON)
     private Map<String, Object> cancellationEvidence;
@@ -91,6 +106,67 @@ public class Announcement {
 
     /** JPA 전용 기본 생성자. 직접 호출하지 않습니다. */
     protected Announcement() { }
+
+    /** 새 원천 공고. 저장 전에 applyContent·applyState·markSeen으로 필수 열을 모두 채워야 합니다. */
+    public Announcement(String source, String houseManageNo, String noticeNo) {
+        this.source = source;
+        this.houseManageNo = houseManageNo;
+        this.noticeNo = noticeNo;
+    }
+
+    /** 원천에서 읽은 공고 내용을 옮깁니다. 변경 여부 판단과 revision 갱신은 호출자의 책임입니다. */
+    public void applyContent(Content content) {
+        title = content.title();
+        region = content.region();
+        noticeDate = content.noticeDate();
+        officialUrl = content.officialUrl();
+        sourceAddress = content.sourceAddress();
+        housingClassification = content.housingClassification();
+        housingAreaCodes = content.housingAreaCodes();
+        noticeFingerprint = content.noticeFingerprint();
+        missingFields = content.missingFields();
+    }
+
+    /** 출처 상태·취소 근거·버전을 함께 바꿉니다. 허용되는 전이인지는 호출자가 먼저 확인합니다. */
+    public void applyState(String newStatus, Map<String, Object> evidence, long newRevision, OffsetDateTime changedAt) {
+        sourceStatus = newStatus;
+        cancellationEvidence = evidence;
+        revision = newRevision;
+        updatedAt = changedAt;
+    }
+
+    public void markSeen(OffsetDateTime seenAt) {
+        lastSeenAt = seenAt;
+    }
+
+    /** applyContent에 넘기는 공고 내용 묶음. */
+    public record Content(String title, String region, LocalDate noticeDate, String officialUrl, String sourceAddress,
+                          String housingClassification, List<String> housingAreaCodes, String noticeFingerprint,
+                          List<NoticeMissingField> missingFields) { }
+
+    public String source() {
+        return source;
+    }
+
+    public String houseManageNo() {
+        return houseManageNo;
+    }
+
+    public String noticeNo() {
+        return noticeNo;
+    }
+
+    public String noticeFingerprint() {
+        return noticeFingerprint;
+    }
+
+    public String housingClassification() {
+        return housingClassification;
+    }
+
+    public List<String> housingAreaCodes() {
+        return housingAreaCodes;
+    }
 
     public Long id() {
         return id;
