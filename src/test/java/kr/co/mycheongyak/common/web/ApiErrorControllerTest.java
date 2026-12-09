@@ -9,6 +9,13 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.sql.SQLTimeoutException;
+import java.util.ArrayList;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -63,6 +70,60 @@ class ApiErrorControllerTest {
         var body = response.getContentAsString();
         assertThat(body).doesNotContain("secret internal detail", "IllegalStateException");
         assertThat(json.readTree(body).path("code").asString()).isEqualTo(code);
+    }
+
+    /**
+     * Given 감싼 예외(근본 원인 SQLTimeoutException)와 쿼리 문자열이 있는 500 요청 → When 처리 → Then 로그에 메서드·경로·
+     * 근본 원인 타입은 있고, 예외 메시지와 쿼리 문자열(입력값)은 없다.
+     */
+    @Test
+    void logsRequestAndRootCauseTypeWithoutMessageOrQuery() throws Exception {
+        var records = new ArrayList<LogRecord>();
+        var handler = new Handler() {
+            @Override public void publish(LogRecord record) { records.add(record); }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        // System.Logger는 기본적으로 java.util.logging으로 이어지므로 같은 이름의 JUL 로거에 붙여 기록을 받습니다.
+        var logger = Logger.getLogger(ApiErrorController.class.getName());
+        logger.addHandler(handler);
+        try {
+            var request = new MockHttpServletRequest("POST", "/error");
+            request.setDispatcherType(DispatcherType.ERROR);
+            request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 500);
+            request.setAttribute(RequestDispatcher.ERROR_REQUEST_URI, "/api/v1/guest/draft");
+            request.setQueryString("name=secret-input");
+            request.setAttribute(RequestDispatcher.ERROR_EXCEPTION, new IllegalStateException("wrapper secret",
+                    new IllegalArgumentException("middle", new SQLTimeoutException("secret sql detail"))));
+
+            controller.unsafeError(request, new MockHttpServletResponse());
+        } finally {
+            logger.removeHandler(handler);
+        }
+
+        assertThat(records).singleElement().satisfies(record -> {
+            var line = new SimpleFormatter().formatMessage(record);
+            assertThat(line).contains("POST", "/api/v1/guest/draft",
+                    "java.lang.IllegalStateException", "java.sql.SQLTimeoutException");
+            assertThat(line).doesNotContain("secret", "name=");
+        });
+    }
+
+    /** 원인 사슬이 서로를 가리키는 순환이어도 근본 원인을 찾다가 멈추지 않고 로그를 남기는지 확인합니다. */
+    @Test
+    void logsEvenWhenCauseChainIsCircular() throws Exception {
+        var first = new IllegalStateException("a");
+        var second = new IllegalArgumentException("b", first);
+        first.initCause(second);
+        var request = new MockHttpServletRequest("GET", "/error");
+        request.setDispatcherType(DispatcherType.ERROR);
+        request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 500);
+        request.setAttribute(RequestDispatcher.ERROR_EXCEPTION, first);
+        var response = new MockHttpServletResponse();
+
+        controller.safeError(request, response);
+
+        assertThat(response.getStatus()).isEqualTo(500);
     }
 
     @Test
