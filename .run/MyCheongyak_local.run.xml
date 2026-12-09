@@ -1,5 +1,5 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="MyCheongyak (local)" type="GradleRunConfiguration" factoryName="Gradle">
+  <configuration default="false" name="서버 실행 - 로컬 개발 환경" type="GradleRunConfiguration" factoryName="Gradle" folderName="서버 실행">
     <ExternalSystemSettings>
       <option name="executionName" />
       <option name="externalProjectPath" value="$PROJECT_DIR$" />

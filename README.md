@@ -163,7 +163,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 
 ### IntelliJ, 공용 DB, 실행 오류
 
-- **IntelliJ**: DB를 켠 뒤 실행 구성 `MyCheongyak (local)`을 고릅니다. `main` 옆의 ▶는 프로필이 없어 실패합니다.
+- **IntelliJ**: DB를 켠 뒤 실행 구성 `서버 실행 - 로컬 개발 환경`을 고릅니다. `main` 옆의 ▶는 프로필이 없어 실패합니다.
 - **팀 공용 Supabase**: `shared-dev` 프로필을 사용하며 `.env.shared-dev`에 `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `SERVICE_ORIGIN`을 설정합니다([예시](.env.example)). 공용 DB 스키마는 스키마 담당자만 적용합니다.
 - **청약홈 수집**: 직접 실행할 때만 `DATA_GO_SERVICE_KEY`가 필요합니다(수집은 아직 구현 전).
 
