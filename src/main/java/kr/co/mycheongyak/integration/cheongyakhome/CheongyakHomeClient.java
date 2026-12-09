@@ -1,16 +1,22 @@
 package kr.co.mycheongyak.integration.cheongyakhome;
 
-import kr.co.mycheongyak.common.ApiException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriBuilder;
 import tools.jackson.databind.JsonNode;
 
+import java.net.URI;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 /**
- * 청약홈 APT 분양정보 API를 호출해 원천 응답을 그대로 돌려줍니다. 담당: 강영훈(공고 수집). <b>현재 미구현</b>.
+ * 청약홈 APT 분양정보 API를 호출해 원천 응답을 그대로 돌려줍니다. 담당: 강영훈(공고 수집).
  *
  * <h2>책임과 하지 않는 일</h2>
  * HTTP 통신·페이지·실패 구분까지만 맡습니다. 값 해석은 {@code CheongyakHomeMapper}, 저장은 housing 도메인이 합니다.
@@ -26,28 +32,110 @@ import java.util.List;
  */
 @Component
 public class CheongyakHomeClient {
+    private static final String ANNOUNCEMENT_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail";
+    private static final String MODEL_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl";
+    private static final int DEFAULT_PER_PAGE = 100;
+    private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
+    private static final int DEFAULT_MAX_ATTEMPTS = 2;
+
     private final RestClient http;
     private final String serviceKey;
+    private final int maxAttempts;
 
+    /**
+     * Spring 이 객체를 만들때 사용하는 생성자 (Spring 용 생성자)
+     * - 인자를 제외한 값들은 private static 으로 선언한 상수값을 쓴다.
+     * @param baseUrl 청약홈 API 기본 주소
+     * @param serviceKey 공공데이터포털 인증키
+     */
+    @Autowired
     public CheongyakHomeClient(@Value("${my-cheongyak.cheongyakhome.base-url}") String baseUrl,
                                @Value("${my-cheongyak.cheongyakhome.service-key}") String serviceKey) {
-        this.http = RestClient.builder().baseUrl(baseUrl).build();
+        this(baseUrl, serviceKey, DEFAULT_TIMEOUT, DEFAULT_MAX_ATTEMPTS);
+    }
+
+    /**
+     * Spring 용 생성자가 호출하는 생성자
+     * - Timeout, 재시도 횟수를 상수가 아닌 값으로 설정하고 싶을때 사용
+     * - 테스트에서 활용할 여지도 있음
+     * @param baseUrl 청약홈 API 기본 주소
+     * @param serviceKey 공공데이터포털 인증키
+     * @param timeout 연결, 읽기 타임아웃
+     * @param maxAttempts 최대 시도 횟수, 1 이상만 적용
+     */
+    CheongyakHomeClient(String baseUrl, String serviceKey, Duration timeout, int maxAttempts) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(timeout);
+        requestFactory.setReadTimeout(timeout);
+        this.http = RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
+                .build();
         this.serviceKey = serviceKey;
+        this.maxAttempts = Math.max(1, maxAttempts);
     }
 
     /** 모집공고일 범위의 공고 한 페이지를 읽습니다. */
     public RawPage fetchAnnouncements(LocalDate from, LocalDate to, String region, int page) {
-        // TODO(강영훈, #63): [수집 1] 모집공고일 범위(cond[RCRIT_PBLANC_DE::GTE·LTE])와 지역 조건으로 공고 API를 호출한다.
-        //   지역 조건 필드는 공식 명세로 확인한다. 타임아웃·제한된 재시도를 설정하고,
-        //   실패한 페이지는 빈 성공으로 바꾸지 않고 succeeded=false로 돌려준다.
-        //   필터 조회의 기대 건수는 matchCount를 쓴다(totalCount는 필터 전 건수).
-        throw ApiException.notImplemented();
+        return fetchPage(page, uriBuilder -> {
+            uriBuilder.path(ANNOUNCEMENT_PATH)
+                    .queryParam("serviceKey", serviceKey)
+                    .queryParam("page", page)
+                    .queryParam("perPage", DEFAULT_PER_PAGE);
+            if (from != null) {
+                uriBuilder.queryParam("cond[RCRIT_PBLANC_DE::GTE]", from.toString());
+            }
+            if (to != null) {
+                uriBuilder.queryParam("cond[RCRIT_PBLANC_DE::LTE]", to.toString());
+            }
+            if (region != null && !region.isBlank()) {
+                uriBuilder.queryParam("cond[SUBSCRPT_AREA_CODE_NM::EQ]", region);
+            }
+            return uriBuilder.build();
+        });
     }
 
     /** 공고 하나의 주택형 한 페이지를 읽습니다. */
     public RawPage fetchModels(String houseManageNo, String noticeNo, int page) {
-        // TODO(강영훈, #63): [수집 1] HOUSE_MANAGE_NO·PBLANC_NO 조건으로 주택형 API를 호출한다. 실패 처리는 공고 조회와 같다.
-        throw ApiException.notImplemented();
+        return fetchPage(page, uriBuilder -> {
+            uriBuilder.path(MODEL_PATH)
+                    .queryParam("serviceKey", serviceKey)
+                    .queryParam("page", page)
+                    .queryParam("perPage", DEFAULT_PER_PAGE);
+            if (houseManageNo != null && !houseManageNo.isBlank()) {
+                uriBuilder.queryParam("cond[HOUSE_MANAGE_NO::EQ]", houseManageNo);
+            }
+            if (noticeNo != null && !noticeNo.isBlank()) {
+                uriBuilder.queryParam("cond[PBLANC_NO::EQ]", noticeNo);
+            }
+            return uriBuilder.build();
+        });
+    }
+
+    /**
+     * 청약함 API 에 페이지 1개를 요청하고, 성공하면 Return, 실패하면 재시도하는 함수
+     *
+     * @param page
+     * @param uriFunction
+     * @return
+     */
+    private RawPage fetchPage(int page, Function<UriBuilder, URI> uriFunction) {
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                JsonNode root = http.get()
+                        .uri(uriFunction)
+                        .retrieve()
+                        .body(JsonNode.class);
+
+                RawPage parsed = parsePage(page, root);
+                if (parsed.succeeded()) {
+                    return parsed;
+                }
+            } catch (Exception ignored) {
+                // 서비스 키가 포함된 URL이 예외 메시지로 노출되지 않도록 삼키고 재시도 후 실패로 반환한다.
+            }
+        }
+        return new RawPage(page, false, null, List.of());
     }
 
     /** 원천 한 페이지. matchCount는 응답에 없으면 null입니다. */
@@ -55,5 +143,31 @@ public class CheongyakHomeClient {
         public RawPage {
             rows = List.copyOf(rows);
         }
+    }
+
+    private RawPage parsePage(int page, JsonNode root) {
+        if (root == null || !root.isObject()) {
+            return new RawPage(page, false, null, List.of());
+        }
+
+        // data 노드 들어왔나 확인
+        JsonNode dataNode = root.get("data");
+        if (dataNode == null || !dataNode.isArray()) {
+            return new RawPage(page, false, null, List.of());
+        }
+
+        // matchCount 노드 잘 들어왔나 확인
+        Integer matchCount = null;
+        JsonNode matchCountNode = root.get("matchCount");
+        if (matchCountNode != null && matchCountNode.isIntegralNumber()) {
+            matchCount = matchCountNode.asInt();
+        }
+
+        // Node 삽입
+        List<JsonNode> rows = new ArrayList<>(dataNode.size());
+        for (JsonNode row : dataNode) {
+            rows.add(row);
+        }
+        return new RawPage(page, true, matchCount, rows);
     }
 }
