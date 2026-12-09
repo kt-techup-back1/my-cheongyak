@@ -1,0 +1,82 @@
+# 마이청약 MVP 외부 API 검증 및 연동 권장안
+
+검증일 2026-12-09 KST · 범위 서울·경기 P0 FR-01~14 · [이슈 #33](https://github.com/kt-techup-back1/my-cheongyak/issues/33)
+
+**첫 통합은 청약홈 APT 공고·주택형과 검수된 민영 일반공급 조건으로 착수할 수 있습니다.** 전체 MVP의 지도는 카카오 웹 지도·로컬·도보, 시설 DB는 이용허락을 확인한 공공파일, 로그인은 카카오 OAuth, 이메일은 Resend를 권장합니다. TMAP은 도보 대체 후보입니다. 팀 앱 권한, 시설 운영 상태·출입구, 메일 실제 수신, 공고 정정·취소는 운영 인수에 남아 있습니다.
+
+## 기능별 연동
+
+| 기능 | 권장 원천 및 확인 범위 | 남은 조건 또는 대안 |
+| --- | --- | --- |
+| FR-01 회원·인증 | 카카오 OAuth는 개인 PoC의 인가·토큰·고유 ID·로그아웃 성공. Resend 발송 접수 200, 상태 조회 401 | 팀 앱과 발신 도메인에서 실제 수신. 개발은 Fake/로컬 SMTP |
+| FR-02 프로필·선호 | 자기신고와 내부 저장, 외부 호출 없음 | 미입력·미확인·0을 구분 |
+| FR-03 공고 수집 | 청약홈 APT 개발 사용 가능, 마이홈은 임대에 조건부 가능 | LH API 403/30 권한 확인, SH 독립 API 미확인. LH·SH 공식 공고를 보완 근거로 사용 |
+| FR-04 공고·캘린더 | 수집한 공고·원문·공급·날짜의 내부 조회 | 일정·공급 누락은 근거와 함께 표시 |
+| FR-05 자격 | 공식 법령과 공고, 사용자 자기신고 | 첫 통합은 검수한 민영 일반공급 조건, 종합은 NEEDS_REVIEW |
+| FR-06 순위·가점 | 공고별 순위·지역·예치금, 법령상 가점 항목 | 과거 당첨가점·경쟁률은 P1 참고값 |
+| FR-07 관심 공고 | 내부 공고 ID 및 사용자가 기록한 신청 상태 | 실제 신청·당첨 상태 연동은 범위 밖 |
+| FR-08 알림 | 수집 일정 및 회원 설정, 인앱 내부 처리, 이메일 Resend | 발송 접수·수신·실패 구분. 정정 시 미발송 일정 재예약 |
+| FR-09 자금 | 원천 분양·임대 가격과 공식 정책 기반 예상치 | 계약금·시점은 공고 원문. LTV·상한은 적용일·대상·예외를 검수 |
+| FR-10 생활환경 | 카카오 지도·로컬/도보, 공개 시설 파일 | 상세 출입구와 운영 상태, 장기 보관 조건 확인 |
+| FR-11 맞춤 탐색 | 내부 지역·자격 및 평가한 도보 경로 | 제한한 공고·시설에서 실제 거리와 시간 계산. 평가 범위와 미확인 표시 |
+| FR-12 대시보드 | 내부 후보·가점·일정·관심·입력 상태 | 원본 조회와 집계 일치, 비회원 접근 제어 |
+| FR-13 신청 안내 | 공식 모집공고·기관 신청 페이지 | 공고별 절차와 서류는 최신 원문 확인 |
+| FR-14 목록·지도 | FR-04와 FR-10의 공통 결과 | 동일 필터, 수동 영역 재검색, 모바일 전환 시 상태 유지 |
+
+## 공고 데이터와 매핑
+
+청약홈 APT 200 응답의 전체 표기 2,971공고·15,169모델은 전국 기준입니다. 임대 245행·서울경기 고유 16공고는 마이홈의 같은 날짜 관측입니다. 35공고·101모델의 개발 표본은 민영 APT 13, 공공분양 7, 무순위·잔여 4, 행복 2, 국민임대 1, 매입 2, 오피스텔·도시형 4, 전세임대 2입니다. APT 20공고·81모델·81일반공급 연결만 기존 임시 DB 적재로 확인했습니다. 공고별 공급·가격·정정 검증은 [#39](https://github.com/kt-techup-back1/my-cheongyak/issues/39)와 연결합니다.
+
+| 원천 | 매핑과 확인 항목 |
+| --- | --- |
+| 청약홈 APT 공고 | `HOUSE_MANAGE_NO + PBLANC_NO`를 문자열로 보존해 ANNOUNCEMENT 원천 키로 사용. `HOUSE_DTL_SECD`로 민영·국민 분류. `HSSPLY_ADRES` 원문 주소, `PBLANC_URL` 원문 링크 |
+| 청약홈 주택형 | `MODEL_NO`를 공고 안의 모델 키로 사용. `HOUSE_TY`는 원문과 형식을 대조 후 전용면적 후보로 사용하고 `SUPLY_AR`는 공급면적으로 취급. `LTTOT_TOP_AMOUNT`는 단위 검증 후 원으로 변환. `SUPLY_HSHLDCO` 등 유형별 수량과 특별공급 총계 분리 |
+| 청약홈 일정·상태 | 접수 슬롯과 발표·계약 날짜를 ANNOUNCEMENT_SCHEDULE로 조립. 날짜 정정 시 슬롯 ID 유지. `matchCount`로 필터 기대 건수 확인. 부분 수집은 기존 상태 유지, 전체 취소에는 공식 근거 필요 |
+| 마이홈 공고·공급 | `pblancId,houseSn,brtcNm,signguNm,fullAdres,beginDe,endDe,url,pcUrl`. 기존 347행에서 `pblancId+houseSn` 키 초과행 92, 완전히 같은 행 0. 지역 단위를 유지. `beforePblancId`는 정정 계보, `rentGtn,mtRntchrg`의 0과 주소 공란은 원문 검수 전 미확인 |
+| 공고별 자격·자금 | 규칙 적용일·공식 출처·공고 지문을 관리. 최신 정정으로 지문이 바뀌면 재검수. 예상 대출 계산에 필요한 정책 근거가 빠지면 사용자 가정 또는 미확인 표시 |
+
+[현행 ERD](../산출물/02_설계문서/02_ERD_스키마정의서.md) · [MVP 정의서](../산출물/02_설계문서/04_MVP_기능정의서.md) · [청약 규칙](../산출물/02_설계문서/06_청약규칙.md) · [청약홈](https://www.data.go.kr/data/15098547/openapi.do) · [마이홈](https://www.data.go.kr/data/15108420/openapi.do) · [LH API](https://www.data.go.kr/data/15058530/openapi.do) · [SH 공고](https://housing.seoul.go.kr/site/main/sh/publicLease/list) · [주택공급 규칙](https://www.law.go.kr/LSW/lsInfoP.do?lsId=008243) · [금융위 감독규정 LTV 기준](https://www.law.go.kr/LSW/flDownload.do?flSeq=169824033#page=4)
+
+## 시설과 도보
+
+서울 문래·경기 판교 인근 각 한 지점에서 반경 1.5km, 검색어당 첫 5건을 조회했습니다. 26건의 기본 검색은 모두 200이었고, 버스정류장만 두 지점에서 각각 빈 응답이었습니다. 좌표·분류 후보를 확인했으며 정확한 출입구와 최신 운영 상태는 별도 검수가 필요합니다.
+
+| 시설 | 카카오 결과 서울/경기 | 시설 DB 또는 확인 대안 |
+| --- | --- | --- |
+| 지하철역 | SW8 5/5 | [서울 역 좌표](https://www.data.go.kr/data/15171250/fileData.do), 경기 범위·환승 중복·출입구 검수 |
+| 버스정류장 | 키워드 0/0 | [TAGO](https://www.data.go.kr/data/15067528/fileData.do), 도시코드+정류장번호·좌표·수집일 |
+| 편의점 | CS2 5/5 | [상권 파일](https://www.data.go.kr/data/15083033/fileData.do) G20405 |
+| 마트·슈퍼마켓 | 키워드 5/5 | [상권 파일](https://www.data.go.kr/data/15083033/fileData.do) G20404, 일반 마트 분류 검수 |
+| 대형마트 | MT1 5/5 | [대규모점포 표준](https://www.data.go.kr/data/15045013/standard.do), 업태·운영 상태. 경기 API 표본 검증, 서울 범위 확인 필요 |
+| 병원·의원·약국 | HP8·의원·PM9 각각 5/5 | [HIRA 파일](https://www.data.go.kr/data/15051059/fileData.do), 요양기관 키·종별·좌표 |
+| 어린이집·유치원 | 각 키워드 5/5 | [어린이집 표준](https://www.data.go.kr/data/15013108/standard.do)·[유치원 공시](https://www.data.go.kr/data/15020786/openapi.do), 운영·지역 범위와 공시 데이터 변경금지 조건 검토 |
+| 초등학교 | 키워드 5/5 | [학교 표준](https://www.data.go.kr/data/15021148/standard.do), 학교 ID·학교급·운영상태 |
+| 헬스장 | 키워드 5/5 | [상권 파일](https://www.data.go.kr/data/15083033/fileData.do) R10307 |
+| 공원 | 키워드 5/5 | [공원 표준](https://www.data.go.kr/data/15012890/standard.do), 관리번호·좌표·기준일, 중복과 진입점 확인 |
+
+카카오와 TMAP은 같은 출발·도착점 4쌍에 각각 4/4 양수 거리(m)·시간(초)을 반환했습니다. 두 곳 모두 2쌍은 600초 이내, 2쌍은 초과로 일치했습니다. 편의점 페이지 1·2는 각 5건으로 ID 교집합 0이었고, 별도 빈 검색은 200/0건, 범위 밖 페이지와 필수 도보 입력 누락은 400이었습니다. 12월 9일 09:53 KST 최종 요청은 총 40건으로 시설 26, 페이지 2, 빈·오류 2, 도보 9, LH 1건입니다.
+
+직선거리는 후보 축소에만 사용합니다. 실제 경로가 600초 이내면 충족, 600초 초과면 미충족, 유효 응답이 없거나 후보 평가가 불충분하면 미확인으로 처리합니다. 네이버 지도·지오코딩은 비교 검증을 마쳤고 Maps Directions는 자동차 목적입니다. VWorld 지오코딩은 보조 후보입니다. 장기 저장은 파일별 라이선스를 확인한 공공 좌표부터 적용합니다. 상용 좌표·장소·경로의 상시 보관과 지도 간 혼용은 계약을 확인할 때까지 유보합니다.
+
+[카카오맵 REST 및 도보](https://developers.kakao.com/docs/ko/kakaomap/rest-api) · [카카오맵 이용 정책](https://developers.kakao.com/docs/ko/kakaomap/common) · [TMAP 보행자](https://tmap-skopenapi.readme.io/reference/보행자-경로안내) · [TMAP 약관](https://tmapapi.tmapmobility.com/terms.html) · [네이버 자동차 Directions](https://api.ncloud-docs.com/docs/ai-naver-mapsdirections-driving) · [VWorld](https://www.data.go.kr/data/15101106/openapi.do)
+
+## 연동 재현과 비용
+
+| 제품 | 요청 예시와 핵심 응답 | 설정 |
+| --- | --- | --- |
+| 청약홈 | GET `https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail?page=1&perPage=5&serviceKey=<KEY>`. 주택형은 `getAPTLttotPblancMdl`, 공고번호 조건과 `data/matchCount/currentCount` 확인 | 포털 제품별 활용신청, 개발 자동/운영 심의. 무료·개발 신청량 40,000 표기 |
+| 마이홈 | GET `https://apis.data.go.kr/1613000/HWSPR02/rsdtRcritNtcList?pageNo=1&numOfRows=50&serviceKey=<KEY>`. 본문 코드와 totalCount 확인 | 공공데이터포털 승인 키, 팀 할당량 확인 |
+| 카카오 | GET `https://dapi.kakao.com/v2/local/search/category.json?category_group_code=CS2&x=126.8948&y=37.5179&radius=1500&page=1&size=5&sort=distance`. 도보는 GET `https://dapi.kakao.com/v2/routing/walk`에 `start_x,start_y,end_x,end_y`, 응답 `route.properties.totalDistance,totalTime` | 서버 `Authorization: KakaoAK <REST_KEY>`, 웹 지도는 등록 도메인의 JS 키 |
+| TMAP | POST `https://apis.openapi.sk.com/tmap/routes/pedestrian?version=1`, `appKey` 헤더. JSON `startX,startY,endX,endY,startName,endName,reqCoordType,resCoordType`, 좌표계 WGS84GEO. 응답 `features[0].properties.totalDistance,totalTime` | SK Open API 앱과 TMAP 상품 연결 |
+| 카카오 로그인 | `https://kauth.kakao.com/oauth/authorize` → POST `/oauth/token` → GET `https://kapi.kakao.com/v2/user/me`의 `id` | 등록 콜백·state 검증, 서버 측 Client Secret, provider+subject로 식별 |
+| Resend | POST `https://api.resend.com/emails`, Bearer 및 `from,to,subject,text`, 응답 `id` | 팀 발신 도메인 SPF/DKIM, 발송 권한 키, 승인된 수신함에서 인수 |
+
+발표 규모를 일 60세션 × 3공고 × 3시설 × 1후보 + 상세 60회로 가정하면 도보 600회/일입니다. 카카오 첫 활성 앱과 TMAP Free의 각 1,000회/일 표기 한도 안입니다. 메일 40건/일·1,200건/월 가정은 Resend Free의 100건/일·3,000건/월 범위입니다. 도보 8,200회/일을 30일 호출하면 카카오에서 초과분 과금이 적용될 때 월 216만원(10원/건), TMAP Premium에서 전체 사용량 과금 시 월 270.6만원(11원/건, VAT 포함)입니다. TMAP Free는 초과 시 자동 차단됩니다. 실제 팀 앱의 일·월 한도와 상품 적용 여부를 콘솔에서 확인합니다.
+
+[카카오 쿼터](https://developers.kakao.com/docs/ko/getting-started/quota) · [카카오 로그인 명세](https://developers.kakao.com/docs/ko/kakaologin/rest-api) · [TMAP 요금](https://openapi.sk.com/products/calc?menuSeq=5&svcSeq=4) · [Resend 발송](https://resend.com/docs/api-reference/emails/send-email) · [Resend 요금](https://resend.com/pricing)
+
+## 착수 순서와 남은 확인
+
+1. **P0** — 청약홈 APT 수집·민영 일반공급부터 개발합니다. 임대의 지역·단지 키, 공식 정정·전체 취소 표본은 #39 조사와 대조합니다. 순위·가점 및 자금 정책 기본값은 검수된 범위부터 열고 그 외는 미확인으로 처리합니다.
+2. **P0** — 팀 카카오 앱 권한·도메인·쿼터를 점검합니다. 공공 시설 좌표의 사용조건 정책과 실제 단지·시설 출입구를 확인합니다. 이메일은 팀 발신 도메인과 수신함에서 인증·재설정·알림을 인수합니다.
+3. **P1** — 시설 전역 커버리지·운영상태와 600초 인접 경로, 경로 장애·과금 제한, 공공데이터 운영 승인 및 공급자 대안을 확인합니다. **P2** 과거 경쟁률·가점과 실거래가 연동은 별도 검토합니다.
