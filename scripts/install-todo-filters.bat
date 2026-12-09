@@ -1,7 +1,7 @@
 @echo off
 setlocal
 chcp 65001 >nul
-set "SCRIPT=%~dp0scripts\setup-ide.ps1"
+set "SCRIPT=%~dp0setup-ide.ps1"
 if not exist "%SCRIPT%" (
     echo Installer script not found. Pull the entire project first.
     set "RESULT=1"

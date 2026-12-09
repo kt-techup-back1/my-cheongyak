@@ -182,7 +182,7 @@ public class AnnouncementQueryService {
      * <h2>작성할 테스트와 완료 기준</h2>
      * {@code AnnouncementListTest}에서 정상 반환, 다른 공고 소속 공급·주택형 404,
      * 반환 revision이 상세 응답의 announcementRevision과 같은지 확인합니다. 자격 담당과 반환 예시를 먼저 합의하세요.
-     * 참고: {@code docs/TEAM_PREPARATION.md} "합의할 경계", {@code docs/SKELETON_HANDOFF.md} 계약 표.
+     * 참고: {@code docs/TEAM_PREPARATION.md} "합의할 경계".
      *
      * @param announcementId 공고 ID
      * @param supplyId 공급 ID(같은 공고 소속이어야 함)
