@@ -75,6 +75,7 @@ Docker 이미지 빌드/검사, GHCR 게시, 환경별 승인, Health Check 및 
 - develop에서 CODEOWNERS 대상 변경은 지정된 관리자 중 작성자가 아닌 소유자 승인을 받아야 한다. 일반 변경은 기존 팀원 1명 승인 정책을 유지한다.
 - GitHub Actions는 저장소 수준에서 전체 길이 commit SHA 고정을 강제한다. 신규 Action 도입 및 Dependabot 갱신 후 실제 실행을 검증한다.
 - 비공개 취약점 신고 기능을 활성화하고 SECURITY.md에 신고 방법을 명시한다.
+- Dependabot PR 한국어화 워크플로(`dependabot-ko`)는 `pull_request_target` 실행이 시작 단계에서 계속 실패해 제거했다(2026-12-09, #79). Dependabot PR은 원문 제목·본문 그대로 검토한다.
 - main에 CODEOWNERS 및 zizmor 워크플로가 반영된 뒤 main의 소유자 승인 및 필수 검사 정책을 동일하게 적용한다. 선행 설정으로 발표용 PR을 막지 않는다.
 - 보호 브랜치 main/develop의 강제 push 및 삭제는 별도 Ruleset에서 모든 사용자에게 금지한다. PR 승인·필수 검사 우회는 ci-maintainers 팀(현재 1wxxk 단독)의 PR-only 권한으로 제한하고 비상 상황에만 사용한다. 관리자 전체 우회는 제거했으며 다른 조직 관리자가 규칙 자체를 수정할 권한은 별개다. 기존 필수 검사와 리뷰 1명 승인, CODEOWNERS(develop), 대화 해결 요구를 유지한다. Sonar와 백엔드 빌드·테스트 결과는 `Repository CI summary`가 필수 게이트로 판정한다.
 
