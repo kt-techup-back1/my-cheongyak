@@ -133,6 +133,23 @@ class FirstIntegrationTest {
                 404, "RESOURCE_NOT_FOUND");
     }
 
+    @Test
+    void detailSeparatesModelsAcrossComplexesAndUnassigned() throws Exception {
+        var response = request("GET", "/api/v1/announcements/1027", null, null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        var body = JSON.readTree(response.body());
+        AnnouncementResponseContract.verify(body);
+        assertThat(body.path("complexes").size()).isEqualTo(2);
+        assertThat(body.at("/complexes/0/id").asString()).isEqualTo("1111");
+        assertThat(body.at("/complexes/0/housingModels").size()).isEqualTo(1);
+        assertThat(body.at("/complexes/0/housingModels/0/id").asString()).isEqualTo("3111");
+        assertThat(body.at("/complexes/1/id").asString()).isEqualTo("1112");
+        assertThat(body.at("/complexes/1/housingModels").size()).isEqualTo(1);
+        assertThat(body.at("/complexes/1/housingModels/0/id").asString()).isEqualTo("3112");
+        assertThat(body.path("unassignedHousingModels").size()).isEqualTo(1);
+        assertThat(body.at("/unassignedHousingModels/0/id").asString()).isEqualTo("3113");
+    }
+
     /** 목록 API: 잘못된 입력은 400이 먼저, 올바른 입력은 구현 전이라 501(작업 [공고 1]). */
     @Test
     void listValidatesAllowedFiltersBeforeReturning501() throws Exception {
