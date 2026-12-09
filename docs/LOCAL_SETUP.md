@@ -23,6 +23,8 @@
 
 Gradle은 설치하지 않아도 됩니다. 저장소의 `gradlew`가 알맞은 버전을 내려받습니다.
 
+Python 3이 있다면 저장소 루트에서 `python scripts/dev_doctor.py`를 실행해 Git, Java 21, Docker, DB 준비 상태와 포트 사용 여부를 읽기 전용으로 확인할 수 있습니다. macOS에서 `python`이 없다면 `python3 scripts/dev_doctor.py`를 사용하세요. 포트 사용은 이미 실행한 앱이나 DB 때문일 수도 있으므로 그 자체가 오류는 아닙니다. 이 진단은 앱 실행과 DB 접속을 대신 검증하지 않습니다.
+
 ## 2. 처음 실행하기 (local)
 
 아래는 Windows PowerShell 기준입니다. macOS·Linux·WSL에서는 `.\gradlew.bat` 대신 `./gradlew`, `curl.exe` 대신 `curl`을 씁니다.
@@ -57,13 +59,27 @@ curl.exe http://localhost:8080/api/v1/announcements/1024
 
 `"title":"해링턴 플레이스 문래"`가 포함된 JSON이 나오면 끝입니다. 브라우저에서는 [API 검증 화면](http://localhost:8080/dev/verify)과 [Swagger](http://localhost:8080/swagger-ui.html)를 열 수 있습니다.
 
+IntelliJ의 HTTP Client를 사용할 수 있다면 [로컬 요청 예제](../requests/local.http)에서 각 요청 옆 실행 버튼을 눌러 상세 조회의 200·400·404 응답도 확인할 수 있습니다. 이 파일은 `localhost`만 호출합니다.
+
 | 하고 싶은 일 | 명령 |
 | --- | --- |
 | 앱 종료 | 앱 터미널에서 `Ctrl+C` |
 | DB 끄기 (데이터 유지) | `docker compose down` |
-| DB를 처음부터 다시 만들기 (**내 PC 데이터 삭제**) | `docker compose down -v` |
+| DB를 처음부터 다시 만들기 (**내 PC 데이터 삭제**) | 아래 초기화 절차를 따릅니다 |
 
 같은 PC에 저장소를 여러 번 클론했거나 Git worktree를 쓰면 **DB 하나를 함께 씁니다**(`compose.yaml`의 `name`). 한 곳의 `down -v`는 모두의 로컬 데이터를 지웁니다.
+
+### 로컬 DB 초기화 전 확인
+
+초기화는 복구할 수 없습니다. 다른 클론이나 worktree의 로컬 데이터도 함께 지워지므로 필요한 데이터는 먼저 백업하세요. 공용 Supabase는 초기화 대상이 아닙니다.
+
+1. `docker context show`와 `docker context inspect`로 현재 Docker 대상이 본인 PC인지 확인합니다. 로컬 소켓이라도 원격으로 전달될 수 있으므로 확신이 없으면 중단합니다.
+2. `python scripts/local_db.py inspect`로 대상 context와 `my-cheongyak_local-db` 볼륨을 확인합니다. macOS·Linux에서 필요하면 `python3`을 사용하세요. 이 도구는 `DOCKER_HOST`·`DOCKER_CONTEXT`가 설정된 환경을 거부합니다.
+3. 앱을 종료하고 `docker compose down`으로 DB 컨테이너를 제거합니다. 데이터 볼륨은 남습니다. 다른 컨테이너가 볼륨을 사용하고 있으면 초기화 도구가 중단합니다.
+4. `python scripts/local_db.py reset`을 실행하고 출력된 대상과 공유 범위를 다시 확인한 다음, 삭제하려면 요청된 볼륨 이름을 정확히 입력합니다. 도구는 볼륨 이름·Compose 라벨·드라이버를 검사하고 지정된 볼륨 하나만 삭제합니다. 취소하려면 다른 값을 입력하거나 Ctrl+C를 누릅니다.
+5. `docker compose up -d --wait db`로 새 DB를 만들고 앱을 `local`로 시작합니다. Flyway가 스키마를 적용하고 표본 데이터가 활성화된 경우 다시 적재합니다. 직접 작성한 데이터는 복구되지 않습니다.
+
+볼륨이 아직 없으면 확인 도구는 실패합니다. 초기화할 데이터가 없는 상태이므로 DB를 시작하면 됩니다. `docker compose down`의 대상은 현재 Compose 설정에 따르므로 평소와 다른 설정이나 원격 context라면 실행하지 마세요.
 
 ### 표본 데이터
 
@@ -81,18 +97,20 @@ curl.exe http://localhost:8080/api/v1/announcements/1024
 | `9009` | 경기, 공식 취소(목록 제외 대상) |
 | `9010`~`9059` | 지역·접수 상태·주택 구분·공급 유형·주택형 수의 조합 |
 
-- 접수 상태의 날짜는 **처음 넣은 날** 기준입니다. 시간이 지나 어긋나면 DB를 다시 만듭니다(아래 표의 `down -v`).
+- 접수 상태의 날짜는 **처음 넣은 날** 기준입니다. 시간이 지나 어긋나면 위 초기화 절차로 DB를 다시 만들 수 있습니다.
 - 표본 SQL을 고쳐도 이미 들어간 공고는 바뀌지 않습니다. 반영하려면 DB를 다시 만듭니다.
 - 표본 없이 켜려면 `.\gradlew.bat bootRun --args='--my-cheongyak.sample-data.enabled=false'`를 씁니다. 이미 들어간 행은 지워지지 않습니다.
 - `shared-dev`·`demo`·`test`에서는 넣지 않습니다.
 - 가상 공고에는 자격 판정 근거가 없습니다. 자격 분석은 `1024`로 확인합니다.
+
+처음 실행한 뒤 새 터미널에서 `curl.exe http://localhost:8080/api/v1/announcements/1024`와 `curl.exe http://localhost:8080/api/v1/announcements/9001`을 각각 호출하세요. 1024는 문래 공고, 9001은 제목이 `[샘플]`로 시작하는 가상 공고가 반환됩니다. macOS·Linux는 `curl`을 사용합니다. 404가 나오면 `local` 프로필과 표본 데이터 활성화 여부, 앱 로그의 표본 적재 메시지를 확인하세요. 이미 존재하던 데이터는 자동으로 덮어쓰지 않습니다.
 
 ## 3. IntelliJ에서 실행하기
 
 1. `File > Open`으로 저장소 폴더를 열고 Gradle 프로젝트로 불러옵니다.
 2. `Settings > Build, Execution, Deployment > Build Tools > Gradle`의 **Gradle JVM**을 21로 지정합니다.
 3. 터미널에서 `docker compose up -d --wait db`로 DB를 켭니다.
-4. 오른쪽 위 실행 구성 목록에서 **`MyCheongyak (local)`**을 고르고 ▶(실행) 또는 🐞(디버그)를 누릅니다.
+4. 오른쪽 위 실행 구성 목록에서 **`서버 실행 - 로컬 개발 환경`**을 고르고 ▶(실행) 또는 🐞(디버그)를 누릅니다.
 
 `MyCheongyakApplication`의 `main` 옆 ▶는 프로필 없이 실행되어 `DB 접속 설정이 잘못되었습니다`로 멈춥니다. 위 실행 구성을 사용하세요. 목록에 안 보이면 저장소 루트(`.run` 폴더가 있는 위치)를 열었는지 확인합니다.
 
@@ -143,7 +161,7 @@ DATABASE_PASSWORD = 비밀번호
 .\gradlew.bat bootRun --args="--spring.profiles.active=shared-dev"
 ```
 
-IntelliJ에서는 실행 구성 **`MyCheongyak (shared-dev)`** 를 고릅니다. Docker DB는 필요 없습니다. `local`과 마찬가지로 서버는 내 PC(`127.0.0.1`)에서만 접속됩니다.
+IntelliJ에서는 실행 구성 **`서버 실행 - 공용 개발 환경`**을 고릅니다. Docker DB는 필요 없습니다. `local`과 마찬가지로 서버는 내 PC(`127.0.0.1`)에서만 접속됩니다.
 
 - `.env.shared-dev`는 `shared-dev`에서만, 저장소 루트에서 실행할 때 읽습니다. `.gitignore`에 있어 커밋되지 않습니다. 파일 이름을 `.env`로 하면 앱이 읽지 않습니다.
 - 값 앞뒤에 따옴표나 공백을 넣지 않습니다. 비밀번호의 `\`는 `\\`로 씁니다.
@@ -155,7 +173,7 @@ IntelliJ에서는 실행 구성 **`MyCheongyak (shared-dev)`** 를 고릅니다.
 | 실행 방법 | 프로필을 안 적었을 때 |
 | --- | --- |
 | `gradlew bootRun` | `local` |
-| IntelliJ 실행 구성 `MyCheongyak (…)` | 구성에 적힌 값 |
+| IntelliJ 서버 실행 구성 | 구성에 적힌 값 |
 | `java -jar`, IntelliJ `main` 옆 ▶ | 지정 없음 (배포용의 엄격한 기본값, 접속 정보 필수) |
 
 같은 값이 여러 곳에 있으면 **실행 인자 → OS 환경변수 → `.env.shared-dev` → `application.yml`** 순으로 앞의 것이 이깁니다. `.env.shared-dev`를 고쳐도 반영되지 않으면 예전에 등록한 환경변수가 있는지 확인합니다(PowerShell: `Get-ChildItem Env:DATABASE*, Env:SPRING*`).
@@ -183,3 +201,36 @@ IntelliJ에서는 실행 구성 **`MyCheongyak (shared-dev)`** 를 고릅니다.
 | 안내의 한글이 깨짐 | 터미널 문자 인코딩 | PowerShell에서 `chcp 65001` 실행 후 다시, 또는 IntelliJ에서 실행 |
 
 그래도 안 되면 `Description` 부분(비밀번호 제외)과 실행 방법을 GitHub Issue에 남겨 주세요.
+
+## 개발 중 자주 사용하는 IntelliJ 설정
+
+공유 실행 구성은 `.run/`에 있습니다. IntelliJ 오른쪽 위 실행 구성 목록에서 골라 실행합니다. 보이지 않으면 저장소 루트를 열고 Gradle을 새로고침하세요.
+
+| 그룹 | 실행 구성 | 용도와 준비물 |
+| --- | --- | --- |
+| 서버 실행 | 서버 실행 - 로컬 개발 환경 | 로컬 Docker DB를 먼저 켭니다. 기본 DB 포트는 15432입니다. |
+| 서버 실행 | 서버 실행 - 공용 개발 환경 | 개인 `.env.shared-dev`를 먼저 준비합니다. 공용 DB에 자동으로 Flyway를 적용하지 않습니다. |
+| 테스트 | 전체 단위 테스트 | DB 없이 단위 테스트와 아키텍처 규칙을 검사합니다. |
+| 테스트 | 전체 통합 테스트 | Docker에서 일회용 테스트 DB를 띄워 통합 테스트를 실행합니다. |
+| 테스트 | 공고 상세 통합 테스트 | Docker에서 `FirstIntegrationTest`만 실행합니다. 공고 목록의 미구현 테스트는 포함하지 않습니다. |
+| 빌드 및 검증 | 로컬 품질 검사 | `check`: 단위·통합 테스트, Checkstyle, 커버리지 기준 검사. Docker가 필요합니다. |
+| 빌드 및 검증 | 테스트 커버리지 보고서 | 단위·통합 테스트를 실행하고 합산 보고서를 생성합니다. Docker가 필요하며 결과는 `build/reports/jacoco/test/html/index.html`입니다. |
+| 빌드 및 검증 | PR 전 전체 빌드 및 검사 | `clean check assemble`: 기존 빌드 결과를 지우고 품질 검사와 빌드를 실행합니다. Docker가 필요합니다. |
+
+마지막 구성은 CI의 Gradle 단계와 같은 작업을 실행하지만, CI의 별도 리포트 검증·Sonar 분석 등은 실행하지 않습니다. 테스트 클래스나 메서드 옆의 실행 버튼으로 필요한 테스트만 실행할 수도 있습니다. 서버는 IntelliJ 중지 버튼으로 종료합니다.
+
+개인 설정은 Windows의 `File > Settings`, macOS의 `IntelliJ IDEA > Settings`에서 변경합니다. `Tools > Actions on Save`에서 **Reformat code**와 **Optimize imports**를 켜고 가능한 경우 **Changed lines**를 선택하세요. **Rearrange code**와 **Code cleanup**은 자동 실행하지 않습니다. `.editorconfig`는 UTF-8, 파일 끝 줄바꿈, Java 공백 들여쓰기를 공유하며 Checkstyle 검사는 별도로 실행합니다.
+
+DevTools는 개발 실행에만 포함되고 배포 JAR에서는 제외됩니다. 클래스 경로의 컴파일 결과가 바뀌면 서버가 재시작됩니다. IntelliJ의 `Build project automatically`와 `Advanced Settings > Allow auto-make to start even if developed application is currently running`은 개인 선택으로 켤 수 있습니다. Gradle 실행과 IntelliJ 빌드의 출력 경로가 다를 수 있습니다. 자동 재시작이 안 되면 별도 터미널에서 `./gradlew classes` (Windows: `.\gradlew.bat classes`)를 실행하세요. 그래도 안 되면 서버를 수동으로 다시 실행하세요.
+
+`local`에서는 Hibernate SQL을 읽기 좋게 출력하고 JDBC 바인딩과 결과 추출 로그는 끕니다. SQL에 직접 적힌 값은 문장 자체에 나타날 수 있으므로 로그 공유 전에 확인하세요. `shared-dev`와 운영에는 이 로컬 로그 설정을 적용하지 않습니다. 줄 번호 왼쪽을 눌러 중단점을 만들고 실행 구성의 디버그 버튼을 누르면 변수와 호출 흐름을 확인할 수 있습니다.
+
+| 작업 | Windows/Linux | macOS |
+| --- | --- | --- |
+| 설정 열기 | Ctrl+Alt+S | Cmd+, |
+| 전체 검색 | Shift 두 번 | Shift 두 번 |
+| 코드 포맷 | Ctrl+Alt+L | Cmd+Option+L |
+| 실행 | Shift+F10 | Control+R |
+| 디버그 | Shift+F9 | Control+D |
+
+단축키는 IntelliJ 기본 키맵 기준입니다. 다른 키맵에서는 `Keymap` 설정에서 확인하세요. 포트가 충돌하면 기존 서버를 종료하고, Docker 오류가 나면 Docker Desktop과 Linux 컨테이너 상태를 확인합니다. 실행 구성이 보이지 않으면 저장소 루트를 다시 열고 Gradle을 새로고침하세요.

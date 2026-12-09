@@ -16,7 +16,7 @@ class DatabaseSettingsFailureAnalyzer extends AbstractFailureAnalyzer<DatabaseSe
         String action = """
                 1. 내 PC의 Docker DB로 개발한다면 local 프로필로 실행하세요(환경변수가 필요 없습니다).
                      터미널:   .\\gradlew.bat bootRun   (macOS·Linux·WSL: ./gradlew bootRun)
-                     IntelliJ: 실행 구성 'MyCheongyak (local)'
+                     IntelliJ: 실행 구성 '서버 실행 - 로컬 개발 환경'
                 2. 팀 공용 Supabase를 쓴다면 .env.example을 .env.shared-dev로 복사해 값을 채우고 shared-dev 프로필로 실행하세요.
                 자세한 절차와 오류별 해결 방법: docs/LOCAL_SETUP.md""";
         return new FailureAnalysis(description, action, cause);
