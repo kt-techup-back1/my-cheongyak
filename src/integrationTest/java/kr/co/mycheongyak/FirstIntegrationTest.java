@@ -166,7 +166,7 @@ class FirstIntegrationTest {
      * 값은 [임시 1~4] 순서입니다. 구현한 메서드의 값만 지우고, 모두 구현하면 이 테스트를 삭제합니다.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"POST", "GET", "PUT", "DELETE"})
+    @ValueSource(strings = {"PUT", "DELETE"})
     void guestDraftReturns501WithoutPersistingOrIssuingCookies(String method) throws Exception {
         String body = Set.of("POST", "PUT").contains(method) ? "{\"birthDate\":null}" : null;
         var response = request(method, GUEST, ORIGIN, body);
@@ -296,8 +296,8 @@ class FirstIntegrationTest {
         assertThat(config.statusCode()).isEqualTo(200);
         assertThat(JSON.readTree(config.body()).path("url").asString()).isEqualTo("/dev/openapi");
         var contract = JSON.readTree(request("GET", "/dev/openapi", null, null).body());
-        assertThat(contract.at("/paths/~1guest~1draft/post/responses/501/$ref").asString())
-                .isEqualTo("#/components/responses/ScaffoldingNotImplemented");
+        assertThat(contract.at("/paths/~1guest~1draft/post/responses/501").isMissingNode()).isTrue();
+        assertThat(contract.at("/paths/~1guest~1draft/get/responses/501").isMissingNode()).isTrue();
         assertThat(request("GET", "/dev/verify", null, null).body()).contains("Swagger 명세");
         assertThat(request("GET", "/dev/verify.js", null, null).body()).contains("credentials: 'omit'");
     }

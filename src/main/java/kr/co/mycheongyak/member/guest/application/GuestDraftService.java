@@ -8,6 +8,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import tools.jackson.databind.json.JsonMapper;
+import java.security.SecureRandom;
+
 /**
  * 비회원 임시 답변(초안)을 저장·조회·교체·삭제하는 서비스입니다. 담당: 심민승(임시 입력).
  *
@@ -26,7 +33,7 @@ import java.time.OffsetDateTime;
  *
  * <h2>작성할 테스트와 확인할 경계</h2>
  * {@code GuestDraftServiceTest}(단위, 고정 Clock), {@code GuestDraftApiTest}·{@code GuestDraftPersistenceTest}(통합)의
- * 비활성 시나리오를 채웁니다. 201/409, 200/404, 만료 직전·정각, 다른 브라우저 쿠키, 삭제 204 반복, 403(Origin),
+ * 저장·조회 동작을 검증합니다. 201/409, 200/404, 만료 직전·정각, 다른 브라우저 쿠키, 삭제 204 반복, 403(Origin),
  * no-store, 앱 재시작 뒤 유지.
  *
  * <p>호출자: GuestDraftController(초안 API), 그리고 자격 분석({@code EligibilityService})이
@@ -36,6 +43,10 @@ import java.time.OffsetDateTime;
 public class GuestDraftService {
     /** OpenAPI guestDraft 보안 스키마의 쿠키 이름. 초안 API와 자격 분석 API가 함께 씁니다. */
     public static final String COOKIE_NAME = "mycheongyak_draft";
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static final SecureRandom TOKEN_RANDOM = new SecureRandom();
 
     private final GuestDraftRepository repository;
     private final Clock clock;
@@ -55,21 +66,62 @@ public class GuestDraftService {
      */
     @Transactional
     public CreatedDraft create(GuestAnswers answers, String currentToken) {
-        // TODO(심민승, #66): [임시 1] 유효한 기존 초안이 있으면 ApiException.guestDraftExists, 없거나 만료면 새로 저장한다.
-        //   암호학적으로 안전한 불투명 토큰을 만들고 해시만 저장한다.
-        //   만료는 clock 기준 최초 저장 + 168시간이다(DB CHECK와 같아야 함).
-        //   answers.json()을 Entity의 Map으로 바꿀 때 키 생략과 명시적 null을 보존한다.
-        throw ApiException.notImplemented();
+        OffsetDateTime now = OffsetDateTime.now(clock)
+                .truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+
+        if (currentToken != null) {
+            String tokenHash = hashToken(currentToken);
+            var existingDraft = repository.findByTokenHash(tokenHash);
+
+            if (existingDraft.isPresent() && now.isBefore(existingDraft.get().expiresAt())) {
+                throw ApiException.guestDraftExists();
+            }
+        }
+        byte[] randomBytes = new byte[32];
+        TOKEN_RANDOM.nextBytes(randomBytes);
+        String token = HexFormat.of().formatHex(randomBytes);
+
+        OffsetDateTime expiresAt = now.plusHours(168);
+        int insertedRows = repository.insertIfTokenHashAvailable(
+                hashToken(token), JSON.writeValueAsString(answers.json()), now, expiresAt
+        );
+
+        if (insertedRows == 0) {
+            throw ApiException.guestDraftExists();
+        }
+
+        return new CreatedDraft(token, new Draft(answers, expiresAt));
     }
 
     /** @return 쿠키가 소유한 유효한 초안. 없거나 만료면 404 GUEST_DRAFT_NOT_FOUND */
     @Transactional(readOnly = true)
     public Draft get(String cookieToken) {
-        // TODO(심민승, #66): [임시 2] 토큰 해시로 찾고 서버 시각이 expiresAt 이상이면 없는 것으로 본다.
-        //   누락·무효·만료는 모두 ApiException.guestDraftNotFound. requireActiveAnswers와 같은 확인을 공유한다.
-        throw ApiException.notImplemented();
-    }
+        if (cookieToken == null) {
+            throw ApiException.guestDraftNotFound();
+        }
 
+        String tokenHash = hashToken(cookieToken);
+        var draft = repository.findByTokenHash(tokenHash)
+                .orElseThrow(() -> ApiException.guestDraftNotFound());
+
+        OffsetDateTime now = OffsetDateTime.now(clock);
+
+        if (!now.isBefore(draft.expiresAt())) {
+            throw ApiException.guestDraftNotFound();
+        }
+
+        GuestAnswers answers = new GuestAnswers(JSON.valueToTree(draft.answers()));
+        return new Draft(answers, draft.expiresAt());
+    }
+    private String hashToken(String token) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(token.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", exception);
+        }
+    }
     /** 답변 전체를 교체합니다. 만료 시각은 늘어나지 않습니다. */
     @Transactional
     public Draft replace(String cookieToken, GuestAnswers answers) {
@@ -90,13 +142,11 @@ public class GuestDraftService {
      *
      * @param cookieToken 브라우저 쿠키의 토큰 원문(null일 수 있음). 로그에 남기지 않습니다
      * @return 최신 답변의 방어 복사본
-     * @throws kr.co.mycheongyak.common.ApiException 초안이 없거나 만료면 404, 현재는 구현 전이라 501
+     * @throws kr.co.mycheongyak.common.ApiException 초안이 없거나 만료면 404
      */
     @Transactional(readOnly = true)
     public GuestAnswers requireActiveAnswers(String cookieToken) {
-        // TODO(심민승, #66): [임시 2] 쿠키 해시와 clock으로 현재 초안의 소유·만료를 확인하고 최신 답변의 방어 복사를 반환한다.
-        //   GuestDraftApiTest에서 다른 브라우저·만료 경계·교체 이후 최신 값을 검증한다.
-        throw ApiException.notImplemented();
+        return get(cookieToken).answers();
     }
 
     /** 저장된 초안의 답변과 만료 시각. */

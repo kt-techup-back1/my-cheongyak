@@ -1,5 +1,16 @@
 package kr.co.mycheongyak;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.net.HttpCookie;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -39,21 +50,60 @@ class GuestDraftApiTest {
     }
 
     /** POST → 201 + 쿠키, 같은 쿠키로 다시 POST → 409 GUEST_DRAFT_EXISTS. */
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
     @Test
-    @Disabled("[임시 1] 기능 구현과 함께 작성합니다.")
-    void createsDraftOnceAndIssuesCookie() {
-        // TODO(심민승, #66): [임시 1] 상태·Set-Cookie 속성·no-store를 확인한다.
+    void createsDraftOnceAndIssuesCookie() throws Exception {
+        jdbc.update("DELETE FROM guest_draft");
 
-        // Given: guest_draft가 비어 있고, 본문은 OpenAPI FirstGuestAnswers 예시 같은 가상 답변이다.
-        // When: Origin을 넣어 POST /api/v1/guest/draft를 호출하고, 받은 쿠키를 붙여 한 번 더 POST한다.
-        // Then:
-        //   - 첫 응답 201. 본문은 answers와 expiresAt이며 토큰이 없다.
-        //   - Set-Cookie 이름은 mycheongyak_draft이고 HttpOnly, SameSite=Lax, Path=/api/v1, Domain 없음(host-only),
-        //     Max-Age는 7일 이하다. local http에서의 Secure 처리는 리뷰어와 합의한 값을 확인한다.
-        //   - 두 번째 응답 409 GUEST_DRAFT_EXISTS.
-        //   - 두 응답 모두 Cache-Control no-store이고 guest_draft는 1행이다.
+        var url = URI.create("http://localhost:" + port + "/api/v1/guest/draft");
+        var client = HttpClient.newHttpClient();
+        var json = JsonMapper.builder().build();
+        String payload = "{\"birthDate\":null}";
 
-        fail("[임시 1] 시나리오를 작성하세요.");
+        // 첫 저장 요청에서 응답과 쿠키를 확인한다.
+        var firstRequest = HttpRequest.newBuilder(url)
+                .header("Origin", "http://localhost:8080")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(payload))
+                .build();
+        var first = client.send(firstRequest, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(first.statusCode()).isEqualTo(201);
+        assertThat(first.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
+        var firstBody = json.readTree(first.body());
+        assertThat(firstBody.get("answers").get("birthDate").isNull()).isTrue();
+        assertThat(firstBody.hasNonNull("expiresAt")).isTrue();
+        assertThat(firstBody.has("token")).isFalse();
+
+        String setCookie = first.headers().firstValue("Set-Cookie").orElseThrow();
+        var cookie = HttpCookie.parse(setCookie).get(0);
+        assertThat(cookie.getName()).isEqualTo("mycheongyak_draft");
+        assertThat(cookie.isHttpOnly()).isTrue();
+        assertThat(cookie.getPath()).isEqualTo("/api/v1");
+        assertThat(cookie.getDomain()).isNull();
+        assertThat(cookie.getMaxAge()).isBetween(1L, 604800L);
+        assertThat(setCookie.contains("SameSite=Lax")).isTrue();
+
+        // 발급받은 쿠키를 두 번째 저장 요청에 보낸다.
+        var secondRequest = HttpRequest.newBuilder(url)
+                .header("Origin", "http://localhost:8080")
+                .header("Content-Type", "application/json")
+                .header("Cookie", cookie.getName() + "=" + cookie.getValue())
+                .POST(HttpRequest.BodyPublishers.ofString(payload))
+                .build();
+        var second = client.send(secondRequest, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(second.statusCode()).isEqualTo(409);
+        assertThat(json.readTree(second.body()).get("code").asText())
+                .isEqualTo("GUEST_DRAFT_EXISTS");
+        assertThat(second.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM guest_draft", Long.class))
+                .isEqualTo(1L);
     }
 
     /** [임시 2·3] GET·PUT → 200, 만료 시각 유지, 생략/null 보존. */
@@ -76,17 +126,56 @@ class GuestDraftApiTest {
 
     /** [임시 2] 쿠키 없음·다른 브라우저·만료는 모두 404 GUEST_DRAFT_NOT_FOUND. */
     @Test
-    @Disabled("[임시 2] 기능 구현과 함께 작성합니다.")
-    void hidesMissingForeignAndExpiredDrafts() {
-        // TODO(심민승, #66): [임시 2] 세 경우의 응답이 같은지 확인한다.
+    void hidesMissingForeignAndExpiredDrafts() throws Exception {
+        jdbc.update("DELETE FROM guest_draft");
 
-        // Given: 초안 하나를 만든다. 만료는 그 행의 created_at을 지금-169시간, expires_at을 지금-1시간으로 함께
-        //   UPDATE해 재현한다(DB CHECK가 두 값의 차이를 168시간으로 강제). 서버가 발급한 적 없는 쿠키 값도 준비한다.
-        // When: GET을 쿠키 없음, 발급한 적 없는 쿠키, 만료된 쿠키로 각각 호출한다. PUT도 같은 세 경우를 확인한다.
-        // Then: 모두 404 GUEST_DRAFT_NOT_FOUND이고 본문이 서로 같으며 no-store다.
-        //   두 초안을 만든 경우 각 쿠키로는 자기 답변만 보인다.
+        var url = URI.create("http://localhost:" + port + "/api/v1/guest/draft");
+        var client = HttpClient.newHttpClient();
+        var json = JsonMapper.builder().build();
 
-        fail("[임시 2] 시나리오를 작성하세요.");
+        var createRequest = HttpRequest.newBuilder(url)
+                .header("Origin", "http://localhost:8080")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"birthDate\":null}"))
+                .build();
+        var created = client.send(createRequest, HttpResponse.BodyHandlers.ofString());
+        assertThat(created.statusCode()).isEqualTo(201);
+
+        var cookie = HttpCookie.parse(created.headers().firstValue("Set-Cookie").orElseThrow()).get(0);
+        String validCookie = cookie.getName() + "=" + cookie.getValue();
+
+        var validRequest = HttpRequest.newBuilder(url).header("Cookie", validCookie).GET().build();
+        var valid = client.send(validRequest, HttpResponse.BodyHandlers.ofString());
+        assertThat(valid.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(valid.body())).isEqualTo(json.readTree(created.body()));
+        assertThat(valid.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
+        assertThat(valid.headers().firstValue("Set-Cookie")).isEmpty();
+
+        var missingRequest = HttpRequest.newBuilder(url).GET().build();
+        var missing = client.send(missingRequest, HttpResponse.BodyHandlers.ofString());
+
+        var unknownRequest = HttpRequest.newBuilder(url)
+                .header("Cookie", cookie.getName() + "=never-issued-token")
+                .GET()
+                .build();
+        var unknown = client.send(unknownRequest, HttpResponse.BodyHandlers.ofString());
+
+        // 테스트용 답변의 생성·만료 시각을 함께 옮겨 168시간 간격을 유지한다.
+        jdbc.update("""
+                UPDATE guest_draft
+                SET created_at = now() - interval '169 hours',
+                    expires_at = now() - interval '1 hour'
+                """);
+        var expired = client.send(validRequest, HttpResponse.BodyHandlers.ofString());
+
+        var expectedError = json.readTree(missing.body());
+        assertThat(expectedError.get("code").asText()).isEqualTo("GUEST_DRAFT_NOT_FOUND");
+
+        for (var response : java.util.List.of(missing, unknown, expired)) {
+            assertThat(response.statusCode()).isEqualTo(404);
+            assertThat(json.readTree(response.body())).isEqualTo(expectedError);
+            assertThat(response.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
+        }
     }
 
     /** [임시 4] DELETE → 204와 만료 쿠키. 반복·쿠키 없음도 204. */

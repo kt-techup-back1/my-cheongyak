@@ -1,6 +1,5 @@
 package kr.co.mycheongyak;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -9,8 +8,22 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import kr.co.mycheongyak.member.guest.application.GuestAnswersValidator;
+import kr.co.mycheongyak.member.guest.application.GuestDraftService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
-import static org.assertj.core.api.Assertions.fail;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.member.guest.persistence.GuestDraftRepository;
+
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * 초안 저장 내용의 DB 인수 테스트(담당: 심민승). 새 매핑 자체의 저장 확인은 SkeletonPersistenceMappingTest가 합니다.
@@ -36,35 +49,90 @@ class GuestDraftPersistenceTest {
         properties.add("my-cheongyak.origin", () -> "http://localhost:8080");
     }
 
-    /** 저장 행에 토큰 원문이 없고 token_hash만 있다. */
+    /**
+     * 저장 행에 토큰 원문이 없고 token_hash만 있다.
+     */
+    @Autowired
+    GuestDraftService drafts;
+
+    @Autowired
+    GuestAnswersValidator validator;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
     @Test
-    @Disabled("[임시 1] 기능 구현과 함께 작성합니다.")
     void storesOnlyTheTokenHash() {
-        // TODO(심민승, #66): [임시 1] 생성 후 DB 행을 직접 읽어 확인한다.
+        jdbc.update("DELETE FROM guest_draft");
 
-        // Given: guest_draft가 비어 있고, 가상 답변을 GuestAnswersValidator로 검증해 만든다.
-        // When: GuestDraftService.create를 현재 토큰 null로 호출하고 반환된 token을 기억한다.
-        // Then: JdbcTemplate으로 행을 직접 읽는다.
-        //   - token_hash가 token과 다르고, 어떤 컬럼에도 token 원문이 들어 있지 않다.
-        //   - answers가 보낸 답변과 같고, expires_at은 created_at + 168시간이다.
-        //   해시 알고리즘 자체는 문서가 정하지 않았으므로 특정 알고리즘 값과 비교하지 않는다.
+        var json = JsonMapper.builder().build();
+        var input = json.readTree("{\"birthDate\":null}");
+        var created = drafts.create(validator.validate(input), null);
 
-        fail("[임시 1] 시나리오를 작성하세요.");
+        String hash = jdbc.queryForObject("SELECT token_hash FROM guest_draft", String.class);
+        String row = jdbc.queryForObject("SELECT row_to_json(guest_draft)::text FROM guest_draft", String.class);
+        String savedAnswers = jdbc.queryForObject("SELECT answers::text FROM guest_draft", String.class);
+        Boolean expiresIn168Hours = jdbc.queryForObject(
+                "SELECT expires_at = created_at + interval '168 hours' FROM guest_draft",
+                Boolean.class
+        );
+
+        assertThat(hash).isNotBlank();
+        assertThat(hash.equals(created.token())).isFalse();
+        assertThat(row.contains(created.token())).isFalse();
+        assertThat(json.readTree(savedAnswers)).isEqualTo(input);
+        assertThat(expiresIn168Hours).isTrue();
     }
 
-    /** 앱 재시작 뒤에도 같은 만료 시각으로 복원된다. */
+    /**
+     * 앱 재시작 뒤에도 같은 만료 시각으로 복원된다.
+     */
+    @Autowired
+    GuestDraftRepository repository;
+
     @Test
-    @Disabled("[임시 2] 기능 구현과 함께 작성합니다.")
     void keepsDraftAcrossRestartUntilAbsoluteExpiry() {
-        // TODO(심민승, #66): [임시 2] 저장 후 새 컨텍스트 또는 새 서비스에서 읽어 확인한다.
+        jdbc.update("DELETE FROM guest_draft");
 
-        // Given: create로 초안을 저장하고 token과 DB에서 읽은 expires_at을 기억한다.
-        // When: 메모리 상태를 이어받지 않도록 GuestDraftService를 새로 만들어(Repository는 주입받은 것) get을 호출한다.
-        //   시계는 Clock.fixed로 expires_at 1초 전과 정각을 각각 넣는다.
-        // Then:
-        //   - 1초 전: answers와 expiresAt이 저장 값과 같다. DB는 마이크로초까지 저장하므로 DB에서 읽은 시각과 비교한다.
-        //   - 정각: ApiException 404 GUEST_DRAFT_NOT_FOUND.
+        var json = JsonMapper.builder().build();
+        var input = json.readTree("{\"birthDate\":null}");
+        var created = drafts.create(validator.validate(input), null);
+        OffsetDateTime storedExpiry = jdbc.queryForObject(
+                "SELECT expires_at FROM guest_draft", OffsetDateTime.class
+        );
 
-        fail("[임시 2] 시나리오를 작성하세요.");
+        Clock beforeExpiry = Clock.fixed(storedExpiry.minusSeconds(1).toInstant(), ZoneOffset.UTC);
+        var freshService = new GuestDraftService(repository, beforeExpiry);
+        var restored = freshService.get(created.token());
+
+        assertThat(restored.answers().json()).isEqualTo(input);
+        assertThat(restored.expiresAt()).isEqualTo(storedExpiry);
+
+        Clock atExpiry = Clock.fixed(storedExpiry.toInstant(), ZoneOffset.UTC);
+        var expiredService = new GuestDraftService(repository, atExpiry);
+        var error = assertThrows(ApiException.class, () -> expiredService.get(created.token()));
+
+        assertThat(error.status()).isEqualTo(404);
+        assertThat(error.error().code()).isEqualTo("GUEST_DRAFT_NOT_FOUND");
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void doesNotInsertDuplicateTokenHash() {
+        jdbc.update("DELETE FROM guest_draft");
+        OffsetDateTime createdAt = OffsetDateTime.parse("2026-12-01T00:00:00Z");
+        OffsetDateTime expiresAt = createdAt.plusHours(168);
+
+        int first = repository.insertIfTokenHashAvailable(
+                "duplicate-test-hash", "{}", createdAt, expiresAt
+        );
+        int second = repository.insertIfTokenHashAvailable(
+                "duplicate-test-hash", "{}", createdAt, expiresAt
+        );
+
+        assertThat(first).isEqualTo(1);
+        assertThat(second).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM guest_draft", Long.class))
+                .isEqualTo(1L);
     }
 }
