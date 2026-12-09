@@ -99,7 +99,7 @@ public class AnnouncementImportService {
      * {@code AnnouncementSyncTest}(Testcontainers 통합 테스트)에서 {@code fixtures/s06.json}의 단계(최초 수집 → 반복 수집 → 부분 실패 →
      * 중복 → 범위 밖 → 완전 누락 → 재등장 → 날짜 정정 → 부분 취소 → 공식 취소 → 취소 후 재등장)를 순서대로 적용하고,
      * 단계마다 공고 ID·revision·상태·last_seen_at·일정 ID를 DB에서 확인합니다. 현재 기대값은 {@code GuidedFixtureContractTest}가 검사합니다.
-     * 참고 문서: ERD 2~4절, {@code docs/TEAM_PREPARATION.md} 공고 수집 행, {@code docs/SKELETON_HANDOFF.md} S06.
+     * 참고 문서: ERD 2~4절, {@code docs/TEAM_PREPARATION.md} 공고 수집 행과 S06.
      *
      * @param batch 수집기가 만든 정규화 공고 묶음과 수집 범위·완전성 증거
      * @return 신규·갱신·변경 없음·누락·취소 건수
