@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install MyCheongyak TODO filters without replacing personal IDE settings."""
 import argparse
-import csv
+import json
 import os
 from pathlib import Path
 import re
@@ -95,13 +95,37 @@ def discover():
     return candidates[0][1]
 
 
+def is_windows_ide_process(process):
+    # Only the exact JetBrains stdio MCP launcher is exempt. Unknown
+    # command lines must block writes, not silently bypass the guard.
+    name = (process.get("Name") or "").lower()
+    if name not in {"idea.exe", "idea64.exe", "idea64a.exe"}:
+        return False
+    command = process.get("CommandLine") or ""
+    proxy = re.fullmatch(
+        r'\s*(?:"[^"]*\\idea(?:64a?)?\.exe"|[^\s"]*\\idea(?:64a?)?\.exe)'
+        r'\s+stdioMcpServer\s*', command, re.IGNORECASE)
+    return proxy is None
+
+
 def ensure_ide_closed():
     if sys.platform == "win32":
+        command = (
+            "$ErrorActionPreference='Stop'; "
+            "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
+            "@(Get-CimInstance Win32_Process | Where-Object { "
+            "$_.Name -in @('idea.exe','idea64.exe','idea64a.exe') } | "
+            "Select-Object Name,ProcessId,CommandLine) | ConvertTo-Json -Compress"
+        )
         output = subprocess.check_output(
-            ["tasklist", "/FO", "CSV", "/NH"], text=True,
-            errors="replace")
-        running = any(row and row[0].lower() in {"idea.exe", "idea64.exe", "idea64a.exe"}
-                      for row in csv.reader(output.splitlines()))
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+            encoding="utf-8-sig").strip()
+        processes = json.loads(output) if output else []
+        if isinstance(processes, dict):
+            processes = [processes]
+        if not isinstance(processes, list):
+            raise ValueError("Unexpected Windows process query response")
+        running = any(is_windows_ide_process(p) for p in processes)
     else:
         output = subprocess.check_output(["ps", "-axo", "comm="], text=True)
         running = any(re.search(r"(?i)(?:IntelliJ IDEA|(?:^|/)idea(?:\.sh)?$)", line.strip())

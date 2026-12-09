@@ -69,6 +69,19 @@ class SetupTest(unittest.TestCase):
             self.assertEqual(len(backups), 1)
             self.assertEqual(backups[0].read_bytes(), ORIGINAL)
 
+    def test_windows_mcp_proxy_detection(self):
+        exe = r"C:\Users\test\IntelliJ IDEA\bin\idea64.exe"
+        self.assertFalse(ide.is_windows_ide_process(
+            {"Name": "idea64.exe", "CommandLine": f'"{exe}" stdioMcpServer'}))
+        self.assertTrue(ide.is_windows_ide_process(
+            {"Name": "idea64.exe", "CommandLine": f'"{exe}" project'}))
+        self.assertTrue(ide.is_windows_ide_process(
+            {"Name": "idea64.exe", "CommandLine": f'"{exe}" stdioMcpServer extra'}))
+        self.assertTrue(ide.is_windows_ide_process(
+            {"Name": "idea64.exe", "CommandLine": None}))
+        self.assertFalse(ide.is_windows_ide_process(
+            {"Name": "python.exe", "CommandLine": None}))
+
     def test_running_ide_blocks_write(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp)
