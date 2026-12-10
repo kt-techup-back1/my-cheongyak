@@ -386,7 +386,8 @@ paths:
       x-stage: mvp-draft
       x-requirements:
       - FR-01
-      summary: 이메일 가입 및 인증 요청
+      summary: 이메일 가입
+      description: 성공하면 바로 로그인할 수 있는 계정을 만듭니다. 이메일 소유 확인(인증 메일)은 기본 프로젝트 범위에서 제외하고 심화 프로젝트에서 검토하므로, 이미 가입된 이메일은 409 EMAIL_EXISTS로 응답합니다. 등록 여부 확인은 요청량 제한(429)으로 늦춥니다.
       security: []
       parameters:
       - {$ref: '#/components/parameters/Origin'}
@@ -396,62 +397,20 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/Credentials'}
       responses:
-        '202':
-          description: 인증 안내를 요청했습니다. 등록 여부는 응답으로 구분하지 않습니다.
+        '201':
+          description: 가입했습니다. 로그인은 별도 요청입니다.
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
         '400': {$ref: '#/components/responses/BadRequest'}
-        '403': {$ref: '#/components/responses/Forbidden'}
-        '429': {$ref: '#/components/responses/TooManyRequests'}
-  /auth/email-verification/resend:
-    post:
-      tags:
-      - 회원·인증
-      operationId: resendVerification
-      x-stage: mvp-draft
-      x-requirements:
-      - FR-01
-      summary: 이메일 인증 재요청
-      security: []
-      parameters:
-      - {$ref: '#/components/parameters/Origin'}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/EmailRequest'}
-      responses:
-        '202':
-          description: 요청 성공
+        '403': {$ref: '#/components/responses/InvalidOrigin'}
+        '409':
+          description: 이미 가입된 이메일. 오류 코드 EMAIL_EXISTS.
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '403': {$ref: '#/components/responses/Forbidden'}
-        '429': {$ref: '#/components/responses/TooManyRequests'}
-  /auth/email-verification/confirm:
-    post:
-      tags:
-      - 회원·인증
-      operationId: verifyEmail
-      x-stage: mvp-draft
-      x-requirements:
-      - FR-01
-      summary: 이메일 인증 완료
-      security: []
-      parameters:
-      - {$ref: '#/components/parameters/Origin'}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/TokenRequest'}
-      responses:
-        '204':
-          description: 요청 성공
-          headers:
-            Cache-Control: {$ref: '#/components/headers/NoStore'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: EMAIL_EXISTS, message: 이미 가입된 이메일입니다.}
         '429': {$ref: '#/components/responses/TooManyRequests'}
   /auth/login:
     post:
@@ -462,6 +421,7 @@ paths:
       x-requirements:
       - FR-01
       summary: 이메일 로그인
+      description: 없는 이메일, 틀린 비밀번호, 탈퇴 계정을 구분하지 않고 같은 401을 반환합니다. 성공하면 Access를 본문으로, Refresh를 쿠키로 발급하며 새 세션을 시작합니다.
       security: []
       parameters:
       - {$ref: '#/components/parameters/Origin'}
@@ -483,7 +443,7 @@ paths:
               schema: {$ref: '#/components/schemas/AccessToken'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '403': {$ref: '#/components/responses/InvalidOrigin'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
   /auth/reissue:
     post:
@@ -494,6 +454,7 @@ paths:
       x-requirements:
       - FR-01
       summary: Refresh 쿠키로 토큰 재발급
+      description: 성공하면 같은 세션(sid)으로 새 Access와 새 Refresh를 발급하고, 이전 값은 직전 값으로 내려가 더는 재발급에 쓸 수 없습니다. 같은 값으로 동시에 온 요청은 하나만 성공합니다. 실패는 모두 같은 401이며 경쟁인지 탈취인지는 알리지 않습니다. 직전 값이 교체 후 10초(제안) 안에 오면 세션과 쿠키를 그대로 둡니다. 10초가 지난 뒤 오면 탈취로 보고 세션을 폐기하며 쿠키를 만료시킵니다. 이미 폐기·만료된 세션이면 쿠키를 만료시키고, 두 세대 이상 지난 값이나 모르는 값은 세션과 쿠키를 건드리지 않습니다. 화면은 401을 받으면 쿠키를 다시 읽어 한 번만 재시도하고, 또 401이면 로그인으로 보냅니다.
       security:
       - refreshToken: []
       parameters:
@@ -510,7 +471,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AccessToken'}
         '401': {$ref: '#/components/responses/Unauthorized'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '403': {$ref: '#/components/responses/InvalidOrigin'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
   /auth/logout:
     post:
@@ -521,7 +482,7 @@ paths:
       x-requirements:
       - FR-01
       summary: 현재 브라우저 로그아웃
-      description: 현재 브라우저 세션의 Access와 Refresh 사용을 즉시 종료합니다.
+      description: 현재 브라우저 세션을 폐기해 Access와 Refresh 사용을 즉시 종료합니다. 쿠키가 없거나 일치하는 세션이 없어도 204이며 Refresh 쿠키를 만료시킵니다.
       security:
       - refreshToken: []
       - {}
@@ -535,7 +496,7 @@ paths:
             Set-Cookie:
               description: Refresh 쿠키 만료
               schema: {type: string}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '403': {$ref: '#/components/responses/InvalidOrigin'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
   /auth/password-reset/request:
     post:
@@ -560,7 +521,7 @@ paths:
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
         '400': {$ref: '#/components/responses/BadRequest'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '403': {$ref: '#/components/responses/InvalidOrigin'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
   /auth/password-reset/confirm:
     post:
@@ -586,7 +547,7 @@ paths:
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
         '400': {$ref: '#/components/responses/BadRequest'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '403': {$ref: '#/components/responses/InvalidOrigin'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
   /auth/kakao:
     get:
@@ -1461,8 +1422,16 @@ components:
       in: cookie
       name: mycheongyak_draft
       description: 비회원 임시 입력 소유를 확인합니다. 실제 값은 서버가 Set-Cookie로 발행합니다.
-    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
-    refreshToken: {type: apiKey, in: cookie, name: mycheongyak_refresh}
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access JWT(15분, 제안). 요청마다 서명·만료와 세션 폐기 여부를 확인합니다. 로그아웃·재설정·탈퇴로 종료된 세션의 Access는 만료 전에도 401입니다.
+    refreshToken:
+      type: apiKey
+      in: cookie
+      name: mycheongyak_refresh
+      description: 서버가 발행하는 Refresh(로그인부터 절대 14일(제안), 재발급마다 교체). HttpOnly, Secure, SameSite=Lax, host-only, Path=/api/v1/auth.
   headers:
     NoStore:
       schema:
@@ -1548,14 +1517,14 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/GuestDraft'}
     Unauthorized:
-      description: 인증이 없거나 유효하지 않음. 오류 코드 AUTHENTICATION_REQUIRED.
+      description: 인증이 없거나 유효하지 않음. 오류 코드 AUTHENTICATION_REQUIRED. Authorization 헤더가 있으면 로그인 여부가 선택인 경로에서도 만료·무효·종료된 세션의 토큰은 이 응답입니다.
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Forbidden:
-      description: 권한 또는 요청 출처 검증 실패. 오류 코드 ACCESS_DENIED.
+      description: 역할 또는 소유 권한 부족. 오류 코드 ACCESS_DENIED. 요청 출처(Origin) 검증 실패는 InvalidOrigin(REQUEST_ORIGIN_REJECTED)입니다.
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:
@@ -1946,6 +1915,7 @@ components:
           - STATE_CONFLICT
           - DEPENDENCY_UNAVAILABLE
           - PROFILE_EXISTS
+          - EMAIL_EXISTS
         message: {type: string}
     Credentials:
       type: object
@@ -1962,13 +1932,6 @@ components:
       - email
       properties:
         email: {type: string, format: email, maxLength: 254}
-      additionalProperties: false
-    TokenRequest:
-      type: object
-      required:
-      - token
-      properties:
-        token: {type: string, minLength: 1, maxLength: 512, writeOnly: true}
       additionalProperties: false
     PasswordReset:
       type: object
@@ -1991,7 +1954,7 @@ components:
           type: string
           enum:
           - Bearer
-        expiresInSeconds: {type: integer, minimum: 1}
+        expiresInSeconds: {type: integer, minimum: 1, example: 900, description: Access의 남은 수명(초). 현재 제안값은 900(15분)입니다.}
     WithdrawalConfirmation:
       type: object
       required:
