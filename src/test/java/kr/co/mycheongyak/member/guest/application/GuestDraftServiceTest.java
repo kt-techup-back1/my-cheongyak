@@ -1,14 +1,21 @@
 package kr.co.mycheongyak.member.guest.application;
 
 import kr.co.mycheongyak.member.guest.persistence.GuestDraftRepository;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
-import static org.assertj.core.api.Assertions.fail;
-
+import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.member.guest.persistence.GuestDraft;
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Map;
+import java.util.Optional;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 /**
  * 초안 서비스의 단위 테스트(담당: 심민승). Repository는 Mock, 시각은 {@code Clock.fixed}를 씁니다.
  *
@@ -22,37 +29,81 @@ class GuestDraftServiceTest {
 
     /** 만료 1초 전은 유효, 만료 정각부터 GUEST_DRAFT_NOT_FOUND. */
     @Test
-    @Disabled("[임시 2] 기능 구현과 함께 작성합니다.")
     void expiresExactlyAt168Hours() {
-        // TODO(심민승, #66): [임시 2] Clock.fixed로 두 경계를 재현한다.
+        OffsetDateTime createdAt = OffsetDateTime.parse("2026-12-01T00:00:00Z");
+        OffsetDateTime expiresAt = createdAt.plusHours(168);
+        GuestDraft savedDraft = new GuestDraft(
+                "test-hash", Map.of("birthDate", "1990-01-01"), createdAt, expiresAt
+        );
 
-        // Given: 생성 시각을 정해(예: 2026-12-01T00:00:00Z) 만료가 정확히 168시간 뒤인 GuestDraft를 만들고,
-        //   repository.findByTokenHash가 어떤 해시에도 그 초안을 돌려주도록 설정한다.
-        //   Clock.fixed로 만료 1초 전, 만료 정각 두 시계를 준비한다.
-        // When: 각 시계로 서비스를 만들어 get(가상 토큰)을 호출한다.
-        // Then:
-        //   - 1초 전: 저장한 answers와 expiresAt을 돌려준다.
-        //   - 정각: ApiException status 404, code GUEST_DRAFT_NOT_FOUND.
-        //   실패하면 만료 비교가 "이후"인지 "이상"인지 확인한다(정각부터 만료).
+        when(repository.findByTokenHash(anyString()))
+                .thenReturn(Optional.of(savedDraft));
 
-        fail("[임시 2] 시나리오를 작성하세요.");
+        // 만료 1초 전에는 답변을 불러올 수 있다.
+        Clock beforeClock = Clock.fixed(expiresAt.minusSeconds(1).toInstant(), ZoneOffset.UTC);
+        GuestDraftService beforeExpiry = new GuestDraftService(repository, beforeClock);
+        var result = beforeExpiry.get("test-token");
+
+        assertThat(result.answers().json().get("birthDate").asText()).isEqualTo("1990-01-01");
+        assertThat(result.expiresAt()).isEqualTo(expiresAt);
+
+        // 만료 정각에는 404에 해당하는 예외가 발생한다.
+        Clock expiryClock = Clock.fixed(expiresAt.toInstant(), ZoneOffset.UTC);
+        GuestDraftService atExpiry = new GuestDraftService(repository, expiryClock);
+        ApiException error = assertThrows(ApiException.class, () -> atExpiry.get("test-token"));
+
+        assertThat(error.status()).isEqualTo(404);
+        assertThat(error.error().code()).isEqualTo("GUEST_DRAFT_NOT_FOUND");
     }
-
     /** requireActiveAnswers는 최신 답변의 사본을 돌려준다. */
     @Test
-    @Disabled("[임시 2] 기능 구현과 함께 작성합니다.")
     void returnsDefensiveCopyOfLatestAnswers() {
-        // TODO(심민승, #66): [임시 2] 반환값을 수정해도 저장값이 바뀌지 않는지 확인한다.
+        OffsetDateTime createdAt = OffsetDateTime.parse("2026-12-01T00:00:00Z");
 
-        // Given: birthDate 값, residence는 null, subscriptionAccount 키는 없는 answers를 가진 유효한 초안을
-        //   repository가 돌려주도록 설정하고, 시계는 만료 전으로 고정한다(Map.of는 null 값을 받지 않는다).
-        // When: requireActiveAnswers를 호출해 json()으로 받은 객체의 값을 바꾼 뒤, 다시 호출한다.
-        //   이어서 replaceAnswers로 초안의 답변을 바꾸고 한 번 더 호출한다.
-        // Then:
-        //   - 반환값을 바꿔도 초안의 answers와 다음 호출 결과는 그대로다.
-        //   - 생략한 키는 없고 null인 키는 null이다.
-        //   - 교체 뒤 호출은 새 답변을 돌려준다.
+        var savedAnswers = new java.util.LinkedHashMap<String, Object>();
+        savedAnswers.put("birthDate", "1990-01-01");
+        savedAnswers.put("residence", null);
 
-        fail("[임시 2] 시나리오를 작성하세요.");
+        GuestDraft savedDraft = new GuestDraft(
+                "test-hash", savedAnswers, createdAt, createdAt.plusHours(168)
+        );
+        when(repository.findByTokenHash(anyString())).thenReturn(Optional.of(savedDraft));
+
+        Clock clock = Clock.fixed(createdAt.plusHours(1).toInstant(), ZoneOffset.UTC);
+        GuestDraftService service = new GuestDraftService(repository, clock);
+
+        // 자격 분석에 돌려준 복사본만 바꾼다.
+        var returnedAnswers = (tools.jackson.databind.node.ObjectNode)
+                service.requireActiveAnswers("test-token").json();
+        returnedAnswers.put("birthDate", "2000-01-01");
+
+        var reloaded = service.requireActiveAnswers("test-token").json();
+        assertThat(savedDraft.answers().get("birthDate")).isEqualTo("1990-01-01");
+        assertThat(reloaded.get("birthDate").asText()).isEqualTo("1990-01-01");
+        assertThat(reloaded.get("residence").isNull()).isTrue();
+        assertThat(reloaded.has("subscriptionAccount")).isFalse();
+
+        // 이제 저장된 답변 자체를 바꾸고, 조회에 반영되는지 확인한다.
+        savedDraft.replaceAnswers(Map.of("birthDate", "1995-01-01"));
+        var latest = service.requireActiveAnswers("test-token").json();
+        assertThat(latest.get("birthDate").asText()).isEqualTo("1995-01-01");
+    }
+    @Test
+    void returnsConflictWhenInsertFindsDuplicateHash() {
+        var json = tools.jackson.databind.json.JsonMapper.builder().build();
+        var answers = new GuestAnswers(json.readTree("{\"birthDate\":null}"));
+        var service = new GuestDraftService(repository, Clock.systemUTC());
+
+        when(repository.insertIfTokenHashAvailable(
+                anyString(),
+                anyString(),
+                org.mockito.ArgumentMatchers.any(OffsetDateTime.class),
+                org.mockito.ArgumentMatchers.any(OffsetDateTime.class)
+        )).thenReturn(0);
+
+        var error = assertThrows(ApiException.class, () -> service.create(answers, null));
+
+        assertThat(error.status()).isEqualTo(409);
+        assertThat(error.error().code()).isEqualTo("GUEST_DRAFT_EXISTS");
     }
 }
