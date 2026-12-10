@@ -8,7 +8,7 @@ import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import org.springframework.stereotype.Service;
 
 /**
- * 자격 분석의 처리 순서를 맡습니다. 담당: 박상민(자격 분석). <b>현재 미구현(501)</b>.
+ * 자격 분석의 처리 순서를 맡습니다. 담당: 박상민(자격 분석). <b>분석 결과 조립은 구현 전(501)</b>.
  *
  * <p>다른 도메인은 그 도메인의 Service만 부릅니다(Repository 직접 사용 금지, {@code ArchitectureTest}).
  * 결과는 저장하지 않고 요청 때마다 계산합니다.
@@ -39,13 +39,13 @@ public class EligibilityService {
      * @param housingModelId 선택 주택형 ID(선택하지 않으면 null)
      * @param cookieToken 임시 입력 쿠키의 토큰(없으면 null). 로그에 남기지 않습니다
      * @return 조건별 분석 결과
-     * @throws ApiException 초안이 없거나 만료면 404, 다른 공고 소속이면 404, 현재는 501
+     * @throws ApiException 초안이 없거나 만료면 404, 공급·주택형의 소속이 다르면 404, 분석 결과 조립은 구현 전이라 501
      */
     public EligibilityResult analyze(long announcementId, long supplyId, Long housingModelId, String cookieToken) {
-        // TODO(박상민, #69): [자격 1] 아래 순서로 검증한다. 개인 입력을 먼저 확인해야 한다(03 보안 요구사항 1절).
-        //   1) drafts.requireActiveAnswers(cookieToken). 404는 그대로 전달한다.
-        //   2) announcements.requireEligibilitySource로 소속·revision·기준일을 받는다.
-        //   이 호출들을 외부 트랜잭션으로 감싸면 공고 조회가 요구하는 REPEATABLE_READ가 적용되는지 확인해야 한다.
+        // 공고 조회 전에 활성 초안을 확인합니다(03 보안 요구사항 1절).
+        drafts.requireActiveAnswers(cookieToken);
+        announcements.requireEligibilitySource(announcementId, supplyId, housingModelId);
+
         // TODO(박상민, #71): [자격 2] 공고 상태·개정·검증된 규칙으로 EligibilityResult를 조립한다.
         //   3) 공식 취소는 NOTICE_CANCELED, 그 밖의 출처 미확인은 MISSING_NOTICE_EVIDENCE이며 checks는 빈 목록이다.
         //   4) 정상 공고는 rules.select → evaluator.evaluate 순으로 호출한다.

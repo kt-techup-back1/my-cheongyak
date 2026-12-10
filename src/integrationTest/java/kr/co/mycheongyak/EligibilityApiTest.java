@@ -1,15 +1,34 @@
 package kr.co.mycheongyak;
 
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
@@ -25,6 +44,12 @@ import static org.assertj.core.api.Assertions.fail;
 @ActiveProfiles("test")
 @Testcontainers
 class EligibilityApiTest {
+    private static final String ORIGIN = "http://localhost:8080";
+    private static final String ANNOUNCEMENTS = "/api/v1/announcements";
+    private static final String ELIGIBILITY = ANNOUNCEMENTS + "/1024/supplies/2050/eligibility";
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
+    private static final JsonMapper JSON = new JsonMapper();
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
 
@@ -34,39 +59,54 @@ class EligibilityApiTest {
         properties.add("spring.datasource.username", POSTGRES::getUsername);
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("spring.flyway.enabled", () -> true);
-        properties.add("my-cheongyak.origin", () -> "http://localhost:8080");
+        properties.add("my-cheongyak.origin", () -> ORIGIN);
+    }
+
+    @BeforeAll
+    static void setupFixtures(@Autowired DataSource dataSource) {
+        var fixture = new ResourceDatabasePopulator(new ClassPathResource("fixtures/munrae.sql"));
+        fixture.setSeparator(ScriptUtils.EOF_STATEMENT_SEPARATOR);
+        fixture.execute(dataSource);
+        new ResourceDatabasePopulator(new ClassPathResource("fixtures/announcement-detail-variants.sql"))
+                .execute(dataSource);
+    }
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @LocalServerPort
+    int port;
+
+    @BeforeEach
+    void clearDrafts() {
+        jdbc.update("delete from guest_draft");
     }
 
     /** Origin 통과 후 쿠키가 없거나 만료면 404 GUEST_DRAFT_NOT_FOUND. */
     @Test
-    @Disabled("[자격 1] 초안 조회([임시 2]) 병합 뒤 작성합니다.")
-    void requiresActiveDraftBeforeReadingTheNotice() {
-        // TODO(박상민, #69): [자격 1] 초안 확인이 공고 조회보다 먼저인지 확인한다.
+    @Disabled("[자격 1] #62·#66 병합 뒤 활성화하고 FirstIntegrationTest의 자격 분석 501 테스트를 삭제합니다.")
+    void requiresActiveDraftBeforeReadingTheNotice() throws IOException, InterruptedException {
+        assertNotFound(post(ELIGIBILITY, null, null), "GUEST_DRAFT_NOT_FOUND");
+        assertNotFound(post(ANNOUNCEMENTS + "/999999/supplies/2050/eligibility", null, null),
+                "GUEST_DRAFT_NOT_FOUND");
 
-        // Given: 표본을 적재한다. 만료 쿠키는 초안을 만든 뒤 created_at을 지금-169시간, expires_at을 지금-1시간으로
-        //   함께 UPDATE해 재현한다.
-        // When: Origin을 넣어 POST /api/v1/announcements/1024/supplies/2050/eligibility를 쿠키 없이, 만료 쿠키로 호출한다.
-        //   순서를 확인하려면 없는 공고 ID(예: 999999) 경로도 쿠키 없이 호출한다.
-        // Then: 모두 404 GUEST_DRAFT_NOT_FOUND이고 no-store다. 없는 공고 경로에서 RESOURCE_NOT_FOUND가 나오면
-        //   초안보다 공고를 먼저 조회한 것이다.
-        //   이 테스트를 켜는 PR에서 FirstIntegrationTest의 자격 분석 501 테스트를 삭제한다.
-
-        fail("[자격 1] 시나리오를 작성하세요.");
+        String cookie = createDraft();
+        assertThat(jdbc.update("""
+                update guest_draft
+                set created_at = now() - interval '169 hours', expires_at = now() - interval '1 hour'
+                """)).isEqualTo(1);
+        assertNotFound(post(ELIGIBILITY, cookie, null), "GUEST_DRAFT_NOT_FOUND");
     }
 
     /** 다른 공고의 공급·주택형은 404 RESOURCE_NOT_FOUND. */
     @Test
-    @Disabled("[자격 1] 초안 저장·조회([임시 1·2])와 공고 조회([공고 2]) 병합 뒤 작성합니다.")
-    void rejectsSupplyOutsideTheNotice() {
-        // TODO(박상민, #69): [자격 1] no-store도 함께 확인한다.
+    @Disabled("[자격 1] #62·#66 병합 뒤 활성화합니다.")
+    void rejectsSupplyOrHousingModelOutsideTheNotice() throws IOException, InterruptedException {
+        String cookie = createDraft();
 
-        // Given: 표본 2개를 적재하고 s03 seoulAtBoundary의 answers로 초안을 만든다.
-        // When: 쿠키와 Origin을 넣어 아래를 각각 POST한다.
-        //   - /api/v1/announcements/1024/supplies/2059/eligibility (2059는 공고 1025의 공급)
-        //   - /api/v1/announcements/1024/supplies/2050/eligibility?housingModelId=3109 (3109는 공고 1025의 주택형)
-        // Then: 둘 다 404 RESOURCE_NOT_FOUND, 본문은 code와 message뿐이며 Cache-Control은 no-store다.
-
-        fail("[자격 1] 시나리오를 작성하세요.");
+        assertNotFound(post(ANNOUNCEMENTS + "/1024/supplies/2059/eligibility", cookie, null),
+                "RESOURCE_NOT_FOUND");
+        assertNotFound(post(ELIGIBILITY + "?housingModelId=3109", cookie, null), "RESOURCE_NOT_FOUND");
     }
 
     /** [자격 2] 답변 수정 후 재분석 → 최신 답변, NEEDS_REVIEW, 빈 후보 배열. */
@@ -85,5 +125,40 @@ class EligibilityApiTest {
         //   - 수정 후 두 번의 응답 본문이 서로 같다.
 
         fail("[자격 2] 시나리오를 작성하세요.");
+    }
+
+    private String createDraft() throws IOException, InterruptedException {
+        try (var input = new ClassPathResource("fixtures/s03.json").getInputStream()) {
+            for (var scenario : JSON.readTree(input).path("scenarios")) {
+                if ("seoulAtBoundary".equals(scenario.path("case").asString())) {
+                    var response = post("/api/v1/guest/draft", null, JSON.writeValueAsString(scenario.required("answers")));
+                    assertThat(response.statusCode()).as("draft creation status").isEqualTo(201);
+                    return response.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+                }
+            }
+        }
+        throw new AssertionError("fixtures/s03.json에 seoulAtBoundary 시나리오가 없습니다.");
+    }
+
+    private HttpResponse<String> post(String path, String cookie, String body) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("Origin", ORIGIN);
+        if (cookie != null) {
+            request.header("Cookie", cookie);
+        }
+        if (body != null) {
+            request.header("Content-Type", "application/json");
+        }
+        return HTTP.send(request.POST(body == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    private static void assertNotFound(HttpResponse<String> response, String code) {
+        assertThat(response.statusCode()).as("API status for %s", response.uri().getPath()).isEqualTo(404);
+        var error = JSON.readTree(response.body());
+        assertThat(error.propertyNames()).isEqualTo(Set.of("code", "message"));
+        assertThat(error.path("code").asString()).isEqualTo(code);
+        assertThat(error.path("message").asString()).isNotBlank();
+        assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
     }
 }
