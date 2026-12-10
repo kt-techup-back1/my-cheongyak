@@ -103,7 +103,7 @@ GitHub에서 base를 `develop`, compare를 `feature/member/13-signup`으로 지�
 
 1. push 후 GitHub에 뜨는 **Compare & pull request**를 누릅니다.
 2. **base: develop ← compare: 작업 브랜치(feature/도메인/이슈번호-기능명 등)** 인지 꼭 확인합니다. (main 아님!)
-3. PR 제목은 `타입: 작업 내용` 형식(feat, fix, docs, refactor, test, chore, ci)으로 작성합니다. 템플릿에서 연결된 이슈, 무엇을 했는지, 왜 필요한지, 어떻게 확인했는지를 작성하고 제출 전 확인 3개를 체크합니다. 테스트를 생략하면 이유를 적습니다. 리뷰어에게는 선택 사항입니다. 필수 제목과 체크리스트 문구는 유지하세요. 발표용 PR과 공식 Dependabot은 제목·본문 검사에서 제외합니다.
+3. PR 제목은 `타입: 작업 내용` 형식(feat, fix, docs, refactor, test, chore, ci)으로 작성합니다. 템플릿에서 연결된 이슈, 무엇을 했는지, 왜 필요한지, 어떻게 확인했는지를 작성하고 제출 전 확인 3개를 체크합니다. 테스트를 생략하면 이유를 적습니다. API를 완성하는 PR은 승인 예시와 실제 응답을 비교하는 테스트가 필요합니다([학습 가이드 10절](LEARNING_GUIDE.md#공통-구현-규칙)). 리뷰어에게는 선택 사항입니다. 필수 제목과 체크리스트 문구는 유지하세요. 발표용 PR과 공식 Dependabot은 제목·본문 검사에서 제외합니다.
 4. 오른쪽 Reviewers에 담당 도메인 멘토를 우선 지정합니다. 다른 도메인에 영향이 있으면 해당 담당자도 검토합니다. (최소 1명)
 5. 리뷰어는 24시간 안에 봐 주고, Approve 또는 코멘트를 남깁니다.
 6. **브랜치 이름·이슈 연결·PR 제목·PR 본문 검사 통과, 리뷰 대화 해결(Resolve conversation), 승인 1개 이상**을 확인한 뒤 PR 작성자가 직접 **Squash and merge** 합니다.
