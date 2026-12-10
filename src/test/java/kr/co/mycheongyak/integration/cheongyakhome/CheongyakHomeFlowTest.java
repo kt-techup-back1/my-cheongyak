@@ -12,6 +12,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -31,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -39,6 +41,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -332,5 +335,56 @@ class CheongyakHomeFlowTest {
         ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importService).apply(captor.capture());
         return captor.getValue();
+    }
+
+    @Test
+    void syncScheduledSkipsWhenDisabledAndRunsWhenEnabled() {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+
+        ReflectionTestUtils.setField(job, "syncEnabled", false);
+        job.syncScheduled();
+        verifyNoInteractions(client, importService);
+
+        when(client.fetchAnnouncements(any(), any(), anyString(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
+
+        ReflectionTestUtils.setField(job, "syncEnabled", true);
+        ReflectionTestUtils.setField(job, "syncWindowDays", 30);
+        ReflectionTestUtils.setField(job, "syncRegions", "서울, 경기");
+
+        job.syncScheduled();
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).apply(captor.capture());
+        Scope actualScope = captor.getValue().scope();
+        assertEquals("청약홈-최근30일", actualScope.key());
+        assertEquals(Set.of("서울", "경기"), actualScope.regions());
+        assertEquals(30, java.time.temporal.ChronoUnit.DAYS.between(actualScope.from(), actualScope.to()));
+    }
+
+    @Test
+    void rejectsConcurrentSyncAndMarksFailedWhenAnnouncementPageFails() {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+
+        Scope scope = new Scope("SEOUL-2026-11", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울"));
+        when(client.fetchAnnouncements(eq(scope.from()), eq(scope.to()), eq("서울"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, false, null, List.of()));
+        when(importService.apply(any())).thenAnswer(invocation -> {
+            assertThrows(IllegalStateException.class, () -> job.sync(scope, List.of()));
+            return new SyncResult(0, 0, 0, 0, 0);
+        });
+
+        job.sync(scope, List.of());
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).apply(captor.capture());
+        assertEquals(Outcome.FAILED, captor.getValue().evidence().outcome());
     }
 }
