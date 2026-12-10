@@ -25,8 +25,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Given 기본 설정으로 띄운 앱에서, 다른 DB 세션이 {@code announcement} 테이블에 배타 잠금을 건 상태 →
  * When 공고 상세 API를 호출(조회 SQL이 잠금 해제를 기다리며 멈춤) →
- * Then 약 10초 뒤 드라이버가 문장을 취소해 500 INTERNAL_ERROR로 끝나고, 로그에 요청 메서드·경로와
- * 근본 원인 {@code PSQLException}이 남습니다. 상한이 없으면 잠금이 풀릴 때까지 요청이 계속 묶입니다.
+ * Then 약 10초 뒤 드라이버가 문장을 취소해 500 INTERNAL_ERROR로 끝나고, 로그에 요청 메서드·경로, 근본 원인
+ * {@code PSQLException}, SQLState(57014), 이 앱의 호출 위치가 남습니다. SQL 문장과 DB 오류 메시지는 어느 로그에도 없습니다(#104).
+ * 상한이 없으면 잠금이 풀릴 때까지 요청이 계속 묶입니다.
  *
  * <p>{@code DatabaseTimeoutIntegrationTest}는 상한을 1초로 덮어써 "설정이 드라이버에 전달되는 경로"만 보므로,
  * 이 테스트가 기본값 10초 자체와 요청·로그 흐름을 함께 보증합니다.
@@ -73,9 +74,17 @@ class DatabaseStatementTimeoutErrorLogTest {
 
             var logLine = output.getAll().lines().filter(line -> line.contains("Request GET")).findFirst()
                     .orElseThrow(() -> new AssertionError("요청 실패 로그가 없습니다:\n" + output.getAll()));
+            // 57014는 "문장 취소" SQLState입니다. DB 메시지를 지우는 대신 이 코드로 원인을 구분합니다.
             assertThat(logLine).contains("Request GET /api/v1/announcements/1 failed with",
-                            "(root cause org.postgresql.util.PSQLException)")
+                            "(root cause org.postgresql.util.PSQLException, SQLState 57014)")
                     .doesNotContain(POSTGRES.getHost(), POSTGRES.getUsername(), "?");
+
+            // #104: SQL 문장과 DB 오류 메시지는 어느 로그 줄에도 남지 않아야 합니다(Tomcat·Hibernate·예외 스택 포함).
+            assertThat(output.getAll()).doesNotContain("select a1_0", "canceling statement due to user request",
+                    "HHH000247", "Servlet.service() for servlet");
+            // 원인 위치는 계속 찾을 수 있어야 합니다. 메시지 없이 메서드와 줄 번호만 남깁니다.
+            assertThat(output.getAll()).contains(
+                    "at kr.co.mycheongyak.housing.application.AnnouncementQueryService.getAnnouncement(");
         }
     }
 }
