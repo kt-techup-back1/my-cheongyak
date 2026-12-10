@@ -106,4 +106,10 @@ class GuestDraftServiceTest {
         assertThat(error.status()).isEqualTo(409);
         assertThat(error.error().code()).isEqualTo("GUEST_DRAFT_EXISTS");
     }
+    @Test
+    void createdDraftNeverPrintsTheToken() {
+        var created = new GuestDraftService.CreatedDraft("secret-token", null);
+
+        assertThat(created.toString()).doesNotContain("secret-token");
+    }
 }

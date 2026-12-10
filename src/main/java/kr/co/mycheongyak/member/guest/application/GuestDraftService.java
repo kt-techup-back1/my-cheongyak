@@ -124,18 +124,40 @@ public class GuestDraftService {
         }
     }
     /** 답변 전체를 교체합니다. 만료 시각은 늘어나지 않습니다. */
+
     @Transactional
     public Draft replace(String cookieToken, GuestAnswers answers) {
-        // TODO(심민승, #67): [임시 3] 유효한 초안의 답변 전체를 교체하고 만료 시각은 유지한다.
-        //   수정 조건에도 만료·토큰을 적용한다(03 보안 요구사항 2절). 삭제나 만료와 경합한 경우를 함께 검증한다.
-        throw ApiException.notImplemented();
+        if (cookieToken == null) {
+            throw ApiException.guestDraftNotFound();
+        }
+
+        String tokenHash = hashToken(cookieToken);
+        OffsetDateTime now = OffsetDateTime.now(clock)
+            .truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+
+        int updatedRows = repository.replaceAnswersIfActive(
+            tokenHash, JSON.writeValueAsString(answers.json()), now
+        );
+
+        if (updatedRows == 0) {
+            throw ApiException.guestDraftNotFound();
+        }
+
+        var draft = repository.findByTokenHash(tokenHash)
+            .orElseThrow(ApiException::guestDraftNotFound);
+
+        return new Draft(answers, draft.expiresAt());
     }
 
     /** 쿠키가 소유한 초안을 삭제합니다. 없거나 만료여도 예외 없이 끝납니다(멱등). */
     @Transactional
     public void delete(String cookieToken) {
-        // TODO(심민승, #67): [임시 4] 토큰 해시의 행만 삭제한다. 토큰 누락·없는 행·반복 호출도 정상 종료한다.
-        throw ApiException.notImplemented();
+
+        if (cookieToken == null) {
+            return;
+        }
+
+        repository.deleteByTokenHash(hashToken(cookieToken));
     }
 
     /**
