@@ -263,7 +263,7 @@ flowchart TD
 2. **Controller** · 담당 도메인의 `web` 패키지에 만들고, 같은 도메인의 Service만 부릅니다.
 3. **보안 등록** · `common/security/ApiSecurity.java`의 `authorizeHttpRequests`에 새 경로(필요하면 HTTP 메서드까지)를 허용 규칙으로 추가합니다. 공개 조회인지, 개인 데이터인지(개인이면 `personal` 묶음과 같은 Origin·CSRF·no-store 처리 대상), 개발 프로필 한정인지를 PR에 적습니다. `security/` 변경은 CODEOWNERS 리뷰 대상이며, **기존 정책 자체(개인 경로의 Origin·CSRF·no-store, 미등록 경로 거부)는 바꾸지 않습니다.** POST·PUT·DELETE 같은 쓰기 API는 CSRF 처리 방식도 공통 담당과 정한 뒤 등록합니다.
 4. **통합 테스트** · 허용되어야 하는 요청(예: 200)과 거부되어야 하는 요청(잘못된 입력 400, 다른 프로필에서 403·404, 개인 경로면 잘못된 Origin 403)을 모두 씁니다. `FirstIntegrationTest`와 `ScaffoldingProfileIntegrationTest`의 방식을 따르고, 승인 예시와 실제 응답을 비교하는 테스트와 중복 저장 같은 제약 위반 처리는 [10절 공통 구현 규칙](#공통-구현-규칙)대로 포함합니다.
-5. **문서** · 501을 없앴다면 `DevelopmentDocsControllerTest`의 기대 목록과 Swagger 표시를 함께 갱신합니다.
+5. **문서** · 501을 없앴다면 계약의 `x-scaffolding-contract.notImplemented.operationIds`에서 해당 operationId를 빼고 `DevelopmentDocsControllerTest`의 기대 목록을 함께 갱신합니다. 시연(demo)에서도 보여 줄 API라면 `x-scaffolding-contract.demo.operationIds`에 operationId를 더하고 `ApiSecurity`가 demo에서도 그 경로를 열게 합니다. 구현이 끝나도 이 목록에 넣기 전에는 시연 Swagger에 나오지 않으며, 문서와 실제 접근 범위가 다르면 `ScaffoldingProfileIntegrationTest`가 실패합니다.
 6. **실행 확인** · `.\gradlew.bat check` 후 로컬 실행해 실제 응답을 한 번 확인합니다.
 
 ### 404가 날 때 확인 순서
