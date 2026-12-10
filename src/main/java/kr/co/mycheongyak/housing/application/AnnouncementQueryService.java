@@ -6,6 +6,7 @@ import kr.co.mycheongyak.housing.persistence.NoticeHousingModel;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.domain.PageRequest;
 
 import java.time.ZoneId;
 import java.util.List;
@@ -145,7 +146,31 @@ public class AnnouncementQueryService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AnnouncementPage listAnnouncements(String region, int page, int size) {
-        // TODO(김동윤, #61): [공고 1] 지역·취소 필터, 날짜/ID 정렬, 페이징과 총건수를 구현한다.
+        @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+        public AnnouncementPage listAnnouncements(String region, int page, int size) {
+
+            var result = repository.findAnnouncements(
+                    region, PageRequest.of(page, size));
+
+            var items = result.getContent().stream()
+                    .map(notice -> new AnnouncementPage.Summary(
+                            notice.id().toString(),
+                            notice.title(),
+                            notice.region(),
+                            notice.noticeDate(),
+                            NoticeLinks.publicLink(notice.officialUrl()),
+                            notice.sourceStatus(),
+                            notice.supplies().stream()
+                                    .map(supply -> supply.type())
+                                    .toList()
+                    ))
+                    .toList();
+
+            return new AnnouncementPage(
+                    items, page, size, result.getTotalElements()
+            );
+        }
+                )
         //   1) AnnouncementRepository에 목록 쿼리를 추가한다.
         //   2) 공고일 내림차순(null은 맨 뒤), 같은 날짜는 ID 내림차순, page·size로 자른다.
         //   3) AnnouncementPage.Summary로 옮긴다. id는 문자열, officialUrl은 NoticeLinks.publicLink를 거친다.
