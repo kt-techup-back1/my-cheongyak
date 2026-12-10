@@ -9,6 +9,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.util.ArrayList;
 import java.util.logging.Handler;
@@ -78,6 +79,48 @@ class ApiErrorControllerTest {
      */
     @Test
     void logsRequestAndRootCauseTypeWithoutMessageOrQuery() throws Exception {
+        var line = logOf(new IllegalStateException("wrapper secret",
+                new IllegalArgumentException("middle", new SQLTimeoutException("secret sql detail"))),
+                "name=secret-input");
+
+        assertThat(line).contains("POST", "/api/v1/guest/draft",
+                "java.lang.IllegalStateException", "java.sql.SQLTimeoutException");
+        assertThat(line).doesNotContain("secret", "name=");
+    }
+
+    /**
+     * Given 근본 원인이 SQLState를 가진 DB 예외 → When 처리 → Then 로그에 SQLState와 이 앱의 호출 위치(메서드·줄)가 있고,
+     * 어느 예외의 메시지도 없다(#104). DB 메시지 대신 SQLState로 원인을 구분하고, 메시지 없이 위치만 남겨 추적합니다.
+     */
+    @Test
+    void logsSqlStateAndApplicationFramesWithoutAnyMessage() throws Exception {
+        var line = logOf(new IllegalStateException("wrapper secret",
+                new SQLException("secret db message, constraint uk_secret", "23505")), null);
+
+        assertThat(line).contains("SQLState 23505");
+        // 이 테스트 메서드가 던진 예외라서 스택에 이 클래스의 프레임이 있습니다. 메서드 이름과 줄 번호만 남습니다.
+        assertThat(line).containsPattern(
+                "at kr\\.co\\.mycheongyak\\.common\\.web\\.ApiErrorControllerTest\\.logsSqlStateAndApplicationFramesWithoutAnyMessage"
+                        + "\\(ApiErrorControllerTest\\.java:\\d+\\)");
+        assertThat(line).doesNotContain("secret", "uk_secret", "wrapper");
+    }
+
+    /** SQLState가 없는 예외는 근본 원인 타입만 남기고, 스택 프레임 수가 로그를 무한정 키우지 않는지 확인합니다. */
+    @Test
+    void omitsSqlStateWhenAbsentAndBoundsFrames() throws Exception {
+        var line = logOf(deepFailure(40), null);
+
+        assertThat(line).contains("(root cause java.lang.IllegalStateException)").doesNotContain("SQLState");
+        assertThat(line.lines().filter(row -> row.trim().startsWith("at kr.co.mycheongyak.")).count())
+                .isBetween(1L, 10L);
+    }
+
+    private static IllegalStateException deepFailure(int depth) {
+        return depth == 0 ? new IllegalStateException("deep secret") : deepFailure(depth - 1);
+    }
+
+    /** 500 오류를 처리해 컨트롤러가 남긴 로그 한 건(여러 줄 가능)을 돌려줍니다. */
+    private String logOf(Throwable error, String query) throws Exception {
         var records = new ArrayList<LogRecord>();
         var handler = new Handler() {
             @Override public void publish(LogRecord record) { records.add(record); }
@@ -92,21 +135,15 @@ class ApiErrorControllerTest {
             request.setDispatcherType(DispatcherType.ERROR);
             request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 500);
             request.setAttribute(RequestDispatcher.ERROR_REQUEST_URI, "/api/v1/guest/draft");
-            request.setQueryString("name=secret-input");
-            request.setAttribute(RequestDispatcher.ERROR_EXCEPTION, new IllegalStateException("wrapper secret",
-                    new IllegalArgumentException("middle", new SQLTimeoutException("secret sql detail"))));
+            request.setQueryString(query);
+            request.setAttribute(RequestDispatcher.ERROR_EXCEPTION, error);
 
             controller.unsafeError(request, new MockHttpServletResponse());
         } finally {
             logger.removeHandler(handler);
         }
-
-        assertThat(records).singleElement().satisfies(record -> {
-            var line = new SimpleFormatter().formatMessage(record);
-            assertThat(line).contains("POST", "/api/v1/guest/draft",
-                    "java.lang.IllegalStateException", "java.sql.SQLTimeoutException");
-            assertThat(line).doesNotContain("secret", "name=");
-        });
+        assertThat(records).singleElement();
+        return new SimpleFormatter().formatMessage(records.get(0));
     }
 
     /** 원인 사슬이 서로를 가리키는 순환이어도 근본 원인을 찾다가 멈추지 않고 로그를 남기는지 확인합니다. */

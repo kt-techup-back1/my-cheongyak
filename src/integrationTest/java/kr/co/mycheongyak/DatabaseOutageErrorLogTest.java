@@ -66,6 +66,8 @@ class DatabaseOutageErrorLogTest {
             assertThat(logLine).contains("Request GET /api/v1/announcements/1 failed with",
                             "(root cause java.net.ConnectException)")
                     .doesNotContain(POSTGRES.getHost(), POSTGRES.getUsername(), "?");
+            // #104: Tomcat이 예외 메시지(접속 주소 등)를 담아 따로 남기는 로그는 없어야 합니다.
+            assertThat(output.getAll()).doesNotContain("Servlet.service() for servlet");
         }
     }
 }
