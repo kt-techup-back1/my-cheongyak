@@ -1,25 +1,56 @@
 package kr.co.mycheongyak.integration.cheongyakhome;
 
-import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Cancellation;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.PageEvidence;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
+import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 /**
- * 수집 1회를 진행합니다: 페이지 조회 → 변환 → 완전성 증거 작성 → 저장 요청. 담당: 강영훈(공고 수집). <b>현재 미구현</b>.
+ * 수집 1회를 진행합니다: 페이지 조회 → 변환 → 완전성 증거 작성 → 저장 요청. 담당: 강영훈(공고 수집).
  *
  * <p>외부 통신을 모두 끝낸 뒤 {@code AnnouncementImportService.apply}를 부릅니다. 통신 중에는 DB 트랜잭션을 열지 않습니다.
  * 수동 수집 API는 후속 MVP이므로 만들지 않습니다.
  */
 @Component
 public class AnnouncementSyncJob {
+    private static final String SOURCE_NAME = "청약홈";
+    private static final String COUNT_BASIS = "matchCount";
+
     private final CheongyakHomeClient client;
     private final CheongyakHomeMapper mapper;
     private final AnnouncementImportService importService;
+    private final AtomicBoolean running = new AtomicBoolean(false);
+
+    @Value("${my-cheongyak.cheongyakhome.sync-enabled:false}")
+    private boolean syncEnabled;
+
+    @Value("${my-cheongyak.cheongyakhome.sync-window-days:60}")
+    private int syncWindowDays;
+
+    @Value("${my-cheongyak.cheongyakhome.sync-regions:서울,경기}")
+    private String syncRegions;
 
     public AnnouncementSyncJob(CheongyakHomeClient client, CheongyakHomeMapper mapper,
                                AnnouncementImportService importService) {
@@ -29,15 +60,206 @@ public class AnnouncementSyncJob {
     }
 
     /**
+     * 정기 수집 진입점. 꺼져 있으면(sync-enabled=false) 아무 작업도 하지 않음.
+     * 조회 범위는 모집공고일 기준 최근 sync-window-days일, 지역은 sync-regions.
+     * 주기는 sync-delay(기본 PT24H)이며, 이전 실행이 끝난 뒤부터 셈.
+     */
+    @Scheduled(fixedDelayString = "${my-cheongyak.cheongyakhome.sync-delay:PT24H}")
+    public void syncScheduled() {
+        if (!syncEnabled) {
+            return;
+        }
+        LocalDate today = LocalDate.now();
+        Set<String> regions = Arrays.stream(syncRegions.split(","))
+                .map(String::trim)
+                .filter(region -> !region.isEmpty())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Scope scope = new Scope("청약홈-최근" + syncWindowDays + "일", today.minusDays(syncWindowDays), today, regions);
+        sync(scope, List.of());
+    }
+
+    /**
      * @param scope 이번 실행의 조회 범위
      * @param reviewedCancellations 사람이 검토한 공식 취소 근거(첫 통합은 내부 입력으로 받음)
      * @return 저장 결과 건수
      */
     public SyncResult sync(Scope scope, List<Cancellation> reviewedCancellations) {
-        // TODO(강영훈, #63): [수집 1] 전체 페이지를 읽어 변환하고 AnnouncementBatch를 만들어 importService.apply에 넘긴다.
-        //   COMPLETE는 기대 건수 확인, 전체 페이지 성공, 건수·고유 키 일치, 중복·범위 이탈·건수 변동 없음일 때만 쓴다.
-        //   그 밖에는 PARTIAL 또는 FAILED로 기록한다(ERD 4절).
-        // TODO(강영훈, #63): [수집 1] 주기를 팀에서 정한 뒤 스케줄 실행을 연결하고 같은 원천의 실행이 겹치지 않게 한다.
-        throw ApiException.notImplemented();
+        if (!running.compareAndSet(false, true)) {
+            throw new IllegalStateException("청약홈 수집이 이미 실행 중입니다.");
+        }
+        try {
+            return runSync(scope, reviewedCancellations);
+        } finally {
+            running.set(false);
+        }
     }
+
+    /**
+     * 실제 수집 로직: 페이지 조회 → 주택형 조회 → 변환 → 완전성 판정 → 배치 저장 요청.
+     * 실행 중복 방지(running 플래그)는 호출하는 sync에서 잡고 풀어서 여기서는 다루지 않음.
+     * 예외가 나도 sync의 finally에서 플래그가 풀리도록, 락 해제는 여기 두지 않음.
+     */
+    private SyncResult runSync(Scope scope, List<Cancellation> reviewedCancellations) {
+        List<String> regions = scope.regions().isEmpty() ? List.of("") : new ArrayList<>(scope.regions());
+        List<PageEvidence> pageEvidences = new ArrayList<>();
+        List<Notice> notices = new ArrayList<>();
+        Set<SourceKey> seenKeys = new HashSet<>();
+
+        int totalReceivedRows = 0;
+        int totalExpectedRows = 0;
+        boolean allPagesSucceeded = true;
+        boolean allModelPagesSucceeded = true;
+        boolean expectedCountKnown = true;
+        boolean countDrifted = false;
+        boolean hasDuplicateKey = false;
+        boolean hasOutOfScopeRow = false;
+
+        for (String region : regions) {
+            Integer regionExpected = null;
+            int regionReceived = 0;
+            int page = 1;
+
+            while (true) {
+                RawPage rawPage = client.fetchAnnouncements(scope.from(), scope.to(), region, page);
+                pageEvidences.add(new PageEvidence(rawPage.page(), rawPage.rows().size(), rawPage.succeeded()));
+                if (!rawPage.succeeded()) {
+                    allPagesSucceeded = false;
+                    break;
+                }
+
+                if (rawPage.matchCount() == null) {
+                    expectedCountKnown = false;
+                } else if (regionExpected == null) {
+                    regionExpected = rawPage.matchCount();
+                } else if (!regionExpected.equals(rawPage.matchCount())) {
+                    countDrifted = true;
+                }
+
+                for (JsonNode row : rawPage.rows()) {
+                    String houseManageNo = textOrNull(row, "HOUSE_MANAGE_NO");
+                    String noticeNo = textOrNull(row, "PBLANC_NO");
+                    ModelFetchResult modelResult = fetchAllModels(houseManageNo, noticeNo);
+                    if (!modelResult.succeeded()) {
+                        allModelPagesSucceeded = false;
+                    }
+
+                    Notice notice = mapper.toNotice(row, modelResult.rows());
+                    notices.add(notice);
+                    if (!seenKeys.add(notice.key())) {
+                        hasDuplicateKey = true;
+                    }
+                    if (!isInScope(notice, scope)) {
+                        hasOutOfScopeRow = true;
+                    }
+                }
+
+                regionReceived += rawPage.rows().size();
+                totalReceivedRows += rawPage.rows().size();
+
+                if (rawPage.rows().isEmpty() || (regionExpected != null && regionReceived >= regionExpected)) {
+                    break;
+                }
+                page++;
+            }
+
+            if (regionExpected != null) {
+                totalExpectedRows += regionExpected;
+            }
+        }
+
+        Integer expectedRows = expectedCountKnown ? totalExpectedRows : null;
+        Outcome outcome = determineOutcome(
+                allPagesSucceeded, allModelPagesSucceeded, expectedCountKnown,
+                countDrifted, hasDuplicateKey, hasOutOfScopeRow,
+                expectedRows, totalReceivedRows, seenKeys.size());
+
+        Evidence evidence = new Evidence(
+                outcome, totalReceivedRows, seenKeys.size(), expectedRows, COUNT_BASIS, pageEvidences);
+        List<Cancellation> cancellations = reviewedCancellations == null ? List.of() : reviewedCancellations;
+        AnnouncementBatch batch = new AnnouncementBatch(
+                SOURCE_NAME, scope, Instant.now(), evidence, notices, cancellations);
+
+        return importService.apply(batch);
+    }
+
+    /**
+     * 공고 1건의 주택형을 마지막 페이지까지 모음.
+     * 한 페이지라도 실패하면 succeeded=false를 돌려주고, 그때까지 모은 행은 그대로 둠.
+     */
+    private ModelFetchResult fetchAllModels(String houseManageNo, String noticeNo) {
+        List<JsonNode> models = new ArrayList<>();
+        Integer expected = null;
+        int page = 1;
+
+        while (true) {
+            RawPage rawPage = client.fetchModels(houseManageNo, noticeNo, page);
+            if (!rawPage.succeeded()) {
+                return new ModelFetchResult(false, models);
+            }
+            if (rawPage.matchCount() != null && expected == null) {
+                expected = rawPage.matchCount();
+            }
+            models.addAll(rawPage.rows());
+            if (rawPage.rows().isEmpty() || (expected != null && models.size() >= expected)) {
+                return new ModelFetchResult(true, models);
+            }
+            page++;
+        }
+    }
+
+    /**
+     * 공고가 이번 조회 범위(공고일 기간·지역) 안에 있는지 확인.
+     * 공고일이 없으면 범위를 입증할 수 없으므로 범위 밖으로 봄.
+     */
+    private boolean isInScope(Notice notice, Scope scope) {
+        if (notice.noticeDate() == null) {
+            return false;
+        }
+        if (scope.from() != null && notice.noticeDate().isBefore(scope.from())) {
+            return false;
+        }
+        if (scope.to() != null && notice.noticeDate().isAfter(scope.to())) {
+            return false;
+        }
+        if (!scope.regions().isEmpty()
+                && (notice.region() == null || !scope.regions().contains(notice.region()))) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 수집 결과의 완전성 판정.
+     * 모든 조건(페이지·주택형 성공, 기대 건수 확인, 건수 변동·중복·범위 이탈 없음, 건수 일치)을 만족할 때만 COMPLETE.
+     * 그 밖에는 수신 행이 1건 이상이면 PARTIAL, 0건이면 FAILED.
+     */
+    private Outcome determineOutcome(boolean allPagesSucceeded, boolean allModelPagesSucceeded,
+                                     boolean expectedCountKnown, boolean countDrifted,
+                                     boolean hasDuplicateKey, boolean hasOutOfScopeRow,
+                                     Integer expectedRows, int receivedRows, int distinctKeys) {
+        boolean complete = allPagesSucceeded
+                && allModelPagesSucceeded
+                && expectedCountKnown
+                && !countDrifted
+                && !hasDuplicateKey
+                && !hasOutOfScopeRow
+                && expectedRows != null
+                && receivedRows == expectedRows
+                && distinctKeys == expectedRows;
+        if (complete) {
+            return Outcome.COMPLETE;
+        }
+        return receivedRows > 0 ? Outcome.PARTIAL : Outcome.FAILED;
+    }
+
+    /** JSON 필드를 문자열로 읽음. 키 누락이나 null이면 null을 돌려줌. */
+    private String textOrNull(JsonNode node, String field) {
+        if (node == null || !node.has(field) || node.get(field).isNull()) {
+            return null;
+        }
+        return node.get(field).asString();
+    }
+
+    /** 주택형 조회 결과. succeeded=false면 일부만 받은 상태이고, rows에는 받은 행만 들어 있음. */
+    private record ModelFetchResult(boolean succeeded, List<JsonNode> rows) { }
 }

@@ -2,8 +2,18 @@ package kr.co.mycheongyak.integration.cheongyakhome;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import org.junit.jupiter.api.Disabled;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -13,13 +23,23 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * 외부 HTTP·정규화·수집 증거를 DB 없이 검증하는 시작점입니다. 구현한 시나리오부터 활성화합니다.
@@ -144,44 +164,173 @@ class CheongyakHomeFlowTest {
     }
 
     @Test
-    @Disabled("[수집 1] 원천 응답을 정규화할 때 작성합니다.")
     void preservesSourceIdentityAndDistinguishesZeroFromUnknownQuantity() {
-        // TODO(강영훈, #63): [수집 1] 가상 공고·주택형 JSON에 선행 0이 있는 원천 키, 주소 원문, 수량 0/null을 넣는다.
-        //   키·주소가 보존되고 분류가 UNKNOWN이면 임의 추정하지 않는지 확인한다.
-        //   역전 일정은 빠지고 missingFields에 근거가 남아야 한다.
-
         // Given: 가상 공고 JSON과 주택형 JSON을 만든다. 필드 이름은 ERD 2~3절과 공식 명세를 따른다.
         //   - HOUSE_MANAGE_NO·PBLANC_NO에 앞자리 0이 있는 문자열, HSSPLY_ADRES 주소 원문
         //   - 주택형 MODEL_NO, SUPLY_HSHLDCO는 0, LFE_FRST_HSHLDCO는 null
         //   - HOUSE_DTL_SECD는 01, 03, 알 수 없는 값 세 경우
         //   - 종료일이 시작일보다 앞선 일정 1개
+        ObjectMapper mapper = new ObjectMapper();
+        String baseNoticeJson = """
+                {
+                  "HOUSE_MANAGE_NO": "0026000560",
+                  "PBLANC_NO": "0026000560",
+                  "HOUSE_NM": "문래 테스트 아파트",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-13",
+                  "PBLANC_URL": "https://www.applyhome.co.kr/ai/aia/selectAPTLttotPblancDetail.do",
+                  "HSSPLY_ADRES": "서울특별시 영등포구 문래동3가 12-3",
+                  "HOUSE_DTL_SECD": "%s",
+                  "RCEPT_BGNDE": "2026-11-25",
+                  "RCEPT_ENDDE": "2026-11-20",
+                  "PRZWNER_PRESNATN_DE": "2026-12-01"
+                }
+                """;
+        JsonNode privateJson = mapper.readTree(baseNoticeJson.formatted("01"));
+        JsonNode nationalJson = mapper.readTree(baseNoticeJson.formatted("03"));
+        JsonNode unknownJson = mapper.readTree(baseNoticeJson.formatted("99"));
+
+        JsonNode modelJson = mapper.readTree("""
+                {
+                  "MODEL_NO": "01",
+                  "HOUSE_TY": "084.9900A",
+                  "SUPLY_AR": "110.1234",
+                  "LTTOT_TOP_AMOUNT": "120000",
+                  "SPSPLY_HSHLDCO": 10,
+                  "SUPLY_HSHLDCO": 0,
+                  "LFE_FRST_HSHLDCO": null
+                }
+                """);
+
+        CheongyakHomeMapper cheongyakHomeMapper = new CheongyakHomeMapper();
+
         // When: CheongyakHomeMapper.toNotice(공고, 주택형 목록)을 호출한다.
+        Notice privateNotice = cheongyakHomeMapper.toNotice(privateJson, List.of(modelJson));
+        Notice nationalNotice = cheongyakHomeMapper.toNotice(nationalJson, List.of(modelJson));
+        Notice unknownNotice = cheongyakHomeMapper.toNotice(unknownJson, List.of(modelJson));
+
         // Then:
         //   - key의 두 번호가 앞자리 0까지 그대로이고 sourceAddress가 원문과 같다.
         //   - sourceSupplyCounts에서 0은 0, null은 키가 남은 null이다.
         //   - 01 → PRIVATE, 03 → NATIONAL, 그 밖 → UNKNOWN.
         //   - 역전된 일정은 schedules에 없고 missingFields에 사유가 남는다.
+        assertEquals("0026000560", privateNotice.key().houseManageNo());
+        assertEquals("0026000560", privateNotice.key().noticeNo());
+        assertEquals("서울특별시 영등포구 문래동3가 12-3", privateNotice.sourceAddress());
 
-        fail("가상 응답과 정규화 단언을 작성하세요.");
+        assertEquals(1, privateNotice.models().size());
+        Model model = privateNotice.models().get(0);
+        assertEquals("01", model.modelNo());
+        assertEquals(0, model.sourceSupplyCounts().get("SUPLY_HSHLDCO"));
+        assertTrue(model.sourceSupplyCounts().containsKey("LFE_FRST_HSHLDCO"));
+        assertNull(model.sourceSupplyCounts().get("LFE_FRST_HSHLDCO"));
+
+        assertEquals("PRIVATE", privateNotice.housingClassification());
+        assertEquals("NATIONAL", nationalNotice.housingClassification());
+        assertEquals("UNKNOWN", unknownNotice.housingClassification());
+
+        assertTrue(privateNotice.schedules().stream().noneMatch(slot -> "RECEIPT".equals(slot.type())));
+        assertTrue(privateNotice.missingFields().stream().anyMatch(mf -> mf.field().contains("RCEPT")));
     }
 
     @Test
-    @Disabled("[수집 1] 배치 조립을 구현할 때 작성합니다.")
     void marksOnlyCompleteInScopeCollectionAsComplete() {
-        // TODO(강영훈, #63): [수집 1] Client·Mapper 대역과 ImportService 호출 캡처로 배치 증거를 비교한다.
-        //   기대 건수·고유 키·성공 페이지가 일치할 때만 COMPLETE가 되는지 확인한다.
-        //   중복 키, 범위 밖 행, 건수 변동, 주택형 페이지 실패는 각각 COMPLETE를 막아야 한다.
-
         // Given: CheongyakHomeClient·CheongyakHomeMapper·AnnouncementImportService를 Mock으로 만든다.
         //   정상 경우는 matchCount와 같은 수의 고유 공고가 모든 페이지 성공으로 오고, 주택형 페이지도 성공한다.
         //   Scope는 문래 공고일 2026-11-13과 SEOUL을 포함하게 둔다.
         //   실패 경우는 하나씩만 어긋나게 만든다: 페이지 간 중복 키, 범위 밖 행, 페이지마다 다른 matchCount,
         //   주택형 페이지 succeeded=false.
+        ObjectMapper json = new ObjectMapper();
+        Scope scope = new Scope("seoul-2026-11", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("SEOUL"));
+        JsonNode row1 = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026000560","PBLANC_NO":"2026000560","RCRIT_PBLANC_DE":"2026-11-13"}
+                """);
+        JsonNode row2 = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026000561","PBLANC_NO":"2026000561","RCRIT_PBLANC_DE":"2026-11-15"}
+                """);
+        JsonNode outOfScopeRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026000562","PBLANC_NO":"2026000562","RCRIT_PBLANC_DE":"2026-12-05"}
+                """);
+
+        Notice notice1 = new Notice(new SourceKey("2026000560", "2026000560"), "문래 1", "SEOUL",
+                LocalDate.of(2026, 11, 13), "https://example.com/1", "서울 영등포구", "PRIVATE",
+                List.of(), List.of(), List.of());
+        Notice notice2 = new Notice(new SourceKey("2026000561", "2026000561"), "문래 2", "SEOUL",
+                LocalDate.of(2026, 11, 15), "https://example.com/2", "서울 영등포구", "PRIVATE",
+                List.of(), List.of(), List.of());
+        Notice outOfScopeNotice = new Notice(new SourceKey("2026000562", "2026000562"), "범위 밖", "SEOUL",
+                LocalDate.of(2026, 12, 5), "https://example.com/3", "서울 영등포구", "PRIVATE",
+                List.of(), List.of(), List.of());
+
         // When: AnnouncementSyncJob.sync(scope, 빈 취소 목록)를 호출한다.
         // Then: ArgumentCaptor로 importService.apply에 넘어간 배치를 꺼낸다.
         //   - 정상: evidence.outcome COMPLETE, expectedRows·receivedRows·distinctKeys가 일치한다.
         //   - 각 실패: outcome이 COMPLETE가 아니다. PARTIAL과 FAILED의 구분 기준은 문서에 없으므로 합의 후 고정한다.
 
-        fail("대역과 수집 증거 단언을 작성하세요.");
+        // 1) 정상: matchCount=2, 고유 공고 2건, 주택형 페이지 모두 성공
+        AnnouncementBatch completeBatch = runSyncScenario(scope,
+                List.of(new CheongyakHomeClient.RawPage(1, true, 2, List.of(row1)),
+                        new CheongyakHomeClient.RawPage(2, true, 2, List.of(row2))),
+                true, row1, notice1, row2, notice2, outOfScopeRow, outOfScopeNotice);
+        assertEquals(Outcome.COMPLETE, completeBatch.evidence().outcome());
+        assertEquals(2, completeBatch.evidence().expectedRows());
+        assertEquals(2, completeBatch.evidence().receivedRows());
+        assertEquals(2, completeBatch.evidence().distinctKeys());
+
+        // 2) 실패 - 페이지 간 중복 키
+        AnnouncementBatch duplicateBatch = runSyncScenario(scope,
+                List.of(new CheongyakHomeClient.RawPage(1, true, 2, List.of(row1)),
+                        new CheongyakHomeClient.RawPage(2, true, 2, List.of(row1))),
+                true, row1, notice1, row2, notice2, outOfScopeRow, outOfScopeNotice);
+        assertNotEquals(Outcome.COMPLETE, duplicateBatch.evidence().outcome());
+
+        // 3) 실패 - 범위 밖 행 포함
+        AnnouncementBatch outOfScopeBatch = runSyncScenario(scope,
+                List.of(new CheongyakHomeClient.RawPage(1, true, 2, List.of(row1)),
+                        new CheongyakHomeClient.RawPage(2, true, 2, List.of(outOfScopeRow))),
+                true, row1, notice1, row2, notice2, outOfScopeRow, outOfScopeNotice);
+        assertNotEquals(Outcome.COMPLETE, outOfScopeBatch.evidence().outcome());
+
+        // 4) 실패 - 페이지마다 다른 matchCount
+        AnnouncementBatch driftedCountBatch = runSyncScenario(scope,
+                List.of(new CheongyakHomeClient.RawPage(1, true, 2, List.of(row1)),
+                        new CheongyakHomeClient.RawPage(2, true, 3, List.of(row2))),
+                true, row1, notice1, row2, notice2, outOfScopeRow, outOfScopeNotice);
+        assertNotEquals(Outcome.COMPLETE, driftedCountBatch.evidence().outcome());
+
+        // 5) 실패 - 주택형 페이지 succeeded=false
+        AnnouncementBatch failedModelBatch = runSyncScenario(scope,
+                List.of(new CheongyakHomeClient.RawPage(1, true, 2, List.of(row1)),
+                        new CheongyakHomeClient.RawPage(2, true, 2, List.of(row2))),
+                false, row1, notice1, row2, notice2, outOfScopeRow, outOfScopeNotice);
+        assertNotEquals(Outcome.COMPLETE, failedModelBatch.evidence().outcome());
+    }
+
+    private AnnouncementBatch runSyncScenario(Scope scope, List<CheongyakHomeClient.RawPage> noticePages,
+                                              boolean modelSucceeded, JsonNode row1, Notice notice1,
+                                              JsonNode row2, Notice notice2, JsonNode outRow, Notice outNotice) {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+
+        for (int i = 0; i < noticePages.size(); i++) {
+            int pageNo = i + 1;
+            when(client.fetchAnnouncements(eq(scope.from()), eq(scope.to()), anyString(), eq(pageNo)))
+                    .thenReturn(noticePages.get(i));
+        }
+        when(client.fetchModels(anyString(), anyString(), anyInt()))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, modelSucceeded, 0, List.of()));
+
+        when(mapper.toNotice(eq(row1), anyList())).thenReturn(notice1);
+        when(mapper.toNotice(eq(row2), anyList())).thenReturn(notice2);
+        when(mapper.toNotice(eq(outRow), anyList())).thenReturn(outNotice);
+        when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
+
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+        job.sync(scope, List.of());
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).apply(captor.capture());
+        return captor.getValue();
     }
 }
