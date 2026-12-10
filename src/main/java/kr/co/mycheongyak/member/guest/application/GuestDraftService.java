@@ -82,10 +82,11 @@ public class GuestDraftService {
         String token = HexFormat.of().formatHex(randomBytes);
 
         OffsetDateTime expiresAt = now.plusHours(168);
+        // 쿠키 없는 동시 요청은 같은 브라우저에서 왔는지 구분할 수 없어 각각 새 초안을 저장할 수 있다.
         int insertedRows = repository.insertIfTokenHashAvailable(
                 hashToken(token), JSON.writeValueAsString(answers.json()), now, expiresAt
         );
-
+// 새 토큰의 해시가 기존 값과 충돌해 삽입되지 않으면 409를 반환한다.
         if (insertedRows == 0) {
             throw ApiException.guestDraftExists();
         }

@@ -205,19 +205,6 @@ class FirstIntegrationTest {
         assertThat(request("POST", DETAIL, ORIGIN, null).statusCode()).isEqualTo(403);
     }
 
-    /**
-     * 자격 분석 API는 501이어도 no-store를 지키고, 쿠키를 발급하거나 DB에 저장하지 않는지(담당: 박상민).
-     * [자격 1]과 [임시 2]가 모두 병합되면 쿠키 없는 이 요청은 404 GUEST_DRAFT_NOT_FOUND가 되므로,
-     * 나중에 병합하는 PR에서 이 테스트를 삭제하고 EligibilityApiTest의 시나리오를 켭니다.
-     */
-    @Test
-    void eligibilityReturns501WithoutPersistingOrIssuingCookies() throws Exception {
-        var response = request("POST", ELIGIBILITY + "?housingModelId=3101", ORIGIN, null);
-        verifyError(response, 501, "NOT_IMPLEMENTED");
-        assertPersonal(response);
-        assertThat(jdbc.queryForObject("select count(*) from guest_draft", Long.class)).isZero();
-    }
-
     /** 등록되지 않은 경로(/api/v1/unknown, 끝에 / 붙은 경로)는 404, 받을 수 없는 Accept(application/xml)는 406. 새 API를 ApiSecurity에 등록하지 않으면 이 404와 같은 결과가 납니다. */
     @Test
     void unknownAndUnacceptableRequestsKeepTheirStatus() throws Exception {

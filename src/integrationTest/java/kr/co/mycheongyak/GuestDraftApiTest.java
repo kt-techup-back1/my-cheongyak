@@ -84,6 +84,7 @@ class GuestDraftApiTest {
         var cookie = HttpCookie.parse(setCookie).get(0);
         assertThat(cookie.getName()).isEqualTo("mycheongyak_draft");
         assertThat(cookie.isHttpOnly()).isTrue();
+        assertThat(cookie.getSecure()).isTrue();
         assertThat(cookie.getPath()).isEqualTo("/api/v1");
         assertThat(cookie.getDomain()).isNull();
         assertThat(cookie.getMaxAge()).isBetween(1L, 604800L);
@@ -105,6 +106,135 @@ class GuestDraftApiTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM guest_draft", Long.class))
                 .isEqualTo(1L);
     }
+    @Test
+    void createsDraftAgainWhenCookieHasExpired() throws Exception {
+        jdbc.update("DELETE FROM guest_draft");
+
+        var url = URI.create("http://localhost:" + port + "/api/v1/guest/draft");
+        var client = HttpClient.newHttpClient();
+        String payload = "{\"birthDate\":null}";
+
+        var firstRequest = HttpRequest.newBuilder(url)
+            .header("Origin", "http://localhost:8080")
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(payload))
+            .build();
+        var first = client.send(firstRequest, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(first.statusCode()).isEqualTo(201);
+
+        String setCookie = first.headers().firstValue("Set-Cookie").orElseThrow();
+        var cookie = HttpCookie.parse(setCookie).get(0);
+
+        int updatedRows = jdbc.update("""
+                UPDATE guest_draft
+                SET created_at = now() - interval '169 hours',
+                    expires_at = now() - interval '1 hour'
+                """);
+        assertThat(updatedRows).isEqualTo(1);
+
+        var secondRequest = HttpRequest.newBuilder(url)
+            .header("Origin", "http://localhost:8080")
+            .header("Content-Type", "application/json")
+            .header("Cookie", cookie.getName() + "=" + cookie.getValue())
+            .POST(HttpRequest.BodyPublishers.ofString(payload))
+            .build();
+        var second = client.send(secondRequest, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(second.statusCode()).isEqualTo(201);
+
+        String secondSetCookie = second.headers().firstValue("Set-Cookie").orElseThrow();
+        var newCookie = HttpCookie.parse(secondSetCookie).get(0);
+        assertThat(newCookie.getValue()).isNotEqualTo(cookie.getValue());
+    }
+    @Test
+    void restoresOnlyTheDraftMatchingEachCookie() throws Exception {
+        jdbc.update("DELETE FROM guest_draft");
+
+        var url = URI.create("http://localhost:" + port + "/api/v1/guest/draft");
+        var client = HttpClient.newHttpClient();
+
+        String firstPayload = "{\"birthDate\":\"1990-01-01\"}";
+        String secondPayload = "{\"birthDate\":\"1995-01-01\"}";
+
+        var firstRequest = HttpRequest.newBuilder(url)
+            .header("Origin", "http://localhost:8080")
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(firstPayload))
+            .build();
+        var first = client.send(firstRequest, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(first.statusCode()).isEqualTo(201);
+        String firstSetCookie = first.headers().firstValue("Set-Cookie").orElseThrow();
+        var firstCookie = HttpCookie.parse(firstSetCookie).get(0);
+
+        var secondRequest = HttpRequest.newBuilder(url)
+            .header("Origin", "http://localhost:8080")
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(secondPayload))
+            .build();
+        var second = client.send(secondRequest, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(second.statusCode()).isEqualTo(201);
+        String secondSetCookie = second.headers().firstValue("Set-Cookie").orElseThrow();
+        var secondCookie = HttpCookie.parse(secondSetCookie).get(0);
+
+        var firstLookup = HttpRequest.newBuilder(url)
+            .header("Cookie", firstCookie.getName() + "=" + firstCookie.getValue())
+            .GET()
+            .build();
+        var firstResult = client.send(firstLookup, HttpResponse.BodyHandlers.ofString());
+
+        var secondLookup = HttpRequest.newBuilder(url)
+            .header("Cookie", secondCookie.getName() + "=" + secondCookie.getValue())
+            .GET()
+            .build();
+        var secondResult = client.send(secondLookup, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(firstResult.statusCode()).isEqualTo(200);
+        assertThat(secondResult.statusCode()).isEqualTo(200);
+
+        var json = JsonMapper.builder().build();
+        assertThat(json.readTree(firstResult.body()).path("answers").path("birthDate").asText())
+            .isEqualTo("1990-01-01");
+        assertThat(json.readTree(secondResult.body()).path("answers").path("birthDate").asText())
+            .isEqualTo("1995-01-01");
+    } // 두 브라우저 격리 테스트 끝
+
+        @Test
+        void preservesOmittedAndExplicitNullAnswers() throws Exception {
+            jdbc.update("DELETE FROM guest_draft");
+
+            var url = URI.create("http://localhost:" + port + "/api/v1/guest/draft");
+            var client = HttpClient.newHttpClient();
+            var json = JsonMapper.builder().build();
+
+            String payload = "{\"birthDate\":null}";
+            var createRequest = HttpRequest.newBuilder(url)
+                .header("Origin", "http://localhost:8080")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(payload))
+                .build();
+            var created = client.send(createRequest, HttpResponse.BodyHandlers.ofString());
+
+            assertThat(created.statusCode()).isEqualTo(201);
+            var createdAnswers = json.readTree(created.body()).path("answers");
+            assertThat(createdAnswers.has("residence")).isFalse();
+            assertThat(createdAnswers.path("birthDate").isNull()).isTrue();
+
+            String setCookie = created.headers().firstValue("Set-Cookie").orElseThrow();
+            var cookie = HttpCookie.parse(setCookie).get(0);
+            var lookupRequest = HttpRequest.newBuilder(url)
+                .header("Cookie", cookie.getName() + "=" + cookie.getValue())
+                .GET()
+                .build();
+            var restored = client.send(lookupRequest, HttpResponse.BodyHandlers.ofString());
+
+            assertThat(restored.statusCode()).isEqualTo(200);
+            var restoredAnswers = json.readTree(restored.body()).path("answers");
+            assertThat(restoredAnswers.has("residence")).isFalse();
+            assertThat(restoredAnswers.path("birthDate").isNull()).isTrue();
+        }
 
     /** [임시 2·3] GET·PUT → 200, 만료 시각 유지, 생략/null 보존. */
     @Test
