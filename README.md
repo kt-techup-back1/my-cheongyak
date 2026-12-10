@@ -37,7 +37,7 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 ### 화면 미리보기 (UI 프로토타입)
 
 > [!NOTE]
-> 아래는 **예시 데이터로 만든 HTML 데모**이며 이 백엔드와 연결되어 있지 않습니다. 공고, 시설, 자격 판정, 금융 계산은 모두 가상입니다. 직접 눌러 보려면 [프로토타입 HTML](산출물/03_UI_프로토타입/마이청약_프로토타입.html)을 내려받아 브라우저로 여세요.
+> 아래는 **예시 데이터로 만든 HTML 데모**이며 이 백엔드와 연결되어 있지 않습니다. 공고, 시설, 자격 판정, 금융 계산은 모두 가상입니다. 직접 눌러 보려면 [프로토타입 HTML](산출물/00_UI_프로토타입/마이청약_프로토타입.html)을 내려받아 브라우저로 여세요.
 
 | 공고 탐색 | 자격 · 필요 자금 |
 | :---: | :---: |
@@ -163,7 +163,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 
 ### IntelliJ, 공용 DB, 실행 오류
 
-- **IntelliJ**: DB를 켠 뒤 실행 구성 `MyCheongyak (local)`을 고릅니다. `main` 옆의 ▶는 프로필이 없어 실패합니다.
+- **IntelliJ**: DB를 켠 뒤 실행 구성 `서버 실행 - 로컬 개발 환경`을 고릅니다. `main` 옆의 ▶는 프로필이 없어 실패합니다.
 - **팀 공용 Supabase**: `shared-dev` 프로필을 사용하며 `.env.shared-dev`에 `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `SERVICE_ORIGIN`을 설정합니다([예시](.env.example)). 공용 DB 스키마는 스키마 담당자만 적용합니다.
 - **청약홈 수집**: 직접 실행할 때만 `DATA_GO_SERVICE_KEY`가 필요합니다(수집은 아직 구현 전).
 
@@ -232,12 +232,15 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 
 처음 참여한다면 **개발 환경 설정 → 학습 가이드 → 담당 작업** 순서로 읽으세요.
 
-| 알고 싶은 것 | 문서 |
-| --- | --- |
-| 실행·설정·오류 해결 | [개발 환경 설정](docs/LOCAL_SETUP.md) |
-| 코드 구조, 테스트, 새 API, DB 변경 (비전공자용) | [학습 가이드](docs/LEARNING_GUIDE.md) |
-| 담당 작업과 시작점 | [팀 개발 준비](docs/TEAM_PREPARATION.md), [스켈레톤 인수인계](docs/SKELETON_HANDOFF.md) |
-| 기획·요구사항·ERD·보안·청약 규칙 | [산출물 안내](산출물/README.md) |
-| API 계약 | [첫 통합 7개](산출물/02_설계문서/openapi-first-integration.yaml), [전체 MVP 초안](산출물/02_설계문서/openapi.yaml) |
-| 설계 문서를 웹에서 탐색 | [개발자 포털](https://1wxxk.pages.dev/my-cheongyak/) (특정 시점의 사본이며 원본은 이 저장소) |
-| 외부 데이터 사전 조사 | [데이터 API PoC](research/data-api-poc/README.md) |
+| 구분 | 알고 싶은 것 | 문서 |
+| --- | --- | --- |
+| 시작 | 실행·설정·오류 해결 | [개발 환경 설정](docs/LOCAL_SETUP.md) |
+| 시작 | 코드 구조, 테스트, 새 API, DB 변경 (비전공자용) | [학습 가이드](docs/LEARNING_GUIDE.md) |
+| 협업 | 담당 작업·시작점·공용 표본 | [팀 개발 준비](docs/TEAM_PREPARATION.md) |
+| 협업 | 브랜치·PR·리뷰 규칙 | [협업 가이드](docs/GUIDE.md) |
+| 운영 | 테스트·품질 게이트·CI/CD, 개발 보드 자동화 | [CI/CD 운영 기준](docs/CI_CD.md) |
+| 설계 | 기획·요구사항·ERD·보안·청약 규칙, 제출 일정 | [산출물 안내](산출물/README.md) |
+| 설계 | API 계약 | [첫 통합 7개](산출물/02_설계문서/openapi-first-integration.yaml), [전체 MVP 초안](산출물/02_설계문서/openapi.yaml) |
+| 설계 | 설계 문서를 웹에서 탐색 | [개발자 포털](https://1wxxk.pages.dev/my-cheongyak/) (특정 시점의 사본이며 원본은 이 저장소) |
+| 조사 | 외부 API 최신 검증과 연동 권장안 | [MVP 외부 API 검증](docs/MVP_EXTERNAL_API_RESEARCH.md) |
+| 조사(보관) | 외부 데이터 사전 조사(11/25) | [데이터 API PoC](research/data-api-poc/README.md) |

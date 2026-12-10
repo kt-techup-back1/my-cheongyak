@@ -17,9 +17,17 @@ spring:
     username: ${DATABASE_USERNAME}
     password: ${DATABASE_PASSWORD}
     hikari:
+      # 풀에서 연결을 얻기까지 기다리는 상한(ms). 기본 30초면 DB가 막혔을 때 요청 스레드가 반 분씩 묶이므로 줄입니다.
+      connection-timeout: 5000
       data-source-properties:
         # DB 오류의 상세(제약을 어긴 행 전체 등)를 예외 메시지에 싣지 않습니다. 임시 답변이 로그에 남는 것을 막습니다.
         logServerErrorDetail: false
+        # 문장 하나의 실행 상한(초, pgjdbc). 넘기면 드라이버가 취소를 요청하고 예외가 납니다.
+        # 서버 쪽 statement_timeout은 Supabase 풀러가 시작 옵션을 받지 않을 수 있어 쓰지 않습니다.
+        # 수집 배치(#63·#64)는 공고 단위 트랜잭션이라 문장 하나가 이보다 길지 않아야 합니다. 구현 후 실측해 조정합니다.
+        queryTimeout: 10
+        # 네트워크가 끊겨 취소 응답조차 못 받을 때를 위한 소켓 읽기 상한(초). queryTimeout보다 커야 취소가 먼저 동작합니다.
+        socketTimeout: 30
   jpa:
     # 요청이 끝날 때까지 DB 연결을 붙잡아 두는 기능을 끕니다. 대신 지연 로딩은 Service의 @Transactional 안에서만 동작합니다.
     open-in-view: false
@@ -67,6 +75,14 @@ spring:
     password: local-only-placeholder
   flyway:
     enabled: true
+  jpa:
+    properties:
+      hibernate.format_sql: true
+logging:
+  level:
+    org.hibernate.SQL: DEBUG
+    org.hibernate.orm.jdbc.bind: 'OFF'
+    org.hibernate.orm.jdbc.extract: 'OFF'
 server:
   # 내 PC에서만 접속 가능(같은 네트워크의 다른 기기 차단).
   address: 127.0.0.1

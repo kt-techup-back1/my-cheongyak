@@ -1,14 +1,26 @@
 package kr.co.mycheongyak.eligibility.application;
 
+import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.eligibility.domain.EligibilityEvaluator;
+import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
+import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * 처리 순서의 단위 테스트(담당: 박상민). 두 제공자 서비스는 Mock으로 둡니다.
@@ -27,20 +39,41 @@ class EligibilityServiceTest {
     @Mock
     AnnouncementQueryService announcements;
 
+    @Mock
+    RuleSetCatalog rules;
+
+    @Mock
+    EligibilityEvaluator evaluator;
+
     /** 초안이 없으면 공고를 조회하지 않는다. */
     @Test
-    @Disabled("[자격 1] 기능 구현과 함께 작성합니다.")
-    void checksDraftBeforeNotice() {
-        // TODO(박상민, #69): [자격 1] Mockito의 호출 순서와 미호출을 확인한다.
+    void skipsNoticeWhenDraftIsMissing() {
+        var service = new EligibilityService(drafts, announcements, rules, evaluator);
+        var missingDraft = ApiException.guestDraftNotFound();
+        when(drafts.requireActiveAnswers(null)).thenThrow(missingDraft);
 
-        // Given: drafts.requireActiveAnswers가 ApiException.guestDraftNotFound를 던지도록 설정한다.
-        // When: 서비스의 analyze를 (1024, 2050, 3101, 가상 토큰)으로 호출한다.
-        // Then:
-        //   - 같은 404 GUEST_DRAFT_NOT_FOUND가 그대로 전달된다.
-        //   - announcements·rules·evaluator는 한 번도 호출되지 않는다.
-        //   - 정상 흐름의 호출 순서(초안 → 공고)는 Mockito InOrder로 확인할 수 있다.
+        assertThatThrownBy(() -> service.analyze(1024, 2050, 3101L, null)).isSameAs(missingDraft);
 
-        fail("[자격 1] 시나리오를 작성하세요.");
+        verify(drafts).requireActiveAnswers(null);
+        verifyNoInteractions(announcements, rules, evaluator);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2059,", "2050, 3109"})
+    void checksDraftBeforeRejectingSupplyOrHousingModelOutsideTheNotice(long supplyId, Long housingModelId) {
+        var service = new EligibilityService(drafts, announcements, rules, evaluator);
+        var resourceNotFound = ApiException.resourceNotFound();
+        String cookieToken = "test-token";
+        when(drafts.requireActiveAnswers(cookieToken)).thenReturn(mock(GuestAnswers.class));
+        when(announcements.requireEligibilitySource(1024, supplyId, housingModelId)).thenThrow(resourceNotFound);
+
+        assertThatThrownBy(() -> service.analyze(1024, supplyId, housingModelId, cookieToken))
+                .isSameAs(resourceNotFound);
+
+        var order = inOrder(drafts, announcements);
+        order.verify(drafts).requireActiveAnswers(cookieToken);
+        order.verify(announcements).requireEligibilitySource(1024, supplyId, housingModelId);
+        verifyNoInteractions(rules, evaluator);
     }
 
     /** 취소는 NOTICE_CANCELED, 미확인은 MISSING_NOTICE_EVIDENCE와 빈 checks. */

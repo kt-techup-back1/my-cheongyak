@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 
 /**
  * Controller 바깥에서 생긴 모든 오류(404 경로 없음, 405, 406, 보안 거절, 처리되지 않은 500 등)를
@@ -26,8 +28,9 @@ import java.io.IOException;
  * <ul>
  *   <li>응답에는 상태별 고정 메시지만 넣습니다. 예외 메시지·SQL·스택은 절대 넣지 않습니다
  *       ({@code ApiErrorControllerTest}가 "secret internal detail"이 새지 않는지 검사).</li>
- *   <li>500대 오류는 서버 로그에 <b>예외 클래스 이름만</b> 남깁니다. 예외 메시지에는 사용자 입력이나 SQL이 들어
- *       있을 수 있기 때문입니다. 원인 추적용 전체 스택은 Tomcat이 서버 로그에 따로 남깁니다(2026-12-08 실측).</li>
+ *   <li>500대 오류는 서버 로그에 <b>요청 메서드·경로와 예외 클래스 이름(최상위·근본 원인)만</b> 남깁니다. 예외 메시지와
+ *       쿼리 문자열에는 사용자 입력이나 SQL이 들어 있을 수 있기 때문입니다. 원인 추적용 전체 스택은 Tomcat이 서버 로그에
+ *       따로 남깁니다(2026-12-08 실측).</li>
  *   <li>외부에서 {@code /error}를 직접 호출하면(ERROR 디스패치가 아니면) 403으로 거절합니다.</li>
  * </ul>
  *
@@ -60,6 +63,19 @@ class ApiErrorController implements ErrorController {
     }
 
     /**
+     * 원인 사슬(cause)의 맨 끝 예외를 돌려줍니다. Spring·Hibernate가 DB 예외를 여러 겹으로 감싸므로, 로그에는 가장 안쪽 타입이 필요합니다.
+     * 순환 참조가 있어도 멈추도록 이미 지나온 예외는 다시 따라가지 않습니다.
+     */
+    private static Throwable rootCause(Throwable error) {
+        var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+        var current = error;
+        while (current.getCause() != null && seen.add(current)) {
+            current = current.getCause();
+        }
+        return current;
+    }
+
+    /**
      * 원래 상태 코드를 읽어 계약된 오류 코드로 바꿉니다.
      *
      * <pre>
@@ -79,8 +95,11 @@ class ApiErrorController implements ErrorController {
         int status = request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE) instanceof Integer original
                 && original >= 400 && original < 600 ? original : 500;
         if (status >= 500 && request.getAttribute(RequestDispatcher.ERROR_EXCEPTION) instanceof Throwable cause) {
-            // 메시지(cause.getMessage())는 일부러 기록하지 않습니다. 개인정보·SQL이 섞일 수 있기 때문입니다.
-            LOG.log(System.Logger.Level.ERROR, "Request failed with exception type {0}", cause.getClass().getName());
+            // 메시지(cause.getMessage())와 쿼리 문자열은 일부러 기록하지 않습니다. 개인정보·SQL이 섞일 수 있기 때문입니다.
+            // 요청 메서드·경로는 어느 요청이 실패했는지, 근본 원인 타입은 왜 실패했는지(예: DB 대기 초과)를 알려 줍니다.
+            LOG.log(System.Logger.Level.ERROR, "Request {0} {1} failed with {2} (root cause {3})",
+                    request.getMethod(), request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI),
+                    cause.getClass().getName(), rootCause(cause).getClass().getName());
         }
         // switch 식(Java 14+): 각 case가 값을 바로 돌려주는 문법입니다. default는 위에 정의하지 않은 모든 상태입니다.
         errors.write(response, status, switch (status) {

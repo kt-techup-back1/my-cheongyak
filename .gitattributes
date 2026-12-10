@@ -1,5 +1,5 @@
 gradlew text eol=lf
 gradlew.bat text eol=crlf
 *.sql text eol=lf
-/install-todo-filters.bat text eol=crlf
-/install-todo-filters.command text eol=lf
+/scripts/install-todo-filters.bat text eol=crlf
+/scripts/install-todo-filters.command text eol=lf
