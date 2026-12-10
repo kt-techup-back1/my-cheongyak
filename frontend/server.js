@@ -1,0 +1,78 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+
+const port = Number(process.env.FRONTEND_PORT ?? 24173);
+const origin = `http://localhost:${port}`;
+const upstream = new URL(process.env.BACKEND_ORIGIN ?? 'http://127.0.0.1:8080');
+if (!['http:', 'https:'].includes(upstream.protocol) || upstream.origin !== upstream.href.slice(0, -1)) {
+  throw new Error('BACKEND_ORIGIN에는 HTTP(S) 출처만 지정하세요.');
+}
+const inspection = process.argv.includes('--inspection') && process.env.NODE_ENV !== 'production';
+const assets = new Map([
+  ['/', ['index.html', 'text/html']],
+  ['/app.js', ['app.js', 'text/javascript']],
+  ['/api.js', ['api.js', 'text/javascript']],
+  ['/data.js', ['data.js', 'text/javascript']],
+  ['/style.css', ['style.css', 'text/css']],
+  ['/mark.svg', ['mark.svg', 'image/svg+xml']]
+]);
+if (inspection) assets.set('/inspection.js', ['inspection.js', 'text/javascript']);
+
+const routes = [
+  [/^\/api\/v1\/announcements(?:\/\d+)?$/, ['GET']],
+  [/^\/api\/v1\/guest\/draft$/, ['GET', 'POST']]
+];
+
+async function proxy(req, res, url) {
+  const route = routes.find(([pattern]) => pattern.test(url.pathname));
+  if (!route || !route[1].includes(req.method)) {
+    res.writeHead(404).end();
+    return;
+  }
+  if (req.method === 'POST' && req.headers.origin !== origin) {
+    res.writeHead(403).end();
+    return;
+  }
+  const headers = new Headers({ accept: 'application/json' });
+  for (const name of ['cookie', 'origin', 'content-type']) {
+    if (req.headers[name]) headers.set(name, req.headers[name]);
+  }
+  const response = await fetch(new URL(url.pathname + url.search, upstream), {
+    method: req.method,
+    headers,
+    body: req.method === 'POST' ? req : undefined,
+    duplex: 'half',
+    redirect: 'manual',
+    signal: AbortSignal.timeout(15000)
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Type', response.headers.get('content-type') ?? 'application/json');
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length) res.setHeader('Set-Cookie', cookies);
+  res.writeHead(response.status).end(Buffer.from(await response.arrayBuffer()));
+}
+
+createServer(async (req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  try {
+    const url = new URL(req.url, origin);
+    if (url.pathname.startsWith('/api/')) {
+      await proxy(req, res, url);
+      return;
+    }
+    const asset = assets.get(url.pathname);
+    if (!asset || !['GET', 'HEAD'].includes(req.method)) {
+      res.writeHead(404).end();
+      return;
+    }
+    const [name, type] = asset;
+    let body = await readFile(new URL(`./public/${name}`, import.meta.url), 'utf8');
+    if (name === 'index.html' && inspection) body = body.replace('data-inspection="off"', 'data-inspection="on"');
+    res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` }).end(req.method === 'GET' ? body : undefined);
+  } catch {
+    if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'application/json' });
+    res.end('{"code":"UPSTREAM_UNAVAILABLE"}');
+  }
+}).listen(port, '127.0.0.1', () => console.log(origin));
