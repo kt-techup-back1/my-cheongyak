@@ -387,4 +387,61 @@ class CheongyakHomeFlowTest {
         verify(importService).apply(captor.capture());
         assertEquals(Outcome.FAILED, captor.getValue().evidence().outcome());
     }
+
+    @Test
+    void handlesMalformedAndMissingFieldsInMapper() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        CheongyakHomeMapper mapper = new CheongyakHomeMapper();
+
+        JsonNode announcement = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000999",
+                  "PBLANC_NO": "2026000999",
+                  "HOUSE_NM": "예외 케이스 단지",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-01",
+                  "RCEPT_BGNDE": "2026-11-10",
+                  "RCEPT_ENDDE": "2026-11-12",
+                  "SPSPLY_RCEPT_ENDDE": "2026-11-09",
+                  "CNTRCT_CNCLS_BGNDE": "invalid-date",
+                  "CNTRCT_CNCLS_ENDDE": "2026-11-30"
+                }
+                """);
+        JsonNode validModel = json.readTree("""
+                {
+                  "MODEL_NO": "01",
+                  "HOUSE_TY": " ",
+                  "LTTOT_TOP_AMOUNT": " ",
+                  "SPSPLY_HSHLDCO": "1,200",
+                  "SUPLY_HSHLDCO": "N/A",
+                  "MNYCH_HSHLDCO": " "
+                }
+                """);
+        JsonNode malformedModel = json.readTree("""
+                {
+                  "MODEL_NO": "02",
+                  "HOUSE_TY": "UNKNOWN-FORMAT",
+                  "LTTOT_TOP_AMOUNT": "가격미정"
+                }
+                """);
+
+        Notice notice = mapper.toNotice(announcement, List.of(validModel, malformedModel));
+
+        assertEquals("UNKNOWN", notice.housingClassification());
+        assertEquals(1, notice.schedules().size());
+        assertEquals("RECEIPT", notice.schedules().getFirst().key());
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "SPSPLY_RCEPT_BGNDE".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "CNTRCT_CNCLS_BGNDE".equals(f.field())));
+
+        Model first = notice.models().get(0);
+        assertNull(first.exclusiveAreaM2());
+        assertNull(first.topPriceWon());
+        assertEquals(1200, first.specialHouseholdTotal());
+        assertNull(first.sourceSupplyCounts().get("SUPLY_HSHLDCO"));
+        assertNull(first.sourceSupplyCounts().get("MNYCH_HSHLDCO"));
+
+        Model second = notice.models().get(1);
+        assertNull(second.exclusiveAreaM2());
+        assertNull(second.topPriceWon());
+    }
 }
