@@ -17,11 +17,8 @@ class GuestScaffoldingTest {
     @Test
     void guestStubsDoNotFakeResults() {
         var service = new GuestDraftService(mock(GuestDraftRepository.class), Clock.systemUTC());
-        notImplemented(() -> service.create(null, null));
-        notImplemented(() -> service.get(null));
         notImplemented(() -> service.replace(null, null));
         notImplemented(() -> service.delete(null));
-        notImplemented(() -> service.requireActiveAnswers(null));
     }
 
     /** 토큰 원문이 로그 문자열에 섞이지 않아야 합니다. 구현 후에도 유지할 검사이므로 GuestDraftServiceTest로 옮깁니다. */
