@@ -78,6 +78,10 @@ class DevelopmentDocsController {
         var paths = (ObjectNode) document.path("paths");
         // 반복 중에 paths에서 항목을 지울 수 있으므로, 키 목록을 새 ArrayList로 복사한 뒤 순회합니다.
         for (String path : new ArrayList<>(paths.propertyNames())) {
+            if (demo && !path.equals("/announcements/{announcementId}")) {
+                paths.remove(path);
+                continue;
+            }
             var operations = (ObjectNode) paths.path(path);
             for (String method : METHODS) {
                 if (operations.get(method) instanceof ObjectNode operation
