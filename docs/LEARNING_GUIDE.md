@@ -343,7 +343,7 @@ sequenceDiagram
 
 | 위반 | 의미 | 처리 | 응답 |
 | --- | --- | --- | --- |
-| `UNIQUE` | 사용자 요청이 만든 중복(이미 있음) | Service가 예외를 잡아 `ApiException`으로 변환 | 409. 계약에 전용 코드가 있으면 그 코드(`GUEST_DRAFT_EXISTS`, `PROFILE_EXISTS`), 없으면 `STATE_CONFLICT` |
+| `UNIQUE` | 사용자 요청이 만든 중복(이미 있음) | Service가 예외를 잡아 `ApiException`으로 변환 | 409. 계약에 전용 코드가 있으면 그 코드(`GUEST_DRAFT_EXISTS`, `PROFILE_EXISTS`). 없으면 임의 코드를 쓰지 말고 계약에 먼저 추가합니다(아래 마지막 항목) |
 | `UNIQUE` | 수집 배치를 다시 실행해 생긴 중복 | 오류가 아닙니다. `ON CONFLICT DO NOTHING`·`DO UPDATE`로 정상 흐름에서 처리하고 건수만 기록 | HTTP 응답 없음 |
 | `FK`·`CHECK`·`NOT NULL` | 입력 검증과 존재 확인을 통과했는데 도달한 것이므로 서버 결함 | 변환하지 않고 그대로 올립니다 | 500. 존재하지 않는 대상은 제약 전에 Service가 확인해 404로 응답 |
 
@@ -360,7 +360,7 @@ sequenceDiagram
 
 #### 2. API를 완성하는 PR은 승인 예시와 실제 응답을 비교합니다
 
-501을 실제 구현으로 바꾸는 PR은 `src/integrationTest`에 아래 비교를 포함해야 합니다. 줄 커버리지가 높아도 응답 모양이 틀리는 결함이 있었기 때문입니다(7절의 Mutation M3·M4는 JSON 전체 비교로만 잡힙니다).
+501을 실제 구현으로 바꾸는 PR, 그리고 기존 API의 응답 모양(필드·상태 코드·오류 코드)이 바뀌는 수정 PR은 `src/integrationTest`에 아래 비교를 포함합니다. 응답에 영향이 없는 내부 수정에는 적용하지 않습니다. 자동 검사는 없으므로 리뷰어가 PR에서 확인합니다. 줄 커버리지가 높아도 응답 모양이 틀리는 결함이 있었기 때문입니다(7절의 Mutation M3·M4는 JSON 전체 비교로만 잡힙니다).
 
 - **무엇을**: 성공 응답, 그리고 OpenAPI에 예시가 있는 대표 오류 응답 1개 이상.
 - **어떻게**: OpenAPI의 `example`을 읽어 실제 응답과 JSON 전체를 비교합니다. 필드 몇 개만 골라 확인하지 않습니다. `FirstIntegrationTest`의 `s01ReturnsTheApprovedExampleThroughPostgres`처럼 YAML 트리를 JSON으로 한 번 왕복시켜 숫자 표현을 맞춥니다. 오류 응답은 상태 코드, `code`, 계약 문구를 확인합니다.
