@@ -77,7 +77,81 @@ try {
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme),'dark');
   await page.screenshot({path:resolve(artifacts, 'frontend-mobile-dark.png')});
   assert.deepEqual(errors,[]);
-  console.log({baseline,after,errors});
+  const variant = await browser.newPage({viewport:{width:1440,height:1000},colorScheme:'light'});
+  variant.on('pageerror', error => errors.push(error.message));
+  await variant.goto('http://localhost:24173/prototype-layout');
+  await variant.getByRole('heading',{name:'내 집을 향한 첫 청약'}).waitFor();
+  const map = variant.locator('#variant-map');
+  const list = variant.getByRole('region',{name:'공고 목록'});
+  assert.ok((await map.boundingBox()).x < (await list.boundingBox()).x);
+  const mapBackground = await variant.request.get('http://localhost:24173/layout-map.webp');
+  assert.equal(mapBackground.headers()['content-type'],'image/webp');
+  assert.equal((await mapBackground.body()).toString('ascii',0,4),'RIFF');
+  await variant.screenshot({path:resolve(artifacts, 'prototype-layout-desktop.png')});
+  await variant.getByRole('searchbox').fill('창동');
+  await variant.getByText('예시 공고 1건').waitFor();
+  await variant.getByRole('button',{name:'API 검증',exact:true}).click();
+  await variant.getByRole('complementary',{name:'API 검증 패널'}).waitFor();
+  await variant.getByRole('button',{name:'서비스 모드',exact:true}).click();
+  assert.equal(await variant.getByRole('searchbox').inputValue(),'창동');
+  await variant.getByRole('button',{name:'후보',exact:true}).click();
+  await variant.getByRole('heading',{name:'자격 분석 준비 중'}).waitFor();
+  await variant.getByRole('button',{name:'전체',exact:true}).click();
+  await variant.getByText('예시 공고 1건').waitFor();
+  await variant.getByLabel('공고 번호').fill('1024');
+  const lookup = variant.waitForResponse(response => response.url().endsWith('/api/v1/announcements/1024'));
+  await variant.getByRole('button',{name:'상세 조회'}).click();
+  assert.equal((await lookup).status(),200);
+  await variant.getByRole('heading',{name:'해링턴 플레이스 문래',level:1}).waitFor();
+  await variant.getByRole('button',{name:'API 검증',exact:true}).click();
+  await variant.locator('#inspection-panel').getByText(/HTTP 200/).waitFor();
+  await variant.getByRole('button',{name:'서비스 모드',exact:true}).click();
+  await variant.screenshot({path:resolve(artifacts, 'prototype-layout-detail.png'),animations:'disabled'});
+
+  const navigationMotion = async (hash) => variant.evaluate((destination) => new Promise((resolve) => {
+    addEventListener('hashchange', () => {
+      resolve(document.querySelector('main').getAnimations().map(animation => animation.effect.getTiming().duration));
+    }, { once:true });
+    location.hash = destination;
+  }), hash);
+  assert.deepEqual(await navigationMotion('calendar'),[200]);
+  await variant.emulateMedia({reducedMotion:'reduce'});
+  assert.deepEqual(await navigationMotion('explore'),[]);
+  assert.equal(await variant.getByRole('searchbox').inputValue(),'창동');
+  await variant.getByRole('button',{name:'조건 초기화'}).click();
+  await variant.getByLabel('주택 유형').selectOption('3');
+  await variant.locator('#results').getByText('고덕 그린포레 행복주택').waitFor();
+  await variant.getByText('예시 공고 1건').waitFor();
+  await variant.getByRole('button',{name:'조건 초기화'}).click();
+  for (const width of [320,390,768,1440]) {
+    await variant.setViewportSize({width,height:844});
+    assert.equal(await variant.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true,`variant overflow at ${width}`);
+  }
+  await variant.setViewportSize({width:390,height:844});
+  await variant.getByRole('button',{name:'지도',exact:true}).click();
+  assert.equal(await map.isVisible(),true);
+  assert.equal(await list.isVisible(),false);
+  await variant.locator('#theme').selectOption('dark');
+  assert.equal(await variant.evaluate(() => getComputedStyle(document.documentElement).colorScheme),'dark');
+  await variant.screenshot({path:resolve(artifacts, 'prototype-layout-mobile.png')});
+  await variant.goto('http://localhost:24173/prototype-layout#profile');
+  await variant.getByLabel('생년월일').fill('1999-04-20');
+  await variant.getByRole('button',{name:'다음',exact:true}).click();
+  await variant.getByRole('heading',{name:'청약통장 정보'}).waitFor();
+  await variant.getByLabel('인정 금액 (원)').fill('0');
+  await variant.getByRole('button',{name:'API 검증',exact:true}).click();
+  await variant.getByRole('button',{name:'서비스 모드',exact:true}).click();
+  assert.equal(await variant.getByLabel('인정 금액 (원)').inputValue(),'0');
+  const variantSave = variant.waitForResponse(response => response.url().endsWith('/api/v1/guest/draft') && response.request().method() === 'POST');
+  await variant.getByRole('button',{name:'임시 저장',exact:true}).click();
+  assert.equal((await variantSave).status(),201);
+  await variant.getByText(/저장했습니다/).waitFor();
+  await variant.reload();
+  await variant.getByRole('button',{name:'저장 답변 복원'}).click();
+  await variant.getByText(/복원했습니다/).waitFor();
+  assert.equal(await variant.getByLabel('생년월일').inputValue(),'1999-04-20');
+  assert.deepEqual(errors,[]);
+  console.log({baseline,after,prototypeLayout:'passed',errors});
 } finally {
   await browser.close();
 }

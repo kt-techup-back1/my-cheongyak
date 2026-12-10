@@ -10,6 +10,10 @@ if (!['http:', 'https:'].includes(upstream.protocol) || upstream.origin !== upst
 const inspection = process.argv.includes('--inspection') && process.env.NODE_ENV !== 'production';
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
+  ['/prototype-layout', ['layout.html', 'text/html']],
+  ['/layout.js', ['layout.js', 'text/javascript']],
+  ['/layout.css', ['layout.css', 'text/css']],
+  ['/layout-map.webp', ['layout-map.webp', 'image/webp']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/api.js', ['api.js', 'text/javascript']],
   ['/data.js', ['data.js', 'text/javascript']],
@@ -68,9 +72,11 @@ createServer(async (req, res) => {
       return;
     }
     const [name, type] = asset;
-    let body = await readFile(new URL(`./public/${name}`, import.meta.url), 'utf8');
-    if (name === 'index.html' && inspection) body = body.replace('data-inspection="off"', 'data-inspection="on"');
-    res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` }).end(req.method === 'GET' ? body : undefined);
+    const html = type === 'text/html';
+    let body = await readFile(new URL(`./public/${name}`, import.meta.url), html ? 'utf8' : undefined);
+    if (html && inspection) body = body.replace('data-inspection="off"', 'data-inspection="on"');
+    const contentType = type.startsWith('text/') ? `${type}; charset=utf-8` : type;
+    res.writeHead(200, { 'Content-Type': contentType }).end(req.method === 'GET' ? body : undefined);
   } catch {
     if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'application/json' });
     res.end('{"code":"UPSTREAM_UNAVAILABLE"}');

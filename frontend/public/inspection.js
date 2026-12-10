@@ -7,7 +7,7 @@ export function mount() {
   toggle.textContent = 'API 검증';
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('aria-controls', 'inspection-panel');
-  document.querySelector('.header-inner').append(toggle);
+  document.querySelector('#inspection-controls, .header-inner').append(toggle);
 
   const panel = document.createElement('aside');
   panel.id = 'inspection-panel';

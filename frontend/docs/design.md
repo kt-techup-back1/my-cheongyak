@@ -22,3 +22,13 @@
 | `--focus` | `#2465bd` | `#a6c9ff` | 키보드 포커스 |
 
 시스템 한글 글꼴을 사용하고 주요 폼 컨트롤에 최소 44px 높이를 적용합니다. 화면 폭에 따라 검색 필터의 열 수와 지도·목록 배치를 바꿉니다. 브랜드 마크는 체크 표시와 지붕 윤곽을 조합하여 파비콘과 헤더에 공통 적용했습니다. 상태는 색에 더해 텍스트로 표기합니다.
+
+## 프로토타입 레이아웃 버전
+
+`/prototype-layout`은 원본 HTML의 화면 배치를 기준으로 만든 별도 화면입니다. 상단 안내와 중앙 메뉴, 홈 소개, 한 줄 검색 필터와 분류 탭, 좌측 지도와 우측 공고 목록 순서를 따릅니다. 상세는 생활환경을 왼쪽에, 자격과 일정을 오른쪽에 두고 주택형과 공식 신청 안내를 아래에 배치합니다. 달력과 날짜별 일정을 나란히 보여 주고, 입력 화면은 중앙에 배치해 거주지와 청약통장 정보를 단계별로 받습니다.
+
+숲색과 옅은 녹색 바탕, 연두색 주요 버튼을 사용합니다. 클릭 피드백은 130ms, 상세와 메뉴 진입은 200ms, 검증 패널 열림은 180ms입니다. 모션 감소 설정에서는 이동·눌림 애니메이션을 생략합니다.
+
+지도는 원본 프로토타입이 사용한 2014년 서울 지도 배경을 리사이즈하고 WebP로 변환한 버전입니다. 이미지에는 CC BY-SA 2.0이 적용되며 공고 핀은 가상의 위치입니다. [XIIIfromTOKYO·OpenStreetMap 기여자, Map Seoul.jpg](https://commons.wikimedia.org/wiki/File:Map_Seoul.jpg) · [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)
+
+[PC 탐색 화면](screenshots/prototype-layout-desktop.webp) · [모바일 지도 화면](screenshots/prototype-layout-mobile.webp)

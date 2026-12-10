@@ -57,7 +57,7 @@ export const examples = [
       11,
       4
     ],
-    "type": 1
+    "type": 3
   },
   {
     "id": 3,
@@ -86,7 +86,7 @@ export const examples = [
       7,
       5
     ],
-    "type": 2
+    "type": 1
   },
   {
     "id": 4,
@@ -114,7 +114,7 @@ export const examples = [
       9,
       8
     ],
-    "type": 3
+    "type": 2
   },
   {
     "id": 5,
@@ -143,7 +143,7 @@ export const examples = [
       9,
       7
     ],
-    "type": 4
+    "type": 5
   },
   {
     "id": 6,
@@ -171,7 +171,7 @@ export const examples = [
       3,
       9
     ],
-    "type": 5
+    "type": 6
   },
   {
     "id": 7,
@@ -200,7 +200,7 @@ export const examples = [
       11,
       3
     ],
-    "type": 6
+    "type": 4
   },
   {
     "id": 8,

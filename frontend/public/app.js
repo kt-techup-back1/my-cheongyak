@@ -2,12 +2,19 @@ import { createApi } from './api.js';
 import { examples, facilityNames, housingTypes } from './data.js';
 
 const main = document.querySelector('main');
+const layout = document.documentElement.dataset.layout === 'prototype' ? await import('./layout.js') : null;
+if (layout) {
+  document.querySelector('.skip').addEventListener('click', (event) => {
+    event.preventDefault();
+    main.focus();
+  });
+}
 const theme = document.querySelector('#theme');
 const inspectionEnabled = document.documentElement.dataset.inspection === 'on';
 const inspection = inspectionEnabled ? (await import('./inspection.js')).mount() : null;
 const request = createApi(inspection?.observe);
 const filterKeys = ['query', 'region', 'kind', 'housing', 'supply', 'size', 'day'];
-const search = { query: '', region: '', kind: '', housing: '', supply: '', size: '', day: '', view: 'list' };
+const search = { query: '', region: '', kind: '', housing: '', supply: '', size: '', day: '', view: 'list', group: 'all', order: 'sample' };
 let active;
 const won = new Intl.NumberFormat('ko-KR');
 const regionName = { SEOUL: '서울', GYEONGGI: '경기' };
@@ -47,15 +54,15 @@ try {
 updateTheme(theme.value);
 theme.addEventListener('change', () => updateTheme(theme.value));
 
-function explore() {
-  main.innerHTML = `<div class="hero">
+function explore(home = false) {
+  const intro = layout ? layout.introduction(home) : `<div class="hero">
     <div><h1>청약 공고 탐색</h1><p>지역과 모집 유형을 골라 청약 일정과 공급 정보를 살펴보세요.</p></div>
     <a class="button" href="#profile">내 청약 정보 입력 <span aria-hidden="true">→</span></a>
-  </div>
-  <section class="workspace" aria-labelledby="explore-title">
-    <div class="workspace-heading"><div><span class="label">예시 데이터</span><h2 id="explore-title">공고 둘러보기</h2></div>
-    <form id="lookup" class="lookup"><label>공고 번호 <input name="id" inputmode="numeric" pattern="[0-9]+" required placeholder="예: 1024"></label><button>상세 조회</button></form></div>
-    ${note('아래 목록과 지도는 가상 공고입니다. 공고 번호를 입력하면 서버에 저장된 공고를 조회합니다.')}
+  </div>`;
+  const lookup = layout?.lookup ?? `<form id="lookup" class="lookup"><label>공고 번호 <input name="id" inputmode="numeric" pattern="[0-9]+" required placeholder="예: 1024"></label><button>상세 조회</button></form>`;
+  main.innerHTML = intro + `<section class="workspace" aria-labelledby="explore-title">
+    <div class="workspace-heading"><div><span class="label">예시 데이터</span><h2 id="explore-title">${layout ? '청약 공고' : '공고 둘러보기'}</h2></div>${lookup}</div>
+    ${layout ? '' : note('아래 목록과 지도는 가상 공고입니다. 공고 번호를 입력하면 서버에 저장된 공고를 조회합니다.')}
     <div class="filters">
       <label>공고 검색<input type="search" id="query" placeholder="단지명 또는 시·군·구"></label>
       <label>지역<select id="region"><option value="">전체 지역</option><option>서울</option><option>경기</option></select></label>
@@ -64,10 +71,16 @@ function explore() {
       <label>공급 방식<select id="supply"><option value="">전체</option>${[...new Set(examples.flatMap(({supply}) => supply))].map((type) => `<option>${type}</option>`).join('')}</select></label>
       <label>최소 전용면적 (m²)<input type="number" min="0" id="size" placeholder="전체"></label>
       <label>예시 접수일<input type="number" min="1" max="31" id="day" placeholder="전체"></label>
-      <button id="reset" type="button">초기화</button>
+      ${layout ? '' : '<button id="reset" type="button">초기화</button>'}
     </div>
-    <div class="results-heading"><p id="count" aria-live="polite"></p><div class="view-switch"><button id="list" type="button">목록</button><button id="map" type="button">지도</button></div></div>
-    <div id="results"></div>
+    ${layout ? layout.resultsControls() : '<div class="results-heading"><p id="count" aria-live="polite"></p><div class="view-switch"><button id="list" type="button">목록</button><button id="map" type="button">지도</button></div></div>'}
+    ${layout ? `<div class="variant-results" data-view="${search.view}">
+      <div id="variant-map"></div>
+      <section class="variant-list" aria-label="공고 목록">
+        <div class="variant-list-header"><p id="count" aria-live="polite"></p><label>정렬 <select id="notice-order"><option value="sample">예시 순서</option><option value="deadline">접수 마감일순</option><option value="name">이름순</option></select></label></div>
+        <div id="results"></div>
+      </section>
+    </div>` : '<div id="results"></div>'}
   </section>`;
   for (const key of filterKeys) {
     const input = document.getElementById(key);
@@ -77,11 +90,23 @@ function explore() {
       renderResults();
     });
   }
+  if (layout) {
+    for (const button of main.querySelectorAll('[data-group]')) {
+      button.onclick = () => {
+        search.group = button.dataset.group;
+        renderResults();
+      };
+    }
+    const order = document.querySelector('#notice-order');
+    order.value = search.order;
+    order.onchange = () => { search.order = order.value; renderResults(); };
+  }
   document.querySelector('#reset').onclick = () => {
     for (const key of filterKeys) {
       search[key] = '';
       document.getElementById(key).value = '';
     }
+    search.group = 'all';
     renderResults();
   };
   for (const key of ['list', 'map']) document.getElementById(key).onclick = () => {
@@ -97,15 +122,35 @@ function explore() {
 }
 
 function renderResults() {
-  const items = examples.filter((item) => `${item.name} ${item.area}`.includes(search.query.trim())
+  let items = examples.filter((item) => `${item.name} ${item.area}`.includes(search.query.trim())
     && item.area.startsWith(search.region)
     && (!search.kind || item.kind === search.kind)
     && (search.housing === '' || item.type === Number(search.housing))
     && (!search.supply || item.supply.includes(search.supply))
     && (!search.size || item.size >= Number(search.size))
     && (!search.day || item.start <= Number(search.day) && item.end >= Number(search.day)));
+  if (layout) {
+    const unavailable = ['candidate', 'excluded'].includes(search.group);
+    if (unavailable) items = [];
+    // 원본 프로토타입의 예시 기준일은 12월 3일입니다.
+    if (search.group === 'closed') items = items.filter((item) => item.end < 3);
+    if (search.order === 'deadline') items.sort((a, b) => a.end - b.end);
+    if (search.order === 'name') items.sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    for (const button of main.querySelectorAll('[data-group]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.group === search.group));
+    }
+    main.querySelector('.variant-results').dataset.view = search.view;
+    main.querySelector('#variant-map').innerHTML = layout.mapFigure(items);
+    main.querySelector('#results').innerHTML = unavailable
+      ? `<div class="variant-empty"><h3>자격 분석 준비 중</h3><p>자격 분석에 연결되면 후보와 제외 공고를 확인할 수 있습니다.</p><a href="#profile">내 청약 정보 입력</a></div>`
+      : items.length ? `<ul class="notice-list">${items.map((item) => `<li><a class="notice-row" href="#example/${item.id}">
+        <span class="notice-content"><small>${housingTypes[item.type]} · ${item.kind}</small><strong>${item.name}</strong><small>${item.area} · ${item.size ? item.size + ' m²' : '면적 미확인'}</small></span>
+        <span class="row-meta">접수 ${item.start}~${item.end}일 <span aria-hidden="true">↗</span></span>
+      </a></li>`).join('')}</ul>` : '<p class="variant-empty">조건과 일치하는 예시 공고가 없습니다.</p>';
+  }
   document.querySelector('#count').textContent = `예시 공고 ${items.length}건`;
   for (const key of ['list', 'map']) document.getElementById(key).setAttribute('aria-pressed', String(key === search.view));
+  if (layout) return;
   const rows = items.map((item) => `<li><a class="notice-row" href="#example/${item.id}">
     <span><small>${item.area} · ${item.kind}</small><strong>${item.name}</strong></span>
     <span class="row-meta"><span>예시 접수 ${item.start}~${item.end}일</span><span aria-hidden="true">↗</span></span>
@@ -154,16 +199,17 @@ function calendar() {
 function example(id) {
   const item = examples.find((entry) => String(entry.id) === id);
   if (!item) { missing(); return; }
+  const schedule = `<section><h2>모집 정보</h2><dl><dt>공급 유형</dt><dd>${item.supply.join(', ')}</dd><dt>전용면적</dt><dd>${item.size ? item.size + ' m²' : '미확인'}</dd>
+      <dt>접수 기간</dt><dd>${item.start}~${item.end}일</dd>${layout ? `<dt>당첨 발표</dt><dd>${item.result}일</dd>` : ''}</dl></section>`;
+  const finance = `<section><h2>필요 자금</h2><dl><dt>${item.rent ? '보증금' : '가격'}</dt><dd>${item.price == null ? '미확인' : won.format(item.price) + '만 원'}</dd>
+      ${item.rent ? `<dt>월 임대료</dt><dd>${item.rent}만 원</dd>` : ''}</dl></section>`;
+  const facilities = `<section><h2>생활환경</h2>${layout ? layout.mapFigure([item]) : ''}<p>시설별 예시 도보 시간</p><dl>${facilityNames.map((name, index) => `<dt>${name}</dt><dd>${item.walk[index] == null ? '미확인' : item.walk[index] + '분'}</dd>`).join('')}</dl></section>`;
+  const qualification = `<section><h2>자격 확인</h2><p>자격 분석 API는 준비 중입니다. 공고의 공급 유형별 신청 조건을 공식 공고문에서 확인하세요.</p><a href="#analysis">자격 분석 화면 예시 →</a></section>`;
+  const guide = '<section><h2>공식 신청 안내</h2><p>가상 공고에는 공식 원문이 제공되지 않습니다.</p><a href="#guide">청약 신청 절차 보기</a></section>';
   main.innerHTML = `<a class="back" href="#explore">← 공고 탐색</a>` + heading(item.name, `${item.area} · ${item.kind}`)
     + note('가상 공고입니다. 접수, 자격, 가격 및 시설 정보는 예시입니다.')
-    + `<div class="detail-grid">
-      <section><h2>모집 정보</h2><dl><dt>공급 유형</dt><dd>${item.supply.join(', ')}</dd><dt>전용면적</dt><dd>${item.size ? item.size + ' m²' : '미확인'}</dd>
-      <dt>접수 기간</dt><dd>${item.start}~${item.end}일</dd></dl></section>
-      <section><h2>필요 자금</h2><dl><dt>${item.rent ? '보증금' : '가격'}</dt><dd>${item.price == null ? '미확인' : won.format(item.price) + '만 원'}</dd>
-      ${item.rent ? `<dt>월 임대료</dt><dd>${item.rent}만 원</dd>` : ''}</dl></section>
-      <section><h2>생활환경</h2><p>시설별 예시 도보 시간</p><dl>${facilityNames.map((name, index) => `<dt>${name}</dt><dd>${item.walk[index] == null ? '미확인' : item.walk[index] + '분'}</dd>`).join('')}</dl></section>
-      <section><h2>자격 확인</h2><p>자격 분석 API는 준비 중입니다. 공고의 공급 유형별 신청 조건을 공식 공고문에서 확인하세요.</p><a href="#analysis">자격 분석 화면 예시 →</a></section>
-    </div>`;
+    + (layout ? layout.detailPanels({ facilities, qualification, schedule, finance, guide })
+      : `<div class="detail-grid">${schedule}${finance}${facilities}${qualification}</div>`);
   inspection?.context(['eligibility', 'finance', 'map']);
 }
 
@@ -176,26 +222,31 @@ function modelsMarkup(models, supplies) {
 
 async function detail(id, signal) {
   const load = () => detail(id, signal);
-  inspection?.context(['detail', 'eligibility', 'finance'], { detail: load });
+  inspection?.context(layout ? ['detail', 'map', 'eligibility', 'finance'] : ['detail', 'eligibility', 'finance'], { detail: load });
   main.innerHTML = '<a class="back" href="#explore">← 공고 탐색</a><h1>공고 상세</h1><p role="status">공고를 불러오고 있습니다.</p>';
   try {
     const data = await request('detail', { id, signal });
     if (signal.aborted) return;
     if (data.id !== id.replace(/^0+(?=\d)/, '') || typeof data.title !== 'string' || !Array.isArray(data.complexes) || !Array.isArray(data.schedules) || !Array.isArray(data.supplies)) throw new Error('공고 응답 형식이 다릅니다.');
     const supplies = new Map(data.supplies.map((entry) => [entry.id, supplyName[entry.type] ?? entry.type]));
+    const links = `<p class="links">${sourceLink(data.officialUrl, '공식 공고문 ↗')} ${sourceLink(data.cancellationNoticeUrl, '취소 공고문 ↗')}</p>`;
+    const schedule = `<section><h2>모집 일정</h2>
+      ${data.schedules.length ? `<ul class="model-list">${data.schedules.map((schedule) => `<li><strong>${escape(scheduleName[schedule.type] ?? schedule.type)}</strong><p>${escape(schedule.startsOn)} ~ ${escape(schedule.endsOn)}${schedule.supplyId == null ? '' : ` · ${escape(supplies.get(schedule.supplyId))}`}</p></li>`).join('')}</ul>` : '<p>확인된 일정이 없습니다.</p>'}</section>`;
+    const finance = `<section><h2>주택형과 공급 수량</h2>${data.complexes.map((complex) => `<h3>${escape(complex.name)}</h3>${modelsMarkup(complex.housingModels ?? [], supplies)}`).join('')}
+      ${data.unassignedHousingModels?.length ? `<h3>단지 연결 미확인</h3>${modelsMarkup(data.unassignedHousingModels, supplies)}` : ''}
+      ${!data.complexes.length && !data.unassignedHousingModels?.length ? '<p>확인된 주택형이 없습니다.</p>' : ''}</section>`;
+    const qualification = `<section><h2>자격과 필요 자금</h2><p>자격 판정과 필요 자금 계산은 연동 준비 중입니다.</p><a href="#profile">내 청약 정보 입력 →</a></section>`;
+    const missingFields = data.missingFields?.length ? `<section><h2>원천 데이터 누락</h2><ul>${data.missingFields.map((item) => `<li>${escape(item.field)} · ${escape(item.cause)}</li>`).join('')}</ul></section>` : '';
+    const facilities = `<section><h2>위치와 생활환경</h2>
+      <dl><dt>공고 주소</dt><dd>${escape(data.noticeAddress)}</dd></dl>
+      <p>시설과 도보 경로는 지도 API 연동 후 제공됩니다.</p></section>`;
     main.innerHTML = `<a class="back" href="#explore">← 공고 탐색</a>`
       + heading(data.title, `${regionName[data.region] ?? '지역 미확인'} · ${data.noticeAddress ?? '주소 미확인'}`)
-      + `<p class="note">백엔드 조회 · ${escape(sourceName[data.sourceStatus] ?? '상태 미확인')} · 모집공고일 ${escape(data.noticeDate)}</p>
-      <p class="links">${sourceLink(data.officialUrl, '공식 공고문 ↗')} ${sourceLink(data.cancellationNoticeUrl, '취소 공고문 ↗')}</p>
-      <div class="detail-grid">
-        <section><h2>모집 일정</h2>
-        ${data.schedules.length ? `<ul class="model-list">${data.schedules.map((schedule) => `<li><strong>${escape(scheduleName[schedule.type] ?? schedule.type)}</strong><p>${escape(schedule.startsOn)} ~ ${escape(schedule.endsOn)}${schedule.supplyId == null ? '' : ` · ${escape(supplies.get(schedule.supplyId))}`}</p></li>`).join('')}</ul>` : '<p>확인된 일정이 없습니다.</p>'}</section>
-        <section><h2>주택형과 공급 수량</h2>${data.complexes.map((complex) => `<h3>${escape(complex.name)}</h3>${modelsMarkup(complex.housingModels ?? [], supplies)}`).join('')}
-        ${data.unassignedHousingModels?.length ? `<h3>단지 연결 미확인</h3>${modelsMarkup(data.unassignedHousingModels, supplies)}` : ''}
-        ${!data.complexes.length && !data.unassignedHousingModels?.length ? '<p>확인된 주택형이 없습니다.</p>' : ''}</section>
-        <section><h2>자격과 필요 자금</h2><p>자격 판정과 필요 자금 계산은 연동 준비 중입니다.</p><a href="#profile">내 청약 정보 입력 →</a></section>
-        ${data.missingFields?.length ? `<section><h2>원천 데이터 누락</h2><ul>${data.missingFields.map((item) => `<li>${escape(item.field)} · ${escape(item.cause)}</li>`).join('')}</ul></section>` : ''}
-      </div>`;
+      + `<p class="note">백엔드 조회 · ${escape(sourceName[data.sourceStatus] ?? '상태 미확인')} · 모집공고일 ${escape(data.noticeDate)}</p>`
+      + links
+      + (layout ? layout.detailPanels({ facilities, qualification, schedule, finance, guide: `<section><h2>공식 신청 안내</h2><a href="#guide">청약 신청 절차 보기</a></section>${missingFields}` })
+        : `<div class="detail-grid">${schedule}${finance}${qualification}${missingFields}</div>`);
+    layout?.animatePage(main);
   } catch (error) {
     if (signal.aborted) return;
     main.innerHTML = '<a class="back" href="#explore">← 공고 탐색</a><h1>공고 상세</h1>'
@@ -220,6 +271,7 @@ function profile(signal) {
       <p id="draft-status" role="status"></p>
     </section>`;
   const form = document.querySelector('#draft-form');
+  const profileSteps = layout?.mountProfileSteps(form);
   const message = document.querySelector('#draft-status');
   let busy = false;
   async function submit(key, body) {
@@ -256,6 +308,7 @@ function profile(signal) {
   }
   form.onsubmit = (event) => {
     event.preventDefault();
+    if (profileSteps?.advance()) return;
     const answers = {};
     const values = new FormData(form);
     const birthDate = values.get('birthDate');
@@ -286,15 +339,16 @@ function missing() {
 }
 
 function route(event) {
+  if (layout) main.classList.remove('variant-profile');
   active?.abort();
   active = new AbortController();
-  const [page, id] = location.hash.slice(1).split('/');
+  const [page, id] = (location.hash.slice(1) || (layout ? 'home' : 'explore')).split('/');
   inspection?.context([]);
   for (const link of document.querySelectorAll('nav a')) {
-    if (link.hash === '#' + (page || 'explore')) link.setAttribute('aria-current', 'page');
+    if (link.hash === '#' + (layout && ['notice', 'example'].includes(page) ? 'explore' : page)) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  if (!page || page === 'explore') explore();
+  if (page === 'explore' || (layout && page === 'home')) explore(page === 'home');
   else if (page === 'calendar') calendar();
   else if (page === 'profile') profile(active.signal);
   else if (page === 'notice' && /^\d+$/.test(id)) detail(id, active.signal);
@@ -302,9 +356,13 @@ function route(event) {
   else if (page === 'guide') {
     main.innerHTML = heading('청약 신청 안내', '공식 모집공고를 기준으로 신청 절차와 필요 서류를 확인하세요.')
       + '<ol class="guide"><li>모집공고에서 신청 자격, 공급 유형과 일정을 확인합니다.</li><li>공고에 안내된 공식 접수처에서 해당 기간에 신청합니다.</li><li>당첨자 발표와 서류 제출, 계약 일정을 확인합니다.</li></ol>';
-  } else if (page === 'account') {
-    main.innerHTML = heading('회원 서비스', '회원 인증 연동 준비 중입니다.') + '<a href="#profile">비회원 청약 정보 입력</a>';
+  } else if (page === 'account' || (layout && page === 'signup')) {
+    main.innerHTML = heading(layout ? (page === 'signup' ? '회원가입' : '로그인') : '회원 서비스', '회원 인증 연동 준비 중입니다.') + '<a href="#profile">비회원 청약 정보 입력</a>';
     inspection?.context(['account']);
+  } else if (layout && page === 'saved') {
+    main.innerHTML = heading('즐겨찾기', '관심 공고와 신청 현황을 모아보는 공간입니다.')
+      + '<section class="form-panel"><h2>즐겨찾기 준비 중</h2><p>회원 인증과 저장 기능이 연결되면 사용할 수 있습니다.</p><a href="#explore">공고 둘러보기</a></section>';
+    inspection?.context(['interests', 'account']);
   } else if (page === 'analysis') {
     main.innerHTML = heading('청약 자격 분석', '공급 방식마다 확인해야 할 조건을 살펴보세요.')
       + note('결과 화면 예시입니다. 입력하신 답변을 사용하거나 실제 자격을 판정하지 않습니다.')
@@ -325,6 +383,7 @@ function route(event) {
   if (event) {
     main.focus({ preventScroll: true });
     window.scrollTo(0, 0);
+    layout?.animatePage(main);
   }
 }
 
