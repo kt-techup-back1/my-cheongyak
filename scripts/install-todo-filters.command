@@ -1,9 +1,9 @@
 #!/bin/bash
 # Double-click in Finder after closing IntelliJ IDEA.
-ROOT="$(cd -- "$(dirname -- "$0")" && pwd)" || exit 1
+DIR="$(cd -- "$(dirname -- "$0")" && pwd)" || exit 1
 result=1
 if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
-    python3 "$ROOT/scripts/setup-ide.py" --apply "$@"
+    python3 "$DIR/setup-ide.py" --apply "$@"
     result=$?
 else
     echo "Python 3.9 or newer is required. Install Python and try again."

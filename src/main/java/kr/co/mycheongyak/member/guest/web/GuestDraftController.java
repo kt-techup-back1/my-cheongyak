@@ -6,6 +6,8 @@ import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,8 +30,9 @@ import java.time.OffsetDateTime;
  * </pre>
  *
  * <h2>지금 상태와 보안</h2>
- * POST·PUT은 본문 검증(400)까지, 네 메서드 모두 서비스 호출까지 연결돼 있고 서비스가 501을 던집니다. 개인정보를 다루는 경로라서 {@code PersonalRequestFilter}가
- * Controller보다 먼저 no-store 헤더, Origin 확인(403), CSRF 처리를 맡습니다. 그래서 이 클래스에서는 보안 검사를 다시 하지 않습니다.
+ * 최초 저장과 조회는 구현되어 있으며, 교체와 삭제는 아직 501을 반환합니다.
+ * 개인정보를 다루는 경로는 {@code PersonalRequestFilter}가 Controller보다 먼저
+ * no-store 헤더, Origin 확인(403), CSRF 처리를 맡습니다.
  * 개발 프로필에서만 켜지는 이유는 {@code AnnouncementListController} 설명과 같습니다.
  *
  * <h2>구현 안내</h2>
@@ -80,22 +83,29 @@ public class GuestDraftController {
     }
 
     private ResponseEntity<Draft> created(GuestDraftService.CreatedDraft created) {
-        // TODO(심민승, #66): [임시 1] 201 응답과 Set-Cookie를 만든다.
-        //   쿠키 속성은 03 보안 요구사항 2절(HttpOnly·Secure·SameSite=Lax·host-only·Path=/api/v1)을 따르고
-        //   Max-Age는 최초 보존 기간을 넘기지 않는다. local의 http에서 Secure를 어떻게 둘지 리뷰어와 확인한다.
-        //   본문은 body(created.draft())를 쓰고 토큰은 본문·로그에 넣지 않는다.
-        throw ApiException.notImplemented();
+        ResponseCookie cookie = ResponseCookie
+                .from(GuestDraftService.COOKIE_NAME, created.token())
+                .httpOnly(true)
+                .secure(true)
+                .sameSite("Lax")
+                .path("/api/v1")
+                .maxAge(168 * 60 * 60)
+                .build();
+
+        return ResponseEntity.status(201)
+                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .body(body(created.draft()));
     }
 
     private Draft body(GuestDraftService.Draft draft) {
-        // TODO(심민승, #66): [임시 1] 서비스 결과를 응답으로 옮긴다. answers는 생략/null을 보존한 JSON이고 PUT은 쿠키를 재발급하지 않는다.
-        throw ApiException.notImplemented();
+        return new Draft(draft.answers().json(), draft.expiresAt());
     }
 
     private ResponseEntity<Void> expired() {
         // TODO(심민승, #67): [임시 4] 같은 이름·경로의 만료 쿠키를 실어 204를 돌려준다.
         throw ApiException.notImplemented();
     }
+
 
     // TODO(심민승, #68): [임시 5] 요청 제한(429 RATE_LIMITED와 Retry-After)을 적용한다.
     //   제한값과 적용 위치(필터 또는 서비스)가 미정이므로 공통 담당과 정한 뒤 시작한다(03 보안 요구사항 2절).

@@ -4,6 +4,8 @@
 
 기획 기준: [마이청약 제안서](https://app.notion.com/p/41bbca9939c880afb8bce1e8b2b69751) (11/25 열람 완료)
 
+> **보관용 사전 조사입니다.** MVP 연동 권장안과 최신 검증(2026-12-09)은 [MVP 외부 API 검증 및 연동 권장안](../docs/MVP_EXTERNAL_API_RESEARCH.md)이 기준이며, 아래 본문은 당시 조사 내용을 그대로 보존합니다.
+
 ## 2026-11-25 실증 결과 반영
 
 아래 내용은 후속 검증에서 확인한 변경 사항입니다. 최신 수치와 근거는 [회의 공유용 최종 보고서](data-api-poc/reports/회의_공유용_최종_보고서.md)와 [API 검증 결과](data-api-poc/reports/API_검증_결과.md)에 있습니다.

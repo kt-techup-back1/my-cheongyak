@@ -1,9 +1,14 @@
 package kr.co.mycheongyak.housing.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.housing.persistence.Announcement;
 import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
+import kr.co.mycheongyak.housing.persistence.NoticeComplex;
+import kr.co.mycheongyak.housing.persistence.NoticeHousingModel;
 import org.junit.jupiter.api.Test;
 
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -34,8 +39,64 @@ class AnnouncementQueryServiceTest {
         var service = new AnnouncementQueryService(repository);
         assertThatThrownBy(() -> service.getAnnouncement(42L))
                 .isInstanceOfSatisfying(ApiException.class,
-                        error -> assertThat(error.error().code()).isEqualTo("RESOURCE_NOT_FOUND"));
+                        error -> {
+                            assertThat(error.status()).isEqualTo(404);
+                            assertThat(error.error().code()).isEqualTo("RESOURCE_NOT_FOUND");
+                        });
         verify(repository).findById(42L);
+    }
+
+    @Test
+    void housingModelsBelongOnlyToTheirComplex() {
+        // Given: 단지 2개와 주택형 3개를 가진 공고
+        var repository = mock(AnnouncementRepository.class);
+        var announcement = mock(Announcement.class);
+        when(repository.findById(42L)).thenReturn(Optional.of(announcement));
+
+        var complex1 = mock(NoticeComplex.class);
+        var complex2 = mock(NoticeComplex.class);
+
+        when(complex1.id()).thenReturn(1L);
+        when(complex2.id()).thenReturn(2L);
+        when(announcement.complexes()).thenReturn(List.of(complex1, complex2));
+
+        var modelA = mock(NoticeHousingModel.class);
+        var modelB = mock(NoticeHousingModel.class);
+        var modelC = mock(NoticeHousingModel.class);
+
+        when(modelA.noticeComplexId()).thenReturn(1L);
+        when(modelB.noticeComplexId()).thenReturn(2L);
+        when(modelC.noticeComplexId()).thenReturn(null);
+        // modelC는 단지에 연결되지 않았으므로 null입니다.
+
+        when(announcement.models()).thenReturn(List.of(modelA, modelB, modelC));
+
+        when(modelA.id()).thenReturn(101L);
+        when(modelB.id()).thenReturn(102L);
+        when(modelC.id()).thenReturn(103L);
+
+        when(announcement.id()).thenReturn(42L);
+        when(announcement.updatedAt()).thenReturn(OffsetDateTime.parse("2026-01-01T00:00:00Z"));
+        when(announcement.lastSeenAt()).thenReturn(OffsetDateTime.parse("2026-01-01T00:00:00Z"));
+
+        // When: 공고 상세를 조회
+        var service = new AnnouncementQueryService(repository);
+        var result = service.getAnnouncement(42L);
+
+        // Then: 각 단지와 미배정 목록에 해당 주택형만 포함
+        assertThat(result.complexes().get(0).housingModels())
+                .extracting(AnnouncementDetail.HousingModel::id)
+                .containsExactly("101");
+
+        assertThat(result.complexes().get(1).housingModels())
+                .extracting(AnnouncementDetail.HousingModel::id)
+                .containsExactly("102");
+
+        assertThat(result.unassignedHousingModels())
+                .extracting(AnnouncementDetail.HousingModel::id)
+                .containsExactly("103");
+
+
     }
 
     @Test
