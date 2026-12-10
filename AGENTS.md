@@ -10,6 +10,7 @@
 
 - 작업 전 기존 코드, 담당 GitHub Issue, 변경 범위, 미커밋 작업(`git status`)을 확인합니다.
 - 개발 진행 상태, API 목록, 세부 의존성·런타임 버전은 이 문서에 고정하지 않고 실제 코드, `build.gradle`, `gradle/wrapper/gradle-wrapper.properties`, `compose.yaml`, GitHub Issues, `산출물/02_설계문서/`를 기준으로 확인합니다.
+- **정보별 기준 문서**: 같은 내용을 여러 곳에 반복하지 않고 아래 원본을 가리킵니다. 제출·발표 일정은 [산출물 안내](산출물/README.md), 기능 요구사항·인수 기준은 MVP 기능 정의서, API 계약은 OpenAPI, 데이터 구조는 ERD, 청약 규칙은 청약 규칙 문서, 보안 정책은 보안 요구사항, 실행 환경은 [LOCAL_SETUP](docs/LOCAL_SETUP.md), 협업 규칙은 [GUIDE](docs/GUIDE.md), 코드 이해는 [LEARNING_GUIDE](docs/LEARNING_GUIDE.md), 테스트·품질·CI/CD는 [CI_CD](docs/CI_CD.md), 담당자·작업 상태는 GitHub Issues·Projects, 기술 버전은 빌드·설정 파일입니다.
 - **불일치 대응**: 설계 문서·OpenAPI·코드가 어긋나면 임의로 추측해 수정하지 않고, 승인 문서(`산출물/02_설계문서/`)와 실제 구현을 대조해 불일치를 보고하고 담당자 확인 후 반영합니다.
 - 기술 조사와 라이브러리 사용법은 공식 문서와 프로젝트의 실제 사용 버전을 기준으로 확인합니다.
 

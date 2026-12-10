@@ -9,11 +9,11 @@
 
 1. 최신 코드를 Pull합니다.
 2. IntelliJ IDEA를 완전히 종료합니다.
-3. 프로젝트 루트에서 Windows는 **install-todo-filters.bat**, macOS는 **install-todo-filters.command**를 더블클릭합니다.
+3. 프로젝트의 `scripts/` 폴더에서 Windows는 **install-todo-filters.bat**, macOS는 **install-todo-filters.command**를 더블클릭합니다.
 4. 설치 성공 메시지를 확인한 후 IntelliJ를 다시 실행합니다.
 5. View → Tool Windows → TODO의 Project 탭에서 깔때기 아이콘을 누르고 '마이청약: 본인 이름'을 선택합니다. 한글 UI에서는 할 일 목록이며, 처음에는 인덱싱이 끝나야 합니다.
 
-macOS에서 Finder로 실행할 수 없다면 프로젝트 루트 터미널에서 `bash install-todo-filters.command`를 실행합니다.
+macOS에서 Finder로 실행할 수 없다면 프로젝트 루트 터미널에서 `bash scripts/install-todo-filters.command`를 실행합니다.
 
 ## 명령어로 설치 (선택)
 
