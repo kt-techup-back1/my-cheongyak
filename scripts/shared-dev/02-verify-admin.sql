@@ -17,17 +17,24 @@ BEGIN
     devs(r) AS (
         VALUES ('mc_dongyun'), ('mc_hanuk'), ('mc_minseung'), ('mc_sangmin'), ('mc_younghun')
     ),
+    -- 권한은 그룹 역할뿐 아니라 개인 계정별로 확인합니다(개인 계정에 직접 준 권한·다른 역할 상속도 잡기 위해).
+    -- 존재하지 않는 역할은 has_table_privilege가 오류를 내므로 제외하고, 없는 계정은 아래 '계정 존재' 항목이 알립니다.
+    subjects(r) AS (
+        SELECT rolname::text FROM pg_roles WHERE rolname = 'my_cheongyak_dev' OR rolname IN (SELECT r FROM devs)
+    ),
     chk(name, ok) AS (
         -- 앱 테이블 8개: DML 4종은 허용, 그 밖의 권한은 없어야 합니다.
-        SELECT format('%s %s on %s', CASE WHEN want THEN '허용' ELSE '거부' END, p, t),
-               has_table_privilege('my_cheongyak_dev', 'public.' || t, p) = want
+        SELECT format('%s %s on %s (%s)', CASE WHEN want THEN '허용' ELSE '거부' END, p, t, s.r),
+               has_table_privilege(s.r, 'public.' || t, p) = want
         FROM app_tables
+        CROSS JOIN subjects s
         CROSS JOIN (VALUES ('SELECT', true), ('INSERT', true), ('UPDATE', true), ('DELETE', true),
                            ('TRUNCATE', false), ('REFERENCES', false), ('TRIGGER', false)) AS v(p, want)
         UNION ALL
         -- 마이그레이션 이력 테이블은 개발 계정이 접근할 수 없어야 합니다.
-        SELECT '거부 SELECT on flyway_schema_history',
-               NOT has_table_privilege('my_cheongyak_dev', 'public.flyway_schema_history', 'SELECT')
+        SELECT '거부 SELECT on flyway_schema_history (' || s.r || ')',
+               NOT has_table_privilege(s.r, 'public.flyway_schema_history', 'SELECT')
+        FROM subjects s
         UNION ALL
         -- 위 목록에 없는 public 테이블(새 마이그레이션이 만든 것)은 기본 권한으로 DML을 받습니다. 01-grants.sql 목록 갱신 대상입니다.
         SELECT '01-grants.sql 목록에 없는 테이블: ' || c.relname, false
@@ -55,6 +62,12 @@ BEGIN
                EXISTS (SELECT 1 FROM pg_auth_members m
                        WHERE pg_get_userbyid(m.roleid) = 'my_cheongyak_dev' AND pg_get_userbyid(m.member) = r
                          AND m.inherit_option AND NOT m.set_option)
+        FROM devs
+        UNION ALL
+        -- 그룹 말고 다른 역할(예: pg_write_all_data)을 상속하면 위 권한 점검 밖의 권한이 생깁니다.
+        SELECT r || ' my_cheongyak_dev 외에 가입한 역할 없음',
+               NOT EXISTS (SELECT 1 FROM pg_auth_members m
+                           WHERE pg_get_userbyid(m.member) = r AND pg_get_userbyid(m.roleid) <> 'my_cheongyak_dev')
         FROM devs
         UNION ALL
         SELECT r || ' 접속 한도 5', coalesce((SELECT rolconnlimit FROM pg_roles WHERE rolname = r), 0) = 5
