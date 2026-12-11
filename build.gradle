@@ -2,7 +2,7 @@
 // Gradle 빌드 설정. 자주 쓰는 명령(Windows는 .\gradlew.bat, WSL·macOS는 ./gradlew):
 //   test             단위 테스트(DB 불필요)
 //   integrationTest  통합 테스트(Docker 필요, Testcontainers가 PostgreSQL을 띄움)
-//   check            위 둘 + Checkstyle + 커버리지 검사(LINE 70%) - PR 전에 반드시 실행
+//   check            위 둘 + Checkstyle + 커버리지 검사(단위+통합 합산 LINE 70%, 단위·통합 리포트는 따로 생성) - PR 전에 반드시 실행
 //   bootRun --args='--spring.profiles.active=local'  로컬 실행
 // 변경 권한: 이 파일과 gradle.lockfile은 .github/CODEOWNERS에 등록된 관리자 리뷰가 필요합니다. 의존성 추가는 PR에서 이유를 설명하세요.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -140,28 +140,65 @@ checkstyle {
 }
 
 tasks.named('check') {
-    dependsOn integration, jacocoTestCoverageVerification
+    dependsOn integration, jacocoUnitTestReport, jacocoIntegrationTestReport, jacocoTestCoverageVerification
 }
 
-// 커버리지는 단위 + 통합 테스트 실행 기록을 합쳐 계산합니다. 기록 파일이 비어 있으면 "0%인데 통과" 같은 착시를 막기 위해 실패시킵니다.
-def coverageInputs = files(tasks.named('test').map { it.jacoco.destinationFile },
-        integration.map { it.jacoco.destinationFile })
-tasks.withType(JacocoReportBase).configureEach {
-    dependsOn test, integration
-    executionData.setFrom(coverageInputs)
-    doFirst {
-        coverageInputs.each {
+// 합격 기준(70%)과 SonarCloud 전달용 리포트는 단위 + 통합 테스트 실행 기록을 합쳐 계산합니다(강사·멘토 확인, 이슈 #72).
+// 기록 파일이 비어 있으면 "0%인데 통과" 같은 착시를 막기 위해 실패시킵니다.
+def unitCoverageInput = files(tasks.named('test').map { it.jacoco.destinationFile })
+def integrationCoverageInput = files(integration.map { it.jacoco.destinationFile })
+def coverageInputs = files(unitCoverageInput, integrationCoverageInput)
+def requireCoverageData = { JacocoReportBase task, FileCollection inputs ->
+    task.doFirst {
+        inputs.each {
             if (!it.isFile() || it.length() == 0) {
                 throw new GradleException("Missing JaCoCo execution data: ${it.name}")
             }
         }
     }
 }
+tasks.withType(JacocoReportBase).matching { it.name in ['jacocoTestReport', 'jacocoTestCoverageVerification'] }.configureEach {
+    dependsOn test, integration
+    executionData.setFrom(coverageInputs)
+    requireCoverageData(it, coverageInputs)
+}
 
 tasks.named('jacocoTestReport') {
+    description = 'Generates the combined (unit + integration) JaCoCo report used for the 70% gate and SonarCloud'
     reports {
         xml.required = true
         html.required = true
+    }
+}
+
+// 단위·통합 리포트는 합격 기준이 아니라, 어느 테스트가 어디를 지나가는지 따로 보기 위한 참고용입니다.
+tasks.register('jacocoUnitTestReport', JacocoReport) {
+    description = 'Generates the unit-test-only JaCoCo report (reference, not the gate)'
+    group = 'verification'
+    dependsOn test
+    executionData.setFrom(unitCoverageInput)
+    sourceSets sourceSets.main
+    requireCoverageData(it, unitCoverageInput)
+    reports {
+        xml.required = true
+        xml.outputLocation = layout.buildDirectory.file('reports/jacoco/unit/jacocoUnitTestReport.xml')
+        html.required = true
+        html.outputLocation = layout.buildDirectory.dir('reports/jacoco/unit/html')
+    }
+}
+
+tasks.register('jacocoIntegrationTestReport', JacocoReport) {
+    description = 'Generates the integration-test-only JaCoCo report (reference, not the gate)'
+    group = 'verification'
+    dependsOn integration
+    executionData.setFrom(integrationCoverageInput)
+    sourceSets sourceSets.main
+    requireCoverageData(it, integrationCoverageInput)
+    reports {
+        xml.required = true
+        xml.outputLocation = layout.buildDirectory.file('reports/jacoco/integration/jacocoIntegrationTestReport.xml')
+        html.required = true
+        html.outputLocation = layout.buildDirectory.dir('reports/jacoco/integration/html')
     }
 }
 
