@@ -2,6 +2,7 @@ package kr.co.mycheongyak;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 마이청약 백엔드 애플리케이션의 시작점(main)입니다.
@@ -25,6 +26,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * <p>전체 기동 과정과 요청 흐름은 {@code docs/LEARNING_GUIDE.md}의 "애플리케이션이 시작되는 과정"을 참고하세요.
  */
 @SpringBootApplication
+@EnableScheduling
 public class MyCheongyakApplication {
     public static void main(String[] args) {
         SpringApplication.run(MyCheongyakApplication.class, args);
