@@ -144,6 +144,7 @@ public class AnnouncementSyncJob {
         boolean countDrifted = false;
         boolean hasDuplicateKey = false;
         boolean hasOutOfScopeRow = false;
+        boolean allRegionCountsMatched = true;
 
         for (String region : regions) {
             Integer regionExpected = null;
@@ -183,7 +184,7 @@ public class AnnouncementSyncJob {
                     if (!seenKeys.add(notice.key())) {
                         hasDuplicateKey = true;
                     }
-                    if (!isInScope(notice, scope)) {
+                    if (!isInScope(notice, scope, region)) {
                         hasOutOfScopeRow = true;
                     }
                 }
@@ -198,13 +199,16 @@ public class AnnouncementSyncJob {
             }
 
             if (regionExpected != null) {
+                if (regionReceived != regionExpected) {
+                    allRegionCountsMatched = false;
+                }
                 totalExpectedRows += regionExpected;
             }
         }
 
         Integer expectedRows = expectedCountKnown ? totalExpectedRows : null;
         Outcome outcome = determineOutcome(
-                allPagesSucceeded, allModelPagesSucceeded, expectedCountKnown,
+                allPagesSucceeded && allRegionCountsMatched, allModelPagesSucceeded, expectedCountKnown,
                 countDrifted, hasDuplicateKey, hasOutOfScopeRow,
                 expectedRows, totalReceivedRows, seenKeys.size());
 
@@ -219,11 +223,20 @@ public class AnnouncementSyncJob {
 
     /**
      * 공고 1건의 주택형을 마지막 페이지까지 모음.
-     * 한 페이지라도 실패하면 succeeded=false를 돌려주고, 그때까지 모은 행은 그대로 둠.
+     * 공고 키가 비어 있으면 조회하지 않고 실패 처리함.
+     * 요청한 공고와 키가 다른 주택형 행은 제외하며, 기대 건수 불일치·중복·건수 변동 시 succeeded=false를 돌려줌.
      */
     private ModelFetchResult fetchAllModels(String houseManageNo, String noticeNo) {
+        if (houseManageNo == null || houseManageNo.isBlank() || noticeNo == null || noticeNo.isBlank()) {
+            return new ModelFetchResult(false, List.of());
+        }
         List<JsonNode> models = new ArrayList<>();
+        Set<String> seenModelNos = new HashSet<>();
         Integer expected = null;
+        boolean expectedKnown = true;
+        boolean countDrifted = false;
+        boolean hasInvalidRow = false;
+        int receivedRows = 0;
         int page = 1;
 
         while (true) {
@@ -234,22 +247,43 @@ public class AnnouncementSyncJob {
             if (!rawPage.succeeded()) {
                 return new ModelFetchResult(false, models);
             }
-            if (rawPage.matchCount() != null && expected == null) {
+            if (rawPage.matchCount() == null) {
+                expectedKnown = false;
+            } else if (expected == null) {
                 expected = rawPage.matchCount();
+            } else if (!expected.equals(rawPage.matchCount())) {
+                countDrifted = true;
             }
-            models.addAll(rawPage.rows());
-            if (rawPage.rows().isEmpty() || (expected != null && models.size() >= expected)) {
-                return new ModelFetchResult(true, models);
+
+            for (JsonNode row : rawPage.rows()) {
+                String rowHouse = textOrNull(row, "HOUSE_MANAGE_NO");
+                String rowNotice = textOrNull(row, "PBLANC_NO");
+                if (!houseManageNo.equals(rowHouse) || !noticeNo.equals(rowNotice)) {
+                    hasInvalidRow = true;
+                    continue;
+                }
+                String modelNo = textOrNull(row, "MODEL_NO");
+                if (modelNo == null || modelNo.isBlank() || !seenModelNos.add(modelNo)) {
+                    hasInvalidRow = true;
+                }
+                models.add(row);
+            }
+
+            receivedRows += rawPage.rows().size();
+            if (rawPage.rows().isEmpty() || (expected != null && receivedRows >= expected)) {
+                boolean complete = expectedKnown && !countDrifted && !hasInvalidRow
+                        && expected != null && seenModelNos.size() == expected;
+                return new ModelFetchResult(complete, models);
             }
             page++;
         }
     }
 
     /**
-     * 공고가 이번 조회 범위(공고일 기간·지역) 안에 있는지 확인.
+     * 공고가 이번 조회 범위(공고일 기간·요청 지역) 안에 있는지 확인.
      * 공고일이 없으면 범위를 입증할 수 없으므로 범위 밖으로 봄.
      */
-    private boolean isInScope(Notice notice, Scope scope) {
+    private boolean isInScope(Notice notice, Scope scope, String requestedRegion) {
         if (notice.noticeDate() == null) {
             return false;
         }
@@ -257,6 +291,10 @@ public class AnnouncementSyncJob {
             return false;
         }
         if (scope.to() != null && notice.noticeDate().isAfter(scope.to())) {
+            return false;
+        }
+        if (requestedRegion != null && !requestedRegion.isBlank()
+                && !requestedRegion.equals(notice.region())) {
             return false;
         }
         if (!scope.regions().isEmpty()
