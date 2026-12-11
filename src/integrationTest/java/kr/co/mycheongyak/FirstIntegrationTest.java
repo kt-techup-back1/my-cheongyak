@@ -160,21 +160,6 @@ class FirstIntegrationTest {
             verifyError(request("GET", list + "?" + query, null, null), 400, "INVALID_REQUEST");
         }
     }
-
-    /**
-     * 비회원 초안 API는 501이어도 no-store를 지키고, 쿠키를 발급하거나 DB에 저장하지 않는지(담당: 심민승).
-     * 값은 [임시 1~4] 순서입니다. 구현한 메서드의 값만 지우고, 모두 구현하면 이 테스트를 삭제합니다.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"PUT", "DELETE"})
-    void guestDraftReturns501WithoutPersistingOrIssuingCookies(String method) throws Exception {
-        String body = Set.of("POST", "PUT").contains(method) ? "{\"birthDate\":null}" : null;
-        var response = request(method, GUEST, ORIGIN, body);
-        verifyError(response, 501, "NOT_IMPLEMENTED");
-        assertPersonal(response);
-        assertThat(jdbc.queryForObject("select count(*) from guest_draft", Long.class)).isZero();
-    }
-
     /** Origin·입력 검사가 501보다 먼저 실행되는지(잘못된 요청이 "미구현"으로 보이지 않게). */
     @Test
     void exactOriginAndInputGuardsWinOverScaffolding() throws Exception {

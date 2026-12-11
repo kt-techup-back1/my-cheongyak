@@ -27,6 +27,18 @@ public interface GuestDraftRepository extends Repository<GuestDraft, Long> {
             @Param("createdAt") OffsetDateTime createdAt,
             @Param("expiresAt") OffsetDateTime expiresAt
     );
+    @Modifying
+    @Query(value = """
+        UPDATE guest_draft
+        SET answers = CAST(:answersJson AS jsonb)
+        WHERE token_hash = :tokenHash
+          AND expires_at > :now
+        """, nativeQuery = true)
+    int replaceAnswersIfActive(
+        @Param("tokenHash") String tokenHash,
+        @Param("answersJson") String answersJson,
+        @Param("now") OffsetDateTime now
+    );
     Optional<GuestDraft> findByTokenHash(String tokenHash);
 
     /** 삭제한 행 수를 돌려줍니다. 호출하는 서비스 메서드에 트랜잭션이 필요합니다. */

@@ -1,7 +1,6 @@
 package kr.co.mycheongyak.member.guest.web;
 
 import jakarta.servlet.http.HttpServletRequest;
-import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import org.springframework.context.annotation.Profile;
@@ -30,7 +29,6 @@ import java.time.OffsetDateTime;
  * </pre>
  *
  * <h2>지금 상태와 보안</h2>
- * 최초 저장과 조회는 구현되어 있으며, 교체와 삭제는 아직 501을 반환합니다.
  * 개인정보를 다루는 경로는 {@code PersonalRequestFilter}가 Controller보다 먼저
  * no-store 헤더, Origin 확인(403), CSRF 처리를 맡습니다.
  * 개발 프로필에서만 켜지는 이유는 {@code AnnouncementListController} 설명과 같습니다.
@@ -102,8 +100,18 @@ public class GuestDraftController {
     }
 
     private ResponseEntity<Void> expired() {
-        // TODO(심민승, #67): [임시 4] 같은 이름·경로의 만료 쿠키를 실어 204를 돌려준다.
-        throw ApiException.notImplemented();
+        ResponseCookie cookie = ResponseCookie
+            .from(GuestDraftService.COOKIE_NAME, "")
+            .httpOnly(true)
+            .secure(true)
+            .sameSite("Lax")
+            .path("/api/v1")
+            .maxAge(0)
+            .build();
+
+        return ResponseEntity.noContent()
+            .header(HttpHeaders.SET_COOKIE, cookie.toString())
+            .build();
     }
 
 
