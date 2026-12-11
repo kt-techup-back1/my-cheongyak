@@ -1,9 +1,15 @@
 package kr.co.mycheongyak.common.web;
 
+import jakarta.servlet.RequestDispatcher;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import kr.co.mycheongyak.common.ApiException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.io.IOException;
 
 /**
  * Controller·Service가 던진 {@link ApiException}을 HTTP 응답으로 바꾸는 공통 예외 처리기입니다.
@@ -25,5 +31,21 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ApiException.ApiError> handle(ApiException exception) {
         return ResponseEntity.status(exception.status()).body(exception.error());
+    }
+
+    /**
+     * 트랜잭션을 열지 못한 DB 장애(예: 연결이 끊김)를 500으로 처리합니다(#113).
+     *
+     * <p>Spring MVC는 원인 사슬에 {@code EOFException}이 있으면 "클라이언트가 연결을 끊었다"고 보고 예외를 삼킨 채 빈 본문의
+     * 200을 돌려줍니다. PostgreSQL 연결이 닫히면 JDBC가 {@code EOFException}을 던지는데, Spring은 {@code DataAccessException}만
+     * 이 판정에서 제외하고 {@code TransactionException}은 제외하지 않아 DB 장애가 성공처럼 보였습니다.
+     * 여기서 {@code sendError(500)}으로 직접 마무리하면 Tomcat이 {@code /error}로 전달해 {@code ApiErrorController}가
+     * 다른 500과 같은 JSON·로그를 만듭니다. 로그에 원인을 남길 수 있도록 원래 예외를 요청 속성에 둡니다.
+     */
+    @ExceptionHandler(TransactionException.class)
+    void handleTransactionFailure(TransactionException exception, HttpServletRequest request,
+                                  HttpServletResponse response) throws IOException {
+        request.setAttribute(RequestDispatcher.ERROR_EXCEPTION, exception);
+        response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
     }
 }

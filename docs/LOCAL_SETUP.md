@@ -121,6 +121,7 @@ Docker를 쓰기 어렵거나 공용 데이터를 확인해야 할 때만 사용
 ### 4-1. 접속 정보 받기
 
 스키마 담당자에게 **본인 계정**의 호스트, PROJECT-REF, 역할 이름, 비밀번호를 받습니다. 비밀번호는 메신저 공개 채널·Issue·커밋에 남기지 않습니다.
+계정은 `mc_이름` 형식의 역할(예: `mc_dongyun`)이고, 접속할 때의 사용자 이름은 `mc_dongyun.PROJECT-REF`입니다. 담당자가 본인 몫의 `.env.shared-dev` 내용을 1:1로 전달합니다. 다른 사람의 계정을 빌려 쓰지 않습니다.
 
 연결 방식은 Supabase의 **Session pooler(포트 5432)** 를 사용합니다([공식 문서](https://supabase.com/docs/guides/database/connecting-to-postgres)).
 
@@ -165,6 +166,10 @@ IntelliJ에서는 실행 구성 **`서버 실행 - 공용 개발 환경`**을 �
 
 - `.env.shared-dev`는 `shared-dev`에서만, 저장소 루트에서 실행할 때 읽습니다. `.gitignore`에 있어 커밋되지 않습니다. 파일 이름을 `.env`로 하면 앱이 읽지 않습니다.
 - 값 앞뒤에 따옴표나 공백을 넣지 않습니다. 비밀번호의 `\`는 `\\`로 씁니다.
+- **내 계정으로 할 수 있는 일**: 앱 테이블의 조회·추가·수정·삭제뿐입니다. 테이블 생성·변경·삭제, `TRUNCATE`, 마이그레이션 이력(`flyway_schema_history`) 조회는 거부됩니다.
+- **연결 한도**: 계정당 동시 접속은 5개입니다. `shared-dev`에서는 연결 풀을 최대 3개(최소 유휴 1개)로 제한해 두었으니, 앱이나 IDE 실행을 여러 개 동시에 켜 두지 않습니다.
+- **열어 둔 트랜잭션**: DB 도구에서 `BEGIN` 뒤 60초 넘게 아무 명령도 보내지 않으면 서버가 연결을 끊습니다. IDE 디버거로 `@Transactional` 메서드 안의 중단점에 60초 넘게 멈춰 있어도 같고, 이어서 실행하면 `terminating connection due to idle-in-transaction timeout`이 납니다. 트랜잭션 밖에서 쉬는 연결은 끊기지 않습니다.
+- **비밀번호 변경**: 받은 비밀번호는 처음 접속한 뒤 바꾸는 것을 권장합니다. `psql`에서 `\password`를 쓰면 비밀번호가 PC에서 암호화되어 전송되므로 서버 로그에 평문이 남지 않습니다. `.env.shared-dev`의 `DATABASE_PASSWORD`도 같이 바꿉니다.
 - 공용 DB에는 테이블을 직접 만들거나 지우지 않습니다. `local` 프로필은 `127.0.0.1`, `localhost`, `[::1]` 중 단일 호스트를 명시한 PostgreSQL JDBC 주소만 허용합니다. 실행 인자나 환경변수로 DataSource·Hikari·Flyway 주소를 덮어써도 같은 기준을 검사합니다.
 - 공용 DB에 마이그레이션을 적용하는 일은 스키마 담당자만 합니다([학습 가이드 9절](LEARNING_GUIDE.md#9-db-스키마-변경과-flyway)).
 
@@ -192,6 +197,9 @@ IntelliJ에서는 실행 구성 **`서버 실행 - 공용 개발 환경`**을 �
 | `error during connect`, `Cannot connect to the Docker daemon` | Docker Desktop이 꺼짐 | Docker Desktop 실행 후 다시 시도 |
 | `port is already allocated` (15432) | 다른 컨테이너·프로그램이 포트 사용 중. 폴더 이름이 `my-cheongyak`이 아니었던 이전 클론의 컨테이너일 수 있음 | `docker ps`로 찾아 `docker stop 컨테이너이름` |
 | `password authentication failed` | local: 다른 비밀번호로 만든 옛 볼륨 / shared-dev: 계정·비밀번호 오타, 환경변수가 `.env.shared-dev`를 덮음 | local: `docker compose down -v` 후 다시 / shared-dev: 4-2절, 5절 확인 |
+| `too many connections for role` (shared-dev) | 내 계정의 동시 접속 5개를 넘음(앱·IDE·DB 도구를 여러 개 실행) | 실행 중인 앱·도구를 정리하고 다시 시도 |
+| `permission denied for table` (shared-dev) | `postgres`가 아닌 계정이 만들었거나, 기본 권한을 설정하기 전에 만들어진 테이블이라 권한이 자동 부여되지 않음 | 스키마 담당자에게 알림. 권한을 직접 부여하지 않음 |
+| `terminating connection due to idle-in-transaction timeout` (shared-dev) | 트랜잭션을 연 채 60초 넘게 대기 | 트랜잭션을 끝내고(`COMMIT`·`ROLLBACK`) 다시 접속 |
 | `Schema validation: missing table` (shared-dev) | 공용 DB에 마이그레이션이 아직 적용되지 않음 | 스키마 담당자에게 알림. 직접 만들지 않음 |
 | `checksum mismatch` (local) | 이미 적용한 마이그레이션 파일이 바뀜(브랜치 전환 포함) | 파일을 직접 고쳤다면 되돌림, 아니면 `docker compose down -v` |
 | `UnknownHostException: db.…supabase.co` | Direct connection(IPv6) 주소 사용 | Session pooler 주소로 변경 |

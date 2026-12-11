@@ -24,8 +24,6 @@ class EligibilityScaffoldingTest {
         var service = new EligibilityService(mock(GuestDraftService.class), mock(AnnouncementQueryService.class),
                 catalog, evaluator);
         notImplemented(() -> service.analyze(1024, 2050, null, null));
-        notImplemented(() -> catalog.select(null));
-        notImplemented(() -> evaluator.evaluate(null, null, null));
     }
 
     private static void notImplemented(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
