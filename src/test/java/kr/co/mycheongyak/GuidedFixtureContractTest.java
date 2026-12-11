@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>s03BoundaryInputsAndExpectedResultsMatchThePublicContract: S03 거주·통장 경계(서울 거주 시작일 2024-11-13과 다음 날,
  *       예치금 3,000,000원과 2,999,999원)와 기대 조건 상태가 계약의 열거값 안에 있는지 확인.
  *       시나리오 7개: 서울 경계일·다음 날, 예치금 1원 부족, 해외 체류 초과(YES)·모름(null)·미답변(생략), 인천 현재 주소만 있음.
- *       미답변과 모름이 서로 다른 시나리오로 나뉘어 있다는 점이 핵심입니다.</li>
+ *       미답변과 모름을 구분하고 조건별 경계 시나리오의 상태·사유도 확인합니다.</li>
  *   <li>s06ExpectedTransitionsRetainPublicIdsAndCancellationEvidence: fixtures/s06.json 단계(steps)를 순서대로 확인합니다.
  *       0 최초 수집 → 1 반복·2 부분 실패·3 중복 페이지·4 범위 밖(revision 1·ACTIVE 그대로) → 5 완전 수집 누락(MISSING_UNCONFIRMED, revision 2) → 6 재등장(ACTIVE, 3)
  *       → 7 날짜 정정(4, 일정 ID 유지) → 8 특정 공급만 취소(entireNotice=false, 공고는 ACTIVE 유지)
@@ -113,6 +113,41 @@ class GuidedFixtureContractTest {
                 "incheonCurrentOnly")) {
             assertThat(scenarios.get(name).path("priorityGroup").asString()).isEqualTo("UNKNOWN");
         }
+        assertConditionBoundaryContract(fixture.path("conditionBoundaryScenarios"), checkStatus,
+                strings(outputs.at("/priorityGroup/enum")));
+    }
+
+    private static void assertConditionBoundaryContract(JsonNode scenarios, List<String> statuses,
+                                                        List<String> priorityGroups) {
+        var causes = strings(contract.at("/components/schemas/FirstConditionCheck/properties/unknownCause/enum"));
+        assertThat(scenarios.isArray() && !scenarios.isEmpty()).isTrue();
+        var cases = new HashMap<String, JsonNode>();
+        for (JsonNode scenario : scenarios) {
+            String name = scenario.path("case").asString();
+            assertThat(cases.put(name, scenario)).as("%s 중복 시나리오", name).isNull();
+            assertThat(scenario.path("answers").isObject()).as("%s 답변", name).isTrue();
+            if (scenario.has("priorityGroup")) {
+                assertThat(priorityGroups).as("%s 지역 그룹", name).contains(scenario.path("priorityGroup").asString());
+            }
+            var expectedChecks = scenario.path("expectedChecks");
+            assertThat(expectedChecks.isObject() && !expectedChecks.isEmpty()).as("%s 기대 조건", name).isTrue();
+            for (var entry : expectedChecks.properties()) {
+                JsonNode expected = entry.getValue();
+                String status = expected.path("status").asString();
+                assertThat(statuses).as("%s / %s 상태", name, entry.getKey()).contains(status);
+                if ("UNKNOWN".equals(status)) {
+                    JsonNode cause = expected.path("unknownCause");
+                    assertThat(cause.isString()).as("%s / %s 미확인 사유", name, entry.getKey()).isTrue();
+                    assertThat(causes).contains(cause.asString());
+                } else {
+                    assertThat(expected.hasNonNull("unknownCause")).as("%s / %s 미확인 사유", name, entry.getKey())
+                            .isFalse();
+                }
+            }
+        }
+        assertThat(cases).containsKey("gyeonggiAtNotice");
+        assertThat(cases.get("gyeonggiAtNotice").path("priorityGroup").asString())
+                .as("gyeonggiAtNotice 지역 그룹 기대값").isEqualTo("METROPOLITAN_OTHER");
     }
 
     @Test
