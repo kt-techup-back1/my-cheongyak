@@ -24,7 +24,7 @@ test('실제 API 오류를 예시 데이터로 대체하지 않는다', async (t
 test('미연동 API와 잘못된 상세 ID에는 네트워크 요청을 하지 않는다', async (t) => {
   const fetchMock = t.mock.method(globalThis, 'fetch');
   const request = createApi();
-  await assert.rejects(request('list'));
+  await assert.rejects(request('calendar'));
   await assert.rejects(request('detail', { id: '../guest/draft' }));
   assert.equal(fetchMock.mock.callCount(), 0);
 });

@@ -1,86 +1,159 @@
 import { operations } from './api.js';
 
+function append(parent, tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  parent.append(node);
+  return node;
+}
+
 export function mount() {
   const traces = new Map();
-  const toggle = document.createElement('button');
+  const results = new Map();
+  const toggle = append(document.querySelector('#inspection-controls, .header-inner'), 'button', 'API 검증');
   toggle.type = 'button';
-  toggle.textContent = 'API 검증';
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('aria-controls', 'inspection-panel');
-  document.querySelector('#inspection-controls, .header-inner').append(toggle);
 
-  const panel = document.createElement('aside');
+  const panel = append(document.body, 'aside', '', 'inspection');
   panel.id = 'inspection-panel';
   panel.hidden = true;
   panel.setAttribute('aria-label', 'API 검증 패널');
-  panel.className = 'inspection';
-  document.body.append(panel);
 
   let current = [];
   let retries = {};
-  function paragraph(parent, text) {
-    const node = document.createElement('p');
-    node.textContent = text;
-    parent.append(node);
+  let selected;
+  let highlighted;
+
+  function clearHighlight() {
+    highlighted?.classList.remove('inspection-highlight');
+    highlighted = undefined;
+    panel.classList.remove('inspection-left');
+  }
+
+  function select(key) {
+    if (!current.includes(key)) return;
+    if (selected !== key) clearHighlight();
+    selected = key;
+    render();
+  }
+
+  function button(parent, label, control, action) {
+    const node = append(parent, 'button', label);
+    node.type = 'button';
+    node.dataset.inspectionControl = control;
+    node.onclick = action;
+    return node;
   }
 
   function render() {
     if (panel.hidden) return;
-    const focused = document.activeElement?.dataset.operation;
+    const focused = document.activeElement?.dataset.inspectionControl;
+    const jsonOpen = panel.querySelector('section')?.dataset.inspectionOperation === selected
+      && panel.querySelector('details')?.open;
     panel.replaceChildren();
-    const title = document.createElement('h2');
-    title.textContent = 'API 검증';
-    panel.append(title);
-    const all = Object.values(operations);
-    paragraph(panel, `화면 매핑 ${all.filter((item) => item.live).length}/${all.length} 연동`);
-    for (const key of new Set([...current, ...Object.keys(operations)])) {
-      const op = operations[key];
-      const trace = traces.get(key);
-      const section = document.createElement('section');
-      const label = document.createElement('h3');
-      label.textContent = op.title;
-      section.append(label);
-      const code = document.createElement('code');
-      code.textContent = `${op.method} ${trace?.path ?? op.path}`;
-      section.append(code);
-      paragraph(section, op.fields);
-      paragraph(section, op.live ? 'API 연동' : '미연동 · 일부 화면은 예시 데이터 사용');
-      if (trace) {
-        paragraph(section, [trace.state, trace.status ? `HTTP ${trace.status}` : '', trace.ms === undefined ? '' : `${Math.round(trace.ms)} ms`].filter(Boolean).join(' · '));
-        if (trace.data !== undefined) {
-          const details = document.createElement('details');
-          const summary = document.createElement('summary');
-          summary.textContent = '응답 JSON';
-          const pre = document.createElement('pre');
-          pre.textContent = JSON.stringify(trace.data, null, 2);
-          details.append(summary, pre);
-          section.append(details);
+    append(panel, 'h2', '이 화면의 API 검증');
+    const all = Object.entries(operations);
+    const connected = all.filter(([key, op]) => op.live || (op.probe && traces.get(key)?.state === '성공')).length;
+    append(panel, 'p', `전체 화면 매핑 ${connected}/${all.length} 연동`, 'inspection-progress');
+    if (!selected) {
+      append(panel, 'p', '이 화면에 연결된 검증 항목이 없습니다.');
+      return;
+    }
+
+    const picker = append(panel, 'div', '', 'inspection-picker');
+    picker.setAttribute('role', 'group');
+    picker.setAttribute('aria-label', '화면 동작 선택');
+    for (const key of current) {
+      const option = button(picker, operations[key].title, `select-${key}`, () => select(key));
+      option.setAttribute('aria-pressed', String(key === selected));
+    }
+
+    const op = operations[selected];
+    const trace = traces.get(selected);
+    const section = append(panel, 'section');
+    section.dataset.inspectionOperation = selected;
+    append(section, 'h3', op.title);
+    if (op.action) append(section, 'p', `화면 동작 · ${op.action}`);
+    append(section, 'code', `${op.method} ${trace?.path ?? op.path}`, 'inspection-request');
+    const state = trace
+      ? [trace.state, trace.status ? `HTTP ${trace.status}` : '', trace.ms === undefined ? '' : `${Math.round(trace.ms)} ms`].filter(Boolean).join(' · ')
+      : op.live ? '요청 기록 없음' : '백엔드 API 미연동';
+    append(section, 'p', state, 'inspection-state').setAttribute('role', 'status');
+
+    if (results.has(selected)) append(section, 'p', results.get(selected), 'inspection-result');
+    if (op.outputs) {
+      append(section, 'h4', '응답이 반영되는 화면');
+      for (const [field, label, id] of op.outputs) {
+        const target = document.getElementById(id);
+        const row = append(section, 'div', '', 'inspection-output');
+        append(row, 'code', field);
+        const description = `→ ${label}`;
+        if (target && trace?.state === '성공' && results.has(selected)) {
+          button(row, description, `output-${id}`, () => {
+            clearHighlight();
+            highlighted = target;
+            target.classList.add('inspection-highlight');
+            const panelBounds = panel.getBoundingClientRect();
+            const targetBounds = target.getBoundingClientRect();
+            panel.classList.toggle('inspection-left', targetBounds.left >= panelBounds.width + 16
+              && targetBounds.right > panelBounds.left);
+            target.scrollIntoView({ block: 'center', inline: 'nearest' });
+          });
+        } else {
+          append(row, 'span', description);
         }
       }
-      if (key === 'save') paragraph(section, '요청 본문과 응답은 개인정보 보호를 위해 숨깁니다.');
-      if (retries[key]) {
-        const retry = document.createElement('button');
-        retry.type = 'button';
-        retry.dataset.operation = key;
-        retry.textContent = '조회 실행';
-        retry.onclick = retries[key];
-        section.append(retry);
-      }
-      panel.append(section);
+    } else {
+      append(section, 'p', op.fields);
     }
-    if (focused) panel.querySelector(`[data-operation="${focused}"]`)?.focus({ preventScroll: true });
+
+    if (op.private) {
+      append(section, 'p', '개인정보 보호를 위해 요청 본문과 응답 JSON을 숨깁니다.');
+    } else if (trace?.data !== undefined) {
+      const details = append(section, 'details');
+      details.open = Boolean(jsonOpen);
+      append(details, 'summary', '응답 JSON');
+      append(details, 'pre', JSON.stringify(trace.data, null, 2));
+    }
+    if (retries[selected] && op.method === 'GET') {
+      const retry = button(section, '조회 실행', 'retry', retries[selected]);
+      retry.disabled = trace?.state === '요청 중';
+    }
+    if (focused) panel.querySelector(`[data-inspection-control="${focused}"]`)?.focus({ preventScroll: true });
   }
 
   toggle.onclick = () => {
     panel.hidden = !panel.hidden;
+    document.documentElement.toggleAttribute('data-inspecting', !panel.hidden);
     toggle.setAttribute('aria-expanded', String(!panel.hidden));
     toggle.textContent = panel.hidden ? 'API 검증' : '서비스 모드';
+    if (panel.hidden) clearHighlight();
     render();
   };
 
   return {
-    observe(key, trace) { traces.set(key, trace); render(); },
-    context(keys, handlers = {}) { current = keys; retries = handlers; render(); },
+    select,
+    observe(key, trace) {
+      traces.set(key, trace);
+      if (trace.state === '요청 중') {
+        results.delete(key);
+        select(key);
+      } else if (key === selected) render();
+    },
+    result(key, text, { local = false } = {}) {
+      results.set(key, text);
+      if (local) traces.delete(key);
+      if (key === selected) render();
+    },
+    context(keys, handlers = {}) {
+      if (keys.length === 0) clearHighlight();
+      current = keys;
+      retries = handlers;
+      selected = current.includes(selected) ? selected : current[0];
+      render();
+    },
     isOpen() { return !panel.hidden; }
   };
 }

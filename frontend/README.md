@@ -1,6 +1,6 @@
 # 마이청약 프론트엔드
 
-청약 공고 상세 조회와 비회원 답변 저장·복원을 실제 Spring Boot API에 연결한 첫 통합입니다. 검색, 지도, 일정에서 예시 공고를 살펴볼 수 있습니다.
+마이청약 홈에서 지역 검색, 이번 주 일정, 내 청약 준비로 이동합니다. 공고 상세 조회와 비회원 답변 저장·복원은 Spring Boot API를 사용합니다. 공고 탐색은 목록 API의 응답을 사용하고, 현재 백엔드처럼 명시적으로 미구현 응답을 보내면 예시 공고를 표시합니다.
 
 ## 로컬 실행
 
@@ -29,7 +29,7 @@ Node.js 24 이상과 기존 백엔드 실행 환경이 필요합니다. 프론�
 ## 개발과 테스트
 
 - `public/app.js`는 화면과 사용자 흐름, `public/api.js`는 요청과 화면별 API 등록 정보를 담당합니다.
-- `public/data.js`의 가상 공고는 별도 화면 경로에서 사용합니다. 데이터 출처는 모드 전환과 독립적입니다.
+- `public/data.js`의 가상 공고는 목록 API의 `501 NOT_IMPLEMENTED` 응답 및 아직 연결되지 않은 일정 화면에 사용합니다. 정상적인 빈 목록과 실제 요청 실패는 각 상태를 화면에 표시합니다. 데이터 출처는 모드 전환과 독립적입니다.
 - 새 API가 구현되면 계약과 실제 응답을 확인하고, API 등록 정보와 서버 프록시 허용 목록을 갱신합니다. 실제 데이터 화면에서 로딩·실패·빈 응답을 확인하고 예시 ID를 백엔드 ID로 사용하지 않습니다.
 - `npm --prefix frontend test`는 API 오류, 미연동 요청 차단 및 초안 개인정보 가림을 확인합니다.
 - 기존 Playwright와 Chrome을 이용한 브라우저 검증은 아래처럼 실행합니다. 실제 201 응답을 확인하므로 테스트용 DB에만 실행합니다.
@@ -42,7 +42,19 @@ Node.js 24 이상과 기존 백엔드 실행 환경이 필요합니다. 프론�
 
 ## 화면 버전
 
-- [첫 통합 화면](http://localhost:24173/)에서 기존 탐색 화면을 엽니다.
-- [프로토타입 레이아웃 화면](http://localhost:24173/prototype-layout)에서 원본의 상단 안내와 메뉴, 검색 필터, 좌측 지도·우측 공고 목록을 재구성한 버전을 엽니다. 모바일에서는 목록과 지도를 전환합니다.
+- [마이청약 홈](http://localhost:24173/)이 기본 화면입니다. 기존 [프로토타입 레이아웃 주소](http://localhost:24173/prototype-layout)도 동일한 화면을 엽니다. `#explore`, `#calendar`, `#notice/1024` 같은 바로가기를 두 주소에서 사용할 수 있습니다.
+- 초기 비교 화면은 [첫 통합 화면](http://localhost:24173/first-integration)에서 열 수 있습니다.
 
 두 버전은 같은 API 요청, 데이터 출처 표시, 검증 모드와 운영 차단 정책을 사용합니다. [레이아웃과 지도 출처](docs/design.md#프로토타입-레이아웃-버전)
+
+### 네이버지도 연결
+
+네이버 클라우드 **Maps** 애플리케이션에서 **Web Dynamic Map**과 **Geocoding**을 선택하고 Web 서비스 URL에 `http://localhost`를 등록합니다. Tailscale처럼 다른 호스트를 통해 접속하면 해당 서비스 주소도 등록합니다. 포트와 경로를 제외한 호스트 주소를 입력합니다. 발급받은 브라우저용 Client ID를 지정해 실행합니다. [네이버 지도 서비스 URL 안내](https://guide.ncloud-docs.com/docs/en/application-maps-troubleshoot) · [Geocoder 공식 가이드](https://navermaps.github.io/maps.js.ncp/docs/tutorial-Geocoder-Geocoding.html)
+
+```sh
+NAVER_MAPS_WEB_CLIENT_ID=발급받은_Client_ID npm --prefix frontend run dev
+```
+
+마이청약 공고 탐색에서 실제 지도를 확대·이동할 수 있습니다. Client ID가 없거나 인증·로드에 실패하면 참고 지도 배경을 표시합니다. 실제 공고 상세에서는 백엔드의 `noticeAddress`로 네이버 Geocoder를 호출해 일치하는 주소의 좌표에 핀을 표시합니다. 주소를 확인할 수 없으면 공고 주소와 네이버지도 검색 링크를 가능한 범위에서 제공합니다. SDK에는 브라우저용 Client ID만 전달합니다.
+
+로컬 HTTP 미리보기에서는 지도 화면에만 SDK가 사용하는 네이버 HTTP 호스트를 허용합니다. 운영에서는 HTTPS 서비스 주소를 Maps 애플리케이션에 등록하세요.

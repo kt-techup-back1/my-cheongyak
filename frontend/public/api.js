@@ -1,8 +1,20 @@
 export const operations = {
-  list: { method: 'GET', path: '/api/v1/announcements', title: '공고 목록', fields: 'items → 공고 목록, totalElements → 전체 건수', live: false },
-  detail: { method: 'GET', path: '/api/v1/announcements/{announcementId}', title: '공고 상세', fields: 'title → 공고명, noticeAddress → 주소, schedules → 일정, complexes → 단지·주택형', live: true },
-  draft: { method: 'GET', path: '/api/v1/guest/draft', title: '임시 답변 복원', fields: 'answers → 입력값, expiresAt → 만료 시각', live: true, private: true },
-  save: { method: 'POST', path: '/api/v1/guest/draft', title: '임시 답변 저장', fields: 'answers → 저장된 답변, expiresAt → 만료 시각', live: true, private: true },
+  list: { method: 'GET', path: '/api/v1/announcements', title: '공고 목록', fields: 'items → 공고 목록, totalElements → 서버 조회 건수', live: false, probe: true },
+  detail: {
+    method: 'GET', path: '/api/v1/announcements/{announcementId}', title: '공고 상세', action: '공고 번호 입력 후 상세 조회',
+    outputs: [['title', '공고명', 'notice-title'], ['noticeAddress', '공고 주소', 'notice-address'],
+      ['schedules', '모집 일정', 'notice-schedule'], ['complexes', '단지·주택형', 'notice-complexes']],
+    live: true
+  },
+  draft: {
+    method: 'GET', path: '/api/v1/guest/draft', title: '임시 답변 복원', action: '저장 답변 복원',
+    outputs: [['answers', '입력 폼', 'draft-form'], ['expiresAt', '복원 안내', 'draft-status']],
+    live: true, private: true
+  },
+  save: {
+    method: 'POST', path: '/api/v1/guest/draft', title: '임시 답변 저장', action: '서비스 모드에서 임시 저장',
+    outputs: [['expiresAt', '저장 안내', 'draft-status']], live: true, private: true
+  },
   eligibility: { method: 'POST', path: '/api/v1/announcements/{announcementId}/supplies/{supplyId}/eligibility', title: '자격 분석', fields: 'checks → 조건별 판정', live: false },
   map: { method: 'GET', path: '/api/v1/announcements/map', title: '지도', fields: '공고 좌표 → 지도 표시', live: false },
   calendar: { method: 'GET', path: '/api/v1/announcements/calendar', title: '청약 일정', fields: '날짜별 집계 → 일정 목록', live: false },
@@ -14,13 +26,20 @@ export const operations = {
 };
 
 export function createApi(observe) {
-  return async function request(key, { id, body, signal } = {}) {
+  const activeTraces = new Map();
+  return async function request(key, { id, query, body, signal } = {}) {
     const operation = operations[key];
-    if (!operation.live) throw new Error('아직 연결되지 않은 API입니다.');
+    if (!operation.live && !operation.probe) throw new Error('아직 연결되지 않은 API입니다.');
     if (key === 'detail' && !/^\d+$/.test(id)) throw new Error('공고 번호를 확인해 주세요.');
-    const path = operation.path.replace('{announcementId}', id ?? '');
+    const parameters = new URLSearchParams(query).toString();
+    const path = operation.path.replace('{announcementId}', id ?? '') + (parameters ? `?${parameters}` : '');
     const started = performance.now();
-    observe?.(key, { path, state: '요청 중' });
+    const trace = Symbol(key);
+    activeTraces.set(key, trace);
+    function report(details) {
+      if (activeTraces.get(key) === trace) observe?.(key, { path, ...details });
+    }
+    report({ state: '요청 중' });
     let status;
     let data;
     try {
@@ -35,12 +54,12 @@ export function createApi(observe) {
       status = response.status;
       data = await response.json();
       if (!response.ok) {
-        throw Object.assign(new Error('서버가 요청을 처리하지 못했습니다.'), { status });
+        throw Object.assign(new Error('서버가 요청을 처리하지 못했습니다.'), { status, code: data?.code });
       }
-      observe?.(key, { path, state: '성공', status, ms: performance.now() - started, data: operation.private ? '[민감 데이터 숨김]' : data });
+      report({ state: '성공', status, ms: performance.now() - started, data: operation.private ? '[민감 데이터 숨김]' : data });
       return data;
     } catch (error) {
-      observe?.(key, { path, state: error.name === 'AbortError' ? '취소' : '실패', status, ms: performance.now() - started, data: operation.private ? '[민감 데이터 숨김]' : data });
+      report({ state: error.name === 'AbortError' ? '취소' : '실패', status, ms: performance.now() - started, data: operation.private ? '[민감 데이터 숨김]' : data });
       throw error;
     }
   };

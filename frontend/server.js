@@ -7,13 +7,29 @@ const upstream = new URL(process.env.BACKEND_ORIGIN ?? 'http://127.0.0.1:8080');
 if (!['http:', 'https:'].includes(upstream.protocol) || upstream.origin !== upstream.href.slice(0, -1)) {
   throw new Error('BACKEND_ORIGIN에는 HTTP(S) 출처만 지정하세요.');
 }
+const mapClientId = process.env.NAVER_MAPS_WEB_CLIENT_ID?.trim() ?? '';
+if (mapClientId && !/^[A-Za-z0-9_-]{1,100}$/.test(mapClientId)) {
+  throw new Error('NAVER_MAPS_WEB_CLIENT_ID 형식을 확인하세요.');
+}
+const baseCsp = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+// The Maps SDK selects its tile and authentication hosts from the page protocol.
+const localMapScripts = process.env.NODE_ENV === 'production' ? ''
+  : ' http://oapi.map.naver.com http://nrbe.map.naver.net http://nrb.map.naver.net';
+const localMapImages = process.env.NODE_ENV === 'production' ? ''
+  : ' http://static.naver.net http://*.map.naver.net';
+const mapScripts = 'https://oapi.map.naver.com https://ssl.pstatic.net https://nrbe.pstatic.net https://map.pstatic.net';
+const mapCsp = `${baseCsp}; script-src 'self' ${mapScripts}${localMapScripts}; img-src 'self' data: blob: https://*.map.naver.com https://*.pstatic.net${localMapImages}; connect-src 'self' https://*.map.naver.com https://*.pstatic.net https://maps.apigw.ntruss.com; style-src 'self' 'unsafe-inline'`;
 const inspection = process.argv.includes('--inspection') && process.env.NODE_ENV !== 'production';
 const assets = new Map([
-  ['/', ['index.html', 'text/html']],
+  ['/', ['layout.html', 'text/html']],
   ['/prototype-layout', ['layout.html', 'text/html']],
+  ['/first-integration', ['index.html', 'text/html']],
   ['/layout.js', ['layout.js', 'text/javascript']],
+  ['/naver-map.js', ['naver-map.js', 'text/javascript']],
+  ['/notice-location.js', ['notice-location.js', 'text/javascript']],
   ['/layout.css', ['layout.css', 'text/css']],
   ['/layout-map.webp', ['layout-map.webp', 'image/webp']],
+  ['/notice-neighborhood.webp', ['notice-neighborhood.webp', 'image/webp']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/api.js', ['api.js', 'text/javascript']],
   ['/data.js', ['data.js', 'text/javascript']],
@@ -59,7 +75,7 @@ async function proxy(req, res, url) {
 createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  res.setHeader('Content-Security-Policy', baseCsp);
   try {
     const url = new URL(req.url, origin);
     if (url.pathname.startsWith('/api/')) {
@@ -75,6 +91,11 @@ createServer(async (req, res) => {
     const html = type === 'text/html';
     let body = await readFile(new URL(`./public/${name}`, import.meta.url), html ? 'utf8' : undefined);
     if (html && inspection) body = body.replace('data-inspection="off"', 'data-inspection="on"');
+    if (name === 'layout.html' && mapClientId) {
+      body = body.replace('data-naver-map-client-id=""', `data-naver-map-client-id="${mapClientId}"`);
+      res.setHeader('Content-Security-Policy', mapCsp);
+      res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    }
     const contentType = type.startsWith('text/') ? `${type}; charset=utf-8` : type;
     res.writeHead(200, { 'Content-Type': contentType }).end(req.method === 'GET' ? body : undefined);
   } catch {

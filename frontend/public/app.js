@@ -13,12 +13,32 @@ const theme = document.querySelector('#theme');
 const inspectionEnabled = document.documentElement.dataset.inspection === 'on';
 const inspection = inspectionEnabled ? (await import('./inspection.js')).mount() : null;
 const request = createApi(inspection?.observe);
-const filterKeys = ['query', 'region', 'kind', 'housing', 'supply', 'size', 'day'];
-const search = { query: '', region: '', kind: '', housing: '', supply: '', size: '', day: '', view: 'list', group: 'all', order: 'sample' };
+const filterKeys = ['query', 'size', 'day'];
+const search = { query: '', region: [], kind: [], housing: [], supply: [], size: '', day: '', view: layout ? 'map' : 'list', group: 'all', order: 'sample' };
+const filterOptions = {
+  region: ['지역', ['서울', '경기', ...(layout ? new Set(examples.map(({ area }) => area)) : [])].map((label) => [label, label])],
+  kind: ['모집 유형', ['본청약', '임대 모집', '잔여세대'].map((label) => [label, label])],
+  housing: ['주택 유형', housingTypes.map((label, index) => [String(index), label])],
+  supply: ['공급 방식', [...new Set(examples.flatMap(({ supply }) => supply))].map((label) => [label, label])]
+};
+const sampleSchedule = { year: 2026, month: 12 };
+const scheduleEvents = [
+  { key: 'start', label: '접수 시작', short: '접수' },
+  { key: 'end', label: '접수 마감', short: '마감' },
+  { key: 'result', label: '당첨 발표', short: '발표' },
+  { key: 'contract', label: '계약', short: '계약' }
+];
+const sampleEvents = examples.flatMap((item) => scheduleEvents
+  .filter(({ key }) => item[key] != null)
+  .map((type) => ({ ...type, item, day: item[type.key] })));
 let active;
+let updateMap;
+let clearHighlights;
+let noticeList;
 const won = new Intl.NumberFormat('ko-KR');
 const regionName = { SEOUL: '서울', GYEONGGI: '경기' };
 const scheduleName = { RECEIPT: '접수', WINNER: '당첨자 발표', PRIORITY_1_RECEIPT: '1순위 접수', PRIORITY_2_RECEIPT: '2순위 접수', SPECIAL_RECEIPT: '특별공급 접수', CONTRACT: '계약' };
+const scheduleArea = { LOCAL: '해당지역', PROVINCE: '경기지역', OTHER_AREA: '기타지역' };
 const supplyName = { GENERAL: '일반공급', INSTITUTION_RECOMMENDATION: '기관추천', MULTI_CHILD: '다자녀', NEWLYWED: '신혼부부', ELDERLY_PARENT_SUPPORT: '노부모부양', FIRST_TIME_BUYER: '생애최초', NEWBORN: '신생아' };
 const sourceName = { ACTIVE: '활성', MISSING_UNCONFIRMED: '원천 상태 미확인', CANCELED_CONFIRMED: '취소 확인' };
 
@@ -47,30 +67,103 @@ function updateTheme(value) {
   try { localStorage.setItem('mycheongyak-theme', value); } catch { /* 저장소 제한 환경 */ }
 }
 
-try {
-  const saved = localStorage.getItem('mycheongyak-theme');
-  if (['light', 'dark'].includes(saved)) theme.value = saved;
-} catch { /* 저장소 제한 환경 */ }
-updateTheme(theme.value);
-theme.addEventListener('change', () => updateTheme(theme.value));
+if (theme) {
+  try {
+    const saved = localStorage.getItem('mycheongyak-theme');
+    if (['light', 'dark'].includes(saved)) theme.value = saved;
+  } catch { /* 저장소 제한 환경 */ }
+  updateTheme(theme.value);
+  theme.addEventListener('change', () => updateTheme(theme.value));
+}
 
-function explore(home = false) {
-  const intro = layout ? layout.introduction(home) : `<div class="hero">
+function resetSearchFilters() {
+  for (const key of filterKeys) search[key] = '';
+  for (const key of Object.keys(filterOptions)) search[key] = [];
+  search.group = 'all';
+}
+
+function home(signal) {
+  const dateParts = new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul', year: 'numeric', month: 'numeric', day: 'numeric'
+  }).formatToParts(new Date());
+  const part = (type) => Number(dateParts.find((entry) => entry.type === type).value);
+  const today = new Date(Date.UTC(part('year'), part('month') - 1, part('day')));
+  const monday = new Date(today);
+  monday.setUTCDate(today.getUTCDate() - (today.getUTCDay() + 6) % 7);
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
+  const inWeek = sampleEvents.filter(({ key }) => key === 'start' || key === 'end')
+    .map((event) => ({ ...event, date: new Date(Date.UTC(sampleSchedule.year, sampleSchedule.month - 1, event.day)) }))
+    .filter(({ date }) => date >= monday && date <= sunday)
+    .sort((a, b) => a.date - b.date);
+  const nearest = [...inWeek.filter(({ date }) => date >= today), ...inWeek.filter(({ date }) => date < today).reverse()];
+  const shown = new Set();
+  const events = nearest.filter(({ item }) => {
+    if (shown.has(item.id)) return false;
+    shown.add(item.id);
+    return true;
+  }).slice(0, 3).sort((a, b) => a.date - b.date);
+  const dateLabel = new Intl.DateTimeFormat('ko-KR', { timeZone: 'UTC', month: 'long', day: 'numeric' });
+  main.innerHTML = layout.homeMarkup({
+    query: escape(search.query),
+    range: `${dateLabel.format(monday)} – ${dateLabel.format(sunday)}`,
+    events
+  });
+
+  main.querySelector('#home-search').onsubmit = (event) => {
+    event.preventDefault();
+    const query = event.currentTarget.elements.query.value.trim();
+    if (!query) {
+      event.currentTarget.elements.query.focus();
+      return;
+    }
+    resetSearchFilters();
+    search.query = query;
+    location.hash = 'explore';
+  };
+
+  inspection?.context(['calendar', 'draft']);
+  const action = main.querySelector('#home-preparation-link');
+  const description = main.querySelector('#home-preparation-description');
+  request('draft', { signal }).then((draft) => {
+    if (signal.aborted) return;
+    if (!draft.answers || !Number.isFinite(Date.parse(draft.expiresAt)) || Date.parse(draft.expiresAt) <= Date.now()) return;
+    action.href = '#profile/restore';
+    action.textContent = '저장한 답변 이어보기';
+    description.textContent = '이 브라우저에 저장한 청약 정보를 이어서 확인할 수 있어요.';
+    inspection?.result('draft', '저장한 답변을 확인해 홈에 이어보기 버튼을 표시했습니다.');
+  }).catch((error) => {
+    if (signal.aborted) return;
+    inspection?.result('draft', error.status === 404
+      ? '저장한 답변이 없어 청약 정보 입력 버튼을 표시했습니다.'
+      : '저장 여부를 확인하지 못해 청약 정보 입력 버튼을 표시했습니다.');
+  });
+}
+
+function explore() {
+  noticeList = { source: layout ? 'loading' : 'example', page: 0 };
+  function filter(key) {
+    const [title, options] = filterOptions[key];
+    if (layout && 'showPopover' in HTMLElement.prototype) return layout.filterDropdown(key, title, options, escape);
+    return `<label${key === 'region' ? '' : ' class="filter-extra"'}>${title}<select id="${key}">
+      <option value="">전체</option>${options.map(([value, label]) => `<option value="${escape(value)}">${escape(label)}</option>`).join('')}
+    </select></label>`;
+  }
+  const intro = layout ? layout.introduction() : `<div class="hero">
     <div><h1>청약 공고 탐색</h1><p>지역과 모집 유형을 골라 청약 일정과 공급 정보를 살펴보세요.</p></div>
     <a class="button" href="#profile">내 청약 정보 입력 <span aria-hidden="true">→</span></a>
   </div>`;
   const lookup = layout?.lookup ?? `<form id="lookup" class="lookup"><label>공고 번호 <input name="id" inputmode="numeric" pattern="[0-9]+" required placeholder="예: 1024"></label><button>상세 조회</button></form>`;
   main.innerHTML = intro + `<section class="workspace" aria-labelledby="explore-title">
-    <div class="workspace-heading"><div><span class="label">예시 데이터</span><h2 id="explore-title">${layout ? '청약 공고' : '공고 둘러보기'}</h2></div>${lookup}</div>
-    ${layout ? '' : note('아래 목록과 지도는 가상 공고입니다. 공고 번호를 입력하면 서버에 저장된 공고를 조회합니다.')}
-    <div class="filters">
+    <div class="workspace-heading"><div>${layout ? '' : '<span class="label">예시 데이터</span>'}<h2 id="explore-title">${layout ? '청약 공고' : '공고 둘러보기'}</h2></div>${lookup}</div>
+    ${layout ? '<p id="notice-source" class="notice-source" role="status"></p>' : note('아래 목록과 지도는 가상 공고입니다. 공고 번호를 입력하면 서버에 저장된 공고를 조회합니다.')}
+    <div class="filters" id="notice-filters">
       <label>공고 검색<input type="search" id="query" placeholder="단지명 또는 시·군·구"></label>
-      <label>지역<select id="region"><option value="">전체 지역</option><option>서울</option><option>경기</option></select></label>
-      <label>모집 유형<select id="kind"><option value="">전체 유형</option><option>본청약</option><option>임대 모집</option><option>잔여세대</option></select></label>
-      <label>주택 유형<select id="housing"><option value="">전체</option>${housingTypes.map((type,index) => `<option value="${index}">${type}</option>`).join('')}</select></label>
-      <label>공급 방식<select id="supply"><option value="">전체</option>${[...new Set(examples.flatMap(({supply}) => supply))].map((type) => `<option>${type}</option>`).join('')}</select></label>
-      <label>최소 전용면적 (m²)<input type="number" min="0" id="size" placeholder="전체"></label>
-      <label>예시 접수일<input type="number" min="1" max="31" id="day" placeholder="전체"></label>
+      ${filter('region')}
+      ${layout ? '<button type="button" class="filter-toggle" aria-controls="kind housing supply size day" aria-expanded="false">필터 더 보기</button>' : ''}
+      ${['kind', 'housing', 'supply'].map(filter).join('')}
+      <label class="filter-extra">최소 전용면적 (m²)<input type="number" min="0" id="size" placeholder="전체"></label>
+      <label class="filter-extra">예시 접수일<input type="number" min="1" max="31" id="day" placeholder="전체"></label>
       ${layout ? '' : '<button id="reset" type="button">초기화</button>'}
     </div>
     ${layout ? layout.resultsControls() : '<div class="results-heading"><p id="count" aria-live="polite"></p><div class="view-switch"><button id="list" type="button">목록</button><button id="map" type="button">지도</button></div></div>'}
@@ -79,6 +172,9 @@ function explore(home = false) {
       <section class="variant-list" aria-label="공고 목록">
         <div class="variant-list-header"><p id="count" aria-live="polite"></p><label>정렬 <select id="notice-order"><option value="sample">예시 순서</option><option value="deadline">접수 마감일순</option><option value="name">이름순</option></select></label></div>
         <div id="results"></div>
+        <nav id="notice-pages" class="notice-pages" aria-label="공고 결과 페이지" hidden>
+          <button type="button" data-page-offset="-1">이전</button><span></span><button type="button" data-page-offset="1">다음</button>
+        </nav>
       </section>
     </div>` : '<div id="results"></div>'}
   </section>`;
@@ -90,7 +186,29 @@ function explore(home = false) {
       renderResults();
     });
   }
+  for (const input of main.querySelectorAll('#notice-filters select')) {
+    input.value = search[input.id][0] ?? '';
+    input.onchange = () => {
+      search[input.id] = input.value ? [input.value] : [];
+      renderResults();
+    };
+  }
+  const filterContainer = main.querySelector('#notice-filters');
+  const refreshDropdowns = layout?.mountFilterDropdowns(filterContainer, search, renderResults, active.signal);
   if (layout) {
+    const listSignal = active.signal;
+    for (const button of main.querySelectorAll('#notice-pages button')) {
+      button.onclick = () => loadNoticeList(noticeList.page + Number(button.dataset.pageOffset), listSignal);
+    }
+    updateMap = layout.mapPanel(main.querySelector('#variant-map'), active.signal);
+    clearHighlights = layout.highlightMapResults(main.querySelector('.variant-results'));
+    const filterToggle = main.querySelector('.filter-toggle');
+    filterToggle.onclick = () => {
+      const open = filterToggle.getAttribute('aria-expanded') === 'false';
+      filterToggle.setAttribute('aria-expanded', String(open));
+      filterToggle.textContent = open ? '필터 접기' : '필터 더 보기';
+      filterContainer.classList.toggle('filters-open', open);
+    };
     for (const button of main.querySelectorAll('[data-group]')) {
       button.onclick = () => {
         search.group = button.dataset.group;
@@ -102,31 +220,137 @@ function explore(home = false) {
     order.onchange = () => { search.order = order.value; renderResults(); };
   }
   document.querySelector('#reset').onclick = () => {
+    resetSearchFilters();
     for (const key of filterKeys) {
-      search[key] = '';
       document.getElementById(key).value = '';
     }
-    search.group = 'all';
+    for (const input of filterContainer.querySelectorAll('select')) input.value = '';
+    refreshDropdowns?.();
     renderResults();
   };
   for (const key of ['list', 'map']) document.getElementById(key).onclick = () => {
     search.view = key;
     renderResults();
+    inspection?.select(key);
+    if (key === 'map') inspection?.result(key, '지도 보기로 전환했습니다. 백엔드 공고 좌표 조회는 준비 중입니다.', { local: true });
   };
   document.querySelector('#lookup').onsubmit = (event) => {
     event.preventDefault();
     location.hash = 'notice/' + new FormData(event.currentTarget).get('id');
   };
-  inspection?.context(['list', 'map', 'detail'], { detail: () => { location.hash = 'notice/1024'; } });
+  const listSignal = active.signal;
+  inspection?.context(['detail', 'list', 'map'], layout ? { list: () => loadNoticeList(noticeList.page, listSignal) } : {});
+  if (layout) loadNoticeList(0, listSignal);
+  else renderResults();
+}
+
+async function loadNoticeList(page, signal) {
+  if (signal.aborted || page < 0) return;
+  noticeList = { source: 'loading', page };
+  renderResults();
+  try {
+    const data = await request('list', { query: { page, size: 20 }, signal });
+    if (signal.aborted) return;
+    if (!Array.isArray(data.items) || data.page !== page || !Number.isInteger(data.size) || data.size < 1
+      || !Number.isSafeInteger(data.totalElements) || data.totalElements < 0
+      || !data.items.every((item) => item && typeof item.id === 'string' && /^[1-9]\d{0,18}$/.test(item.id)
+        && typeof item.title === 'string' && Object.hasOwn(regionName, item.region) && Array.isArray(item.supplyTypes))) {
+      throw new Error('공고 목록 응답 형식이 다릅니다.');
+    }
+    noticeList = { source: 'backend', ...data };
+    inspection?.result('list', '백엔드 목록 응답을 공고 탐색에 표시했습니다.');
+  } catch (error) {
+    if (signal.aborted) return;
+    const unimplemented = error.status === 501 && error.code === 'NOT_IMPLEMENTED';
+    noticeList = { source: unimplemented ? 'example' : 'error', page };
+    inspection?.result('list', unimplemented
+      ? '백엔드 목록 API가 아직 미구현이라 예시 목록을 표시했습니다.'
+      : '공고 목록을 불러오지 못해 오류 상태를 표시했습니다.');
+  }
+  if (noticeList.source !== 'example' && matchMedia('(max-width: 48rem)').matches) search.view = 'list';
   renderResults();
 }
 
+function updateNoticeListStatus() {
+  const { source, page, size, totalElements } = noticeList;
+  const sourceNote = main.querySelector('#notice-source');
+  const label = {
+    loading: '공고 목록을 불러오고 있습니다.',
+    backend: '실제 공고 · 현재 페이지의 공고명, 시·도 및 공급 방식으로 검색합니다.',
+    example: '예시 공고 · 공고 목록 API는 준비 중입니다.',
+    error: '공고 목록을 불러오지 못했습니다.'
+  }[source];
+  if (sourceNote.textContent !== label) sourceNote.textContent = label;
+  const pagination = main.querySelector('#notice-pages');
+  const pageCount = Math.ceil(totalElements / size);
+  pagination.hidden = source !== 'backend' || pageCount < 2;
+  if (!pagination.hidden) {
+    pagination.querySelector('span').textContent = `${page + 1} / ${pageCount}`;
+    pagination.querySelector('[data-page-offset="-1"]').disabled = page === 0;
+    pagination.querySelector('[data-page-offset="1"]').disabled = page + 1 >= pageCount;
+  }
+  main.querySelector('.variant-results').dataset.view = search.view;
+  for (const key of ['list', 'map']) document.getElementById(key).setAttribute('aria-pressed', String(key === search.view));
+}
+
+function renderBackendResults() {
+  const { items, totalElements } = noticeList;
+  const query = search.query.trim();
+  const filtered = items.filter((item) => {
+    const region = regionName[item.region];
+    return `${item.title} ${region}`.includes(query)
+      && (!search.region.length || search.region.includes(region))
+      && (!search.supply.length || item.supplyTypes.some((type) => search.supply.includes(supplyName[type] ?? type)));
+  });
+  if (search.order === 'name') filtered.sort((a, b) => a.title.localeCompare(b.title, 'ko'));
+  main.querySelector('#count').textContent = `서버 공고 ${won.format(totalElements)}건 · 이 페이지 ${filtered.length}건 표시`;
+  main.querySelector('#results').innerHTML = filtered.length
+    ? `<ul class="notice-list">${filtered.map((item) => `<li><a class="notice-row" href="#notice/${item.id}" data-notice="${item.id}">
+      <span class="notice-content"><small>${regionName[item.region]}</small><strong>${escape(item.title)}</strong>
+      <small>${escape(item.supplyTypes.map((type) => supplyName[type] ?? type).join(' · '))}</small>
+      <span class="notice-dates">${item.noticeDate ? `모집공고일 ${escape(item.noticeDate)}` : '모집공고일 미확인'}</span></span>
+      <span class="notice-arrow" aria-hidden="true">↗</span>
+    </a></li>`).join('')}</ul>`
+    : '<p class="variant-empty">이 페이지에서 표시할 공고가 없습니다.</p>';
+}
+
 function renderResults() {
+  if (layout) {
+    updateNoticeListStatus();
+    const { source } = noticeList;
+    const backend = source === 'backend';
+    for (const node of main.querySelectorAll('#kind, #housing, label:has(#size), label:has(#day), [data-group]:not([data-group="all"])')) {
+      node.hidden = backend;
+    }
+    for (const option of main.querySelectorAll('#region [data-filter-option]')) {
+      option.closest('label').hidden = backend && option.value.includes(' ') && !search.region.includes(option.value);
+    }
+    const order = main.querySelector('#notice-order');
+    order.options[0].textContent = backend ? '서버 기본 순서' : '예시 순서';
+    order.querySelector('[value="deadline"]').disabled = backend;
+    if (backend && order.value === 'deadline') order.value = search.order = 'sample';
+    if (source !== 'example') {
+      updateMap([], '참고 지도 · 공고 좌표 연동 준비 중');
+      clearHighlights();
+      if (backend) {
+        renderBackendResults();
+      } else {
+        main.querySelector('#count').textContent = '';
+        main.querySelector('#results').innerHTML = source === 'error'
+          ? '<div class="variant-empty"><p>잠시 뒤 다시 시도해 주세요.</p><button type="button" id="retry-notice-list">목록 다시 조회</button></div>'
+          : '<p class="variant-empty">목록을 불러오는 중입니다.</p>';
+        const retry = main.querySelector('#retry-notice-list');
+        const signal = active.signal;
+        if (retry) retry.onclick = () => loadNoticeList(noticeList.page, signal);
+      }
+      return;
+    }
+  }
   let items = examples.filter((item) => `${item.name} ${item.area}`.includes(search.query.trim())
-    && item.area.startsWith(search.region)
-    && (!search.kind || item.kind === search.kind)
-    && (search.housing === '' || item.type === Number(search.housing))
-    && (!search.supply || item.supply.includes(search.supply))
+    && (!search.region.length || search.region.some((region) => item.area.startsWith(region)))
+    && (!search.kind.length || search.kind.includes(item.kind))
+    && (!search.housing.length || search.housing.includes(String(item.type)))
+    && (!search.supply.length || search.supply.some((supply) => item.supply.includes(supply)))
     && (!search.size || item.size >= Number(search.size))
     && (!search.day || item.start <= Number(search.day) && item.end >= Number(search.day)));
   if (layout) {
@@ -140,13 +364,17 @@ function renderResults() {
       button.setAttribute('aria-pressed', String(button.dataset.group === search.group));
     }
     main.querySelector('.variant-results').dataset.view = search.view;
-    main.querySelector('#variant-map').innerHTML = layout.mapFigure(items);
+    updateMap(items);
     main.querySelector('#results').innerHTML = unavailable
       ? `<div class="variant-empty"><h3>자격 분석 준비 중</h3><p>자격 분석에 연결되면 후보와 제외 공고를 확인할 수 있습니다.</p><a href="#profile">내 청약 정보 입력</a></div>`
-      : items.length ? `<ul class="notice-list">${items.map((item) => `<li><a class="notice-row" href="#example/${item.id}">
-        <span class="notice-content"><small>${housingTypes[item.type]} · ${item.kind}</small><strong>${item.name}</strong><small>${item.area} · ${item.size ? item.size + ' m²' : '면적 미확인'}</small></span>
-        <span class="row-meta">접수 ${item.start}~${item.end}일 <span aria-hidden="true">↗</span></span>
+      : items.length ? `<ul class="notice-list">${items.map((item) => `<li><a class="notice-row" href="#example/${item.id}" data-notice="${item.id}">
+        <span class="notice-index" aria-hidden="true">${item.id}</span>
+        <span class="notice-content"><small>${housingTypes[item.type]} · ${item.kind}</small><strong>${item.name}</strong>
+        <small>${item.area} · ${item.size ? item.size + ' m²' : '면적 미확인'}</small>
+        <span class="notice-dates">접수 ${item.start}~${item.end}일</span></span>
+        <span class="notice-arrow" aria-hidden="true">↗</span>
       </a></li>`).join('')}</ul>` : '<p class="variant-empty">조건과 일치하는 예시 공고가 없습니다.</p>';
+    clearHighlights();
   }
   document.querySelector('#count').textContent = `예시 공고 ${items.length}건`;
   for (const key of ['list', 'map']) document.getElementById(key).setAttribute('aria-pressed', String(key === search.view));
@@ -163,53 +391,141 @@ function renderResults() {
 }
 
 function calendar() {
-  const scheduleFilters = [['start', '접수 시작'], ['end', '접수 마감'], ['result', '당첨 발표'], ['contract', '계약']];
-  const events = examples.flatMap((item) => scheduleFilters
-    .filter(([key]) => item[key] != null)
-    .map(([key, label]) => ({ item, key, label, day: item[key] })));
-  main.innerHTML = heading('청약 일정', '날짜를 선택해 그날의 접수·발표·계약 일정을 확인하세요.') +
-    note('가상 공고의 예시 일정입니다. 실제 날짜나 접수 가능 여부를 나타내지 않습니다.') +
-    `<div class="detail-grid"><section><h2>예시 달력</h2><label>일정 유형 <select id="schedule-filter"><option value="">전체</option>${scheduleFilters.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>
-    <div class="calendar-grid" id="calendar-grid" aria-label="날짜 선택">
-      ${Array.from({length: 31}, (_, index) => `<button type="button" data-day="${index + 1}"><span>${index + 1}</span><small></small></button>`).join('')}
-    </div></section><section><h2 id="schedule-heading">선택 날짜</h2><ol class="schedule-list" id="schedule-results" aria-live="polite"></ol></section></div>`;
-  const dayButtons = [...main.querySelectorAll('[data-day]')];
-  const filter = main.querySelector('#schedule-filter');
-  let day = Math.min(...events.map((event) => event.day));
+  const { year, month } = sampleSchedule;
+  const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+  const eventTypes = scheduleEvents;
+  const events = sampleEvents;
+  const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const totalDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const days = Array.from({ length: totalDays }, (_, index) => index + 1);
+  const blank = '<span class="calendar-padding" aria-hidden="true"></span>';
+  const trailingDays = (7 - (firstWeekday + totalDays) % 7) % 7;
+  let selectedDay = Math.min(...events.map((event) => event.day));
+  let focusedDay = selectedDay;
+  let filter = '';
+
+  main.innerHTML = `<div class="calendar-heading">
+    <h1>청약 일정</h1><p>접수부터 계약까지, 날짜별 청약 일정을 확인하세요.</p>
+    <span class="calendar-source">예시 일정</span>
+  </div>
+  <div class="calendar-layout">
+    <section class="calendar-board" aria-labelledby="calendar-month">
+      <header class="calendar-toolbar">
+        <h2 id="calendar-month">${year}년 <strong>${month}월</strong></h2>
+        <div class="calendar-filters" role="group" aria-label="일정 유형">
+          <button type="button" data-filter="">전체</button>
+          ${eventTypes.map((type) => `<button type="button" data-filter="${type.key}"><span class="calendar-dot" data-event="${type.key}" aria-hidden="true"></span>${type.label}</button>`).join('')}
+        </div>
+      </header>
+      <div class="calendar-weekdays" aria-hidden="true">${weekdays.map((weekday) => `<span>${weekday}</span>`).join('')}</div>
+      <div class="calendar-grid" id="calendar-grid" role="group" aria-label="${year}년 ${month}월 날짜 선택">
+        ${blank.repeat(firstWeekday)}
+        ${days.map((day) => `<button type="button" class="calendar-day" data-day="${day}"><span class="calendar-date">${day}</span><span class="calendar-markers" aria-hidden="true"></span></button>`).join('')}
+        ${blank.repeat(trailingDays)}
+      </div>
+      <p class="calendar-disclaimer">가상 공고의 일정입니다. 실제 청약 일정은 공식 공고문에서 확인하세요.</p>
+    </section>
+    <section class="calendar-agenda" aria-labelledby="schedule-heading">
+      <header class="agenda-header">
+        <p id="schedule-weekday"></p>
+        <h2 id="schedule-heading"></h2>
+      </header>
+      <div id="schedule-results" aria-live="polite" aria-atomic="true"></div>
+    </section>
+  </div>`;
+
+  const grid = main.querySelector('#calendar-grid');
+  const dayButtons = [...grid.querySelectorAll('[data-day]')];
+  const filters = [...main.querySelectorAll('[data-filter]')];
+  const scheduleHeading = main.querySelector('#schedule-heading');
+  const scheduleWeekday = main.querySelector('#schedule-weekday');
+  const results = main.querySelector('#schedule-results');
+
   function render() {
-    const visible = events.filter((event) => !filter.value || event.key === filter.value);
+    const visible = filter ? events.filter(({ key }) => key === filter) : events;
+    for (const button of filters) button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
     for (const button of dayButtons) {
-      const date = Number(button.dataset.day);
-      const count = visible.filter((event) => event.day === date).length;
-      button.setAttribute('aria-pressed', String(date === day));
-      button.setAttribute('aria-label', `${date}일, 예시 일정 ${count}건`);
-      button.querySelector('small').textContent = count ? `${count}건` : '';
+      const day = Number(button.dataset.day);
+      const dateEvents = visible.filter((event) => event.day === day);
+      button.tabIndex = day === focusedDay ? 0 : -1;
+      button.setAttribute('aria-pressed', String(day === selectedDay));
+      button.setAttribute('aria-label', `${day}일, ${weekdays[(firstWeekday + day - 1) % 7]}요일, 예시 일정 ${dateEvents.length}건`);
+      const typesOnDate = eventTypes.filter((type) => dateEvents.some(({ key }) => type.key === key));
+      button.querySelector('.calendar-markers').innerHTML = typesOnDate.map((type) =>
+        `<span class="calendar-marker" data-event="${type.key}"><span class="calendar-dot"></span><span>${type.short}</span></span>`
+      ).join('');
     }
-    main.querySelector('#schedule-heading').textContent = `${day}일 일정`;
-    main.querySelector('#schedule-results').innerHTML = visible.filter((event) => event.day === day)
-      .map(({ item, label }) => `<li><div><small>${label}</small><br><a href="#example/${item.id}">${item.name}</a></div></li>`).join('')
-      || '<li>선택한 날짜에 예시 일정이 없습니다.</li>';
+    const agenda = visible.filter(({ day }) => day === selectedDay);
+    scheduleHeading.textContent = `${selectedDay}일 일정`;
+    scheduleWeekday.textContent = `${month}월 · ${weekdays[(firstWeekday + selectedDay - 1) % 7]}요일`;
+    results.innerHTML = agenda.length ? `<p class="agenda-count">${agenda.length}건</p><ol class="schedule-list">
+      ${agenda.map(({ item, label, key }) => `<li>
+        <a class="agenda-link" href="#example/${item.id}">
+          <span><span class="agenda-type" data-event="${key}"><span class="calendar-dot" aria-hidden="true"></span>${label}</span>
+          <strong>${item.name}</strong><small>${item.area} · ${item.kind}</small></span>
+          <span class="agenda-arrow" aria-hidden="true">›</span>
+        </a>
+      </li>`).join('')}
+    </ol>` : '<p class="agenda-empty">선택한 날짜에 예시 일정이 없습니다.</p>';
   }
-  filter.onchange = render;
-  for (const button of dayButtons) button.onclick = () => { day = Number(button.dataset.day); render(); };
+
+  for (const button of filters) button.onclick = () => { filter = button.dataset.filter; render(); };
+  for (const button of dayButtons) button.onclick = () => {
+    selectedDay = Number(button.dataset.day);
+    focusedDay = selectedDay;
+    render();
+  };
+  grid.addEventListener('keydown', (event) => {
+    if (!event.target.matches('[data-day]')) return;
+    const weekPosition = (firstWeekday + focusedDay - 1) % 7;
+    const offsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -weekPosition, End: 6 - weekPosition };
+    if (!Object.hasOwn(offsets, event.key)) return;
+    event.preventDefault();
+    dayButtons[focusedDay - 1].tabIndex = -1;
+    focusedDay = Math.max(1, Math.min(totalDays, focusedDay + offsets[event.key]));
+    dayButtons[focusedDay - 1].tabIndex = 0;
+    dayButtons[focusedDay - 1].focus();
+  });
   render();
   inspection?.context(['calendar']);
 }
 
+const neighborhoodQualification = '<section class="neighborhood-qualification"><h3>내 청약 자격 분석</h3><p>청약 정보를 먼저 입력해 둘 수 있습니다. 실제 자격 분석은 연동 준비 중입니다.</p><a class="button" href="#profile">청약 정보 입력하기</a></section>';
+
 function example(id) {
   const item = examples.find((entry) => String(entry.id) === id);
   if (!item) { missing(); return; }
-  const schedule = `<section><h2>모집 정보</h2><dl><dt>공급 유형</dt><dd>${item.supply.join(', ')}</dd><dt>전용면적</dt><dd>${item.size ? item.size + ' m²' : '미확인'}</dd>
-      <dt>접수 기간</dt><dd>${item.start}~${item.end}일</dd>${layout ? `<dt>당첨 발표</dt><dd>${item.result}일</dd>` : ''}</dl></section>`;
-  const finance = `<section><h2>필요 자금</h2><dl><dt>${item.rent ? '보증금' : '가격'}</dt><dd>${item.price == null ? '미확인' : won.format(item.price) + '만 원'}</dd>
-      ${item.rent ? `<dt>월 임대료</dt><dd>${item.rent}만 원</dd>` : ''}</dl></section>`;
-  const facilities = `<section><h2>생활환경</h2>${layout ? layout.mapFigure([item]) : ''}<p>시설별 예시 도보 시간</p><dl>${facilityNames.map((name, index) => `<dt>${name}</dt><dd>${item.walk[index] == null ? '미확인' : item.walk[index] + '분'}</dd>`).join('')}</dl></section>`;
-  const qualification = `<section><h2>자격 확인</h2><p>자격 분석 API는 준비 중입니다. 공고의 공급 유형별 신청 조건을 공식 공고문에서 확인하세요.</p><a href="#analysis">자격 분석 화면 예시 →</a></section>`;
+  const rental = item.kind === '임대 모집';
+  const price = item.price == null ? '미확인' : won.format(item.price) + '만 원';
+  const rent = item.rent == null ? '미확인' : won.format(item.rent) + '만 원';
+  const finance = `<section><h2>${layout && rental ? '임대 자금 확인' : '필요 자금'}</h2>
+    <dl class="notice-finance"><dt>${rental ? '보증금' : '가격'}</dt><dd>${price}</dd>
+    ${rental ? `<dt>월 임대료</dt><dd>${rent}</dd>` : ''}</dl></section>`;
   const guide = '<section><h2>공식 신청 안내</h2><p>가상 공고에는 공식 원문이 제공되지 않습니다.</p><a href="#guide">청약 신청 절차 보기</a></section>';
-  main.innerHTML = `<a class="back" href="#explore">← 공고 탐색</a>` + heading(item.name, `${item.area} · ${item.kind}`)
-    + note('가상 공고입니다. 접수, 자격, 가격 및 시설 정보는 예시입니다.')
-    + (layout ? layout.detailPanels({ facilities, qualification, schedule, finance, guide })
-      : `<div class="detail-grid">${schedule}${finance}${facilities}${qualification}</div>`);
+  const meta = `${item.area} · ${item.kind}${layout ? ' · ' + item.supply.join(' / ') : ''}`;
+  main.innerHTML = `<a class="back" href="#explore">← 공고 탐색</a>` + heading(item.name, meta);
+  if (layout) {
+    const dates = [['접수 시작', item.start], ['접수 마감', item.end], ['당첨 발표', item.result], ['계약', item.contract]]
+      .filter(([, day]) => day != null)
+      .map(([label, day]) => ({ label, start: `2026-12-${String(day).padStart(2, '0')}` }));
+
+    main.insertAdjacentHTML('beforeend', `<p class="notice-price-summary">${rental ? `보증금 ${price} / 월 ${rent}` : `가격 ${price}`} <span>예시</span></p>` +
+      layout.detailPanels({
+        facilities: layout.sampleNeighborhood(item, facilityNames, neighborhoodQualification),
+        schedule: layout.noticeSchedule(dates),
+        finance,
+        guide
+      }));
+    layout.mountNeighborhood(main.querySelector('.neighborhood-panel'));
+    layout.mountNoticeSchedule(main.querySelector('[data-notice-schedule]'));
+  } else {
+    const schedule = `<section><h2>모집 정보</h2><dl><dt>공급 유형</dt><dd>${item.supply.join(', ')}</dd><dt>전용면적</dt><dd>${item.size ? item.size + ' m²' : '미확인'}</dd>
+      <dt>접수 기간</dt><dd>${item.start}~${item.end}일</dd></dl></section>`;
+    const facilities = `<section><h2>생활환경</h2><p>시설별 예시 도보 시간</p><dl>${facilityNames.map((name, index) => `<dt>${name}</dt><dd>${item.walk[index] == null ? '미확인' : item.walk[index] + '분'}</dd>`).join('')}</dl></section>`;
+    const qualification = '<section><h2>자격 확인</h2><p>자격 분석 API는 준비 중입니다. 공고의 공급 유형별 신청 조건을 공식 공고문에서 확인하세요.</p><a href="#analysis">자격 분석 화면 예시 →</a></section>';
+    main.insertAdjacentHTML('beforeend', note('가상 공고입니다. 접수, 자격, 가격 및 시설 정보는 예시입니다.')
+      + `<div class="detail-grid">${schedule}${finance}${facilities}${qualification}</div>`);
+  }
   inspection?.context(['eligibility', 'finance', 'map']);
 }
 
@@ -220,8 +536,31 @@ function modelsMarkup(models, supplies) {
   </li>`).join('')}</ul>` : '<p>확인된 주택형이 없습니다.</p>';
 }
 
+function detailScheduleEntries(schedules, supplies) {
+  const grouped = new Map();
+  for (const { id, type, supplyId, startsOn, endsOn, area } of schedules) {
+    const priority = type === 'PRIORITY_1_RECEIPT' || type === 'PRIORITY_2_RECEIPT';
+    const key = area == null ? id : JSON.stringify(priority ? [type, supplyId] : [type, supplyId, startsOn, endsOn]);
+    if (!grouped.has(key)) grouped.set(key, { type, supplyId, periods: new Map() });
+    const periods = grouped.get(key).periods;
+    const dateKey = JSON.stringify([startsOn, endsOn]);
+    if (!periods.has(dateKey)) periods.set(dateKey, { start: startsOn, end: endsOn, areas: new Set() });
+    if (area != null) periods.get(dateKey).areas.add(scheduleArea[area] ?? area);
+  }
+  return [...grouped.values()].map(({ type, supplyId, periods }) => ({
+    label: escape(scheduleName[type] ?? type),
+    supply: supplyId == null ? '' : escape(supplies.get(supplyId) ?? '공급 유형 미확인'),
+    periods: [...periods.values()].map(({ start, end, areas }) => ({ start, end, area: escape([...areas].join('·')) }))
+  }));
+}
+
 async function detail(id, signal) {
-  const load = () => detail(id, signal);
+  const load = () => {
+    if (signal.aborted) return;
+    active.abort();
+    active = new AbortController();
+    return detail(id, active.signal);
+  };
   inspection?.context(layout ? ['detail', 'map', 'eligibility', 'finance'] : ['detail', 'eligibility', 'finance'], { detail: load });
   main.innerHTML = '<a class="back" href="#explore">← 공고 탐색</a><h1>공고 상세</h1><p role="status">공고를 불러오고 있습니다.</p>';
   try {
@@ -229,34 +568,64 @@ async function detail(id, signal) {
     if (signal.aborted) return;
     if (data.id !== id.replace(/^0+(?=\d)/, '') || typeof data.title !== 'string' || !Array.isArray(data.complexes) || !Array.isArray(data.schedules) || !Array.isArray(data.supplies)) throw new Error('공고 응답 형식이 다릅니다.');
     const supplies = new Map(data.supplies.map((entry) => [entry.id, supplyName[entry.type] ?? entry.type]));
+    const scheduleEntries = detailScheduleEntries(data.schedules, supplies);
     const links = `<p class="links">${sourceLink(data.officialUrl, '공식 공고문 ↗')} ${sourceLink(data.cancellationNoticeUrl, '취소 공고문 ↗')}</p>`;
-    const schedule = `<section><h2>모집 일정</h2>
-      ${data.schedules.length ? `<ul class="model-list">${data.schedules.map((schedule) => `<li><strong>${escape(scheduleName[schedule.type] ?? schedule.type)}</strong><p>${escape(schedule.startsOn)} ~ ${escape(schedule.endsOn)}${schedule.supplyId == null ? '' : ` · ${escape(supplies.get(schedule.supplyId))}`}</p></li>`).join('')}</ul>` : '<p>확인된 일정이 없습니다.</p>'}</section>`;
-    const finance = `<section><h2>주택형과 공급 수량</h2>${data.complexes.map((complex) => `<h3>${escape(complex.name)}</h3>${modelsMarkup(complex.housingModels ?? [], supplies)}`).join('')}
+    const schedule = `<section id="notice-schedule"><h2>모집 일정</h2>
+      ${scheduleEntries.length ? `<ul class="model-list">${scheduleEntries.map(({ label, periods, supply }) => `<li>
+        <strong>${label}</strong>${supply ? `<p>${supply}</p>` : ''}
+        ${periods.map(({ start, end, area }) => `<p>${area ? `${area} · ` : ''}${escape(start)}${end && end !== start ? ` ~ ${escape(end)}` : ''}</p>`).join('')}
+      </li>`).join('')}</ul>` : '<p>확인된 일정이 없습니다.</p>'}</section>`;
+    const finance = `<section id="notice-complexes"><h2>주택형과 공급 수량</h2>${data.complexes.map((complex) => `<h3>${escape(complex.name)}</h3>${modelsMarkup(complex.housingModels ?? [], supplies)}`).join('')}
       ${data.unassignedHousingModels?.length ? `<h3>단지 연결 미확인</h3>${modelsMarkup(data.unassignedHousingModels, supplies)}` : ''}
       ${!data.complexes.length && !data.unassignedHousingModels?.length ? '<p>확인된 주택형이 없습니다.</p>' : ''}</section>`;
     const qualification = `<section><h2>자격과 필요 자금</h2><p>자격 판정과 필요 자금 계산은 연동 준비 중입니다.</p><a href="#profile">내 청약 정보 입력 →</a></section>`;
     const missingFields = data.missingFields?.length ? `<section><h2>원천 데이터 누락</h2><ul>${data.missingFields.map((item) => `<li>${escape(item.field)} · ${escape(item.cause)}</li>`).join('')}</ul></section>` : '';
-    const facilities = `<section><h2>위치와 생활환경</h2>
-      <dl><dt>공고 주소</dt><dd>${escape(data.noticeAddress)}</dd></dl>
-      <p>시설과 도보 경로는 지도 API 연동 후 제공됩니다.</p></section>`;
+    const address = typeof data.noticeAddress === 'string' ? data.noticeAddress.trim() : '';
+    const addressLink = layout && address
+      ? sourceLink(layout.naverSearchUrl(address), '네이버지도에서 주소 검색 ↗') : '';
+    const facilities = `<section class="neighborhood-panel" aria-labelledby="neighborhood-title">
+      <header class="neighborhood-header"><div><h2 id="neighborhood-title">주변 생활환경</h2></div></header>
+      <div class="neighborhood-grid">
+        <figure class="neighborhood-map notice-location">
+          <div class="naver-map" role="region" aria-label="네이버지도 공고 위치" hidden></div>
+          <figcaption><p role="status"></p><p><strong>공고 주소</strong> ${escape(address || '미확인')}</p>${addressLink}</figcaption>
+        </figure>
+        <div class="neighborhood-sidebar">
+          <div class="neighborhood-availability"><h3>주변 시설</h3><p>시설 위치와 도보 시간은 준비 중입니다.</p></div>
+          ${neighborhoodQualification}
+        </div>
+      </div></section>`;
+    const detailSchedule = layout ? '<div id="notice-schedule">' + layout.noticeSchedule(scheduleEntries) + '</div>' : '';
+    const prices = layout ? [...data.complexes.flatMap((complex) => complex.housingModels ?? []), ...(data.unassignedHousingModels ?? [])]
+      .map((model) => model.topPriceWon).filter(Number.isFinite) : [];
+    const priceRange = prices.length ? `<p class="notice-price-summary">주택형별 최고가 ${won.format(Math.min(...prices))}${Math.min(...prices) !== Math.max(...prices) ? `~${won.format(Math.max(...prices))}` : ''}원</p>` : '';
     main.innerHTML = `<a class="back" href="#explore">← 공고 탐색</a>`
       + heading(data.title, `${regionName[data.region] ?? '지역 미확인'} · ${data.noticeAddress ?? '주소 미확인'}`)
+      + priceRange
       + `<p class="note">백엔드 조회 · ${escape(sourceName[data.sourceStatus] ?? '상태 미확인')} · 모집공고일 ${escape(data.noticeDate)}</p>`
       + links
-      + (layout ? layout.detailPanels({ facilities, qualification, schedule, finance, guide: `<section><h2>공식 신청 안내</h2><a href="#guide">청약 신청 절차 보기</a></section>${missingFields}` })
+      + (layout ? layout.detailPanels({ facilities, schedule: detailSchedule, finance, guide: `<section><h2>공식 신청 안내</h2><a href="#guide">청약 신청 절차 보기</a></section>${missingFields}` })
         : `<div class="detail-grid">${schedule}${finance}${qualification}${missingFields}</div>`);
-    layout?.animatePage(main);
+    main.querySelector('.page-heading h1').id = 'notice-title';
+    main.querySelector('.page-heading p').id = 'notice-address';
+    if (layout) {
+      layout.mountNoticeLocation(main.querySelector('.notice-location'), address, signal);
+      layout.mountNoticeSchedule(main.querySelector('[data-notice-schedule]'));
+      layout.animatePage(main);
+    }
+    inspection?.result('detail', '공고명, 주소, 일정과 주택형을 상세 화면에 표시했습니다.');
   } catch (error) {
     if (signal.aborted) return;
+    const message = error.status === 404 ? '해당 번호의 공고를 찾을 수 없습니다.' : '공고를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
     main.innerHTML = '<a class="back" href="#explore">← 공고 탐색</a><h1>공고 상세</h1>'
-      + note(error.status === 404 ? '해당 번호의 공고를 찾을 수 없습니다.' : '공고를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
+      + note(message)
       + '<button id="retry">다시 조회</button>';
     document.querySelector('#retry').onclick = load;
+    inspection?.result('detail', message);
   }
 }
 
-function profile(signal) {
+function profile(signal, restore = false) {
   main.innerHTML = heading('내 청약 정보', '비회원 임시 답변을 저장하거나 현재 브라우저에서 복원할 수 있습니다.')
     + `<section class="form-panel">
       ${note('입력은 선택입니다. 저장한 답변은 7일 뒤 만료되며, 현재 서버에서는 저장 후 수정과 삭제가 준비 중입니다. 개발·시연 중에는 테스트 정보만 사용해 주세요.')}
@@ -293,6 +662,7 @@ function profile(signal) {
         form.elements.recognizedAmountWon.value = account?.recognizedAmountWon ?? '';
       }
       message.textContent = `${key === 'save' ? '저장했습니다.' : '복원했습니다.'} 만료 시각 ${new Date(draft.expiresAt).toLocaleString('ko-KR')}`;
+      inspection?.result(key, key === 'save' ? '저장 완료와 만료 시각을 표시했습니다.' : '저장된 답변을 입력 폼에 채우고 만료 시각을 표시했습니다.');
     } catch (error) {
       if (signal.aborted) return;
       message.textContent = {
@@ -301,6 +671,7 @@ function profile(signal) {
         404: '현재 브라우저에 복원할 답변이 없습니다.',
         409: '이미 저장된 답변이 있습니다. 복원 버튼을 사용해 주세요.'
       }[error.status] ?? '요청을 완료하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+      inspection?.result(key, message.textContent);
     } finally {
       busy = false;
       for (const button of form.querySelectorAll('button')) button.disabled = false;
@@ -323,15 +694,23 @@ function profile(signal) {
     if (qualifyingJoinedOn) account.qualifyingJoinedOn = qualifyingJoinedOn;
     if (recognizedAmountWon !== '') account.recognizedAmountWon = Number(recognizedAmountWon);
     if (Object.keys(account).length) answers.subscriptionAccount = account;
-    if (!Object.keys(answers).length) { message.textContent = '항목을 하나 이상 입력해 주세요.'; return; }
+    if (!Object.keys(answers).length) {
+      message.textContent = '항목을 하나 이상 입력해 주세요.';
+      inspection?.select('save');
+      inspection?.result('save', message.textContent, { local: true });
+      return;
+    }
     if (inspection?.isOpen()) {
       message.textContent = '저장 기능은 서비스 모드에 있습니다. API 검증 패널에서는 조회를 다시 실행할 수 있습니다.';
+      inspection.select('save');
+      inspection.result('save', '서비스 모드에서 임시 저장 버튼을 누르면 요청이 전송됩니다.', { local: true });
       return;
     }
     submit('save', answers);
   };
   document.querySelector('#restore').onclick = () => submit('draft');
   inspection?.context(['draft', 'save', 'eligibility'], { draft: () => submit('draft') });
+  if (restore) submit('draft');
 }
 
 function missing() {
@@ -341,6 +720,8 @@ function missing() {
 function route(event) {
   if (layout) main.classList.remove('variant-profile');
   active?.abort();
+  updateMap = undefined;
+  clearHighlights = undefined;
   active = new AbortController();
   const [page, id] = (location.hash.slice(1) || (layout ? 'home' : 'explore')).split('/');
   inspection?.context([]);
@@ -348,9 +729,10 @@ function route(event) {
     if (link.hash === '#' + (layout && ['notice', 'example'].includes(page) ? 'explore' : page)) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  if (page === 'explore' || (layout && page === 'home')) explore(page === 'home');
+  if (layout && page === 'home') home(active.signal);
+  else if (page === 'explore') explore();
   else if (page === 'calendar') calendar();
-  else if (page === 'profile') profile(active.signal);
+  else if (page === 'profile') profile(active.signal, id === 'restore');
   else if (page === 'notice' && /^\d+$/.test(id)) detail(id, active.signal);
   else if (page === 'example') example(id);
   else if (page === 'guide') {

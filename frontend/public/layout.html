@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ko" data-inspection="off" data-layout="prototype">
+<html lang="ko" data-inspection="off" data-layout="prototype" data-theme="light" data-naver-map-client-id="">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <title>마이청약 — 프로토타입 레이아웃</title>
+  <meta name="color-scheme" content="light">
+  <title>마이청약</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/layout.css">
@@ -12,12 +12,7 @@
 </head>
 <body>
   <a class="skip" href="#main">본문 바로가기</a>
-  <div class="variant-strip">
-    <p>목록과 지도 핀은 가상 공고입니다.</p>
-    <div class="variant-tools" id="inspection-controls">
-      <label class="theme">화면 테마 <select id="theme"><option value="">시스템</option><option value="light">라이트</option><option value="dark">다크</option></select></label>
-    </div>
-  </div>
+  <div class="variant-strip"><div class="variant-tools" id="inspection-controls"></div></div>
   <header class="site-header">
     <div class="header-inner">
       <a href="#home" class="brand"><img src="/mark.svg" width="34" height="34" alt="">마이청약</a>
@@ -31,6 +26,6 @@
     </div>
   </header>
   <main id="main" tabindex="-1"></main>
-  <footer class="site-footer"><a href="#guide">청약 신청 안내</a><a href="#dashboard">내 청약 준비</a><a href="/#explore">첫 통합 화면</a></footer>
+  <footer class="site-footer"><a href="#guide">청약 신청 안내</a><a href="#dashboard">내 청약 준비</a></footer>
 </body>
 </html>
