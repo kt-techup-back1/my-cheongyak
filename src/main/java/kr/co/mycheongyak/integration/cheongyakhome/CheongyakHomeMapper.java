@@ -29,29 +29,29 @@ public class CheongyakHomeMapper {
     private static final Pattern HOUSE_TYPE_AREA_PATTERN = Pattern.compile("^(\\d+(?:\\.\\d+)?)[A-Za-z]?$");
     private static final long MAN_WON = 10_000L;
     private static final List<String> SUPPLY_COUNT_FIELDS = List.of(
-            "SUPLY_HSHLDCO",
-            "LFE_FRST_HSHLDCO",
-            "NWWDS_HSHLDCO",
-            "MNYCH_HSHLDCO",
-            "OLD_PARNTS_SUPORT_HSHLDCO",
-            "INSTT_RECOMEND_HSHLDCO",
-            "TRANSR_INSTT_ENFSN_HSHLDCO",
-            "NWBB_HSHLDCO",
-            "YGMN_HSHLDCO",
-            "ETC_HSHLDCO"
+        "SUPLY_HSHLDCO",
+        "LFE_FRST_HSHLDCO",
+        "NWWDS_HSHLDCO",
+        "MNYCH_HSHLDCO",
+        "OLD_PARNTS_SUPORT_HSHLDCO",
+        "INSTT_RECOMEND_HSHLDCO",
+        "TRANSR_INSTT_ENFSN_HSHLDCO",
+        "NWBB_HSHLDCO",
+        "YGMN_HSHLDCO",
+        "ETC_HSHLDCO"
     );
 
     /**
      * @param announcement 공고 API의 행 1건
-     * @param models 같은 원천 키의 주택형 행
+     * @param models       같은 원천 키의 주택형 행
      * @return 정규화된 공고
      */
     public Notice toNotice(JsonNode announcement, List<JsonNode> models) {
         List<MissingField> missingFields = new ArrayList<>();
 
         SourceKey key = new SourceKey(
-                textOrNull(announcement, "HOUSE_MANAGE_NO"),
-                textOrNull(announcement, "PBLANC_NO")
+            textOrNull(announcement, "HOUSE_MANAGE_NO"),
+            textOrNull(announcement, "PBLANC_NO")
         );
         String title = textOrNull(announcement, "HOUSE_NM");
         String region = textOrNull(announcement, "SUBSCRPT_AREA_CODE_NM");
@@ -70,38 +70,38 @@ public class CheongyakHomeMapper {
 
         List<ScheduleSlot> schedules = new ArrayList<>();
         addRangeSchedule(announcement, "RECEIPT", null, "RECEIPT", null,
-                "RCEPT_BGNDE", "RCEPT_ENDDE", schedules, missingFields);
+            "RCEPT_BGNDE", "RCEPT_ENDDE", schedules, missingFields);
         addRangeSchedule(announcement, "SPECIAL_RECEIPT", null, "SPECIAL_RECEIPT", null,
-                "SPSPLY_RCEPT_BGNDE", "SPSPLY_RCEPT_ENDDE", schedules, missingFields);
+            "SPSPLY_RCEPT_BGNDE", "SPSPLY_RCEPT_ENDDE", schedules, missingFields);
         addRangeSchedule(announcement, "GENERAL_RANK1_LOCAL", "GENERAL", "RANK1_RECEIPT", "LOCAL",
-                "GNRL_RNK1_CRSPAREA_RCPTDE", "GNRL_RNK1_CRSPAREA_ENDDE", schedules, missingFields);
+            "GNRL_RNK1_CRSPAREA_RCPTDE", "GNRL_RNK1_CRSPAREA_ENDDE", schedules, missingFields);
         addRangeSchedule(announcement, "GENERAL_RANK1_PROVINCE", "GENERAL", "RANK1_RECEIPT", "PROVINCE",
-                "GNRL_RNK1_ETC_GG_RCPTDE", "GNRL_RNK1_ETC_GG_ENDDE", schedules, missingFields);
+            "GNRL_RNK1_ETC_GG_RCPTDE", "GNRL_RNK1_ETC_GG_ENDDE", schedules, missingFields);
         addRangeSchedule(announcement, "GENERAL_RANK1_OTHER_AREA", "GENERAL", "RANK1_RECEIPT", "OTHER_AREA",
-                "GNRL_RNK1_ETC_AREA_RCPTDE", "GNRL_RNK1_ETC_AREA_ENDDE", schedules, missingFields);
+            "GNRL_RNK1_ETC_AREA_RCPTDE", "GNRL_RNK1_ETC_AREA_ENDDE", schedules, missingFields);
         addRangeSchedule(announcement, "GENERAL_RANK2_LOCAL", "GENERAL", "RANK2_RECEIPT", "LOCAL",
-                "GNRL_RNK2_CRSPAREA_RCPTDE", "GNRL_RNK2_CRSPAREA_ENDDE", schedules, missingFields);
+            "GNRL_RNK2_CRSPAREA_RCPTDE", "GNRL_RNK2_CRSPAREA_ENDDE", schedules, missingFields);
         addRangeSchedule(announcement, "GENERAL_RANK2_PROVINCE", "GENERAL", "RANK2_RECEIPT", "PROVINCE",
-                "GNRL_RNK2_ETC_GG_RCPTDE", "GNRL_RNK2_ETC_GG_ENDDE", schedules, missingFields);
+            "GNRL_RNK2_ETC_GG_RCPTDE", "GNRL_RNK2_ETC_GG_ENDDE", schedules, missingFields);
         addRangeSchedule(announcement, "GENERAL_RANK2_OTHER_AREA", "GENERAL", "RANK2_RECEIPT", "OTHER_AREA",
-                "GNRL_RNK2_ETC_AREA_RCPTDE", "GNRL_RNK2_ETC_AREA_ENDDE", schedules, missingFields);
+            "GNRL_RNK2_ETC_AREA_RCPTDE", "GNRL_RNK2_ETC_AREA_ENDDE", schedules, missingFields);
         addSingleDateSchedule(announcement, "WINNER", null, "WINNER", null,
-                "PRZWNER_PRESNATN_DE", schedules, missingFields);
+            "PRZWNER_PRESNATN_DE", schedules, missingFields);
         addRangeSchedule(announcement, "CONTRACT", null, "CONTRACT", null,
-                "CNTRCT_CNCLS_BGNDE", "CNTRCT_CNCLS_ENDDE", schedules, missingFields);
+            "CNTRCT_CNCLS_BGNDE", "CNTRCT_CNCLS_ENDDE", schedules, missingFields);
 
         return new Notice(
-                key,
-                title,
-                region,
-                noticeDate,
-                officialUrl,
-                sourceAddress,
-                housingClassification,
-                null,
-                mappedModels,
-                schedules,
-                missingFields
+            key,
+            title,
+            region,
+            noticeDate,
+            officialUrl,
+            sourceAddress,
+            housingClassification,
+            null,
+            mappedModels,
+            schedules,
+            missingFields
         );
     }
 
@@ -111,17 +111,34 @@ public class CheongyakHomeMapper {
      */
     private Model toModel(JsonNode node, int index, List<MissingField> missingFields) {
         String modelNo = textOrNull(node, "MODEL_NO");
-        String name = textOrNull(node, "HOUSE_TY");
-        BigDecimal exclusiveAreaM2 = parseExclusiveArea(name);
-        if (name != null && exclusiveAreaM2 == null) {
-            missingFields.add(new MissingField("models[" + index + "].HOUSE_TY",
-                    "전용면적 형식을 해석할 수 없음: " + name));
+        if (modelNo == null) {
+            missingFields.add(new MissingField("models[" + index + "].MODEL_NO", "주택형 번호를 해석할 수 없음"));
         }
+        String name = textOrNull(node, "HOUSE_TY");
+        if (name == null) {
+            missingFields.add(new MissingField("models[" + index + "].HOUSE_TY", "주택형 이름을 확인할 수 없음"));
+        }
+
+        BigDecimal exclusiveAreaM2 = parseExclusiveArea(name);
+        if (exclusiveAreaM2 == null) {
+            if (name != null) {
+                missingFields.add(new MissingField("models[" + index + "].HOUSE_TY",
+                    "주택형 이름은 확인되었으나, 전용면적 형식을 해석할 수 없음: " + name));
+            } else {
+                missingFields.add(new MissingField("models[" + index + "].HOUSE_TY",
+                    "전용면적 형식을 해석할 수 없음: " + name));
+            }
+        }
+
         String rawTopPrice = textOrNull(node, "LTTOT_TOP_AMOUNT");
+        if (rawTopPrice == null) {
+            missingFields.add(new MissingField("models[" + index + "].LTTOT_TOP_AMOUNT", "분양 최고가 raw를 문자열로 해석할 수 없음"));
+        }
+
         Long topPriceWon = parsePriceWon(rawTopPrice);
         if (rawTopPrice != null && topPriceWon == null) {
             missingFields.add(new MissingField("models[" + index + "].LTTOT_TOP_AMOUNT",
-                    "분양 최고가를 숫자로 해석할 수 없음: " + rawTopPrice));
+                "분양 최고가를 숫자로 해석할 수 없음: " + rawTopPrice));
         }
         Integer specialHouseholdTotal = integerOrNull(node, "SPSPLY_HSHLDCO");
 
@@ -136,7 +153,9 @@ public class CheongyakHomeMapper {
         return new Model(modelNo, name, exclusiveAreaM2, topPriceWon, specialHouseholdTotal, supplyCounts);
     }
 
-    /** HOUSE_DTL_SECD 코드를 주택 분류(PRIVATE·NATIONAL·UNKNOWN)로 매핑. */
+    /**
+     * HOUSE_DTL_SECD 코드를 주택 분류(PRIVATE·NATIONAL·UNKNOWN)로 매핑.
+     */
     private String mapHousingClassification(String code) {
         if ("01".equals(code)) {
             return "PRIVATE";
@@ -147,7 +166,9 @@ public class CheongyakHomeMapper {
         return "UNKNOWN";
     }
 
-    /** HOUSE_TY(예: 084.9900A)에서 전용면적 숫자 부분만 추출. 미검증 형식은 null. */
+    /**
+     * HOUSE_TY(예: 084.9900A)에서 전용면적 숫자 부분만 추출. 미검증 형식은 null.
+     */
     private BigDecimal parseExclusiveArea(String houseType) {
         if (houseType == null || houseType.isBlank()) {
             return null;
@@ -159,7 +180,9 @@ public class CheongyakHomeMapper {
         return new BigDecimal(matcher.group(1));
     }
 
-    /** 만원 단위 분양 최고가 문자열을 원 단위 Long으로 변환. */
+    /**
+     * 만원 단위 분양 최고가 문자열을 원 단위 Long으로 변환.
+     */
     private Long parsePriceWon(String rawManWon) {
         if (rawManWon == null || rawManWon.isBlank()) {
             return null;
@@ -172,7 +195,9 @@ public class CheongyakHomeMapper {
         }
     }
 
-    /** 시작일·종료일 쌍으로 기간 일정을 추가. 시작일 누락이나 날짜 역전 시 제외하고 사유를 남김. */
+    /**
+     * 시작일·종료일 쌍으로 기간 일정을 추가. 시작일 누락이나 날짜 역전 시 제외하고 사유를 남김.
+     */
     private void addRangeSchedule(JsonNode node, String key, String supplyType, String type, String area,
                                   String startField, String endField,
                                   List<ScheduleSlot> schedules, List<MissingField> missingFields) {
@@ -191,13 +216,15 @@ public class CheongyakHomeMapper {
         LocalDate end = parseDate(node, endField, missingFields);
         if (end != null && end.isBefore(start)) {
             missingFields.add(new MissingField(startField + "/" + endField,
-                    "종료일이 시작일보다 앞서 일정을 제외했습니다."));
+                "종료일이 시작일보다 앞서 일정을 제외했습니다."));
             return;
         }
         schedules.add(new ScheduleSlot(key, supplyType, type, area, start, end));
     }
 
-    /** 단일 날짜 필드(예: 당첨자 발표일)를 시작일=종료일인 일정 슬롯으로 추가. */
+    /**
+     * 단일 날짜 필드(예: 당첨자 발표일)를 시작일=종료일인 일정 슬롯으로 추가.
+     */
     private void addSingleDateSchedule(JsonNode node, String key, String supplyType, String type, String area,
                                        String dateField, List<ScheduleSlot> schedules, List<MissingField> missingFields) {
         String raw = textOrNull(node, dateField);
@@ -210,7 +237,9 @@ public class CheongyakHomeMapper {
         }
     }
 
-    /** 날짜 문자열(YYYY-MM-DD)을 LocalDate로 파싱하고, 형식이 잘못되면 missingFields에 기록. */
+    /**
+     * 날짜 문자열(YYYY-MM-DD)을 LocalDate로 파싱하고, 형식이 잘못되면 missingFields에 기록.
+     */
     private LocalDate parseDate(JsonNode node, String field, List<MissingField> missingFields) {
         String raw = textOrNull(node, field);
         if (raw == null) {
@@ -224,7 +253,9 @@ public class CheongyakHomeMapper {
         }
     }
 
-    /** JSON 필드를 문자열로 읽음. 키 누락·null·공백뿐인 값은 null로 돌려줌. */
+    /**
+     * JSON 필드를 문자열로 읽음. 키 누락·null·공백뿐인 값은 null로 돌려줌.
+     */
     private String textOrNull(JsonNode node, String field) {
         if (node == null || !node.has(field) || node.get(field).isNull()) {
             return null;
@@ -233,7 +264,9 @@ public class CheongyakHomeMapper {
         return value == null || value.isBlank() ? null : value;
     }
 
-    /** JSON 필드를 정수로 읽음. 숫자·숫자 문자열을 모두 처리하며 해석 불가 시 null. */
+    /**
+     * JSON 필드를 정수로 읽음. 숫자·숫자 문자열을 모두 처리하며 해석 불가 시 null.
+     */
     private Integer integerOrNull(JsonNode node, String field) {
         if (node == null || !node.has(field) || node.get(field).isNull()) {
             return null;

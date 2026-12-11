@@ -340,19 +340,21 @@ class CheongyakHomeFlowTest {
 
     @Test
     void syncScheduledSkipsWhenDisabledAndRunsWhenEnabled() {
+        // Given: 고정 Clock(UTC 2026-11-30 16:00 = 한국 2026-12-01 01:00)을 주입한 수집 작업.
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
         CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
         AnnouncementImportService importService = mock(AnnouncementImportService.class);
-        // UTC 2026-11-30 16:00 = 한국(Asia/Seoul) 2026-12-01 01:00
         java.time.Instant fixedInstant = java.time.Instant.parse("2026-11-30T16:00:00Z");
         java.time.Clock fixedClock = java.time.Clock.fixed(fixedInstant, java.time.ZoneOffset.UTC);
         AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService, fixedClock);
 
+        // When / Then: syncEnabled=false면 최근·전체 스케줄 모두 아무 호출도 하지 않음.
         ReflectionTestUtils.setField(job, "syncEnabled", false);
         job.syncScheduled();
         job.syncFullScheduled();
         verifyNoInteractions(client, importService);
 
+        // Given: syncEnabled=true, 조회 창 30일, 대상 지역 "서울, 경기".
         when(client.fetchAnnouncements(any(), any(), anyString(), eq(1)))
                 .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
         when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
@@ -361,9 +363,11 @@ class CheongyakHomeFlowTest {
         ReflectionTestUtils.setField(job, "syncWindowDays", 30);
         ReflectionTestUtils.setField(job, "syncRegions", "서울, 경기");
 
+        // When: 최근 공고 스케줄과 전체 공고 스케줄을 각각 실행.
         job.syncScheduled();
         job.syncFullScheduled();
 
+        // Then: 한국 날짜 기준 조회 창(2026-11-01~2026-12-01)과 전체 조회(from=null, to=null)로 apply 호출.
         ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importService, times(2)).apply(captor.capture());
 
@@ -383,6 +387,7 @@ class CheongyakHomeFlowTest {
 
     @Test
     void rejectsConcurrentSyncAndMarksFailedWhenAnnouncementPageFails() {
+        // Given: 첫 공고 페이지가 실패하고, apply 실행 중 같은 job.sync가 중복 호출되는 상황.
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
         CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
         AnnouncementImportService importService = mock(AnnouncementImportService.class);
@@ -396,8 +401,10 @@ class CheongyakHomeFlowTest {
             return new SyncResult(0, 0, 0, 0, 0);
         });
 
+        // When: sync 실행.
         job.sync(scope, List.of());
 
+        // Then: 중복 실행은 예외로 막히고, 수신 행 0건 실패 배치는 FAILED로 기록.
         ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importService).apply(captor.capture());
         assertEquals(Outcome.FAILED, captor.getValue().evidence().outcome());
@@ -405,6 +412,7 @@ class CheongyakHomeFlowTest {
 
     @Test
     void handlesMalformedAndMissingFieldsInMapper() throws Exception {
+        // Given: 시작일 누락·날짜 형식 오류 공고와 공백·형식 오류·키 누락 주택형 3건.
         ObjectMapper json = new ObjectMapper();
         CheongyakHomeMapper mapper = new CheongyakHomeMapper();
 
@@ -439,18 +447,29 @@ class CheongyakHomeFlowTest {
                   "LTTOT_TOP_AMOUNT": "가격미정"
                 }
                 """);
+        JsonNode missingValuesModel = json.readTree("""
+                {
+                  "LTTOT_TOP_AMOUNT": null
+                }
+                """);
 
-        Notice notice = mapper.toNotice(announcement, List.of(validModel, malformedModel));
+        // When: 원천 공고와 주택형 3건을 Notice로 정규화.
+        Notice notice = mapper.toNotice(announcement, List.of(validModel, malformedModel, missingValuesModel));
 
+        // Then: 정상 일정만 남고, 공백·형식 오류·누락 필드는 모두 null 및 missingFields로 기록.
         assertEquals("UNKNOWN", notice.housingClassification());
         assertNull(notice.housingAreaCodes());
         assertEquals(1, notice.schedules().size());
         assertEquals("RECEIPT", notice.schedules().getFirst().key());
         assertTrue(notice.missingFields().stream().anyMatch(f -> "SPSPLY_RCEPT_BGNDE".equals(f.field())));
         assertTrue(notice.missingFields().stream().anyMatch(f -> "CNTRCT_CNCLS_BGNDE".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[0].HOUSE_TY".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[0].LTTOT_TOP_AMOUNT".equals(f.field())));
         assertTrue(notice.missingFields().stream().anyMatch(f -> "models[1].HOUSE_TY".equals(f.field())));
         assertTrue(notice.missingFields().stream().anyMatch(f -> "models[1].LTTOT_TOP_AMOUNT".equals(f.field())));
-        assertFalse(notice.missingFields().stream().anyMatch(f -> f.field().startsWith("models[0]")));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[2].MODEL_NO".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[2].HOUSE_TY".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[2].LTTOT_TOP_AMOUNT".equals(f.field())));
 
         Model first = notice.models().get(0);
         assertNull(first.exclusiveAreaM2());
@@ -462,10 +481,18 @@ class CheongyakHomeFlowTest {
         Model second = notice.models().get(1);
         assertNull(second.exclusiveAreaM2());
         assertNull(second.topPriceWon());
+
+        Model third = notice.models().get(2);
+        assertNull(third.name());
+        assertNull(third.exclusiveAreaM2());
+        assertNull(third.topPriceWon());
+        assertNull(third.specialHouseholdTotal());
+        assertTrue(third.sourceSupplyCounts().isEmpty());
     }
 
     @Test
     void stopsAtPageLimitAndDoesNotMarkCompleteWhenPagesNeverEnd() throws Exception {
+        // Given: matchCount 없이 행이 끝없이 돌아오는 응답.
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
         CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
         AnnouncementImportService importService = mock(AnnouncementImportService.class);
@@ -475,7 +502,6 @@ class CheongyakHomeFlowTest {
         Notice notice = new Notice(new SourceKey("A", "A"), "무한 페이지", "SEOUL",
                 LocalDate.of(2026, 11, 13), "https://example.com/loop", "서울 영등포구", "PRIVATE",
                 null, List.of(), List.of(), List.of());
-        // matchCount가 없고 행이 계속 오는 응답을 흉내 냄.
         when(client.fetchAnnouncements(any(), any(), anyString(), anyInt()))
                 .thenReturn(new CheongyakHomeClient.RawPage(1, true, null, List.of(row)));
         when(client.fetchModels(anyString(), anyString(), anyInt()))
@@ -483,9 +509,11 @@ class CheongyakHomeFlowTest {
         when(mapper.toNotice(any(), anyList())).thenReturn(notice);
         when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
 
+        // When: sync 실행.
         Scope scope = new Scope("loop", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울"));
         job.sync(scope, List.of());
 
+        // Then: 최대 페이지 상한(100회)에서 멈추고 COMPLETE로 기록하지 않음.
         verify(client, times(100)).fetchAnnouncements(any(), any(), anyString(), anyInt());
         ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importService).apply(captor.capture());
@@ -494,6 +522,7 @@ class CheongyakHomeFlowTest {
 
     @Test
     void retriesServerErrorsButNotClientErrors() throws Exception {
+        // Given: 상태 코드를 바꿀 수 있는 로컬 HTTP 대역과 최대 3회 시도 클라이언트.
         AtomicReference<Integer> status = new AtomicReference<>(401);
         AtomicReference<Integer> requestCount = new AtomicReference<>(0);
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -507,13 +536,13 @@ class CheongyakHomeFlowTest {
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
             CheongyakHomeClient client = new CheongyakHomeClient(baseUrl, "fake-key", Duration.ofSeconds(1), 3);
 
-            // 4xx: 인증키 오류는 재시도하지 않고 한 번만 호출한 뒤 실패로 돌려줌.
+            // When / Then: 4xx(401)는 재시도하지 않고 1회만 호출 후 실패 반환.
             CheongyakHomeClient.RawPage unauthorized = client.fetchAnnouncements(
                     LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), "서울", 1);
             assertFalse(unauthorized.succeeded());
             assertEquals(1, requestCount.get());
 
-            // 5xx: 최대 시도 횟수(3회)만큼 다시 호출함.
+            // When / Then: 5xx(500)는 최대 시도 횟수(3회)만큼 재시도 후 실패 반환.
             requestCount.set(0);
             status.set(500);
             CheongyakHomeClient.RawPage serverError = client.fetchAnnouncements(
@@ -527,6 +556,7 @@ class CheongyakHomeFlowTest {
 
     @Test
     void encodesPlusSignInServiceKey() throws Exception {
+        // Given: raw 쿼리를 기록하는 로컬 HTTP 대역과 '+', '/', '='가 포함된 인증키.
         AtomicReference<String> rawQuery = new AtomicReference<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
@@ -540,9 +570,11 @@ class CheongyakHomeFlowTest {
             String keyWithPlus = "ab+c/d=e";
             CheongyakHomeClient client = new CheongyakHomeClient(baseUrl, keyWithPlus, Duration.ofSeconds(1), 1);
 
+            // When: 공고 페이지 조회 호출.
             CheongyakHomeClient.RawPage page = client.fetchAnnouncements(
                     LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), "서울", 1);
 
+            // Then: '+'가 %2B로 인코딩되어 전송되고 디코딩 시 원문 키와 일치.
             assertTrue(page.succeeded());
             assertTrue(rawQuery.get().contains("serviceKey=ab%2Bc%2Fd%3De"));
             assertTrue(URLDecoder.decode(rawQuery.get(), StandardCharsets.UTF_8).contains("serviceKey=" + keyWithPlus));
@@ -553,6 +585,7 @@ class CheongyakHomeFlowTest {
 
     @Test
     void excludesForeignModelsAndRejectsBlankNoticeKey() throws Exception {
+        // Given: 공고 A 주택형 응답에 다른 공고(B)의 주택형 행이 섞여 있는 상황.
         ObjectMapper json = new ObjectMapper();
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
         CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
@@ -580,8 +613,10 @@ class CheongyakHomeFlowTest {
         when(mapper.toNotice(eq(noticeRow), anyList())).thenReturn(mapped);
         when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
 
+        // When: sync 실행.
         job.sync(scope, List.of());
 
+        // Then: 타 공고 주택형은 제외되고 배치는 COMPLETE가 아님.
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<JsonNode>> modelsCaptor = ArgumentCaptor.forClass(List.class);
         verify(mapper).toNotice(eq(noticeRow), modelsCaptor.capture());
@@ -592,7 +627,7 @@ class CheongyakHomeFlowTest {
         verify(importService).apply(batchCaptor.capture());
         assertNotEquals(Outcome.COMPLETE, batchCaptor.getValue().evidence().outcome());
 
-        // 공고 키가 비어 있으면 fetchModels를 호출하지 않고 COMPLETE로 기록하지 않음.
+        // Given: 공고 키(HOUSE_MANAGE_NO)가 비어 있는 공고 행.
         CheongyakHomeClient client2 = mock(CheongyakHomeClient.class);
         CheongyakHomeMapper mapper2 = mock(CheongyakHomeMapper.class);
         AnnouncementImportService importService2 = mock(AnnouncementImportService.class);
@@ -605,8 +640,10 @@ class CheongyakHomeFlowTest {
         when(mapper2.toNotice(eq(blankKeyRow), anyList())).thenReturn(mapped);
         when(importService2.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
 
+        // When: sync 실행.
         job2.sync(scope, List.of());
 
+        // Then: fetchModels를 호출하지 않고 배치는 COMPLETE가 아님.
         verify(client2, times(0)).fetchModels(any(), any(), anyInt());
         ArgumentCaptor<AnnouncementBatch> batchCaptor2 = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importService2).apply(batchCaptor2.capture());
@@ -615,6 +652,7 @@ class CheongyakHomeFlowTest {
 
     @Test
     void doesNotMarkCompleteWhenModelCountIsIncompleteOrDrifted() throws Exception {
+        // Given: 공고 1건과 주택형 응답 시나리오(누락·중복·건수 변동).
         ObjectMapper json = new ObjectMapper();
         Scope scope = new Scope("SEOUL-2026-11", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울"));
         JsonNode noticeRow = json.readTree("""
@@ -630,6 +668,7 @@ class CheongyakHomeFlowTest {
                 LocalDate.of(2026, 11, 13), "https://example.com/a", "서울", "PRIVATE",
                 null, List.of(), List.of(), List.of());
 
+        // When / Then: 기대 건수 미달(빈 페이지), MODEL_NO 중복, matchCount 변동 모두 COMPLETE 불가.
         // 1) matchCount=2인데 1페이지 1건, 2페이지 빈 페이지
         assertNotEquals(Outcome.COMPLETE, runModelPagesScenario(scope, noticeRow, mapped, List.of(
                 new CheongyakHomeClient.RawPage(1, true, 2, List.of(model1)),
@@ -669,6 +708,7 @@ class CheongyakHomeFlowTest {
 
     @Test
     void verifiesCountAndRegionPerRequestedRegion() throws Exception {
+        // Given: 서울·경기 2개 지역 조회 범위와 경기 공고 2건.
         ObjectMapper json = new ObjectMapper();
         Scope scope = new Scope("SEOUL-GG", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30),
                 Set.of("서울", "경기"));
@@ -685,7 +725,7 @@ class CheongyakHomeFlowTest {
                 LocalDate.of(2026, 11, 14), "https://example.com/2", "경기", "PRIVATE",
                 null, List.of(), List.of(), List.of());
 
-        // 1) 서울 기대 1건/수신 0건, 경기 기대 1건/수신 2건 -> 총합은 같지만 지역별 불일치라 COMPLETE 불가
+        // When / Then 1: 서울 기대 1건/수신 0건, 경기 기대 1건/수신 2건 -> 총합은 같지만 지역별 불일치라 COMPLETE 불가.
         CheongyakHomeClient client1 = mock(CheongyakHomeClient.class);
         CheongyakHomeMapper mapper1 = mock(CheongyakHomeMapper.class);
         AnnouncementImportService importService1 = mock(AnnouncementImportService.class);
@@ -705,7 +745,7 @@ class CheongyakHomeFlowTest {
         verify(importService1).apply(captor1.capture());
         assertNotEquals(Outcome.COMPLETE, captor1.getValue().evidence().outcome());
 
-        // 2) 서울 요청에서 지역이 "경기"인 행이 오면 범위 이탈로 COMPLETE 불가
+        // When / Then 2: 서울 요청에서 지역이 "경기"인 행이 오면 범위 이탈로 COMPLETE 불가.
         CheongyakHomeClient client2 = mock(CheongyakHomeClient.class);
         CheongyakHomeMapper mapper2 = mock(CheongyakHomeMapper.class);
         AnnouncementImportService importService2 = mock(AnnouncementImportService.class);
