@@ -40,6 +40,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -342,10 +343,14 @@ class CheongyakHomeFlowTest {
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
         CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
         AnnouncementImportService importService = mock(AnnouncementImportService.class);
-        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+        // UTC 2026-11-30 16:00 = 한국(Asia/Seoul) 2026-12-01 01:00
+        java.time.Instant fixedInstant = java.time.Instant.parse("2026-11-30T16:00:00Z");
+        java.time.Clock fixedClock = java.time.Clock.fixed(fixedInstant, java.time.ZoneOffset.UTC);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService, fixedClock);
 
         ReflectionTestUtils.setField(job, "syncEnabled", false);
         job.syncScheduled();
+        job.syncFullScheduled();
         verifyNoInteractions(client, importService);
 
         when(client.fetchAnnouncements(any(), any(), anyString(), eq(1)))
@@ -357,13 +362,23 @@ class CheongyakHomeFlowTest {
         ReflectionTestUtils.setField(job, "syncRegions", "서울, 경기");
 
         job.syncScheduled();
+        job.syncFullScheduled();
 
         ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
-        verify(importService).apply(captor.capture());
-        Scope actualScope = captor.getValue().scope();
-        assertEquals("청약홈-최근30일", actualScope.key());
-        assertEquals(Set.of("서울", "경기"), actualScope.regions());
-        assertEquals(30, java.time.temporal.ChronoUnit.DAYS.between(actualScope.from(), actualScope.to()));
+        verify(importService, times(2)).apply(captor.capture());
+
+        AnnouncementBatch recentBatch = captor.getAllValues().get(0);
+        assertEquals(fixedInstant, recentBatch.observedAt());
+        assertEquals("청약홈-최근30일", recentBatch.scope().key());
+        assertEquals(LocalDate.of(2026, 11, 1), recentBatch.scope().from());
+        assertEquals(LocalDate.of(2026, 12, 1), recentBatch.scope().to());
+        assertEquals(Set.of("서울", "경기"), recentBatch.scope().regions());
+
+        AnnouncementBatch fullBatch = captor.getAllValues().get(1);
+        assertEquals("청약홈-전체", fullBatch.scope().key());
+        assertNull(fullBatch.scope().from());
+        assertNull(fullBatch.scope().to());
+        assertEquals(Set.of("서울", "경기"), fullBatch.scope().regions());
     }
 
     @Test
@@ -432,6 +447,9 @@ class CheongyakHomeFlowTest {
         assertEquals("RECEIPT", notice.schedules().getFirst().key());
         assertTrue(notice.missingFields().stream().anyMatch(f -> "SPSPLY_RCEPT_BGNDE".equals(f.field())));
         assertTrue(notice.missingFields().stream().anyMatch(f -> "CNTRCT_CNCLS_BGNDE".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[1].HOUSE_TY".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[1].LTTOT_TOP_AMOUNT".equals(f.field())));
+        assertFalse(notice.missingFields().stream().anyMatch(f -> f.field().startsWith("models[0]")));
 
         Model first = notice.models().get(0);
         assertNull(first.exclusiveAreaM2());
@@ -443,5 +461,92 @@ class CheongyakHomeFlowTest {
         Model second = notice.models().get(1);
         assertNull(second.exclusiveAreaM2());
         assertNull(second.topPriceWon());
+    }
+
+    @Test
+    void stopsAtPageLimitAndDoesNotMarkCompleteWhenPagesNeverEnd() throws Exception {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+
+        JsonNode row = new ObjectMapper().readTree("{\"HOUSE_MANAGE_NO\":\"A\",\"PBLANC_NO\":\"A\"}");
+        Notice notice = new Notice(new SourceKey("A", "A"), "무한 페이지", "SEOUL",
+                LocalDate.of(2026, 11, 13), "https://example.com/loop", "서울 영등포구", "PRIVATE",
+                List.of(), List.of(), List.of());
+        // matchCount가 없고 행이 계속 오는 응답을 흉내 냄.
+        when(client.fetchAnnouncements(any(), any(), anyString(), anyInt()))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, null, List.of(row)));
+        when(client.fetchModels(anyString(), anyString(), anyInt()))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        when(mapper.toNotice(any(), anyList())).thenReturn(notice);
+        when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
+
+        Scope scope = new Scope("loop", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울"));
+        job.sync(scope, List.of());
+
+        verify(client, times(100)).fetchAnnouncements(any(), any(), anyString(), anyInt());
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).apply(captor.capture());
+        assertNotEquals(Outcome.COMPLETE, captor.getValue().evidence().outcome());
+    }
+
+    @Test
+    void retriesServerErrorsButNotClientErrors() throws Exception {
+        AtomicReference<Integer> status = new AtomicReference<>(401);
+        AtomicReference<Integer> requestCount = new AtomicReference<>(0);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            requestCount.set(requestCount.get() + 1);
+            writeResponse(exchange, status.get(), "{}");
+        });
+        server.start();
+
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            CheongyakHomeClient client = new CheongyakHomeClient(baseUrl, "fake-key", Duration.ofSeconds(1), 3);
+
+            // 4xx: 인증키 오류는 재시도하지 않고 한 번만 호출한 뒤 실패로 돌려줌.
+            CheongyakHomeClient.RawPage unauthorized = client.fetchAnnouncements(
+                    LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), "서울", 1);
+            assertFalse(unauthorized.succeeded());
+            assertEquals(1, requestCount.get());
+
+            // 5xx: 최대 시도 횟수(3회)만큼 다시 호출함.
+            requestCount.set(0);
+            status.set(500);
+            CheongyakHomeClient.RawPage serverError = client.fetchAnnouncements(
+                    LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), "서울", 1);
+            assertFalse(serverError.succeeded());
+            assertEquals(3, requestCount.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void encodesPlusSignInServiceKey() throws Exception {
+        AtomicReference<String> rawQuery = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            rawQuery.set(exchange.getRequestURI().getRawQuery());
+            writeResponse(exchange, 200, "{\"currentCount\":0,\"matchCount\":0,\"totalCount\":0,\"data\":[]}");
+        });
+        server.start();
+
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            String keyWithPlus = "ab+c/d=e";
+            CheongyakHomeClient client = new CheongyakHomeClient(baseUrl, keyWithPlus, Duration.ofSeconds(1), 1);
+
+            CheongyakHomeClient.RawPage page = client.fetchAnnouncements(
+                    LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), "서울", 1);
+
+            assertTrue(page.succeeded());
+            assertTrue(rawQuery.get().contains("serviceKey=ab%2Bc%2Fd%3De"));
+            assertTrue(URLDecoder.decode(rawQuery.get(), StandardCharsets.UTF_8).contains("serviceKey=" + keyWithPlus));
+        } finally {
+            server.stop(0);
+        }
     }
 }

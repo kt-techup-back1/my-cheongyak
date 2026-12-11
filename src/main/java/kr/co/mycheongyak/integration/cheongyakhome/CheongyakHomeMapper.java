@@ -62,8 +62,9 @@ public class CheongyakHomeMapper {
 
         List<Model> mappedModels = new ArrayList<>();
         if (models != null) {
+            int index = 0;
             for (JsonNode modelNode : models) {
-                mappedModels.add(toModel(modelNode));
+                mappedModels.add(toModel(modelNode, index++, missingFields));
             }
         }
 
@@ -103,12 +104,24 @@ public class CheongyakHomeMapper {
         );
     }
 
-    /** 주택형 JSON 1건을 Model record로 변환합니다(0·명시적 null·키 누락 구분). */
-    private Model toModel(JsonNode node) {
+    /**
+     * 주택형 JSON 1건을 Model record로 변환함(0·명시적 null·키 누락 구분).
+     * 형식이 맞지 않는 값은 null로 두고, 사유를 공고의 missingFields에 "models[번호].필드" 경로로 남김.
+     */
+    private Model toModel(JsonNode node, int index, List<MissingField> missingFields) {
         String modelNo = textOrNull(node, "MODEL_NO");
         String name = textOrNull(node, "HOUSE_TY");
         BigDecimal exclusiveAreaM2 = parseExclusiveArea(name);
-        Long topPriceWon = parsePriceWon(textOrNull(node, "LTTOT_TOP_AMOUNT"));
+        if (name != null && exclusiveAreaM2 == null) {
+            missingFields.add(new MissingField("models[" + index + "].HOUSE_TY",
+                    "전용면적 형식을 해석할 수 없음: " + name));
+        }
+        String rawTopPrice = textOrNull(node, "LTTOT_TOP_AMOUNT");
+        Long topPriceWon = parsePriceWon(rawTopPrice);
+        if (rawTopPrice != null && topPriceWon == null) {
+            missingFields.add(new MissingField("models[" + index + "].LTTOT_TOP_AMOUNT",
+                    "분양 최고가를 숫자로 해석할 수 없음: " + rawTopPrice));
+        }
         Integer specialHouseholdTotal = integerOrNull(node, "SPSPLY_HSHLDCO");
 
         Map<String, Integer> supplyCounts = new LinkedHashMap<>();

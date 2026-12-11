@@ -2,9 +2,12 @@ package kr.co.mycheongyak.integration.cheongyakhome;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriBuilder;
 import tools.jackson.databind.JsonNode;
 
@@ -32,6 +35,7 @@ import java.util.function.Function;
  */
 @Component
 public class CheongyakHomeClient {
+    private static final Logger LOG = LoggerFactory.getLogger(CheongyakHomeClient.class);
     private static final String ANNOUNCEMENT_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail";
     private static final String MODEL_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl";
     private static final int DEFAULT_PER_PAGE = 100;
@@ -79,7 +83,7 @@ public class CheongyakHomeClient {
     public RawPage fetchAnnouncements(LocalDate from, LocalDate to, String region, int page) {
         return fetchPage(page, uriBuilder -> {
             uriBuilder.path(ANNOUNCEMENT_PATH)
-                    .queryParam("serviceKey", serviceKey)
+                    .queryParam("serviceKey", "{serviceKey}")
                     .queryParam("page", page)
                     .queryParam("perPage", DEFAULT_PER_PAGE);
             if (from != null) {
@@ -91,7 +95,7 @@ public class CheongyakHomeClient {
             if (region != null && !region.isBlank()) {
                 uriBuilder.queryParam("cond[SUBSCRPT_AREA_CODE_NM::EQ]", region);
             }
-            return uriBuilder.build();
+            return uriBuilder.build(serviceKey);
         });
     }
 
@@ -99,7 +103,7 @@ public class CheongyakHomeClient {
     public RawPage fetchModels(String houseManageNo, String noticeNo, int page) {
         return fetchPage(page, uriBuilder -> {
             uriBuilder.path(MODEL_PATH)
-                    .queryParam("serviceKey", serviceKey)
+                    .queryParam("serviceKey", "{serviceKey}")
                     .queryParam("page", page)
                     .queryParam("perPage", DEFAULT_PER_PAGE);
             if (houseManageNo != null && !houseManageNo.isBlank()) {
@@ -108,7 +112,7 @@ public class CheongyakHomeClient {
             if (noticeNo != null && !noticeNo.isBlank()) {
                 uriBuilder.queryParam("cond[PBLANC_NO::EQ]", noticeNo);
             }
-            return uriBuilder.build();
+            return uriBuilder.build(serviceKey);
         });
     }
 
@@ -131,8 +135,18 @@ public class CheongyakHomeClient {
                 if (parsed.succeeded()) {
                     return parsed;
                 }
-            } catch (Exception ignored) {
-                // 서비스 키가 포함된 URL이 예외 메시지로 노출되지 않도록 삼키고 재시도 후 실패로 반환한다.
+                LOG.warn("청약홈 응답 형식 확인 실패: page={}, attempt={}", page, attempt);
+            } catch (RestClientResponseException e) {
+                int status = e.getStatusCode().value();
+                LOG.warn("청약홈 HTTP 오류: page={}, attempt={}, status={}", page, attempt, status);
+                if (status >= 400 && status < 500) {
+                    // 4xx(인증키 오류 등)는 다시 보내도 같은 결과라 재시도하지 않음.
+                    break;
+                }
+            } catch (Exception e) {
+                // 예외 메시지에는 서비스 키가 포함된 URL이 있을 수 있어 클래스 이름만 남김.
+                LOG.warn("청약홈 호출 실패: page={}, attempt={}, exception={}",
+                        page, attempt, e.getClass().getSimpleName());
             }
         }
         return new RawPage(page, false, null, List.of());

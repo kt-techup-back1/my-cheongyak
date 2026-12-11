@@ -11,13 +11,15 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
-import java.time.Instant;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -37,10 +39,14 @@ import java.util.stream.Collectors;
 public class AnnouncementSyncJob {
     private static final String SOURCE_NAME = "청약홈";
     private static final String COUNT_BASIS = "matchCount";
+    /** 임시 상한. 공고 페이지와 주택형 페이지 각각 이 수를 넘기면 실패로 처리함. */
+    private static final int MAX_PAGES = 100;
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     private final CheongyakHomeClient client;
     private final CheongyakHomeMapper mapper;
     private final AnnouncementImportService importService;
+    private final Clock clock;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     @Value("${my-cheongyak.cheongyakhome.sync-enabled:false}")
@@ -52,30 +58,55 @@ public class AnnouncementSyncJob {
     @Value("${my-cheongyak.cheongyakhome.sync-regions:서울,경기}")
     private String syncRegions;
 
+    @Autowired
     public AnnouncementSyncJob(CheongyakHomeClient client, CheongyakHomeMapper mapper,
-                               AnnouncementImportService importService) {
+                               AnnouncementImportService importService, Clock clock) {
         this.client = client;
         this.mapper = mapper;
         this.importService = importService;
+        this.clock = clock;
+    }
+
+    AnnouncementSyncJob(CheongyakHomeClient client, CheongyakHomeMapper mapper,
+                        AnnouncementImportService importService) {
+        this(client, mapper, importService, Clock.systemUTC());
     }
 
     /**
-     * 정기 수집 진입점. 꺼져 있으면(sync-enabled=false) 아무 작업도 하지 않음.
-     * 조회 범위는 모집공고일 기준 최근 sync-window-days일, 지역은 sync-regions.
-     * 주기는 sync-delay(기본 PT24H)이며, 이전 실행이 끝난 뒤부터 셈.
+     * 최근 공고 정기 수집. 꺼져 있으면(sync-enabled=false) 아무 작업도 하지 않음.
+     * 조회 범위는 한국 날짜 기준 최근 sync-window-days일(기본 60일), 지역은 sync-regions.
+     * 주기는 sync-delay(기본 PT1H, 1시간)이며, 이전 실행이 끝난 뒤부터 셈.
      */
-    @Scheduled(fixedDelayString = "${my-cheongyak.cheongyakhome.sync-delay:PT24H}")
+    @Scheduled(fixedDelayString = "${my-cheongyak.cheongyakhome.sync-delay:PT1H}")
     public void syncScheduled() {
         if (!syncEnabled) {
             return;
         }
-        LocalDate today = LocalDate.now();
-        Set<String> regions = Arrays.stream(syncRegions.split(","))
+        LocalDate today = LocalDate.now(clock.withZone(SEOUL));
+        Scope scope = new Scope(
+                "청약홈-최근" + syncWindowDays + "일", today.minusDays(syncWindowDays), today, parseRegions());
+        sync(scope, List.of());
+    }
+
+    /**
+     * 전체 공고 정기 수집. 꺼져 있으면(sync-enabled=false) 아무 작업도 하지 않음.
+     * 날짜 제한 없이 sync-regions 지역의 전체 공고를 조회함.
+     * 주기는 full-sync-delay(기본 PT24H, 24시간)이며, 이전 실행이 끝난 뒤부터 셈.
+     */
+    @Scheduled(fixedDelayString = "${my-cheongyak.cheongyakhome.full-sync-delay:PT24H}")
+    public void syncFullScheduled() {
+        if (!syncEnabled) {
+            return;
+        }
+        Scope scope = new Scope("청약홈-전체", null, null, parseRegions());
+        sync(scope, List.of());
+    }
+
+    private Set<String> parseRegions() {
+        return Arrays.stream(syncRegions.split(","))
                 .map(String::trim)
                 .filter(region -> !region.isEmpty())
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        Scope scope = new Scope("청약홈-최근" + syncWindowDays + "일", today.minusDays(syncWindowDays), today, regions);
-        sync(scope, List.of());
     }
 
     /**
@@ -120,6 +151,10 @@ public class AnnouncementSyncJob {
             int page = 1;
 
             while (true) {
+                if (page > MAX_PAGES) {
+                    allPagesSucceeded = false;
+                    break;
+                }
                 RawPage rawPage = client.fetchAnnouncements(scope.from(), scope.to(), region, page);
                 pageEvidences.add(new PageEvidence(rawPage.page(), rawPage.rows().size(), rawPage.succeeded()));
                 if (!rawPage.succeeded()) {
@@ -177,7 +212,7 @@ public class AnnouncementSyncJob {
                 outcome, totalReceivedRows, seenKeys.size(), expectedRows, COUNT_BASIS, pageEvidences);
         List<Cancellation> cancellations = reviewedCancellations == null ? List.of() : reviewedCancellations;
         AnnouncementBatch batch = new AnnouncementBatch(
-                SOURCE_NAME, scope, Instant.now(), evidence, notices, cancellations);
+                SOURCE_NAME, scope, clock.instant(), evidence, notices, cancellations);
 
         return importService.apply(batch);
     }
@@ -192,6 +227,9 @@ public class AnnouncementSyncJob {
         int page = 1;
 
         while (true) {
+            if (page > MAX_PAGES) {
+                return new ModelFetchResult(false, models);
+            }
             RawPage rawPage = client.fetchModels(houseManageNo, noticeNo, page);
             if (!rawPage.succeeded()) {
                 return new ModelFetchResult(false, models);
