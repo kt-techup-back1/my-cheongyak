@@ -22,7 +22,8 @@ class SharedDevPoolConfigTest {
     void sharedDevKeepsSmallPoolBelowRoleConnectionLimit() {
         var environment = read("shared-dev");
 
-        int max = environment.getProperty(HIKARI + "maximum-pool-size", Integer.class);
+        Integer max = environment.getProperty(HIKARI + "maximum-pool-size", Integer.class);
+        assertThat(max).as("shared-dev 최대 풀 크기 설정").isNotNull();
         assertThat(max).isEqualTo(3).isLessThan(ROLE_CONNECTION_LIMIT);
         assertThat(environment.getProperty(HIKARI + "minimum-idle", Integer.class)).isEqualTo(1);
         // 풀 설정을 추가해도 DB 대기 상한이 유지되는지 함께 확인합니다.

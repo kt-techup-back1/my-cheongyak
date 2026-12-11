@@ -318,7 +318,7 @@ sequenceDiagram
 7. `develop`에 병합된 뒤 **스키마 담당 1인이** 공용 `shared-dev` Supabase에 적용합니다. 팀원은 공용 DB에 직접 적용하지 않습니다(`shared-dev`는 Flyway 자동 적용이 꺼져 있음).
    - 적용은 관리자 계정(`postgres`)으로만 합니다. 접속 정보는 개발용 `.env.shared-dev`와 분리해 `.env.shared-admin`(Git 제외, 내 PC에만)에 두고 한 번만 지정합니다.
      `./gradlew bootRun --args="--spring.profiles.active=shared-dev --spring.flyway.enabled=true --spring.config.import=optional:file:.env.shared-admin[.properties]"`
-     (Windows는 `.\gradlew.bat`). 새 마이그레이션이 없으면 `up to date`로 끝납니다.
+     (Windows는 `.\gradlew.bat`). 앱이 쓰는 Flyway 설정과 마이그레이션 파일을 그대로 쓰려고 `bootRun`을 씁니다. 다만 웹 서버도 `postgres` 권한으로 함께 뜹니다(접속은 `127.0.0.1`만). 로그에서 `Successfully applied`나 `up to date`를 확인하면 바로 `Ctrl+C`로 끄고, 실행 중에는 Swagger·API를 열지 않습니다.
    - 새 테이블이 생겼다면 `scripts/shared-dev/01-grants.sql`의 테이블 목록에 추가해 관리자 계정으로 실행합니다. 앞으로 `postgres`가 만드는 테이블은 개발 계정(`my_cheongyak_dev`)이 조회·추가·수정·삭제 권한을 자동으로 받지만, 목록에 없는 테이블은 점검에서 걸리도록 해 두었습니다.
    - 적용 뒤 `scripts/shared-dev/02-verify-admin.sql`로 권한을 점검합니다(읽기 전용). 개인 계정으로 접속해 `03-verify-as-dev.sql`을 실행하면 허용·거부 동작을 직접 확인할 수 있습니다(변경은 모두 `ROLLBACK`).
    - 개인 계정의 비밀번호는 평문 대신 SCRAM 검증값으로 설정합니다. 서버가 DDL을 로그에 남기므로 `ALTER ROLE … PASSWORD '평문'`을 쓰지 않습니다.
