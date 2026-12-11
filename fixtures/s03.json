@@ -74,6 +74,113 @@
       "expectedRegionalResidencePriority": "UNKNOWN", "expectedDeposit": "NOT_ANSWERED", "priorityGroup": "UNKNOWN"
     }
   ],
+  "conditionBoundaryScenarios": [
+    {
+      "case": "accountPeriodAtBoundary",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO","continuousSince":[{"level":"SIDO","regionCode":"11","since":"2024-11-13"}]},
+        "subscriptionAccount": {"type":"HOUSING_SUBSCRIPTION_SAVINGS","qualifyingJoinedOn":"2024-11-13","recognizedAmountWon":3000000}
+      },
+      "expectedChecks": {
+        "SUBSCRIPTION_ACCOUNT_PERIOD": {"status":"MET"}
+      }
+    },
+    {
+      "case": "accountPeriodOneDayShort",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO","continuousSince":[{"level":"SIDO","regionCode":"11","since":"2024-11-13"}]},
+        "subscriptionAccount": {"type":"HOUSING_SUBSCRIPTION_SAVINGS","qualifyingJoinedOn":"2024-11-14","recognizedAmountWon":3000000}
+      },
+      "expectedChecks": {
+        "SUBSCRIPTION_ACCOUNT_PERIOD": {"status":"NOT_MET"}
+      }
+    },
+    {
+      "case": "adultAtBoundary",
+      "answers": {
+        "birthDate": "2007-11-13",
+        "residence": {"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO","continuousSince":[{"level":"SIDO","regionCode":"11","since":"2024-11-13"}]},
+        "subscriptionAccount": {"type":"HOUSING_SUBSCRIPTION_SAVINGS","qualifyingJoinedOn":"2020-01-01","recognizedAmountWon":3000000}
+      },
+      "expectedChecks": {
+        "MINIMUM_ADULT_AGE": {"status":"MET"}
+      }
+    },
+    {
+      "case": "adultOneDayShort",
+      "answers": {
+        "birthDate": "2007-11-14",
+        "residence": {"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO","continuousSince":[{"level":"SIDO","regionCode":"11","since":"2024-11-13"}]},
+        "subscriptionAccount": {"type":"HOUSING_SUBSCRIPTION_SAVINGS","qualifyingJoinedOn":"2020-01-01","recognizedAmountWon":3000000}
+      },
+      "expectedChecks": {
+        "MINIMUM_ADULT_AGE": {"status":"UNKNOWN","unknownCause":"RULE_NOT_VERIFIED"}
+      }
+    },
+    {
+      "case": "depositAreaAtLimit",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO","continuousSince":[{"level":"SIDO","regionCode":"11","since":"2024-11-13"}]},
+        "subscriptionAccount": {"type":"HOUSING_SUBSCRIPTION_SAVINGS","qualifyingJoinedOn":"2020-01-01","recognizedAmountWon":3000000}
+      },
+      "exclusiveAreaM2": 85,
+      "expectedChecks": {
+        "SUBSCRIPTION_ACCOUNT_AMOUNT": {"status":"MET"}
+      }
+    },
+    {
+      "case": "depositAreaAboveLimit",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO","continuousSince":[{"level":"SIDO","regionCode":"11","since":"2024-11-13"}]},
+        "subscriptionAccount": {"type":"HOUSING_SUBSCRIPTION_SAVINGS","qualifyingJoinedOn":"2020-01-01","recognizedAmountWon":3000000}
+      },
+      "exclusiveAreaM2": 85.0001,
+      "expectedChecks": {
+        "SUBSCRIPTION_ACCOUNT_AMOUNT": {"status":"UNKNOWN","unknownCause":"RULE_NOT_VERIFIED"}
+      }
+    },
+    {
+      "case": "gyeonggiAtNotice",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current":{"sidoCode":"41"},"overseasStayExceeded":"NO","continuousSince":[{"level":"SIDO","regionCode":"41","since":"2024-11-13"}]},
+        "subscriptionAccount": {"type":"HOUSING_SUBSCRIPTION_SAVINGS","qualifyingJoinedOn":"2020-01-01","recognizedAmountWon":3000000}
+      },
+      "priorityGroup": "METROPOLITAN_OTHER",
+      "expectedChecks": {
+        "APPLICATION_RESIDENCE": {"status":"MET"},
+        "REGIONAL_RESIDENCE_PRIORITY": {"status":"NOT_MET"}
+      }
+    },
+    {
+      "case": "verifiedAccountType",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO","continuousSince":[{"level":"SIDO","regionCode":"11","since":"2024-11-13"}]},
+        "subscriptionAccount": {"type":"HOUSING_SUBSCRIPTION_SAVINGS","qualifyingJoinedOn":"2020-01-01","recognizedAmountWon":3000000}
+      },
+      "expectedChecks": {
+        "SUBSCRIPTION_ACCOUNT_TYPE": {"status":"MET"}
+      }
+    },
+    {
+      "case": "unverifiedAccountType",
+      "answers": {
+        "birthDate": "1990-01-01",
+        "residence": {"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO","continuousSince":[{"level":"SIDO","regionCode":"11","since":"2024-11-13"}]},
+        "subscriptionAccount": {"type":"SUBSCRIPTION_DEPOSIT","qualifyingJoinedOn":"2020-01-01","recognizedAmountWon":3000000}
+      },
+      "expectedChecks": {
+        "SUBSCRIPTION_ACCOUNT_TYPE": {"status":"UNKNOWN","unknownCause":"RULE_NOT_VERIFIED"},
+        "SUBSCRIPTION_ACCOUNT_PERIOD": {"status":"UNKNOWN","unknownCause":"RULE_NOT_VERIFIED"},
+        "SUBSCRIPTION_ACCOUNT_AMOUNT": {"status":"UNKNOWN","unknownCause":"RULE_NOT_VERIFIED"}
+      }
+    }
+  ],
   "expectedStatus": "NEEDS_REVIEW",
   "expectedRank": "UNKNOWN",
   "expectedScheduleIds": []

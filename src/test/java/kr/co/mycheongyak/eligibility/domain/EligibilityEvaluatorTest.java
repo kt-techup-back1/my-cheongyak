@@ -65,6 +65,38 @@ class EligibilityEvaluatorTest {
     }
 
     @Test
+    void appliesAccountPeriodBoundary() {
+        assertConditionBoundary("accountPeriodAtBoundary");
+        assertConditionBoundary("accountPeriodOneDayShort");
+    }
+
+    @Test
+    void appliesAdultAgeBoundaryAndHoldsUnverifiedMinorException() {
+        assertConditionBoundary("adultAtBoundary");
+        assertConditionBoundary("adultOneDayShort");
+    }
+
+    @Test
+    void holdsDepositAboveVerifiedAreaLimit() {
+        assertConditionBoundary("depositAreaAtLimit");
+        assertConditionBoundary("depositAreaAboveLimit");
+    }
+
+    @Test
+    void classifiesVerifiedGyeonggiResidenceAsMetropolitanOther() {
+        JsonNode gyeonggi = scenario("conditionBoundaryScenarios", "gyeonggiAtNotice");
+        assertThat(gyeonggi.path("priorityGroup").asString()).as("gyeonggiAtNotice 지역 그룹 기대값")
+                .isEqualTo("METROPOLITAN_OTHER");
+        assertConditionBoundary(gyeonggi);
+    }
+
+    @Test
+    void holdsAccountTypeOutsideVerifiedRule() {
+        assertConditionBoundary("verifiedAccountType");
+        assertConditionBoundary("unverifiedAccountType");
+    }
+
+    @Test
     void separatesUnknownFromNotAnswered() {
         for (String name : List.of("overseasStayExceeded", "overseasStayUnknown", "overseasStayNotAnswered",
                 "incheonCurrentOnly")) {
@@ -181,7 +213,11 @@ class EligibilityEvaluatorTest {
     }
 
     private JsonNode scenario(String name) {
-        for (JsonNode scenario : fixture.path("scenarios")) {
+        return scenario("scenarios", name);
+    }
+
+    private JsonNode scenario(String collection, String name) {
+        for (JsonNode scenario : fixture.path(collection)) {
             if (name.equals(scenario.path("case").asString())) {
                 return scenario;
             }
@@ -190,7 +226,44 @@ class EligibilityEvaluatorTest {
     }
 
     private EligibilityEvaluator.Evaluation evaluate(JsonNode scenario) {
-        return evaluator.evaluate(munrae, validator.validate(scenario.path("answers")), catalog.select(munrae));
+        return evaluateAnswers(munrae, scenario.path("answers"));
+    }
+
+    private void assertConditionBoundary(String name) {
+        assertConditionBoundary(scenario("conditionBoundaryScenarios", name));
+    }
+
+    private void assertConditionBoundary(JsonNode scenario) {
+        String name = scenario.path("case").asString();
+        EligibilitySource source = munrae;
+        if (scenario.has("exclusiveAreaM2")) {
+            var selectedModel = new EligibilitySource.Model(model.id(), scenario.path("exclusiveAreaM2").decimalValue(),
+                    model.householdCount(), model.quantityStatus());
+            source = source("PRIVATE", selectedModel, OFFICIAL_URL);
+        }
+        var result = evaluateAnswers(source, scenario.path("answers"));
+        var expectedChecks = scenario.path("expectedChecks");
+        assertThat(expectedChecks.isObject() && !expectedChecks.isEmpty()).as("%s 기대 조건", name).isTrue();
+        for (var entry : expectedChecks.properties()) {
+            var condition = check(result, entry.getKey());
+            var expected = entry.getValue();
+            assertThat(condition.status()).as("%s / %s", name, entry.getKey())
+                    .isEqualTo(expected.path("status").asString());
+            if (expected.has("unknownCause")) {
+                assertThat(condition.unknownCause()).as("%s / %s", name, entry.getKey())
+                        .isEqualTo(expected.path("unknownCause").asString());
+            } else {
+                assertThat(condition.unknownCause()).isNull();
+            }
+        }
+        if (scenario.has("priorityGroup")) {
+            assertThat(result.priorityGroup()).as("%s 지역 그룹", name)
+                    .isEqualTo(scenario.path("priorityGroup").asString());
+        }
+    }
+
+    private EligibilityEvaluator.Evaluation evaluateAnswers(EligibilitySource source, JsonNode answers) {
+        return evaluator.evaluate(source, validator.validate(answers), catalog.select(source));
     }
 
     private static ConditionCheck check(EligibilityEvaluator.Evaluation result, String code) {
