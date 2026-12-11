@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko" data-inspection="off">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>마이청약 — 청약 공고 탐색</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">본문 바로가기</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a href="#explore" class="brand"><img src="/mark.svg" width="34" height="34" alt="">마이청약</a>
+      <nav aria-label="주 메뉴">
+        <a href="#explore">공고 탐색</a>
+        <a href="#calendar">청약 일정</a>
+        <a href="#profile">내 청약 정보</a>
+      </nav>
+      <label class="theme">화면 테마 <select id="theme"><option value="">시스템</option><option value="light">라이트</option><option value="dark">다크</option></select></label>
+    </div>
+  </header>
+  <div class="service-workspace">
+    <div class="service-content"><main id="main" tabindex="-1"></main></div>
+  </div>
+  <footer class="site-footer"><a href="#guide">청약 신청 안내</a><a href="#dashboard">내 청약 준비</a><a href="#account">회원 서비스</a></footer>
+</body>
+</html>
