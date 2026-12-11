@@ -228,7 +228,7 @@ function explore() {
       ${layout ? '' : '<button id="reset" type="button">초기화</button>'}
     </div>
     ${layout ? layout.resultsControls() : '<div class="results-heading"><p id="count" aria-live="polite"></p><div class="view-switch"><button id="list" type="button">목록</button><button id="map" type="button">지도</button></div></div>'}
-    ${layout ? `<div class="variant-results" data-view="${search.view}">
+    ${layout ? `<div class="variant-results">
       <div id="variant-map"></div>
       <section class="variant-list" aria-label="공고 목록">
         <div class="variant-list-header"><p id="count" aria-live="polite"></p><label>정렬 <select id="notice-order"><option value="sample">예시 순서</option><option value="deadline">접수 마감일순</option><option value="name">이름순</option></select></label></div>
@@ -269,8 +269,10 @@ function explore() {
     for (const button of main.querySelectorAll('#notice-pages button')) {
       button.onclick = () => loadNoticeList(noticeList.page + Number(button.dataset.pageOffset), listSignal);
     }
-    updateMap = layout.mapPanel(main.querySelector('#variant-map'), active.signal);
-    clearHighlights = layout.highlightMapResults(main.querySelector('.variant-results'));
+    const results = main.querySelector('.variant-results');
+    results.dataset.view = search.view;
+    updateMap = layout.mapPanel(results.querySelector('#variant-map'), active.signal);
+    clearHighlights = layout.highlightMapResults(results);
     const filterToggle = main.querySelector('.filter-toggle');
     filterToggle.onclick = () => {
       const open = filterToggle.getAttribute('aria-expanded') === 'false';

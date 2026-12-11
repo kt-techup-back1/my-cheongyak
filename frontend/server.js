@@ -38,14 +38,15 @@ const assets = new Map([
 ]);
 if (inspection) assets.set('/inspection.js', ['inspection.js', 'text/javascript']);
 
-const routes = [
-  [/^\/api\/v1\/announcements(?:\/\d+)?$/, ['GET']],
-  [/^\/api\/v1\/guest\/draft$/, ['GET', 'POST']]
-];
+const announcementsPath = '/api/v1/announcements';
+const draftPath = '/api/v1/guest/draft';
+const announcementRoute = /^\/api\/v1\/announcements(?:\/(\d+))?$/;
 
 async function proxy(req, res, url) {
-  const route = routes.find(([pattern]) => pattern.test(url.pathname));
-  if (!route || !route[1].includes(req.method)) {
+  const announcement = announcementRoute.exec(url.pathname);
+  const draft = url.pathname === draftPath;
+  const allowed = (req.method === 'GET' && (announcement || draft)) || (req.method === 'POST' && draft);
+  if (!allowed) {
     res.writeHead(404).end();
     return;
   }
@@ -57,7 +58,12 @@ async function proxy(req, res, url) {
   for (const name of ['cookie', 'origin', 'content-type']) {
     if (req.headers[name]) headers.set(name, req.headers[name]);
   }
-  const response = await fetch(new URL(url.pathname + url.search, upstream), {
+  const target = new URL(upstream.origin);
+  const announcementId = announcement?.[1];
+  target.pathname = draft ? draftPath : announcementsPath;
+  if (announcementId) target.pathname += `/${encodeURIComponent(announcementId)}`;
+  for (const [name, value] of url.searchParams) target.searchParams.append(name, value);
+  const response = await fetch(target, {
     method: req.method,
     headers,
     body: req.method === 'POST' ? req : undefined,
