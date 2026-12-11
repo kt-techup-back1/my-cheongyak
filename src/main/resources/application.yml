@@ -113,6 +113,12 @@ spring:
     activate:
       on-profile: shared-dev
     import: "optional:file:.env.shared-dev[.properties][encoding=utf-8]"
+  datasource:
+    hikari:
+      # 개인 계정은 DB에서 동시 접속 5개로 제한되고 Supabase Session pooler의 계정별 상한은 15개입니다.
+      # 여러 번 켜 둔 앱·IDE 실행이 한도를 넘지 않게 풀을 작게 둡니다(연결 획득 대기는 위의 5초 상한을 따릅니다).
+      maximum-pool-size: 3
+      minimum-idle: 1
 server:
   # 개인 API와 Swagger를 연 채 공용 DB에 붙으므로 내 PC에서만 접속하게 합니다.
   address: 127.0.0.1
