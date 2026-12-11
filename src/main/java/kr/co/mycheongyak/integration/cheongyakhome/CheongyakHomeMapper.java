@@ -98,6 +98,7 @@ public class CheongyakHomeMapper {
                 officialUrl,
                 sourceAddress,
                 housingClassification,
+                null,
                 mappedModels,
                 schedules,
                 missingFields

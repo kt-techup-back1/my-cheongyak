@@ -258,13 +258,13 @@ class CheongyakHomeFlowTest {
 
         Notice notice1 = new Notice(new SourceKey("2026000560", "2026000560"), "문래 1", "SEOUL",
                 LocalDate.of(2026, 11, 13), "https://example.com/1", "서울 영등포구", "PRIVATE",
-                List.of(), List.of(), List.of());
+                null, List.of(), List.of(), List.of());
         Notice notice2 = new Notice(new SourceKey("2026000561", "2026000561"), "문래 2", "SEOUL",
                 LocalDate.of(2026, 11, 15), "https://example.com/2", "서울 영등포구", "PRIVATE",
-                List.of(), List.of(), List.of());
+                null, List.of(), List.of(), List.of());
         Notice outOfScopeNotice = new Notice(new SourceKey("2026000562", "2026000562"), "범위 밖", "SEOUL",
                 LocalDate.of(2026, 12, 5), "https://example.com/3", "서울 영등포구", "PRIVATE",
-                List.of(), List.of(), List.of());
+                null, List.of(), List.of(), List.of());
 
         // When: AnnouncementSyncJob.sync(scope, 빈 취소 목록)를 호출한다.
         // Then: ArgumentCaptor로 importService.apply에 넘어간 배치를 꺼낸다.
@@ -443,6 +443,7 @@ class CheongyakHomeFlowTest {
         Notice notice = mapper.toNotice(announcement, List.of(validModel, malformedModel));
 
         assertEquals("UNKNOWN", notice.housingClassification());
+        assertNull(notice.housingAreaCodes());
         assertEquals(1, notice.schedules().size());
         assertEquals("RECEIPT", notice.schedules().getFirst().key());
         assertTrue(notice.missingFields().stream().anyMatch(f -> "SPSPLY_RCEPT_BGNDE".equals(f.field())));
@@ -473,7 +474,7 @@ class CheongyakHomeFlowTest {
         JsonNode row = new ObjectMapper().readTree("{\"HOUSE_MANAGE_NO\":\"A\",\"PBLANC_NO\":\"A\"}");
         Notice notice = new Notice(new SourceKey("A", "A"), "무한 페이지", "SEOUL",
                 LocalDate.of(2026, 11, 13), "https://example.com/loop", "서울 영등포구", "PRIVATE",
-                List.of(), List.of(), List.of());
+                null, List.of(), List.of(), List.of());
         // matchCount가 없고 행이 계속 오는 응답을 흉내 냄.
         when(client.fetchAnnouncements(any(), any(), anyString(), anyInt()))
                 .thenReturn(new CheongyakHomeClient.RawPage(1, true, null, List.of(row)));

@@ -174,11 +174,15 @@ public class AnnouncementImportService {
     /** 원천 공고 식별 키. DB의 UNIQUE(source, house_manage_no, notice_no)와 대응합니다. */
     public record SourceKey(String houseManageNo, String noticeNo) { }
 
-    /** 정규화된 공고 1건. sourceAddress는 원천 공급주소 원문으로, 단지 연결과 별개로 보존합니다. */
+    /**
+     * 정규화된 공고 1건. sourceAddress는 원천 공급주소 원문으로, 단지 연결과 별개로 보존합니다.
+     * housingAreaCodes는 검증된 주택건설지역 코드이며, 원천에 없으면 빈 목록이 아니라 null입니다.
+     */
     public record Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
-                         String sourceAddress, String housingClassification, List<Model> models,
-                         List<ScheduleSlot> schedules, List<MissingField> missingFields) {
+                         String sourceAddress, String housingClassification, List<String> housingAreaCodes,
+                         List<Model> models, List<ScheduleSlot> schedules, List<MissingField> missingFields) {
         public Notice {
+            housingAreaCodes = housingAreaCodes == null ? null : List.copyOf(housingAreaCodes);
             models = List.copyOf(models);
             schedules = List.copyOf(schedules);
             missingFields = List.copyOf(missingFields);
