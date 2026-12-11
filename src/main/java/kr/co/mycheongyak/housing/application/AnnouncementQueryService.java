@@ -217,7 +217,42 @@ public class AnnouncementQueryService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public EligibilitySource requireEligibilitySource(long announcementId, long supplyId, Long housingModelId) {
-        // TODO(김동윤, #62): [공고 2] 공고, 공급, 선택 주택형과 수량·일정을 동일 스냅샷으로 읽는다.
+        @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+        public EligibilitySource requireEligibilitySource(
+        long announcementId, long supplyId, Long housingModelId) {
+
+            // 공고 조회
+            var notice = repository.findById(announcementId)
+                    .orElseThrow(ApiException::resourceNotFound);
+
+            // 해당 공고에 소속된 공급 조회
+            var supply = notice.supplies().stream()
+                    .filter(s -> Objects.equals(s.id(), supplyId))
+                    .findFirst()
+                    .orElseThrow(ApiException::resourceNotFound);
+
+            // 선택한 주택형 및 공급 연결 확인
+            NoticeHousingModel housingModel = null;
+
+            if (housingModelId != null) {
+                housingModel = notice.models().stream()
+                        .filter(model -> Objects.equals(
+                                model.id(), housingModelId))
+                        .filter(model -> model.quantities().stream()
+                                .anyMatch(quantity -> Objects.equals(
+                                        quantity.supplyId(), supplyId)))
+                        .findFirst()
+                        .orElseThrow(ApiException::resourceNotFound);
+            }
+
+            // 해당 공급의 접수 일정 조회
+            var schedules = notice.schedules().stream()
+                    .filter(schedule -> Objects.equals(
+                            schedule.supplyId(), supplyId))
+                    .toList();
+
+            // EligibilitySource 반환 코드 작성 필요
+        }
         //   다른 공고 소속 또는 확인된 공급 연결이 없는 주택형은 RESOURCE_NOT_FOUND(ApiException.resourceNotFound).
         //   지문·주택 분류·주택건설지역 코드는 Announcement의 noticeFingerprint·housingClassification·housingAreaCodes를 쓴다.
         //   AnnouncementListTest의 소속·버전 시나리오로 검증한다.
