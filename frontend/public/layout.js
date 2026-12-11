@@ -22,9 +22,88 @@ export function filterDropdown(key, title, options, escape) {
   </div>`;
 }
 
+function placeDropdown(trigger, panel, minimumWidth, open = false) {
+  const gutter = 12;
+  const gap = 6;
+  if (open) {
+    const below = innerHeight - trigger.getBoundingClientRect().bottom;
+    const minimum = Math.min(340, Math.floor(innerHeight / 2));
+    if (below < minimum) window.scrollBy({ top: minimum - below, behavior: 'instant' });
+  }
+  const bounds = trigger.getBoundingClientRect();
+  const service = trigger.closest('.service-content').getBoundingClientRect();
+  const width = Math.min(Math.max(minimumWidth, bounds.width), service.width - gutter * 2);
+  const left = Math.min(Math.max(service.left + gutter, bounds.left), service.right - width - gutter);
+  const top = bounds.bottom + gap;
+  panel.style.width = `${width}px`;
+  panel.style.left = `${left}px`;
+  panel.style.top = `${top}px`;
+  panel.style.maxHeight = `${Math.max(0, innerHeight - top - gutter)}px`;
+}
+
+function mountDropdown(trigger, panel, { minimumWidth, signal, prepare }) {
+  panel.addEventListener('beforetoggle', ({ newState }) => {
+    const opening = newState === 'open';
+    trigger.setAttribute('aria-expanded', String(opening));
+    if (!opening) return;
+    prepare();
+    placeDropdown(trigger, panel, minimumWidth, true);
+  });
+  const reposition = () => {
+    if (panel.matches(':popover-open')) placeDropdown(trigger, panel, minimumWidth);
+  };
+  window.addEventListener('resize', reposition, { signal });
+  window.addEventListener('scroll', reposition, { signal, passive: true });
+  return () => {
+    panel.hidePopover();
+    trigger.focus({ preventScroll: true });
+  };
+}
+
+export function mountSingleDropdown(select, title, key, signal) {
+  if (!select || !('showPopover' in HTMLElement.prototype)) return;
+  const nativeLabel = select.closest('label');
+  const field = document.createElement('div');
+  field.className = 'single-dropdown';
+  field.innerHTML = `<span id="${key}-label">${title}</span>
+    <button type="button" class="filter-trigger" popovertarget="${key}-options" aria-expanded="false"
+      aria-labelledby="${key}-label ${key}-value"><span id="${key}-value"></span><i aria-hidden="true"></i></button>
+    <section popover class="filter-popover single-dropdown-popover" id="${key}-options" aria-label="${title} 선택">
+      <div class="filter-options"></div>
+    </section>`;
+  nativeLabel.hidden = true;
+  nativeLabel.after(field);
+  const trigger = field.querySelector('button');
+  const panel = field.querySelector('[popover]');
+  const options = panel.querySelector('.filter-options');
+  const value = trigger.querySelector('span');
+  const sync = () => { value.textContent = select.selectedOptions[0]?.textContent ?? ''; };
+  select.addEventListener('change', sync);
+  select.addEventListener('dropdown-sync', sync);
+  sync();
+
+  function prepare() {
+    options.replaceChildren(...[...select.options].map((option) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'single-dropdown-option';
+      button.textContent = option.textContent;
+      button.disabled = option.disabled;
+      button.setAttribute('aria-pressed', String(option.selected));
+      button.autofocus = option.selected && !option.disabled;
+      button.onclick = () => {
+        select.value = option.value;
+        select.dispatchEvent(new Event('change'));
+        close();
+      };
+      return button;
+    }));
+  }
+  const close = mountDropdown(trigger, panel, { minimumWidth: 200, signal, prepare });
+}
+
 export function mountFilterDropdowns(container, search, onApply, signal) {
   const controls = [];
-  let open;
   for (const field of container.querySelectorAll('[data-filter-picker]')) {
     const { id: key } = field;
     const trigger = field.querySelector('.filter-trigger');
@@ -42,31 +121,8 @@ export function mountFilterDropdowns(container, search, onApply, signal) {
       summary.textContent = labels.length > 1 ? `${labels[0]} 외 ${labels.length - 1}개` : labels[0] ?? '전체';
       trigger.toggleAttribute('data-filter-active', labels.length > 0);
     }
-    function position() {
-      const bounds = trigger.getBoundingClientRect();
-      const gutter = 12;
-      const gap = 6;
-      const width = Math.min(Math.max(320, bounds.width), document.documentElement.clientWidth - gutter * 2);
-      const left = Math.min(Math.max(gutter, bounds.left), document.documentElement.clientWidth - width - gutter);
-      const top = bounds.bottom + gap;
-      panel.style.width = `${width}px`;
-      panel.style.left = `${left}px`;
-      panel.style.top = `${top}px`;
-      panel.style.maxHeight = `${Math.max(0, innerHeight - top - gutter)}px`;
-    }
-    panel.addEventListener('beforetoggle', (event) => {
-      const opening = event.newState === 'open';
-      trigger.setAttribute('aria-expanded', String(opening));
-      if (opening) {
-        syncOptions(search[key]);
-        const below = innerHeight - trigger.getBoundingClientRect().bottom;
-        const minimum = Math.min(340, Math.floor(innerHeight / 2));
-        if (below < minimum) window.scrollBy({ top: minimum - below, behavior: 'instant' });
-        position();
-        open = { panel, position };
-      } else if (open?.panel === panel) {
-        open = undefined;
-      }
+    const close = mountDropdown(trigger, panel, {
+      minimumWidth: 320, signal, prepare: () => syncOptions(search[key])
     });
     all.onchange = () => syncOptions([]);
     for (const option of options) {
@@ -76,18 +132,14 @@ export function mountFilterDropdowns(container, search, onApply, signal) {
     panel.querySelector('[data-filter-apply]').onclick = () => {
       search[key] = options.filter(({ checked }) => checked).map(({ value }) => value);
       renderSummary();
-      panel.hidePopover();
-      trigger.focus({ preventScroll: true });
+      close();
       onApply();
     };
     controls.push(renderSummary);
     renderSummary();
   }
-  const reposition = () => open?.position();
-  window.addEventListener('resize', reposition, { signal });
-  window.addEventListener('scroll', reposition, { signal, passive: true });
   return () => {
-    open?.panel.hidePopover();
+    container.querySelector('.filter-popover:popover-open')?.hidePopover();
     for (const render of controls) render();
   };
 }
@@ -465,7 +517,7 @@ function dateText(date) {
   return `${month}월 ${day}일`;
 }
 
-export function mountNoticeSchedule(panel) {
+export function mountNoticeSchedule(panel, signal) {
   if (!panel) return;
   const controls = [...panel.querySelectorAll('[data-schedule-view]')];
   const panes = [...panel.querySelectorAll('[data-schedule-pane]')];
@@ -490,6 +542,7 @@ export function mountNoticeSchedule(panel) {
     };
   }
   const monthSelect = panel.querySelector('[data-schedule-month]');
+  mountSingleDropdown(monthSelect, '일정 월', 'schedule-month', signal);
   if (monthSelect) monthSelect.onchange = () => {
     for (const month of panel.querySelectorAll('[data-month]')) month.hidden = month.dataset.month !== monthSelect.value;
   };
@@ -500,58 +553,210 @@ function animateNoticeSwitch(element) {
   element.animate([{ opacity: .75 }, { opacity: 1 }], { duration: 145, easing: 'ease-out' });
 }
 
-export function mountProfileSteps(form) {
-  form.closest('main').classList.add('variant-profile');
-  const headings = ['생년월일과 거주지', '청약통장 정보'];
-  const labels = [...form.querySelectorAll('label')];
+function mountProfileDate(field, fieldLabel) {
+  const parts = document.createElement('div');
+  parts.className = 'profile-date-parts';
+  const inputs = [['년', 'YYYY'], ['월', 'MM'], ['일', 'DD']].map(([unit, placeholder]) => {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    const suffix = document.createElement('span');
+    input.inputMode = 'numeric';
+    input.maxLength = placeholder.length;
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', fieldLabel + ' ' + unit);
+    suffix.textContent = unit;
+    label.append(input, suffix);
+    parts.append(label);
+    return input;
+  });
+
+  function readDate() {
+    const [year, month, day] = inputs.map((input) => input.value);
+    const iso = year && month && day ? year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0') : '';
+    const parsed = new Date(iso);
+    const valid = year.length === 4 && Number(year) >= 1900 && !Number.isNaN(parsed.getTime())
+      && parsed.toISOString().slice(0, 10) === iso;
+    field.value = valid ? iso : '';
+    inputs[0].setCustomValidity(inputs.some((input) => input.value) && !valid ? '연·월·일을 올바르게 입력해 주세요.' : '');
+  }
+  for (const input of inputs) input.oninput = () => {
+    input.value = input.value.replace(/[^0-9]/g, '');
+    readDate();
+  };
+  return {
+    element: parts,
+    sync() {
+      const values = field.value.split('-');
+      inputs.forEach((input, index) => { input.value = values[index] ?? ''; });
+      readDate();
+    }
+  };
+}
+
+function mountProfileChoices(field, headingId, onChange) {
+  const choices = document.createElement('div');
+  choices.className = 'profile-choices';
+  choices.setAttribute('role', 'radiogroup');
+  choices.setAttribute('aria-labelledby', headingId);
+  const radios = [...field.options].map((option) => {
+    const label = document.createElement('label');
+    const radio = document.createElement('input');
+    const text = document.createElement('span');
+    radio.type = 'radio';
+    radio.name = 'choice-' + field.name;
+    radio.value = option.value;
+    radio.onchange = () => { field.value = radio.value; onChange(); };
+    text.textContent = option.textContent;
+    label.append(radio, text);
+    choices.append(label);
+    return radio;
+  });
+  return {
+    element: choices,
+    sync() {
+      for (const radio of radios) radio.checked = radio.value === field.value;
+    }
+  };
+}
+
+export function asksSubscriptionDetails(accountType) {
+  return accountType !== 'NONE';
+}
+
+export function mountProfileSteps(form, returnTo) {
+  const main = form.closest('main');
+  main.classList.add('variant-profile');
+  const questions = [
+    ['birthDate', '생년월일이 언제인가요?', '생년월일은 공고일 기준 연령을 확인하는 데 사용합니다.'],
+    ['sidoCode', '현재 어디에 거주하시나요?', '공고마다 해당지역과 기타지역의 접수 조건이 다를 수 있어요.'],
+    ['accountType', '어떤 청약통장을 가지고 계신가요?', '통장 종류는 은행 앱이나 통장에서 확인할 수 있어요.'],
+    ['qualifyingJoinedOn', '가입기간 산정 시작일은 언제인가요?', '공고 기준으로 확인한 가입기간 산정 시작일을 입력해 주세요.'],
+    ['recognizedAmountWon', '인정 금액은 얼마인가요?', '은행에서 확인한 인정 금액을 원 단위로 입력해 주세요.']
+  ];
   const actions = form.querySelector('.form-actions');
   const save = actions.querySelector('[type="submit"]');
-  const stepHeading = document.createElement('h2');
-  stepHeading.tabIndex = -1;
-  const progress = document.createElement('progress');
-  progress.max = headings.length;
-  progress.setAttribute('aria-label', '청약 정보 입력 진행률');
-  form.prepend(stepHeading, progress);
-  const panes = [labels.slice(0, 2), labels.slice(2)].map((fields) => {
-    const pane = document.createElement('div');
-    pane.className = 'variant-fields';
-    pane.append(...fields);
+  const restore = actions.querySelector('#restore');
+  restore.classList.add('profile-inline-button');
+
+  const header = main.querySelector('.page-heading');
+  const intro = header.querySelector('p');
+  const title = header.querySelector('h1');
+  const links = document.createElement('div');
+  links.className = 'profile-header-actions';
+  const demo = document.createElement('button');
+  demo.type = 'button';
+  demo.className = 'profile-inline-button';
+  demo.textContent = '테스트 답변 채우기';
+  demo.hidden = document.documentElement.dataset.inspection !== 'on';
+  const close = document.createElement('a');
+  close.href = returnTo;
+  close.textContent = '닫기';
+  links.append(demo, restore, close);
+  header.append(links);
+  intro.textContent = '답변은 마지막에 임시 저장되며, 이 브라우저에서 7일 동안 복원할 수 있어요.';
+
+  const progress = document.createElement('div');
+  progress.className = 'profile-progress';
+  progress.innerHTML = '<p><span data-question-count></span><span data-step-count></span></p><progress aria-label="청약 정보 입력 진행률"></progress>';
+  form.prepend(progress);
+  const questionCount = progress.querySelector('[data-question-count]');
+  const stepCount = progress.querySelector('[data-step-count]');
+  const progressBar = progress.querySelector('progress');
+
+  const panes = new Map();
+  const syncInputs = [];
+  for (const [name, question, hint] of questions) {
+    const field = form.elements[name];
+    const originalLabel = field.closest('label');
+    const pane = document.createElement('section');
+    pane.className = 'profile-question';
+    const heading = document.createElement('h2');
+    heading.id = 'profile-question-' + name;
+    heading.tabIndex = -1;
+    heading.textContent = question;
+    pane.setAttribute('aria-labelledby', heading.id);
+    pane.append(heading);
+    const control = field.type === 'date' ? mountProfileDate(field, originalLabel.textContent.trim())
+      : field instanceof HTMLSelectElement ? mountProfileChoices(field, heading.id, showStep)
+      : null;
+    if (control) {
+      originalLabel.hidden = true;
+      pane.append(control.element);
+      syncInputs.push(control.sync);
+    }
+    pane.append(originalLabel);
+    const tip = document.createElement('p');
+    tip.className = 'profile-question-tip';
+    tip.textContent = hint;
+    pane.append(tip);
     actions.before(pane);
-    return pane;
-  });
+    panes.set(name, pane);
+  }
+
   const previous = document.createElement('button');
   previous.type = 'button';
-  previous.textContent = '이전';
+  previous.className = 'profile-back';
+  previous.innerHTML = '<span aria-hidden="true">←</span> 뒤로';
+  header.before(previous);
   const next = document.createElement('button');
   next.type = 'button';
   next.className = 'button';
-  next.textContent = '다음';
-  actions.prepend(previous, next);
+  next.textContent = '저장 후 계속';
+  actions.prepend(next);
 
   let step = 0;
+  function available() {
+    return asksSubscriptionDetails(form.elements.accountType.value) ? questions : questions.slice(0, 3);
+  }
   function showStep(focus = false) {
-    panes.forEach((pane, index) => { pane.hidden = index !== step; });
-    stepHeading.textContent = headings[step];
-    progress.value = step + 1;
-    previous.hidden = step === 0;
-    next.hidden = step === headings.length - 1;
+    const visible = available();
+    step = Math.min(step, visible.length - 1);
+    const accountStep = step >= 2;
+    const pane = panes.get(visible[step][0]);
+    for (const item of panes.values()) item.hidden = item !== pane;
+    title.textContent = accountStep ? '청약통장 정보' : '나의 기본 정보';
+    questionCount.textContent = '질문 ' + (step + 1) + ' / ' + visible.length;
+    stepCount.textContent = '단계 ' + (accountStep ? 2 : 1) + ' / 2';
+    progressBar.max = visible.length;
+    progressBar.value = step + 1;
+    next.hidden = step === visible.length - 1;
     save.hidden = !next.hidden;
     if (focus) {
-      stepHeading.focus({ preventScroll: true });
-      animatePage(panes[step]);
+      pane.querySelector('h2').focus({ preventScroll: true });
+      animatePage(pane);
     }
   }
   function advance() {
     if (next.hidden) return false;
-    const controls = [...panes[step].querySelectorAll('input, select')];
+    const pane = panes.get(available()[step][0]);
+    const controls = [...pane.querySelectorAll('input:not([type="date"])')];
     if (controls.every((field) => field.reportValidity())) {
       step += 1;
       showStep(true);
     }
     return true;
   }
+  function sync() {
+    for (const update of syncInputs) update();
+    showStep();
+  }
+  demo.onclick = () => {
+    form.elements.birthDate.value = '2000-04-01';
+    form.elements.sidoCode.value = '11';
+    form.elements.accountType.value = 'HOUSING_SUBSCRIPTION_SAVINGS';
+    form.elements.qualifyingJoinedOn.value = '2019-03-15';
+    form.elements.recognizedAmountWon.value = '3000000';
+    sync();
+  };
   next.onclick = advance;
-  previous.onclick = () => { step -= 1; showStep(true); };
-  showStep();
-  return { advance };
+  previous.onclick = () => {
+    if (step === 0) {
+      location.hash = returnTo;
+      return;
+    }
+    step -= 1;
+    showStep(true);
+  };
+  sync();
+  return { advance, sync };
 }

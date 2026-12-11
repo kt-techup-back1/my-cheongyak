@@ -42,6 +42,12 @@ export function createApi(observe) {
     report({ state: '요청 중' });
     let status;
     let data;
+    function reportOutcome(state) {
+      report({
+        state, status, ms: performance.now() - started,
+        data: operation.private ? '[민감 데이터 숨김]' : data
+      });
+    }
     try {
       const response = await fetch(path, {
         method: operation.method,
@@ -56,10 +62,10 @@ export function createApi(observe) {
       if (!response.ok) {
         throw Object.assign(new Error('서버가 요청을 처리하지 못했습니다.'), { status, code: data?.code });
       }
-      report({ state: '성공', status, ms: performance.now() - started, data: operation.private ? '[민감 데이터 숨김]' : data });
+      reportOutcome('성공');
       return data;
     } catch (error) {
-      report({ state: error.name === 'AbortError' ? '취소' : '실패', status, ms: performance.now() - started, data: operation.private ? '[민감 데이터 숨김]' : data });
+      reportOutcome(error.name === 'AbortError' ? '취소' : '실패');
       throw error;
     }
   };

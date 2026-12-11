@@ -16,10 +16,19 @@ export function mount() {
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('aria-controls', 'inspection-panel');
 
-  const panel = append(document.body, 'aside', '', 'inspection');
+  const panel = append(document.querySelector('.service-workspace'), 'aside', '', 'inspection');
   panel.id = 'inspection-panel';
   panel.hidden = true;
   panel.setAttribute('aria-label', 'API 검증 패널');
+  const heading = append(panel, 'header', '', 'inspection-heading');
+  const title = append(heading, 'h2', '이 화면의 API 검증');
+  title.tabIndex = -1;
+  button(heading, '검증 닫기', 'close', () => {
+    const docked = getComputedStyle(panel).position === 'sticky';
+    setOpen(false);
+    toggle.focus({ preventScroll: docked });
+  });
+  const content = append(panel, 'div');
 
   let current = [];
   let retries = {};
@@ -29,7 +38,6 @@ export function mount() {
   function clearHighlight() {
     highlighted?.classList.remove('inspection-highlight');
     highlighted = undefined;
-    panel.classList.remove('inspection-left');
   }
 
   function select(key) {
@@ -49,20 +57,19 @@ export function mount() {
 
   function render() {
     if (panel.hidden) return;
-    const focused = document.activeElement?.dataset.inspectionControl;
-    const jsonOpen = panel.querySelector('section')?.dataset.inspectionOperation === selected
-      && panel.querySelector('details')?.open;
-    panel.replaceChildren();
-    append(panel, 'h2', '이 화면의 API 검증');
+    const focused = content.contains(document.activeElement) ? document.activeElement.dataset.inspectionControl : undefined;
+    const jsonOpen = content.querySelector('section')?.dataset.inspectionOperation === selected
+      && content.querySelector('details')?.open;
+    content.replaceChildren();
     const all = Object.entries(operations);
     const connected = all.filter(([key, op]) => op.live || (op.probe && traces.get(key)?.state === '성공')).length;
-    append(panel, 'p', `전체 화면 매핑 ${connected}/${all.length} 연동`, 'inspection-progress');
+    append(content, 'p', `전체 화면 매핑 ${connected}/${all.length} 연동`, 'inspection-progress');
     if (!selected) {
-      append(panel, 'p', '이 화면에 연결된 검증 항목이 없습니다.');
+      append(content, 'p', '이 화면에 연결된 검증 항목이 없습니다.');
       return;
     }
 
-    const picker = append(panel, 'div', '', 'inspection-picker');
+    const picker = append(content, 'div', '', 'inspection-picker');
     picker.setAttribute('role', 'group');
     picker.setAttribute('aria-label', '화면 동작 선택');
     for (const key of current) {
@@ -72,7 +79,7 @@ export function mount() {
 
     const op = operations[selected];
     const trace = traces.get(selected);
-    const section = append(panel, 'section');
+    const section = append(content, 'section');
     section.dataset.inspectionOperation = selected;
     append(section, 'h3', op.title);
     if (op.action) append(section, 'p', `화면 동작 · ${op.action}`);
@@ -95,10 +102,6 @@ export function mount() {
             clearHighlight();
             highlighted = target;
             target.classList.add('inspection-highlight');
-            const panelBounds = panel.getBoundingClientRect();
-            const targetBounds = target.getBoundingClientRect();
-            panel.classList.toggle('inspection-left', targetBounds.left >= panelBounds.width + 16
-              && targetBounds.right > panelBounds.left);
             target.scrollIntoView({ block: 'center', inline: 'nearest' });
           });
         } else {
@@ -121,17 +124,20 @@ export function mount() {
       const retry = button(section, '조회 실행', 'retry', retries[selected]);
       retry.disabled = trace?.state === '요청 중';
     }
-    if (focused) panel.querySelector(`[data-inspection-control="${focused}"]`)?.focus({ preventScroll: true });
+    if (focused) content.querySelector(`[data-inspection-control="${focused}"]`)?.focus({ preventScroll: true });
   }
 
-  toggle.onclick = () => {
-    panel.hidden = !panel.hidden;
-    document.documentElement.toggleAttribute('data-inspecting', !panel.hidden);
-    toggle.setAttribute('aria-expanded', String(!panel.hidden));
-    toggle.textContent = panel.hidden ? 'API 검증' : '서비스 모드';
-    if (panel.hidden) clearHighlight();
+  function setOpen(open) {
+    panel.hidden = !open;
+    document.documentElement.toggleAttribute('data-inspecting', open);
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? '서비스 모드' : 'API 검증';
+    if (!open) clearHighlight();
     render();
-  };
+    if (open) title.focus({ preventScroll: getComputedStyle(panel).position === 'sticky' });
+  }
+
+  toggle.onclick = () => setOpen(panel.hidden);
 
   return {
     select,

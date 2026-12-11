@@ -13,8 +13,8 @@ const theme = document.querySelector('#theme');
 const inspectionEnabled = document.documentElement.dataset.inspection === 'on';
 const inspection = inspectionEnabled ? (await import('./inspection.js')).mount() : null;
 const request = createApi(inspection?.observe);
-const filterKeys = ['query', 'size', 'day'];
-const search = { query: '', region: [], kind: [], housing: [], supply: [], size: '', day: '', view: layout ? 'map' : 'list', group: 'all', order: 'sample' };
+const filterKeys = ['query', 'day'];
+const search = { query: '', region: [], kind: [], housing: [], supply: [], minimumAreaM2: null, day: '', view: layout ? 'map' : 'list', group: 'all', order: 'sample' };
 const filterOptions = {
   region: ['지역', ['서울', '경기', ...(layout ? new Set(examples.map(({ area }) => area)) : [])].map((label) => [label, label])],
   kind: ['모집 유형', ['본청약', '임대 모집', '잔여세대'].map((label) => [label, label])],
@@ -36,6 +36,16 @@ let updateMap;
 let clearHighlights;
 let noticeList;
 const won = new Intl.NumberFormat('ko-KR');
+const eok = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 8 });
+const areaFormats = {
+  pyeong: { label: '평', number: new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 }) },
+  m2: { label: '㎡', number: new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 4 }) }
+};
+const squareMeterInPyeong = 0.3025;
+let areaUnit = 'pyeong';
+try {
+  if (localStorage.getItem('mycheongyak-area-unit') === 'm2') areaUnit = 'm2';
+} catch { /* 저장소 제한 환경 */ }
 const regionName = { SEOUL: '서울', GYEONGGI: '경기' };
 const scheduleName = { RECEIPT: '접수', WINNER: '당첨자 발표', PRIORITY_1_RECEIPT: '1순위 접수', PRIORITY_2_RECEIPT: '2순위 접수', SPECIAL_RECEIPT: '특별공급 접수', CONTRACT: '계약' };
 const scheduleArea = { LOCAL: '해당지역', PROVINCE: '경기지역', OTHER_AREA: '기타지역' };
@@ -62,6 +72,53 @@ function note(message) {
   return `<p class="note">${escape(message)}</p>`;
 }
 
+function displayArea(squareMeters) {
+  return areaUnit === 'pyeong' ? squareMeters * squareMeterInPyeong : squareMeters;
+}
+
+function areaText(squareMeters) {
+  const { label, number } = areaFormats[areaUnit];
+  return `${number.format(displayArea(squareMeters))}${label}`;
+}
+
+function areaMarkup(squareMeters, fallback = '미확인') {
+  return Number.isFinite(squareMeters) && squareMeters > 0
+    ? `<span data-area-m2="${squareMeters}">${areaText(squareMeters)}</span>`
+    : fallback;
+}
+
+function priceText(wonAmount) {
+  return Number.isFinite(wonAmount) ? `${eok.format(wonAmount / 100_000_000)}억` : '미확인';
+}
+
+function areaUnitSwitch() {
+  return `<div class="area-unit-switch" role="group" aria-label="면적 단위">
+    ${Object.entries(areaFormats).map(([unit, { label }]) => `<button type="button" data-area-unit="${unit}" aria-pressed="${unit === areaUnit}">${label}</button>`).join('')}
+  </div>`;
+}
+
+function refreshAreaFilter() {
+  const input = main.querySelector('#size');
+  if (!input) return;
+  const value = search.minimumAreaM2;
+  input.value = value === null ? '' : String(Number(displayArea(value).toFixed(6)));
+  input.setAttribute('aria-label', `최소 전용면적 (${areaFormats[areaUnit].label})`);
+}
+
+main.addEventListener('click', (event) => {
+  if (!(event.target instanceof Element)) return;
+  const trigger = event.target.closest('[data-area-unit]');
+  const unit = trigger?.dataset.areaUnit;
+  if (!Object.hasOwn(areaFormats, unit) || unit === areaUnit) return;
+  areaUnit = unit;
+  try { localStorage.setItem('mycheongyak-area-unit', unit); } catch { /* 저장소 제한 환경 */ }
+  for (const button of main.querySelectorAll('[data-area-unit]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.areaUnit === unit));
+  }
+  for (const item of main.querySelectorAll('[data-area-m2]')) item.textContent = areaText(Number(item.dataset.areaM2));
+  refreshAreaFilter();
+});
+
 function updateTheme(value) {
   document.documentElement.dataset.theme = value;
   try { localStorage.setItem('mycheongyak-theme', value); } catch { /* 저장소 제한 환경 */ }
@@ -80,6 +137,7 @@ function resetSearchFilters() {
   for (const key of filterKeys) search[key] = '';
   for (const key of Object.keys(filterOptions)) search[key] = [];
   search.group = 'all';
+  search.minimumAreaM2 = null;
 }
 
 function home(signal) {
@@ -160,9 +218,12 @@ function explore() {
     <div class="filters" id="notice-filters">
       <label>공고 검색<input type="search" id="query" placeholder="단지명 또는 시·군·구"></label>
       ${filter('region')}
-      ${layout ? '<button type="button" class="filter-toggle" aria-controls="kind housing supply size day" aria-expanded="false">필터 더 보기</button>' : ''}
+      ${layout ? '<button type="button" class="filter-toggle" aria-controls="kind housing supply size-filter day" aria-expanded="false">필터 더 보기</button>' : ''}
       ${['kind', 'housing', 'supply'].map(filter).join('')}
-      <label class="filter-extra">최소 전용면적 (m²)<input type="number" min="0" id="size" placeholder="전체"></label>
+      <div class="filter-extra size-filter" id="size-filter">
+        <div class="size-filter-heading"><label for="size">최소 전용면적</label>${areaUnitSwitch()}</div>
+        <input type="number" min="0" step="any" id="size" placeholder="전체">
+      </div>
       <label class="filter-extra">예시 접수일<input type="number" min="1" max="31" id="day" placeholder="전체"></label>
       ${layout ? '' : '<button id="reset" type="button">초기화</button>'}
     </div>
@@ -186,6 +247,14 @@ function explore() {
       renderResults();
     });
   }
+  refreshAreaFilter();
+  const areaInput = main.querySelector('#size');
+  areaInput.oninput = () => {
+    const value = areaInput.valueAsNumber;
+    search.minimumAreaM2 = Number.isFinite(value) && value >= 0
+      ? (areaUnit === 'pyeong' ? value / squareMeterInPyeong : value) : null;
+    renderResults();
+  };
   for (const input of main.querySelectorAll('#notice-filters select')) {
     input.value = search[input.id][0] ?? '';
     input.onchange = () => {
@@ -218,12 +287,14 @@ function explore() {
     const order = document.querySelector('#notice-order');
     order.value = search.order;
     order.onchange = () => { search.order = order.value; renderResults(); };
+    layout.mountSingleDropdown(order, '정렬', 'sort-order', active.signal);
   }
   document.querySelector('#reset').onclick = () => {
     resetSearchFilters();
     for (const key of filterKeys) {
       document.getElementById(key).value = '';
     }
+    refreshAreaFilter();
     for (const input of filterContainer.querySelectorAll('select')) input.value = '';
     refreshDropdowns?.();
     renderResults();
@@ -267,7 +338,9 @@ async function loadNoticeList(page, signal) {
       ? '백엔드 목록 API가 아직 미구현이라 예시 목록을 표시했습니다.'
       : '공고 목록을 불러오지 못해 오류 상태를 표시했습니다.');
   }
-  if (noticeList.source !== 'example' && matchMedia('(max-width: 48rem)').matches) search.view = 'list';
+  if (noticeList.source !== 'example' && getComputedStyle(main.querySelector('.view-switch')).display !== 'none') {
+    search.view = 'list';
+  }
   renderResults();
 }
 
@@ -319,7 +392,7 @@ function renderResults() {
     updateNoticeListStatus();
     const { source } = noticeList;
     const backend = source === 'backend';
-    for (const node of main.querySelectorAll('#kind, #housing, label:has(#size), label:has(#day), [data-group]:not([data-group="all"])')) {
+    for (const node of main.querySelectorAll('#kind, #housing, #size-filter, label:has(#day), [data-group]:not([data-group="all"])')) {
       node.hidden = backend;
     }
     for (const option of main.querySelectorAll('#region [data-filter-option]')) {
@@ -329,6 +402,7 @@ function renderResults() {
     order.options[0].textContent = backend ? '서버 기본 순서' : '예시 순서';
     order.querySelector('[value="deadline"]').disabled = backend;
     if (backend && order.value === 'deadline') order.value = search.order = 'sample';
+    order.dispatchEvent(new Event('dropdown-sync'));
     if (source !== 'example') {
       updateMap([], '참고 지도 · 공고 좌표 연동 준비 중');
       clearHighlights();
@@ -351,7 +425,7 @@ function renderResults() {
     && (!search.kind.length || search.kind.includes(item.kind))
     && (!search.housing.length || search.housing.includes(String(item.type)))
     && (!search.supply.length || search.supply.some((supply) => item.supply.includes(supply)))
-    && (!search.size || item.size >= Number(search.size))
+    && (!search.minimumAreaM2 || (item.size != null && item.size + 1e-9 >= search.minimumAreaM2))
     && (!search.day || item.start <= Number(search.day) && item.end >= Number(search.day)));
   if (layout) {
     const unavailable = ['candidate', 'excluded'].includes(search.group);
@@ -370,7 +444,7 @@ function renderResults() {
       : items.length ? `<ul class="notice-list">${items.map((item) => `<li><a class="notice-row" href="#example/${item.id}" data-notice="${item.id}">
         <span class="notice-index" aria-hidden="true">${item.id}</span>
         <span class="notice-content"><small>${housingTypes[item.type]} · ${item.kind}</small><strong>${item.name}</strong>
-        <small>${item.area} · ${item.size ? item.size + ' m²' : '면적 미확인'}</small>
+        <small>${item.area} · 전용 ${areaMarkup(item.size)}</small>
         <span class="notice-dates">접수 ${item.start}~${item.end}일</span></span>
         <span class="notice-arrow" aria-hidden="true">↗</span>
       </a></li>`).join('')}</ul>` : '<p class="variant-empty">조건과 일치하는 예시 공고가 없습니다.</p>';
@@ -380,7 +454,7 @@ function renderResults() {
   for (const key of ['list', 'map']) document.getElementById(key).setAttribute('aria-pressed', String(key === search.view));
   if (layout) return;
   const rows = items.map((item) => `<li><a class="notice-row" href="#example/${item.id}">
-    <span><small>${item.area} · ${item.kind}</small><strong>${item.name}</strong></span>
+    <span><small>${item.area} · ${item.kind} · 전용 ${areaMarkup(item.size)}</small><strong>${item.name}</strong></span>
     <span class="row-meta"><span>예시 접수 ${item.start}~${item.end}일</span><span aria-hidden="true">↗</span></span>
   </a></li>`).join('');
   const map = `<figure class="map-example"><figcaption>예시 위치도 · 실제 지리와 무관</figcaption>
@@ -496,10 +570,10 @@ function example(id) {
   const item = examples.find((entry) => String(entry.id) === id);
   if (!item) { missing(); return; }
   const rental = item.kind === '임대 모집';
-  const price = item.price == null ? '미확인' : won.format(item.price) + '만 원';
-  const rent = item.rent == null ? '미확인' : won.format(item.rent) + '만 원';
-  const finance = `<section><h2>${layout && rental ? '임대 자금 확인' : '필요 자금'}</h2>
-    <dl class="notice-finance"><dt>${rental ? '보증금' : '가격'}</dt><dd>${price}</dd>
+  const price = priceText(item.price == null ? null : item.price * 10_000);
+  const rent = priceText(item.rent == null ? null : item.rent * 10_000);
+  const finance = `<section><header class="area-panel-heading"><h2>${layout && rental ? '임대 자금 확인' : '필요 자금'}</h2>${areaUnitSwitch()}</header>
+    <dl class="notice-finance">${layout ? `<dt>전용면적</dt><dd>${areaMarkup(item.size)}</dd>` : ''}<dt>${rental ? '보증금' : '가격'}</dt><dd>${price}</dd>
     ${rental ? `<dt>월 임대료</dt><dd>${rent}</dd>` : ''}</dl></section>`;
   const guide = '<section><h2>공식 신청 안내</h2><p>가상 공고에는 공식 원문이 제공되지 않습니다.</p><a href="#guide">청약 신청 절차 보기</a></section>';
   const meta = `${item.area} · ${item.kind}${layout ? ' · ' + item.supply.join(' / ') : ''}`;
@@ -517,9 +591,9 @@ function example(id) {
         guide
       }));
     layout.mountNeighborhood(main.querySelector('.neighborhood-panel'));
-    layout.mountNoticeSchedule(main.querySelector('[data-notice-schedule]'));
+    layout.mountNoticeSchedule(main.querySelector('[data-notice-schedule]'), active.signal);
   } else {
-    const schedule = `<section><h2>모집 정보</h2><dl><dt>공급 유형</dt><dd>${item.supply.join(', ')}</dd><dt>전용면적</dt><dd>${item.size ? item.size + ' m²' : '미확인'}</dd>
+    const schedule = `<section><h2>모집 정보</h2><dl><dt>공급 유형</dt><dd>${item.supply.join(', ')}</dd><dt>전용면적</dt><dd>${areaMarkup(item.size)}</dd>
       <dt>접수 기간</dt><dd>${item.start}~${item.end}일</dd></dl></section>`;
     const facilities = `<section><h2>생활환경</h2><p>시설별 예시 도보 시간</p><dl>${facilityNames.map((name, index) => `<dt>${name}</dt><dd>${item.walk[index] == null ? '미확인' : item.walk[index] + '분'}</dd>`).join('')}</dl></section>`;
     const qualification = '<section><h2>자격 확인</h2><p>자격 분석 API는 준비 중입니다. 공고의 공급 유형별 신청 조건을 공식 공고문에서 확인하세요.</p><a href="#analysis">자격 분석 화면 예시 →</a></section>';
@@ -531,7 +605,7 @@ function example(id) {
 
 function modelsMarkup(models, supplies) {
   return models.length ? `<ul class="model-list">${models.map((model) => `<li>
-    <strong>${escape(model.name)}</strong><p>전용 ${escape(model.exclusiveAreaM2)} m² · 최고가 ${model.topPriceWon == null ? '미확인' : won.format(model.topPriceWon) + '원'}</p>
+    <strong>${escape(model.name)}</strong><p>전용 ${areaMarkup(model.exclusiveAreaM2)} · 최고가 ${priceText(model.topPriceWon)}</p>
     <p>${(model.supplyQuantities ?? []).map((quantity) => `${escape(supplies.get(quantity.supplyId))} ${quantity.householdCount == null ? '미확인' : won.format(quantity.householdCount) + '세대'}`).join(' · ')}</p>
   </li>`).join('')}</ul>` : '<p>확인된 주택형이 없습니다.</p>';
 }
@@ -575,7 +649,7 @@ async function detail(id, signal) {
         <strong>${label}</strong>${supply ? `<p>${supply}</p>` : ''}
         ${periods.map(({ start, end, area }) => `<p>${area ? `${area} · ` : ''}${escape(start)}${end && end !== start ? ` ~ ${escape(end)}` : ''}</p>`).join('')}
       </li>`).join('')}</ul>` : '<p>확인된 일정이 없습니다.</p>'}</section>`;
-    const finance = `<section id="notice-complexes"><h2>주택형과 공급 수량</h2>${data.complexes.map((complex) => `<h3>${escape(complex.name)}</h3>${modelsMarkup(complex.housingModels ?? [], supplies)}`).join('')}
+    const finance = `<section id="notice-complexes"><header class="area-panel-heading"><h2>주택형과 공급 수량</h2>${areaUnitSwitch()}</header>${data.complexes.map((complex) => `<h3>${escape(complex.name)}</h3>${modelsMarkup(complex.housingModels ?? [], supplies)}`).join('')}
       ${data.unassignedHousingModels?.length ? `<h3>단지 연결 미확인</h3>${modelsMarkup(data.unassignedHousingModels, supplies)}` : ''}
       ${!data.complexes.length && !data.unassignedHousingModels?.length ? '<p>확인된 주택형이 없습니다.</p>' : ''}</section>`;
     const qualification = `<section><h2>자격과 필요 자금</h2><p>자격 판정과 필요 자금 계산은 연동 준비 중입니다.</p><a href="#profile">내 청약 정보 입력 →</a></section>`;
@@ -598,7 +672,7 @@ async function detail(id, signal) {
     const detailSchedule = layout ? '<div id="notice-schedule">' + layout.noticeSchedule(scheduleEntries) + '</div>' : '';
     const prices = layout ? [...data.complexes.flatMap((complex) => complex.housingModels ?? []), ...(data.unassignedHousingModels ?? [])]
       .map((model) => model.topPriceWon).filter(Number.isFinite) : [];
-    const priceRange = prices.length ? `<p class="notice-price-summary">주택형별 최고가 ${won.format(Math.min(...prices))}${Math.min(...prices) !== Math.max(...prices) ? `~${won.format(Math.max(...prices))}` : ''}원</p>` : '';
+    const priceRange = prices.length ? `<p class="notice-price-summary">주택형별 최고가 ${priceText(Math.min(...prices))}${Math.min(...prices) !== Math.max(...prices) ? `~${priceText(Math.max(...prices))}` : ''}</p>` : '';
     main.innerHTML = `<a class="back" href="#explore">← 공고 탐색</a>`
       + heading(data.title, `${regionName[data.region] ?? '지역 미확인'} · ${data.noticeAddress ?? '주소 미확인'}`)
       + priceRange
@@ -610,7 +684,7 @@ async function detail(id, signal) {
     main.querySelector('.page-heading p').id = 'notice-address';
     if (layout) {
       layout.mountNoticeLocation(main.querySelector('.notice-location'), address, signal);
-      layout.mountNoticeSchedule(main.querySelector('[data-notice-schedule]'));
+      layout.mountNoticeSchedule(main.querySelector('[data-notice-schedule]'), signal);
       layout.animatePage(main);
     }
     inspection?.result('detail', '공고명, 주소, 일정과 주택형을 상세 화면에 표시했습니다.');
@@ -625,10 +699,10 @@ async function detail(id, signal) {
   }
 }
 
-function profile(signal, restore = false) {
+function profile(signal, restore = false, returnTo = '#home') {
   main.innerHTML = heading('내 청약 정보', '비회원 임시 답변을 저장하거나 현재 브라우저에서 복원할 수 있습니다.')
     + `<section class="form-panel">
-      ${note('입력은 선택입니다. 저장한 답변은 7일 뒤 만료되며, 현재 서버에서는 저장 후 수정과 삭제가 준비 중입니다. 개발·시연 중에는 테스트 정보만 사용해 주세요.')}
+      ${layout ? '' : note('입력은 선택입니다. 이 브라우저에 저장한 답변은 7일 뒤 만료됩니다. 개발·시연 중에는 테스트 정보만 사용해 주세요.')}
       <form id="draft-form">
         <label>생년월일 <input type="date" name="birthDate"></label>
         <label>현재 거주 시도 <select name="sidoCode"><option value="">미입력</option><option value="null">잘 모르겠어요</option><option value="11">서울특별시</option><option value="41">경기도</option></select></label>
@@ -640,13 +714,15 @@ function profile(signal, restore = false) {
       <p id="draft-status" role="status"></p>
     </section>`;
   const form = document.querySelector('#draft-form');
-  const profileSteps = layout?.mountProfileSteps(form);
+  const profileSteps = layout?.mountProfileSteps(form, returnTo);
   const message = document.querySelector('#draft-status');
+  const restoreButton = document.querySelector('#restore');
   let busy = false;
   async function submit(key, body) {
     if (busy || signal.aborted) return;
     busy = true;
-    for (const button of form.querySelectorAll('button')) button.disabled = true;
+    const buttons = new Set([...form.querySelectorAll('button'), restoreButton]);
+    for (const button of buttons) button.disabled = true;
     message.textContent = '서버에 요청하고 있습니다.';
     try {
       const draft = await request(key, { body, signal });
@@ -660,6 +736,7 @@ function profile(signal, restore = false) {
         form.elements.accountType.value = account?.type === null ? 'null' : account?.type ?? '';
         form.elements.qualifyingJoinedOn.value = account?.qualifyingJoinedOn ?? '';
         form.elements.recognizedAmountWon.value = account?.recognizedAmountWon ?? '';
+        profileSteps?.sync();
       }
       message.textContent = `${key === 'save' ? '저장했습니다.' : '복원했습니다.'} 만료 시각 ${new Date(draft.expiresAt).toLocaleString('ko-KR')}`;
       inspection?.result(key, key === 'save' ? '저장 완료와 만료 시각을 표시했습니다.' : '저장된 답변을 입력 폼에 채우고 만료 시각을 표시했습니다.');
@@ -674,7 +751,7 @@ function profile(signal, restore = false) {
       inspection?.result(key, message.textContent);
     } finally {
       busy = false;
-      for (const button of form.querySelectorAll('button')) button.disabled = false;
+      for (const button of buttons) button.disabled = false;
     }
   }
   form.onsubmit = (event) => {
@@ -691,8 +768,10 @@ function profile(signal, restore = false) {
     if (sidoCode) answers.residence = { current: { sidoCode: sidoCode === 'null' ? null : sidoCode } };
     const account = {};
     if (accountType) account.type = accountType === 'null' ? null : accountType;
-    if (qualifyingJoinedOn) account.qualifyingJoinedOn = qualifyingJoinedOn;
-    if (recognizedAmountWon !== '') account.recognizedAmountWon = Number(recognizedAmountWon);
+    if (!layout || layout.asksSubscriptionDetails(accountType)) {
+      if (qualifyingJoinedOn) account.qualifyingJoinedOn = qualifyingJoinedOn;
+      if (recognizedAmountWon !== '') account.recognizedAmountWon = Number(recognizedAmountWon);
+    }
     if (Object.keys(account).length) answers.subscriptionAccount = account;
     if (!Object.keys(answers).length) {
       message.textContent = '항목을 하나 이상 입력해 주세요.';
@@ -708,7 +787,7 @@ function profile(signal, restore = false) {
     }
     submit('save', answers);
   };
-  document.querySelector('#restore').onclick = () => submit('draft');
+  restoreButton.onclick = () => submit('draft');
   inspection?.context(['draft', 'save', 'eligibility'], { draft: () => submit('draft') });
   if (restore) submit('draft');
 }
@@ -732,7 +811,10 @@ function route(event) {
   if (layout && page === 'home') home(active.signal);
   else if (page === 'explore') explore();
   else if (page === 'calendar') calendar();
-  else if (page === 'profile') profile(active.signal, id === 'restore');
+  else if (page === 'profile') {
+    const previous = event ? new URL(event.oldURL).hash : '';
+    profile(active.signal, id === 'restore', previous && !previous.startsWith('#profile') ? previous : '#home');
+  }
   else if (page === 'notice' && /^\d+$/.test(id)) detail(id, active.signal);
   else if (page === 'example') example(id);
   else if (page === 'guide') {
