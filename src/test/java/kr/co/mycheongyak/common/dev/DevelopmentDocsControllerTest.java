@@ -41,7 +41,7 @@ class DevelopmentDocsControllerTest {
         source.at("/x-scaffolding-contract/notImplemented/operationIds")
                 .forEach(operation -> declared.add(operation.asString()));
         assertThat(documented).containsExactlyInAnyOrder(
-                "listAnnouncements", "replaceGuestDraft", "deleteGuestDraft", "analyzeGuestEligibility"
+                "listAnnouncements", "analyzeGuestEligibility"
         );
         assertThat(documented).isEqualTo(declared);
         assertThat(decorated.at("/paths/~1announcements~1{announcementId}")).isEqualTo(
