@@ -1,89 +1,213 @@
 package kr.co.mycheongyak.eligibility.domain;
 
-import org.junit.jupiter.api.Disabled;
+import kr.co.mycheongyak.housing.application.EligibilitySource;
+import kr.co.mycheongyak.member.guest.application.GuestAnswersValidator;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
-import static org.assertj.core.api.Assertions.fail;
+import java.io.IOException;
+import java.time.LocalDate;
+import java.util.List;
 
-/**
- * 평가기의 경계값 단위 테스트(담당: 박상민). {@code fixtures/s03.json}의 답변과 기대값을 실제 평가기에 연결합니다.
- * 기대값의 계약 일치는 {@code GuidedFixtureContractTest}가 검사합니다.
- *
- * <p>작성 방법: 구현하는 TODO 번호의 메서드에서 Given·When·Then 주석대로 코드를 쓴 뒤, 그 메서드의
- * {@code fail}·{@code @Disabled}·TODO 줄을 지웁니다. 자세한 절차는 docs/GUIDE.md 11절을 봅니다.
- *
- * <p>공통 준비: 답변은 s03의 case별 answers를 {@code GuestAnswersValidator.validate}에 통과시켜 만듭니다.
- * EligibilitySource는 fixtures/munrae.sql의 문래 값(공고 1024, 기준일 2026-11-13, SEOUL, ACTIVE, PRIVATE,
- * 공급 2050 GENERAL, 주택형 3101의 84.9409㎡)으로 만듭니다. 적용할 규칙 키는 [자격 2]에서 정한 값을 씁니다.
- */
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 문래 S03 픽스처로 자격 평가 경계와 보류 사유를 검증합니다. */
 class EligibilityEvaluatorTest {
-    /** 서울 시작일 2024-11-13은 MET, 다음 날은 NOT_MET. */
+    private static final String REGIONAL_PRIORITY = "REGIONAL_RESIDENCE_PRIORITY";
+    private static final String ACCOUNT_AMOUNT = "SUBSCRIPTION_ACCOUNT_AMOUNT";
+    private static final String OFFICIAL_URL = "https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/"
+            + "%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1";
+
+    private final GuestAnswersValidator validator = new GuestAnswersValidator();
+    private final RuleSetCatalog catalog = new RuleSetCatalog();
+    private final EligibilityEvaluator evaluator = new EligibilityEvaluator();
+    private JsonNode fixture;
+    private EligibilitySource.Model model;
+    private EligibilitySource munrae;
+
+    @BeforeEach
+    void loadMunraeFixture() throws IOException {
+        try (var input = new ClassPathResource("fixtures/s03.json").getInputStream()) {
+            fixture = new JsonMapper().readTree(input);
+        }
+        model = new EligibilitySource.Model(Long.parseLong(fixture.path("housingModelId").asString()),
+                fixture.path("exclusiveAreaM2").decimalValue(), 51, "CONFIRMED");
+        munrae = source("PRIVATE", model, OFFICIAL_URL);
+    }
+
     @Test
-    @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void appliesSeoulResidenceBoundary() {
-        // TODO(박상민, #70): [자격 2] s03의 seoulAtBoundary·seoulNextDay를 평가한다.
-
-        // Given: s03의 seoulAtBoundary(서울 시작일 2024-11-13)와 seoulNextDay(2024-11-14), 위의 문래 source와 규칙.
-        // When: 두 입력으로 evaluate를 각각 호출한다.
-        // Then: conditionCode가 REGIONAL_RESIDENCE_PRIORITY인 check를 찾아 비교한다.
-        //   - seoulAtBoundary: MET, priorityGroup LOCAL.
-        //   - seoulNextDay: NOT_MET, priorityGroup METROPOLITAN_OTHER(수도권 기타지역이며 신청 불가가 아니다).
-        //   - 기대값은 s03의 expected 값에서 읽는다. 실패하면 경계일 포함 여부를 본다.
-
-        fail("[자격 2] 시나리오를 작성하세요.");
+        for (String name : List.of("seoulAtBoundary", "seoulNextDay")) {
+            JsonNode scenario = scenario(name);
+            var result = evaluate(scenario);
+            assertThat(check(result, REGIONAL_PRIORITY).status()).as("%s 지역 우선", name)
+                    .isEqualTo(scenario.path("expectedRegionalResidencePriority").asString());
+            assertThat(result.priorityGroup()).as("%s 지역 그룹", name)
+                    .isEqualTo(scenario.path("priorityGroup").asString());
+            assertThat(check(result, "APPLICATION_RESIDENCE").status()).as("%s 신청 대상 지역", name)
+                    .isEqualTo("MET");
+        }
     }
 
-    /** 예치금 3,000,000원은 MET, 2,999,999원은 NOT_MET. */
     @Test
-    @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void appliesDepositBoundary() {
-        // TODO(박상민, #70): [자격 2] s03의 depositOneWonShort를 평가한다.
+        JsonNode boundary = scenario("seoulAtBoundary");
+        JsonNode shortByOneWon = scenario("depositOneWonShort");
+        var atBoundary = evaluate(boundary);
+        var belowBoundary = evaluate(shortByOneWon);
 
-        // Given: s03의 seoulAtBoundary(예치금 3,000,000원)와 depositOneWonShort(2,999,999원). 선택 주택형은 3101(84.9409㎡).
-        // When: 두 입력으로 evaluate를 각각 호출한다.
-        // Then: conditionCode SUBSCRIPTION_ACCOUNT_AMOUNT, scope SUBSCRIPTION_ACCOUNT인 check가
-        //   3,000,000원은 MET, 2,999,999원은 NOT_MET이다. 두 입력의 지역 우선 조건 결과는 같게 유지된다.
-
-        fail("[자격 2] 시나리오를 작성하세요.");
+        assertDeposit(atBoundary, boundary);
+        assertDeposit(belowBoundary, shortByOneWon);
+        assertThat(check(belowBoundary, REGIONAL_PRIORITY)).isEqualTo(check(atBoundary, REGIONAL_PRIORITY));
     }
 
-    /** 해외 체류 YES·null·생략과 인천 현재 주소만 있는 경우. */
     @Test
-    @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void separatesUnknownFromNotAnswered() {
-        // TODO(박상민, #70): [자격 2] s03의 나머지 시나리오에서 UNKNOWN·NOT_ANSWERED와 unknownCause를 확인한다.
+        for (String name : List.of("overseasStayExceeded", "overseasStayUnknown", "overseasStayNotAnswered",
+                "incheonCurrentOnly")) {
+            JsonNode scenario = scenario(name);
+            var result = evaluate(scenario);
+            assertDeposit(result, scenario);
+            assertThat(result.priorityGroup()).as("%s 지역 그룹", name)
+                    .isEqualTo(scenario.path("priorityGroup").asString());
+            assertThat(check(result, REGIONAL_PRIORITY).status()).as("%s 지역 우선", name)
+                    .isEqualTo(scenario.path("expectedRegionalResidencePriority").asString());
+            if ("incheonCurrentOnly".equals(name)) {
+                assertThat(check(result, "APPLICATION_RESIDENCE").status()).isEqualTo("UNKNOWN");
+            }
 
-        // Given: s03의 overseasStayExceeded(YES), overseasStayUnknown(null), overseasStayNotAnswered(키 생략),
-        //   incheonCurrentOnly. 네 입력 모두 통장 답변이 없다.
-        // When: 입력마다 evaluate를 호출한다.
-        // Then:
-        //   - 통장 금액 조건은 NOT_ANSWERED, priorityGroup은 UNKNOWN이다.
-        //   - YES·null·인천의 REGIONAL_RESIDENCE_PRIORITY는 UNKNOWN이다.
-        //   - 키 생략은 s03에 지역 우선 조건의 기대값이 없다. MET이 아닌지만 확인하고 정확한 상태는 합의한다.
-        //   - 인천 현재 주소만으로는 APPLICATION_RESIDENCE도 UNKNOWN이다.
-        //   - UNKNOWN인 check만 unknownCause가 있고(OpenAPI의 네 값 중 하나) 나머지 상태는 null이다.
-        //     사례별로 어떤 값을 쓸지는 문서에 정해져 있지 않으므로 구현 전에 합의해 기대값으로 고정한다.
-
-        fail("[자격 2] 시나리오를 작성하세요.");
+            for (ConditionCheck condition : result.checks()) {
+                var cause = assertThat(condition.unknownCause()).as("%s / %s", name, condition.conditionCode());
+                if ("UNKNOWN".equals(condition.status())) {
+                    cause.isIn("USER_UNSURE", "SOURCE_MISSING", "RULE_NOT_VERIFIED", "OUT_OF_INPUT_SCOPE");
+                } else {
+                    cause.isNull();
+                }
+            }
+        }
     }
 
-    /** 민영 아닌 GENERAL은 UNSUPPORTED_SUPPLY, 규칙 없음은 RULE_NOT_VERIFIED. */
     @Test
-    @Disabled("[자격 2] 기능 구현과 함께 작성합니다.")
     void holdsUnsupportedOrUnverifiedConditions() {
-        // TODO(박상민, #70): [자격 2] reason 우선순위와 주택형 생략의 MORE_INPUT_REQUIRED를 확인한다.
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var selectedRules = catalog.select(munrae);
+        var noRules = new RuleSetCatalog.Selection(null, null);
 
-        // Given: 답변은 s03 seoulAtBoundary를 쓰고 source·규칙을 하나씩 바꾼다.
-        //   - housingClassification이 NATIONAL, UNKNOWN인 GENERAL 공급
-        //   - 적용할 검증 규칙이 없는 선택(Selection의 두 키가 null)
-        //   - 주택형별 평가가 필요한 규칙이 있는데 model이 null
-        //   - 미지원 공급이면서 규칙도 없는 겹친 경우
-        // When: 경우마다 evaluate를 호출한다.
-        // Then:
-        //   - reason은 순서대로 UNSUPPORTED_SUPPLY, RULE_NOT_VERIFIED, MORE_INPUT_REQUIRED, UNSUPPORTED_SUPPLY다.
-        //   - 미지원·규칙 없음에서 NOT_MET인 check가 없고 priorityGroup은 UNKNOWN이다.
-        //   - 우선순위는 OpenAPI FirstEligibilityResult의 reason 설명을 따른다.
+        for (String classification : List.of("NATIONAL", "UNKNOWN")) {
+            var unsupported = source(classification, model, OFFICIAL_URL);
+            assertHeld(evaluator.evaluate(unsupported, answers, selectedRules), "UNSUPPORTED_SUPPLY");
+        }
+        assertHeld(evaluator.evaluate(munrae, answers, noRules), "RULE_NOT_VERIFIED");
+        assertHeld(evaluator.evaluate(source("NATIONAL", model, null), answers, noRules), "UNSUPPORTED_SUPPLY");
+        assertHeld(evaluator.evaluate(source("PRIVATE", model, null), answers, noRules), "MISSING_NOTICE_EVIDENCE");
 
-        fail("[자격 2] 시나리오를 작성하세요.");
+        var withoutModel = source("PRIVATE", null, OFFICIAL_URL);
+        assertHeld(evaluator.evaluate(withoutModel, answers, noRules), "RULE_NOT_VERIFIED");
+    }
+
+    @Test
+    void leavesAllAccountConditionsUnansweredWithoutSelectedModel() {
+        var source = source("PRIVATE", null, OFFICIAL_URL);
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+
+        var result = evaluator.evaluate(source, answers, catalog.select(source));
+
+        assertThat(result.reason()).isEqualTo("MORE_INPUT_REQUIRED");
+        assertThat(check(result, "SUBSCRIPTION_ACCOUNT_TYPE").status()).isEqualTo("NOT_ANSWERED");
+        assertThat(check(result, "SUBSCRIPTION_ACCOUNT_PERIOD").status()).isEqualTo("NOT_ANSWERED");
+        assertThat(check(result, ACCOUNT_AMOUNT).status()).isEqualTo("NOT_ANSWERED");
+    }
+
+    @Test
+    void givesMissingModelAreaPrecedenceOverUnansweredAccount() {
+        var modelWithoutArea = new EligibilitySource.Model(model.id(), null, model.householdCount(),
+                model.quantityStatus());
+        var source = source("PRIVATE", modelWithoutArea, OFFICIAL_URL);
+        var answers = validator.validate(scenario("overseasStayNotAnswered").path("answers"));
+
+        var result = evaluator.evaluate(source, answers, catalog.select(source));
+
+        assertThat(result.reason()).isEqualTo("MISSING_NOTICE_EVIDENCE");
+        assertThat(check(result, ACCOUNT_AMOUNT).status()).isEqualTo("UNKNOWN");
+        assertThat(check(result, ACCOUNT_AMOUNT).unknownCause()).isEqualTo("SOURCE_MISSING");
+        assertThat(check(result, "SUBSCRIPTION_ACCOUNT_TYPE").status()).isEqualTo("NOT_ANSWERED");
+    }
+
+    @Test
+    void givesMissingModelAreaPrecedenceOverMissingRules() {
+        var modelWithoutArea = new EligibilitySource.Model(model.id(), null, model.householdCount(),
+                model.quantityStatus());
+        var source = source("PRIVATE", modelWithoutArea, OFFICIAL_URL, "fixture:2026000560:revised", 2);
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var noRules = new RuleSetCatalog.Selection(null, null);
+
+        assertHeld(evaluator.evaluate(source, answers, noRules), "MISSING_NOTICE_EVIDENCE");
+        var withLawOnly = evaluator.evaluate(source, answers, catalog.select(source));
+        assertThat(withLawOnly.reason()).isEqualTo("MISSING_NOTICE_EVIDENCE");
+        assertThat(check(withLawOnly, "MINIMUM_ADULT_AGE").status()).isEqualTo("MET");
+    }
+
+    @Test
+    void keepsVerifiedLawWhenNoticeFingerprintChanges() {
+        var revised = source("PRIVATE", model, OFFICIAL_URL, "fixture:2026000560:revised", 2);
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var originalRules = catalog.select(munrae);
+        var revisedRules = catalog.select(revised);
+
+        assertThat(originalRules.noticeRuleSetKey()).isNotNull();
+        assertThat(revisedRules.lawRuleSetKey()).isEqualTo("LAW:HSR:MOLIT-1592:PRIVATE_GENERAL");
+        assertThat(revisedRules.noticeRuleSetKey()).isNull();
+        var result = evaluator.evaluate(revised, answers, revisedRules);
+        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.priorityGroup()).isEqualTo("UNKNOWN");
+        assertThat(result.checks()).extracting(ConditionCheck::conditionCode).containsExactly("MINIMUM_ADULT_AGE");
+        assertThat(check(result, "MINIMUM_ADULT_AGE").status()).isEqualTo("MET");
+        assertThat(evaluator.evaluate(revised, answers, originalRules)).isEqualTo(result);
+    }
+
+    private EligibilitySource source(String classification, EligibilitySource.Model selectedModel, String officialUrl) {
+        return source(classification, selectedModel, officialUrl, "fixture:2026000560", 1);
+    }
+
+    private EligibilitySource source(String classification, EligibilitySource.Model selectedModel, String officialUrl,
+                                     String fingerprint, long revision) {
+        return new EligibilitySource(Long.parseLong(fixture.path("announcementId").asString()), revision,
+                fingerprint, LocalDate.parse(fixture.path("referenceDate").asString()), officialUrl,
+                "SEOUL", "ACTIVE", classification, null, Long.parseLong(fixture.path("supplyId").asString()),
+                "GENERAL", selectedModel, List.of());
+    }
+
+    private JsonNode scenario(String name) {
+        for (JsonNode scenario : fixture.path("scenarios")) {
+            if (name.equals(scenario.path("case").asString())) {
+                return scenario;
+            }
+        }
+        throw new AssertionError("S03 fixture case: " + name);
+    }
+
+    private EligibilityEvaluator.Evaluation evaluate(JsonNode scenario) {
+        return evaluator.evaluate(munrae, validator.validate(scenario.path("answers")), catalog.select(munrae));
+    }
+
+    private static ConditionCheck check(EligibilityEvaluator.Evaluation result, String code) {
+        return result.checks().stream().filter(condition -> code.equals(condition.conditionCode()))
+                .findFirst().orElseThrow(() -> new AssertionError("Missing condition: " + code));
+    }
+
+    private static void assertDeposit(EligibilityEvaluator.Evaluation result, JsonNode scenario) {
+        ConditionCheck deposit = check(result, ACCOUNT_AMOUNT);
+        assertThat(deposit.scope()).isEqualTo("SUBSCRIPTION_ACCOUNT");
+        assertThat(deposit.status()).as("%s 예치금", scenario.path("case").asString())
+                .isEqualTo(scenario.path("expectedDeposit").asString());
+    }
+
+    private static void assertHeld(EligibilityEvaluator.Evaluation result, String expectedReason) {
+        assertThat(result.reason()).isEqualTo(expectedReason);
+        assertThat(result.priorityGroup()).isEqualTo("UNKNOWN");
+        assertThat(result.checks()).extracting(ConditionCheck::status).doesNotContain("NOT_MET");
     }
 }

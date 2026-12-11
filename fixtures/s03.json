@@ -64,6 +64,7 @@
         "residence": {"current": {"sidoCode": "11", "sigunguCode": "11560"},
           "continuousSince": [{"level": "SIDO", "regionCode": "11", "since": "2024-11-13"}]}
       },
+      "expectedRegionalResidencePriority": "NOT_ANSWERED",
       "expectedDeposit": "NOT_ANSWERED", "priorityGroup": "UNKNOWN"
     },
     {
