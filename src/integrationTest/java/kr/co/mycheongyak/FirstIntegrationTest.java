@@ -160,16 +160,6 @@ class FirstIntegrationTest {
             verifyError(request("GET", list + "?" + query, null, null), 400, "INVALID_REQUEST");
         }
     }
-
-
-    void guestDraftReturns501WithoutPersistingOrIssuingCookies(String method) throws Exception {
-        String body = Set.of("POST", "PUT").contains(method) ? "{\"birthDate\":null}" : null;
-        var response = request(method, GUEST, ORIGIN, body);
-        verifyError(response, 501, "NOT_IMPLEMENTED");
-        assertPersonal(response);
-        assertThat(jdbc.queryForObject("select count(*) from guest_draft", Long.class)).isZero();
-    }
-
     /** Origin·입력 검사가 501보다 먼저 실행되는지(잘못된 요청이 "미구현"으로 보이지 않게). */
     @Test
     void exactOriginAndInputGuardsWinOverScaffolding() throws Exception {
