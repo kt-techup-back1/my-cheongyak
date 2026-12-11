@@ -262,8 +262,8 @@ flowchart TD
 1. **계약 먼저** · OpenAPI(`산출물/02_설계문서/openapi-first-integration.yaml`)에 경로·메서드·응답이 정의되어 있는지 확인합니다. 없으면 구현 전에 계약을 먼저 합의합니다.
 2. **Controller** · 담당 도메인의 `web` 패키지에 만들고, 같은 도메인의 Service만 부릅니다.
 3. **보안 등록** · `common/security/ApiSecurity.java`의 `authorizeHttpRequests`에 새 경로(필요하면 HTTP 메서드까지)를 허용 규칙으로 추가합니다. 공개 조회인지, 개인 데이터인지(개인이면 `personal` 묶음과 같은 Origin·CSRF·no-store 처리 대상), 개발 프로필 한정인지를 PR에 적습니다. `security/` 변경은 CODEOWNERS 리뷰 대상이며, **기존 정책 자체(개인 경로의 Origin·CSRF·no-store, 미등록 경로 거부)는 바꾸지 않습니다.** POST·PUT·DELETE 같은 쓰기 API는 CSRF 처리 방식도 공통 담당과 정한 뒤 등록합니다.
-4. **통합 테스트** · 허용되어야 하는 요청(예: 200)과 거부되어야 하는 요청(잘못된 입력 400, 다른 프로필에서 403·404, 개인 경로면 잘못된 Origin 403)을 모두 씁니다. `FirstIntegrationTest`와 `ScaffoldingProfileIntegrationTest`의 방식을 따릅니다.
-5. **문서** · 501을 없앴다면 `DevelopmentDocsControllerTest`의 기대 목록과 Swagger 표시를 함께 갱신합니다.
+4. **통합 테스트** · 허용되어야 하는 요청(예: 200)과 거부되어야 하는 요청(잘못된 입력 400, 다른 프로필에서 403·404, 개인 경로면 잘못된 Origin 403)을 모두 씁니다. `FirstIntegrationTest`와 `ScaffoldingProfileIntegrationTest`의 방식을 따르고, 승인 예시와 실제 응답을 비교하는 테스트와 중복 저장 같은 제약 위반 처리는 [10절 공통 구현 규칙](#공통-구현-규칙)대로 포함합니다.
+5. **문서** · 501을 없앴다면 계약의 `x-scaffolding-contract.notImplemented.operationIds`에서 해당 operationId를 빼고 `DevelopmentDocsControllerTest`의 기대 목록을 함께 갱신합니다. 시연(demo)에서도 보여 줄 API라면 `x-scaffolding-contract.demo.operationIds`에 operationId를 더하고 `ApiSecurity`가 demo에서도 그 경로를 열게 합니다. 구현이 끝나도 이 목록에 넣기 전에는 시연 Swagger에 나오지 않으며, 문서와 실제 접근 범위가 다르면 `ScaffoldingProfileIntegrationTest`가 실패합니다.
 6. **실행 확인** · `.\gradlew.bat check` 후 로컬 실행해 실제 응답을 한 번 확인합니다.
 
 ### 404가 날 때 확인 순서
@@ -332,6 +332,42 @@ sequenceDiagram
 | HTTP | `web/` Controller | 입력은 `ApiInput`, 오류는 `ApiException` |
 | 보안 | `common/security/ApiSecurity.java` | 8절 체크리스트 |
 | 문서 | Javadoc, 필요 시 이 가이드·`TEAM_PREPARATION.md` | 코드와 주석 일치 |
+
+### 공통 구현 규칙
+
+담당자마다 같은 상황을 다르게 구현하지 않도록 정한 두 가지 규칙입니다. 기능 PR을 올리기 전에 읽습니다.
+
+#### 1. DB 제약 위반은 Service가 계약 오류로 바꿉니다
+
+`UNIQUE` 같은 제약은 "같은 요청이 동시에 두 번 들어오는" 경우까지 막는 마지막 방어선입니다. 먼저 조회해서 있으면 거절하는 검사만으로는 두 요청이 동시에 통과하므로, 최종 판정은 DB 제약이 합니다. 그런데 제약 위반 예외를 아무도 잡지 않으면 `DataIntegrityViolationException`이 그대로 올라가 500이 되고, 사용자 잘못인 중복이 서버 오류로 보입니다.
+
+| 위반 | 의미 | 처리 | 응답 |
+| --- | --- | --- | --- |
+| `UNIQUE` | 사용자 요청이 만든 중복(이미 있음) | Service가 예외를 잡아 `ApiException`으로 변환 | 409. 계약에 전용 코드가 있으면 그 코드(`GUEST_DRAFT_EXISTS`, `PROFILE_EXISTS`). 없으면 임의 코드를 쓰지 말고 계약에 먼저 추가합니다(아래 마지막 항목) |
+| `UNIQUE` | 수집 배치를 다시 실행해 생긴 중복 | 오류가 아닙니다. `ON CONFLICT DO NOTHING`·`DO UPDATE`로 정상 흐름에서 처리하고 건수만 기록 | HTTP 응답 없음 |
+| `FK`·`CHECK`·`NOT NULL` | 입력 검증과 존재 확인을 통과했는데 도달한 것이므로 서버 결함 | 변환하지 않고 그대로 올립니다 | 500. 존재하지 않는 대상은 제약 전에 Service가 확인해 404로 응답 |
+
+계층별 역할은 다음과 같습니다.
+
+- **persistence(Repository)**: 변환하지 않습니다. `ON CONFLICT DO NOTHING`을 쓰면 영향 행 수(0이면 충돌)만 돌려줍니다.
+- **application(Service)**: 제약이 어떤 업무 규칙인지 아는 유일한 계층이므로 여기서만 잡습니다. 저장 호출 하나만 `try`로 감싸고, 제약이 둘 이상이면 제약 이름으로 구분합니다. 영향 행 수 0이 무엇을 뜻하는지(예: 토큰 해시 충돌인지, 이미 있는 초안인지) 주석으로 적고 그 뜻에 맞는 코드를 씁니다.
+- **web(Controller)**: 잡지 않습니다. `ApiExceptionHandler`가 `ApiException`만 응답으로 바꿉니다.
+- PostgreSQL은 문장 오류가 나면 같은 트랜잭션을 더 쓸 수 없습니다. 잡은 뒤에는 같은 트랜잭션에서 다른 조회를 하지 말고 바로 `ApiException`을 던져 롤백합니다.
+- 응답 메시지는 계약 문구 그대로 쓰고, 제약 이름·SQL·입력값을 응답과 로그에 넣지 않습니다(서버 오류 로그는 `ApiErrorController`가 요청 메서드·경로, 근본 원인 타입, SQLState, 이 앱의 호출 위치만 남깁니다. 예외 메시지를 싣는 Tomcat·Hibernate 로그는 `application.yml`에서 꺼 두고 `local`만 켭니다. #76·#104).
+- 새 오류 코드는 OpenAPI `Error.code` 열거형에 있는 것만 `ApiException`의 정적 메서드로 추가하고, 공통 기반 담당자 리뷰를 받습니다.
+
+테스트는 통합 테스트에서 실제 DB로 중복을 만들어 상태 코드와 `code`를 확인합니다. Mock이 예외를 던지게 하는 단위 테스트만으로는 실제 제약이 그 예외를 일으키는지 알 수 없습니다.
+
+#### 2. API를 완성하는 PR은 승인 예시와 실제 응답을 비교합니다
+
+501을 실제 구현으로 바꾸는 PR, 그리고 기존 API의 응답 모양(필드·상태 코드·오류 코드)이 바뀌는 수정 PR은 `src/integrationTest`에 아래 비교를 포함합니다. 응답에 영향이 없는 내부 수정에는 적용하지 않습니다. 자동 검사는 없으므로 리뷰어가 PR에서 확인합니다. 줄 커버리지가 높아도 응답 모양이 틀리는 결함이 있었기 때문입니다(7절의 Mutation M3·M4는 JSON 전체 비교로만 잡힙니다).
+
+- **무엇을**: 성공 응답, 그리고 OpenAPI에 예시가 있는 대표 오류 응답 1개 이상.
+- **어떻게**: OpenAPI의 `example`을 읽어 실제 응답과 JSON 전체를 비교합니다. 필드 몇 개만 골라 확인하지 않습니다. `FirstIntegrationTest`의 `s01ReturnsTheApprovedExampleThroughPostgres`처럼 YAML 트리를 JSON으로 한 번 왕복시켜 숫자 표현을 맞춥니다. 오류 응답은 상태 코드, `code`, 계약 문구를 확인합니다.
+- **예시가 없으면**: 구현보다 먼저 OpenAPI에 승인 예시를 추가합니다(8절 체크리스트 1번).
+- **값이 매번 달라지면**(발급 시각, 토큰, 쿠키): 고정 시계·고정 입력으로 고정할 수 있으면 고정해서 전체를 비교합니다. 고정할 수 없는 필드만 형식을 검증하고 PR 본문에 이유를 적습니다.
+- **예시와 실제가 다르면**: 테스트 기대값을 고치기 전에 계약과 구현 중 무엇이 맞는지 담당자와 먼저 정합니다(7절 마지막 문단).
+- 이 비교를 생략하려면 PR 본문의 "어떻게 확인했나요?"에 이유를 적고 리뷰어 동의를 받습니다.
 
 ## 11. PR → CI → 병합
 

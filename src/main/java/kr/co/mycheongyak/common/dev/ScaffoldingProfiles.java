@@ -14,7 +14,7 @@ package kr.co.mycheongyak.common.dev;
  *   <tr><td>local</td><td>내 PC + Docker Compose DB</td><td>열림</td><td>열림</td></tr>
  *   <tr><td>shared-dev</td><td>팀 공용 Supabase DB</td><td>열림</td><td>열림</td></tr>
  *   <tr><td>development, test</td><td>개발 서버, 통합 테스트</td><td>열림</td><td>열림</td></tr>
- *   <tr><td>demo</td><td>발표 시연</td><td>닫힘(403)</td><td>상세 API만 표시</td></tr>
+ *   <tr><td>demo</td><td>발표 시연</td><td>닫힘(403)</td><td>계약의 {@code demo.operationIds}에 승인한 API만 표시(현재 공고 상세)</td></tr>
  *   <tr><td>(지정 없음)</td><td>운영과 같은 가장 엄격한 기본값</td><td>닫힘(403)</td><td>닫힘(403)</td></tr>
  * </table>
  *
