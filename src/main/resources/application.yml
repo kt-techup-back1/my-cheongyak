@@ -17,9 +17,17 @@ spring:
     username: ${DATABASE_USERNAME}
     password: ${DATABASE_PASSWORD}
     hikari:
+      # 풀에서 연결을 얻기까지 기다리는 상한(ms). 기본 30초면 DB가 막혔을 때 요청 스레드가 반 분씩 묶이므로 줄입니다.
+      connection-timeout: 5000
       data-source-properties:
         # DB 오류의 상세(제약을 어긴 행 전체 등)를 예외 메시지에 싣지 않습니다. 임시 답변이 로그에 남는 것을 막습니다.
         logServerErrorDetail: false
+        # 문장 하나의 실행 상한(초, pgjdbc). 넘기면 드라이버가 취소를 요청하고 예외가 납니다.
+        # 서버 쪽 statement_timeout은 Supabase 풀러가 시작 옵션을 받지 않을 수 있어 쓰지 않습니다.
+        # 수집 배치(#63·#64)는 공고 단위 트랜잭션이라 문장 하나가 이보다 길지 않아야 합니다. 구현 후 실측해 조정합니다.
+        queryTimeout: 10
+        # 네트워크가 끊겨 취소 응답조차 못 받을 때를 위한 소켓 읽기 상한(초). queryTimeout보다 커야 취소가 먼저 동작합니다.
+        socketTimeout: 30
   jpa:
     # 요청이 끝날 때까지 DB 연결을 붙잡아 두는 기능을 끕니다. 대신 지연 로딩은 Service의 @Transactional 안에서만 동작합니다.
     open-in-view: false
@@ -39,6 +47,16 @@ server:
   error:
     include-message: never
     include-stacktrace: never
+logging:
+  level:
+    # 아래 두 로그는 예외 메시지를 그대로 실어서 SQL 문장 전체(Tomcat)와 DB 오류 메시지(Hibernate)가 서버 로그에 남으므로 끕니다(#104).
+    # 대신 ApiErrorController가 요청 메서드·경로, 근본 원인 타입, SQLState, 이 앱의 호출 위치를 메시지 없이 한 번 남깁니다.
+    # Tomcat 로거 이름은 ContainerBase.[Tomcat].[localhost].[/]...인데, 한 JVM에 앱이 둘 이상이면 [Tomcat-2]처럼 바뀝니다.
+    # 이름 일부에 기대지 않으려고 상위 로거 ContainerBase에 지정합니다(서블릿 예외 로그와 컨테이너 단계 오류 로그가 함께 꺼집니다.
+    # 시작 실패는 Spring Boot가 따로 보고하고, 요청 실패는 ApiErrorController가 남깁니다).
+    # 값 OFF는 YAML에서 false로 읽히므로 따옴표를 씁니다.
+    org.apache.catalina.core.ContainerBase: 'OFF'
+    org.hibernate.orm.jdbc.error: 'OFF'
 # Swagger 문서는 기본적으로 끕니다. 아래 세 번째 문서에서 개발용 프로필에만 켭니다.
 springdoc:
   api-docs:
@@ -72,6 +90,9 @@ spring:
       hibernate.format_sql: true
 logging:
   level:
+    # 내 PC의 개발 DB라 원인 파악이 우선이므로, 기본에서 끈 두 로그(SQL·DB 메시지 포함 전체 스택)를 되돌립니다.
+    org.apache.catalina.core.ContainerBase: ERROR
+    org.hibernate.orm.jdbc.error: WARN
     org.hibernate.SQL: DEBUG
     org.hibernate.orm.jdbc.bind: 'OFF'
     org.hibernate.orm.jdbc.extract: 'OFF'

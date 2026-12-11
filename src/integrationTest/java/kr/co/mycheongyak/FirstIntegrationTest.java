@@ -160,21 +160,6 @@ class FirstIntegrationTest {
             verifyError(request("GET", list + "?" + query, null, null), 400, "INVALID_REQUEST");
         }
     }
-
-    /**
-     * 비회원 초안 API는 501이어도 no-store를 지키고, 쿠키를 발급하거나 DB에 저장하지 않는지(담당: 심민승).
-     * 값은 [임시 1~4] 순서입니다. 구현한 메서드의 값만 지우고, 모두 구현하면 이 테스트를 삭제합니다.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"POST", "GET", "PUT", "DELETE"})
-    void guestDraftReturns501WithoutPersistingOrIssuingCookies(String method) throws Exception {
-        String body = Set.of("POST", "PUT").contains(method) ? "{\"birthDate\":null}" : null;
-        var response = request(method, GUEST, ORIGIN, body);
-        verifyError(response, 501, "NOT_IMPLEMENTED");
-        assertPersonal(response);
-        assertThat(jdbc.queryForObject("select count(*) from guest_draft", Long.class)).isZero();
-    }
-
     /** Origin·입력 검사가 501보다 먼저 실행되는지(잘못된 요청이 "미구현"으로 보이지 않게). */
     @Test
     void exactOriginAndInputGuardsWinOverScaffolding() throws Exception {
@@ -203,19 +188,6 @@ class FirstIntegrationTest {
         verifyError(response, 403, "REQUEST_ORIGIN_REJECTED");
         assertPersonal(response);
         assertThat(request("POST", DETAIL, ORIGIN, null).statusCode()).isEqualTo(403);
-    }
-
-    /**
-     * 자격 분석 API는 501이어도 no-store를 지키고, 쿠키를 발급하거나 DB에 저장하지 않는지(담당: 박상민).
-     * [자격 1]과 [임시 2]가 모두 병합되면 쿠키 없는 이 요청은 404 GUEST_DRAFT_NOT_FOUND가 되므로,
-     * 나중에 병합하는 PR에서 이 테스트를 삭제하고 EligibilityApiTest의 시나리오를 켭니다.
-     */
-    @Test
-    void eligibilityReturns501WithoutPersistingOrIssuingCookies() throws Exception {
-        var response = request("POST", ELIGIBILITY + "?housingModelId=3101", ORIGIN, null);
-        verifyError(response, 501, "NOT_IMPLEMENTED");
-        assertPersonal(response);
-        assertThat(jdbc.queryForObject("select count(*) from guest_draft", Long.class)).isZero();
     }
 
     /** 등록되지 않은 경로(/api/v1/unknown, 끝에 / 붙은 경로)는 404, 받을 수 없는 Accept(application/xml)는 406. 새 API를 ApiSecurity에 등록하지 않으면 이 404와 같은 결과가 납니다. */
@@ -296,8 +268,8 @@ class FirstIntegrationTest {
         assertThat(config.statusCode()).isEqualTo(200);
         assertThat(JSON.readTree(config.body()).path("url").asString()).isEqualTo("/dev/openapi");
         var contract = JSON.readTree(request("GET", "/dev/openapi", null, null).body());
-        assertThat(contract.at("/paths/~1guest~1draft/post/responses/501/$ref").asString())
-                .isEqualTo("#/components/responses/ScaffoldingNotImplemented");
+        assertThat(contract.at("/paths/~1guest~1draft/post/responses/501").isMissingNode()).isTrue();
+        assertThat(contract.at("/paths/~1guest~1draft/get/responses/501").isMissingNode()).isTrue();
         assertThat(request("GET", "/dev/verify", null, null).body()).contains("Swagger 명세");
         assertThat(request("GET", "/dev/verify.js", null, null).body()).contains("credentials: 'omit'");
     }

@@ -26,12 +26,16 @@ import java.util.Set;
  *
  * <h2>환경별로 명세가 어떻게 달라지나요?</h2>
  * <ul>
- *   <li>개발 환경: 아직 구현되지 않은 6개 API에 "현재는 501을 반환한다"는 응답을 덧붙여 보여 줍니다.</li>
- *   <li>demo(시연): 미구현 API를 명세에서 아예 지워, 발표 화면에 완성된 상세 조회만 보이게 합니다.</li>
+ *   <li>개발 환경: 아직 구현되지 않은 API(목록 {@code notImplemented.operationIds})에 "현재는 501을 반환한다"는 응답을 덧붙여
+ *       보여 줍니다.</li>
+ *   <li>demo(시연): 승인 목록({@code demo.operationIds})에 있는 operation만 남기고 모두 지웁니다. 구현 완료 여부와 시연 승인
+ *       여부를 따로 관리하므로, 구현이 끝난 API도 목록에 넣기 전에는 시연 화면에 나오지 않습니다.</li>
  *   <li>프로필 없음(운영 기본값): {@code @Profile} 때문에 이 Controller 자체가 만들어지지 않습니다.</li>
  * </ul>
  * 미구현 API 목록은 명세의 {@code x-scaffolding-contract.notImplemented.operationIds}에 적혀 있습니다.
- * 기능을 완성하면 그 목록에서 operationId를 빼야 Swagger의 501 표시가 사라집니다.
+ * 기능을 완성하면 그 목록에서 operationId를 빼야 Swagger의 501 표시가 사라집니다. 시연에 보여 줄 API는
+ * {@code x-scaffolding-contract.demo.operationIds}에 더하며, {@code ApiSecurity}가 demo에서 그 경로를 실제로 열어 두어야 합니다
+ * ({@code ScaffoldingProfileIntegrationTest}가 문서와 실제 접근 범위의 일치를 검사합니다).
  *
  * <p>{@code @Profile}: 지정한 프로필 식이 참일 때만 Spring이 이 Bean을 만듭니다.
  * 이 경로들은 {@code ApiSecurity}에도 "documentation" 그룹으로 등록돼 있어야 실제로 열립니다.
@@ -59,9 +63,11 @@ class DevelopmentDocsController {
      * 정적 메서드로 분리했습니다.
      *
      * <ol>
-     *   <li>확장 필드에서 미구현 operationId 목록과 501 응답 정의를 읽습니다.</li>
-     *   <li>모든 경로의 get/post/put/delete를 돌며 목록에 있는 operation을 찾습니다.</li>
-     *   <li>demo면 그 operation을 삭제하고, 아니면 응답 목록에 501을 추가합니다.</li>
+     *   <li>확장 필드에서 미구현 operationId 목록, 501 응답 정의, demo 승인 목록을 읽습니다. 승인 목록에 계약에 없는
+     *       operationId나 미구현 API가 있으면 환경과 무관하게 {@link IllegalStateException}으로 막습니다.</li>
+     *   <li>모든 경로의 get/post/put/delete를 operationId 기준으로 돌며,</li>
+     *   <li>demo면 승인 목록에 없는 operation을 삭제하고, 아니면 미구현 목록의 operation에 501 응답을 추가합니다.
+     *       같은 경로의 메서드는 따로 판단하므로 경로 문자열은 보지 않습니다.</li>
      *   <li>operation이 하나도 남지 않은 경로는 경로째 지웁니다.</li>
      *   <li>demo면 내부용 확장 필드도 지워 시연 명세를 깔끔하게 만듭니다.</li>
      * </ol>
@@ -69,24 +75,28 @@ class DevelopmentDocsController {
      * @param document 읽어 들인 OpenAPI 문서(이 메서드가 직접 수정합니다)
      * @param demo 시연 프로필 여부
      * @return 가공된 같은 문서
+     * @throws IllegalStateException demo 승인 목록에 계약에 없는 operationId나 미구현 API가 있을 때
      */
     static JsonNode scaffold(ObjectNode document, boolean demo) {
         JsonNode config = document.path("x-scaffolding-contract").path("notImplemented");
         String responseStatus = Integer.toString(config.path("statusCode").asInt());
-        var listed = new HashSet<String>();
-        config.path("operationIds").forEach(operation -> listed.add(operation.asString()));
+        var listed = operationIds(config);
+        var approved = approvedForDemo(document, listed);
         var paths = (ObjectNode) document.path("paths");
         // 반복 중에 paths에서 항목을 지울 수 있으므로, 키 목록을 새 ArrayList로 복사한 뒤 순회합니다.
         for (String path : new ArrayList<>(paths.propertyNames())) {
             var operations = (ObjectNode) paths.path(path);
             for (String method : METHODS) {
-                if (operations.get(method) instanceof ObjectNode operation
-                        && listed.contains(operation.path("operationId").asString())) {
-                    if (demo) {
+                if (!(operations.get(method) instanceof ObjectNode operation)) {
+                    continue;
+                }
+                String id = operation.path("operationId").asString();
+                if (demo) {
+                    if (!approved.contains(id)) {
                         operations.remove(method);
-                    } else {
-                        ((ObjectNode) operation.path("responses")).set(responseStatus, config.path("response"));
                     }
+                } else if (listed.contains(id)) {
+                    ((ObjectNode) operation.path("responses")).set(responseStatus, config.path("response"));
                 }
             }
             if (METHODS.stream().noneMatch(operations::has)) {
@@ -97,6 +107,37 @@ class DevelopmentDocsController {
             document.remove("x-scaffolding-contract");
         }
         return document;
+    }
+
+    /**
+     * demo 승인 목록을 읽어 검증합니다. 목록이 없으면 빈 집합이라 시연 문서에는 아무것도 남지 않습니다(누락이 노출로 이어지지 않음).
+     * 계약에 없는 operationId(오타·삭제된 API)와 미구현 API는 실제로 열려 있지 않거나 501을 돌려주는 API를 시연 화면에
+     * 보이게 만들므로 허용하지 않습니다.
+     */
+    private static Set<String> approvedForDemo(ObjectNode document, Set<String> notImplemented) {
+        var approved = operationIds(document.path("x-scaffolding-contract").path("demo"));
+        var known = new HashSet<String>();
+        document.path("paths").forEach(item -> METHODS.forEach(method -> {
+            if (item.path(method).has("operationId")) {
+                known.add(item.path(method).path("operationId").asString());
+            }
+        }));
+        for (String id : approved) {
+            if (!known.contains(id)) {
+                throw new IllegalStateException("demo.operationIds에 계약에 없는 operationId가 있습니다: " + id);
+            }
+            if (notImplemented.contains(id)) {
+                throw new IllegalStateException("미구현 API는 demo.operationIds에 넣을 수 없습니다: " + id);
+            }
+        }
+        return approved;
+    }
+
+    /** {@code operationIds} 배열을 집합으로 읽습니다. 배열이 없으면 빈 집합입니다. */
+    private static Set<String> operationIds(JsonNode section) {
+        var ids = new HashSet<String>();
+        section.path("operationIds").forEach(operation -> ids.add(operation.asString()));
+        return ids;
     }
 
     /** Swagger UI가 불러가는 명세(JSON). {@code application.yml}의 {@code springdoc.swagger-ui.url}이 이 주소를 가리킵니다. */

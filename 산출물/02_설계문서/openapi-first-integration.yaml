@@ -7,9 +7,14 @@ x-scaffolding-contract:
   profiles: [local, shared-dev, development, test]
   notImplemented:
     statusCode: 501
-    operationIds: [listAnnouncements, createGuestDraft, getGuestDraft, replaceGuestDraft, deleteGuestDraft, analyzeGuestEligibility]
+    operationIds: [listAnnouncements, analyzeGuestEligibility]
     after: applicable-input-and-security-guards
     response: {$ref: '#/components/responses/ScaffoldingNotImplemented'}
+  demo:
+    # 시연(demo) 프로필의 Swagger에 보여 줄 operationId 허용 목록입니다. 구현이 끝났다고 자동으로 들어가지 않습니다.
+    # 목록에 넣으려면 ApiSecurity가 demo에서도 그 경로를 실제로 열어 두어야 하고(ScaffoldingProfileIntegrationTest가 일치를 검사),
+    # 미구현(notImplemented) API나 계약에 없는 operationId는 넣을 수 없습니다. 목록이 비면 아무것도 보여 주지 않습니다.
+    operationIds: [getAnnouncement]
 tags:
 - {name: 공고}
 - {name: 비회원 입력}

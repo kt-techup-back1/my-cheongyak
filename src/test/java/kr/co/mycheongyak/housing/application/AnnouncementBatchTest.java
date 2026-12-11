@@ -21,18 +21,21 @@ class AnnouncementBatchTest {
         counts.put("SUPLY_HSHLDCO", 0);
         counts.put("YGMN_HSHLDCO", null);
         var model = new Model("01", "84A", null, null, null, counts);
+        var areaCodes = new ArrayList<>(List.of("11"));
         var models = new ArrayList<>(List.of(model));
         var schedules = new ArrayList<ScheduleSlot>();
         var missingFields = new ArrayList<MissingField>();
         var notice = new Notice(new SourceKey("house", "notice"), "문래", "SEOUL", null, null,
-                null, "PRIVATE", models, schedules, missingFields);
+                null, "PRIVATE", areaCodes, models, schedules, missingFields);
 
+        areaCodes.clear();
         models.clear();
         schedules.add(new ScheduleSlot("added-later", "GENERAL", "PRIORITY_1_RECEIPT", null, null, null));
         missingFields.add(new MissingField("noticeDate", "added-later"));
         counts.put("SUPLY_HSHLDCO", 10);
         counts.remove("YGMN_HSHLDCO");
 
+        assertThat(notice.housingAreaCodes()).containsExactly("11");
         assertThat(notice.models()).containsExactly(model);
         assertThat(notice.schedules()).isEmpty();
         assertThat(notice.missingFields()).isEmpty();
