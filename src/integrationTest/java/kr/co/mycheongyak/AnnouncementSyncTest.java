@@ -1,15 +1,39 @@
 package kr.co.mycheongyak;
 
+import kr.co.mycheongyak.housing.application.AnnouncementImportService;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.PageEvidence;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.ScheduleSlot;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
@@ -39,23 +63,183 @@ class AnnouncementSyncTest {
         properties.add("my-cheongyak.origin", () -> "http://localhost:8080");
     }
 
+    @Autowired
+    AnnouncementImportService importService;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
     /** S06 initial → repeat: ID·revision 유지, lastSeenAt만 갱신. */
     @Test
-    @Disabled("[수집 2] 기능 구현과 함께 작성합니다.")
     void repeatedImportKeepsIdsAndRevision() {
-        // TODO(강영훈, #64): [수집 2] 문래 표본을 두 번 적용해 중복이 없고 하위 ID가 같은지 확인한다.
-
         // Given: 문래 원천 키(2026000560, 2026000560)의 Notice 1건을 담은 COMPLETE 배치를 만든다.
         //   값은 fixtures/munrae.sql을 참고하고 주택형 01(084.9409A)과 일정 PRIORITY_1_RECEIPT:LOCAL(2026-11-24)을 넣는다.
         //   두 번째 배치는 내용이 같고 observedAt만 더 늦다. s06의 initial → repeat에 해당한다.
+        clearAnnouncementTables();
+        Notice notice = munraeNotice();
+        Instant firstObservedAt = Instant.parse("2026-12-08T00:00:00Z");
+        Instant secondObservedAt = Instant.parse("2026-12-08T01:00:00Z");
+        AnnouncementBatch firstBatch = completeBatch(notice, firstObservedAt);
+        AnnouncementBatch secondBatch = completeBatch(notice, secondObservedAt);
+
         // When: apply를 두 번 차례로 호출한다.
+        SyncResult first = importService.apply(firstBatch);
+        Long announcementId = jdbc.queryForObject(
+                "select id from announcement where source = ? and house_manage_no = ? and notice_no = ?",
+                Long.class, "CHEONGYAKHOME", "2026000560", "2026000560");
+        List<Long> modelIds = jdbc.queryForList(
+                "select id from housing_model where announcement_id = ? order by id", Long.class, announcementId);
+        List<Long> supplyIds = jdbc.queryForList(
+                "select id from announcement_supply where announcement_id = ? order by id",
+                Long.class, announcementId);
+        List<Long> scheduleIds = jdbc.queryForList(
+                "select id from announcement_schedule where announcement_id = ? order by id",
+                Long.class, announcementId);
+        OffsetDateTime updatedAtAfterFirst = jdbc.queryForObject(
+                "select updated_at from announcement where id = ?", OffsetDateTime.class, announcementId);
+
+        SyncResult second = importService.apply(secondBatch);
+
         // Then:
         //   - 첫 SyncResult는 inserted 1, 두 번째는 unchanged 1이고 inserted·revised는 0이다. missing·canceled는 0이다.
-        //   - announcement·housing_model·announcement_supply·announcement_schedule의 행 수와 ID가 두 번째에도 그대로다.
-        //   - revision은 1, source_status는 ACTIVE, updated_at은 그대로이고 last_seen_at만 두 번째 observedAt으로 바뀐다.
-        //   - announcement_import_batch에는 실행마다 1행씩 남는다.
+        assertThat(first).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        assertThat(second).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
 
-        fail("[수집 2] 시나리오를 작성하세요.");
+        //   - announcement·housing_model·announcement_supply·announcement_schedule의 행 수와 ID가 두 번째에도 그대로다.
+        assertThat(jdbc.queryForObject("select count(*) from announcement", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForList(
+                "select id from housing_model where announcement_id = ? order by id", Long.class, announcementId))
+                .isEqualTo(modelIds);
+        assertThat(jdbc.queryForList(
+                "select id from announcement_supply where announcement_id = ? order by id",
+                Long.class, announcementId))
+                .isEqualTo(supplyIds);
+        assertThat(jdbc.queryForList(
+                "select id from announcement_schedule where announcement_id = ? order by id",
+                Long.class, announcementId))
+                .isEqualTo(scheduleIds);
+        assertThat(modelIds).isNotEmpty();
+        assertThat(supplyIds).isNotEmpty();
+        assertThat(scheduleIds).isNotEmpty();
+
+        //   - revision은 1, source_status는 ACTIVE, updated_at은 그대로이고 last_seen_at만 두 번째 observedAt으로 바뀐다.
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject(
+                "select updated_at from announcement where id = ?", OffsetDateTime.class, announcementId))
+                .isEqualTo(updatedAtAfterFirst);
+        assertThat(jdbc.queryForObject(
+                "select last_seen_at from announcement where id = ?", OffsetDateTime.class, announcementId))
+                .isEqualTo(OffsetDateTime.parse("2026-12-08T01:00:00Z"));
+        assertThat(jdbc.queryForObject(
+                "select starts_on from announcement_schedule where announcement_id = ? and event_key = ?",
+                LocalDate.class, announcementId, "PRIORITY_1_RECEIPT:LOCAL"))
+                .isEqualTo(LocalDate.of(2026, 11, 24));
+
+        //   - announcement_import_batch에는 실행마다 1행씩 남는다.
+        assertThat(jdbc.queryForObject("select count(*) from announcement_import_batch", Integer.class))
+                .isEqualTo(2);
+    }
+
+    /**
+     * 일정 날짜 정정: 지문 변경으로 REVISED, 같은 event_key의 일정 ID는 유지됨(#64).
+     */
+    @Test
+    void revisesWhenScheduleDateChangesButKeepsScheduleId() {
+        // Given: 문래 Notice를 최초 저장한 뒤, 같은 일정 키의 날짜만 2026-11-25로 바꾼 배치를 준비한다.
+        clearAnnouncementTables();
+        Notice initial = munraeNotice(LocalDate.of(2026, 11, 24));
+        SyncResult first = importService.apply(completeBatch(initial, Instant.parse("2026-12-08T00:00:00Z")));
+        Long announcementId = jdbc.queryForObject(
+                "select id from announcement where source = ? and house_manage_no = ? and notice_no = ?",
+                Long.class, "CHEONGYAKHOME", "2026000560", "2026000560");
+        Long scheduleId = jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "PRIORITY_1_RECEIPT:LOCAL");
+        OffsetDateTime updatedAtAfterFirst = jdbc.queryForObject(
+                "select updated_at from announcement where id = ?", OffsetDateTime.class, announcementId);
+        Notice corrected = munraeNotice(LocalDate.of(2026, 11, 25));
+
+        // When: 날짜가 정정된 배치를 apply한다.
+        SyncResult second = importService.apply(completeBatch(corrected, Instant.parse("2026-12-08T02:00:00Z")));
+
+        // Then: revised 1, revision 2, starts_on 갱신, 일정 ID·공고 ID 유지, updated_at도 갱신된다.
+        assertThat(first).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        assertThat(second).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(2L);
+        assertThat(jdbc.queryForObject(
+                "select starts_on from announcement_schedule where id = ?", LocalDate.class, scheduleId))
+                .isEqualTo(LocalDate.of(2026, 11, 25));
+        assertThat(jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "PRIORITY_1_RECEIPT:LOCAL"))
+                .isEqualTo(scheduleId);
+        assertThat(jdbc.queryForObject(
+                "select updated_at from announcement where id = ?", OffsetDateTime.class, announcementId))
+                .isNotEqualTo(updatedAtAfterFirst)
+                .isEqualTo(OffsetDateTime.parse("2026-12-08T02:00:00Z"));
+    }
+
+    /**
+     * apply가 announcement_import_batch에 범위·완전성 증거 필드를 저장하는지 확인함(#64).
+     */
+    @Test
+    void savesExecutionEvidenceFields() {
+        // Given: COMPLETE 증거와 명시적 Scope·PageEvidence를 담은 배치
+        clearAnnouncementTables();
+        Notice notice = munraeNotice(LocalDate.of(2026, 11, 24));
+        Instant observedAt = Instant.parse("2026-12-08T03:00:00Z");
+        var batch = new AnnouncementBatch(
+                "CHEONGYAKHOME",
+                new Scope("청약홈-문래-s06", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of("서울")),
+                observedAt,
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true))),
+                List.of(notice),
+                List.of());
+
+        // When
+        importService.apply(batch);
+
+        // Then: outcome·scope_key·건수·query_scope·page_evidence가 배치 값과 같다.
+        assertThat(jdbc.queryForObject("select count(*) from announcement_import_batch", Integer.class)).isOne();
+        assertThat(jdbc.queryForObject("select source from announcement_import_batch", String.class))
+                .isEqualTo("CHEONGYAKHOME");
+        assertThat(jdbc.queryForObject("select scope_key from announcement_import_batch", String.class))
+                .isEqualTo("청약홈-문래-s06");
+        assertThat(jdbc.queryForObject("select outcome from announcement_import_batch", String.class))
+                .isEqualTo("COMPLETE");
+        assertThat(jdbc.queryForObject("select received_row_count from announcement_import_batch", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select distinct_source_key_count from announcement_import_batch", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("select expected_row_count from announcement_import_batch", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count_basis from announcement_import_batch", String.class))
+                .isEqualTo("matchCount");
+        assertThat(jdbc.queryForObject("select observed_at from announcement_import_batch", OffsetDateTime.class))
+                .isEqualTo(OffsetDateTime.parse("2026-12-08T03:00:00Z"));
+
+        var json = JsonMapper.builder().build();
+        var queryScope = json.readTree(jdbc.queryForObject(
+                "select query_scope::text from announcement_import_batch", String.class));
+        assertThat(queryScope.get("from").asString()).isEqualTo("2026-11-01");
+        assertThat(queryScope.get("to").asString()).isEqualTo("2026-12-01");
+        assertThat(queryScope.get("regions").isArray()).isTrue();
+        assertThat(queryScope.get("regions").size()).isEqualTo(1);
+        assertThat(queryScope.get("regions").get(0).asString()).isEqualTo("서울");
+
+        var pageEvidence = json.readTree(jdbc.queryForObject(
+                "select page_evidence::text from announcement_import_batch", String.class));
+        assertThat(pageEvidence.isArray()).isTrue();
+        assertThat(pageEvidence.get(0).get("page").asInt()).isEqualTo(1);
+        assertThat(pageEvidence.get(0).get("receivedRows").asInt()).isEqualTo(1);
+        assertThat(pageEvidence.get(0).get("succeeded").asBoolean()).isTrue();
     }
 
     /** S06 partialFailure·duplicatePages·outsideScope: 상태 유지. */
@@ -117,5 +301,76 @@ class AnnouncementSyncTest {
         //     목록 제외는 [공고 1], 분석 NOTICE_CANCELED는 [자격 2] 테스트에서 확인한다.
 
         fail("[수집 3] 시나리오를 작성하세요.");
+    }
+
+    /**
+     * 문래 표본(fixtures/munrae.sql)을 참고한 Notice 1건.
+     * 주택형 01과 1순위 해당지역 일정만 넣어 [수집 2] 멱등성·ID 유지를 검증함.
+     */
+    private static Notice munraeNotice() {
+        return munraeNotice(LocalDate.of(2026, 11, 24));
+    }
+
+    /**
+     * 문래 Notice에서 1순위 해당지역 일정 날짜만 바꾼 변형.
+     * 날짜 정정 시 같은 event_key로 ID가 유지되는지 확인할 때 씀.
+     */
+    private static Notice munraeNotice(LocalDate priority1LocalOn) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("SUPLY_HSHLDCO", 51);
+        counts.put("INSTT_RECOMEND_HSHLDCO", 11);
+        counts.put("MNYCH_HSHLDCO", 11);
+        counts.put("NWWDS_HSHLDCO", 16);
+        counts.put("OLD_PARNTS_SUPORT_HSHLDCO", 3);
+        counts.put("LFE_FRST_HSHLDCO", 7);
+        counts.put("NWBB_HSHLDCO", 11);
+
+        return new Notice(
+                new SourceKey("2026000560", "2026000560"),
+                "해링턴 플레이스 문래",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/"
+                        + "%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1",
+                "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_827_000_000L, 59, counts)),
+                List.of(new ScheduleSlot(
+                        "PRIORITY_1_RECEIPT:LOCAL",
+                        "GENERAL",
+                        "PRIORITY_1_RECEIPT",
+                        "LOCAL",
+                        priority1LocalOn,
+                        priority1LocalOn)),
+                List.of());
+    }
+
+    /**
+     * COMPLETE 증거와 문래 Notice 1건을 담은 배치를 만듦. cancellations는 비워 #64 경로만 탐.
+     */
+    private static AnnouncementBatch completeBatch(Notice notice, Instant observedAt) {
+        return new AnnouncementBatch(
+                "CHEONGYAKHOME",
+                new Scope("청약홈-문래-s06", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of("서울")),
+                observedAt,
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true))),
+                List.of(notice),
+                List.of());
+    }
+
+    /**
+     * 테스트끼리 DB를 공유하므로 공고 그래프와 수집 실행 증거를 비움.
+     * FK 때문에 하위 테이블부터 지움.
+     */
+    private void clearAnnouncementTables() {
+        jdbc.update("delete from housing_model_supply");
+        jdbc.update("delete from announcement_schedule");
+        jdbc.update("delete from housing_model");
+        jdbc.update("delete from announcement_supply");
+        jdbc.update("delete from notice_complex");
+        jdbc.update("delete from announcement");
+        jdbc.update("delete from announcement_import_batch");
     }
 }

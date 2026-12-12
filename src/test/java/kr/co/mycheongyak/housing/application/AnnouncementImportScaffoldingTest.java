@@ -27,8 +27,7 @@ class AnnouncementImportScaffoldingTest {
                 mock(NoticeHousingModelRepository.class), mock(NoticeSupplyRepository.class),
                 mock(NoticeQuantityRepository.class), mock(NoticeScheduleRepository.class),
                 mock(TransactionTemplate.class));
-        notImplemented(() -> service.apply(null));
-        notImplemented(() -> service.upsert("CHEONGYAKHOME", null, null));
+        // apply·upsert는 #64에서 구현함. 누락·취소(#65)는 아직 501.
         notImplemented(() -> service.markMissing(null));
         notImplemented(() -> service.applyCancellation("CHEONGYAKHOME", null));
     }
