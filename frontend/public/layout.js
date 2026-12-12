@@ -148,11 +148,11 @@ export function homeMarkup({ query, range, events }) {
   return `<div class="home-dashboard">
     <section class="home-search-panel" aria-labelledby="home-title">
       <h1 id="home-title">내 집을 향한 첫 청약</h1>
-      <p>관심 있는 지역의 청약 공고를 찾아보세요.</p>
+      <p>관심 지역의 모집공고와 접수 정보를 찾아보세요.</p>
       <form id="home-search" role="search">
         <label for="home-region-query">지역 검색</label>
         <div class="home-search-fields">
-          <input type="search" id="home-region-query" name="query" value="${query}" placeholder="예: 서울 도봉구" required>
+          <input type="search" id="home-region-query" name="query" value="${query}" placeholder="예: 서울, 창동" required>
           <button class="button" type="submit">공고 검색</button>
         </div>
       </form>
@@ -184,7 +184,7 @@ export function homeMarkup({ query, range, events }) {
 export function introduction() {
   return `<div class="hero variant-intro">
     <div><h1>청약 공고 탐색</h1>
-    <p>보고 싶은 지역과 모집 유형으로 공고를 좁혀 보세요.</p></div>
+    <p>관심 지역과 공급 유형으로 공고를 좁혀 보세요.</p></div>
     <a class="button" href="#profile">내 조건 입력 <span aria-hidden="true">↗</span></a>
   </div>`;
 }
