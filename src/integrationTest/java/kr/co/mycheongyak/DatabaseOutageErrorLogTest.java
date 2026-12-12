@@ -61,11 +61,11 @@ class DatabaseOutageErrorLogTest {
 
             var logLine = output.getAll().lines().filter(line -> line.contains("Request GET")).findFirst()
                     .orElseThrow(() -> new AssertionError("요청 실패 로그가 없습니다:\n" + output.getAll()));
-            // 실제 출력 예: "Request GET /api/v1/announcements/1 failed with jakarta.servlet.ServletException
-            // (root cause java.net.ConnectException)". Tomcat은 원인을 ServletException으로 감싸 전달합니다.
-            // 근본 원인은 타이밍에 따라 달라집니다. 풀에 남은 연결이 서버 쪽에서 닫혔으면 EOFException, 새로 연결하면 ConnectException입니다.
+            // 새 연결이 거부되면 ConnectException, 기존 연결이 끊기면 EOFException이 발생할 수 있습니다.
+            // PostgreSQL이 종료를 알리는 오류를 보내면 PSQLException에 SQLState 57P01이 기록됩니다.
             assertThat(logLine).contains("Request GET /api/v1/announcements/1 failed with")
-                    .containsPattern("\\(root cause java\\.(net\\.ConnectException|io\\.EOFException)\\)")
+                    .containsPattern("\\(root cause (java\\.net\\.ConnectException|java\\.io\\.EOFException"
+                            + "|org\\.postgresql\\.util\\.PSQLException, SQLState 57P01)\\)")
                     .doesNotContain(POSTGRES.getHost(), POSTGRES.getUsername(), "?");
             // #104: Tomcat이 예외 메시지(접속 주소 등)를 담아 따로 남기는 로그는 없어야 합니다.
             assertThat(output.getAll()).doesNotContain("Servlet.service() for servlet");
