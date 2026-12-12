@@ -52,6 +52,19 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AnnouncementPage'}
+              # 공용 문래·상세 변형 표본에서 region=SEOUL&page=1&size=1 요청
+              example:
+                items:
+                - id: "1024"
+                  title: "해링턴 플레이스 문래"
+                  region: "SEOUL"
+                  noticeDate: "2026-11-13"
+                  officialUrl: "https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1"
+                  sourceStatus: "ACTIVE"
+                  supplyTypes: ["GENERAL", "INSTITUTION_RECOMMENDATION", "MULTI_CHILD", "NEWLYWED", "ELDERLY_PARENT_SUPPORT", "FIRST_TIME_BUYER", "NEWBORN"]
+                page: 1
+                size: 1
+                totalElements: 3
         '400': {$ref: '#/components/responses/FirstBadRequest'}
       x-unknown-query-parameters: reject
   /announcements/{announcementId}:
@@ -383,6 +396,7 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/FirstIntegrationError'}
+          example: {code: INVALID_REQUEST, message: "요청 형식 또는 값이 올바르지 않습니다."}
     FirstInvalidOrigin:
       description: 허용 범위를 벗어난 요청 출처. 오류 코드 REQUEST_ORIGIN_REJECTED.
       headers:

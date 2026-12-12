@@ -86,16 +86,20 @@ class AnnouncementListTest {
         assertThat(gyeonggi.at("/items/0/officialUrl").isNull()).isTrue();
         assertIds(all, "1026", "1028", "1024", "1027");
         assertThat(all.path("totalElements").asLong()).isEqualTo(4);
+    }
 
-        // 문래 상세의 승인 예시에서 목록 계약 필드만 골라 실제 요약과 비교한다.
+    @Test
+    void matchesOpenApiExamplesForListAndInvalidRegion() throws Exception {
+        loadFixtures();
+        var page = get("?region=SEOUL&page=1&size=1");
+        var invalidRegion = get("?region=INCHEON", 400);
+
         try (var input = new ClassPathResource("contracts/openapi-first-integration.yaml").getInputStream()) {
             var contract = new YAMLMapper().readTree(input);
-            var detail = contract.at(
-                    "/paths/~1announcements~1{announcementId}/get/responses/200/content/application~1json/example");
-            var expected = JSON.createObjectNode();
-            contract.at("/components/schemas/AnnouncementSummary/properties").propertyNames()
-                    .forEach(field -> expected.set(field, detail.path(field)));
-            assertThat(seoul.at("/items/1")).isEqualTo(expected);
+            var pageExample = contract.at("/paths/~1announcements/get/responses/200/content/application~1json/example");
+            var invalidExample = contract.at("/components/responses/FirstBadRequest/content/application~1json/example");
+            assertThat(page).isEqualTo(JSON.readTree(JSON.writeValueAsString(pageExample)));
+            assertThat(invalidRegion).isEqualTo(JSON.readTree(JSON.writeValueAsString(invalidExample)));
         }
     }
 
@@ -162,11 +166,15 @@ class AnnouncementListTest {
     }
 
     private JsonNode get(String query) throws Exception {
+        return get(query, 200);
+    }
+
+    private JsonNode get(String query, int expectedStatus) throws Exception {
         try (var client = HttpClient.newHttpClient()) {
             var request = HttpRequest.newBuilder(
                     URI.create("http://localhost:" + port + "/api/v1/announcements" + query)).build();
             var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+            assertThat(response.statusCode()).as(response.body()).isEqualTo(expectedStatus);
             return JSON.readTree(response.body());
         }
     }
