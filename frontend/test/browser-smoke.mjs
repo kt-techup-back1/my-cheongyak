@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 const playwrightModule = process.env.PLAYWRIGHT_MODULE;
 if (!playwrightModule) throw new Error('이미 설치한 Playwright index.mjs 경로를 PLAYWRIGHT_MODULE로 지정하세요.');
 const { chromium } = await import(pathToFileURL(resolve(playwrightModule)).href);
+const origin = process.env.FRONTEND_TEST_ORIGIN ?? 'http://localhost:24173';
 const artifacts = resolve(process.env.FRONTEND_ARTIFACT_DIR ?? '.local/scratch');
 await mkdir(artifacts, { recursive: true });
 const browser = await chromium.launch({channel:'chrome',headless:true});
@@ -19,7 +20,7 @@ try {
     const entry = performance.getEntriesByType('navigation')[0];
     return {domContentLoaded:Math.round(entry.domContentLoadedEventEnd),elements:document.querySelectorAll('*').length};
   });
-  await page.goto('http://localhost:24173/first-integration');
+  await page.goto(`${origin}/first-integration`);
   await page.getByRole('heading',{name:'청약 공고 탐색'}).waitFor();
   await page.screenshot({path:resolve(artifacts, 'frontend-desktop.png')});
   const after = await page.evaluate(() => {
@@ -37,10 +38,10 @@ try {
   await page.getByRole('button',{name:'지도',exact:true}).click();
   await page.getByRole('link',{name:'창동 리버뷰 아파트',exact:true}).click();
   await page.getByRole('heading',{name:'창동 리버뷰 아파트'}).waitFor();
-  await page.goto('http://localhost:24173/first-integration#notice/1024');
+  await page.goto(`${origin}/first-integration#notice/1024`);
   await page.getByRole('heading',{name:'해링턴 플레이스 문래',level:1}).waitFor();
   await page.getByRole('link',{name:'공식 공고문'}).waitFor();
-  await page.goto('http://localhost:24173/first-integration#notice/999999');
+  await page.goto(`${origin}/first-integration#notice/999999`);
   await page.getByText('해당 번호의 공고를 찾을 수 없습니다.').waitFor();
   await page.getByRole('link',{name:'내 청약 정보',exact:true}).click();
   await page.getByLabel('생년월일').fill('1999-04-20');
@@ -66,21 +67,25 @@ try {
   await page.getByRole('button',{name:/^7일,/}).click();
   await page.getByRole('heading',{name:'7일 일정'}).waitFor();
   await page.getByRole('link',{name:'창동 리버뷰 아파트'}).waitFor();
-  await page.goto('http://localhost:24173/first-integration');
+  await page.goto(`${origin}/first-integration`);
   await page.getByRole('heading',{name:'청약 공고 탐색'}).waitFor();
   for (const width of [390,768,1440]) {
     await page.setViewportSize({width,height:844});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true,`overflow at ${width}`);
   }
   await page.setViewportSize({width:390,height:844});
-  await page.getByLabel('화면 테마').selectOption('dark');
-  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme),'dark');
-  await page.screenshot({path:resolve(artifacts, 'frontend-mobile-dark.png')});
+  await page.emulateMedia({colorScheme:'dark'});
+  assert.equal(await page.locator('#theme').count(), 0);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme),'light');
+  await page.screenshot({path:resolve(artifacts, 'frontend-mobile-light.png')});
   assert.deepEqual(errors,[]);
   const variant = await browser.newPage({viewport:{width:1440,height:1000},colorScheme:'light'});
+  // 예시 지도는 목록 API의 명시적 미구현 응답에서만 열립니다.
+  await variant.route(/\/api\/v1\/announcements\?/, route =>
+    route.fulfill({ status: 501, json: { code: 'NOT_IMPLEMENTED' } }));
   variant.on('pageerror', error => errors.push(error.message));
   await variant.clock.setFixedTime(new Date('2026-12-11T06:00:00Z'));
-  await variant.goto('http://localhost:24173/');
+  await variant.goto(`${origin}/`);
   await variant.getByRole('heading',{name:'내 집을 향한 첫 청약'}).waitFor();
   const week = variant.getByRole('region',{name:'이번 주 청약 일정'});
   await week.getByText('예시 일정',{exact:true}).waitFor();
@@ -113,7 +118,7 @@ try {
   const listBounds = await list.boundingBox();
   assert.ok(mapBounds.x < listBounds.x);
   assert.ok(Math.abs(mapBounds.y + mapBounds.height - listBounds.y - listBounds.height) < 1);
-  const mapBackground = await variant.request.get('http://localhost:24173/layout-map.webp');
+  const mapBackground = await variant.request.get(`${origin}/layout-map.webp`);
   assert.equal(mapBackground.headers()['content-type'],'image/webp');
   assert.equal((await mapBackground.body()).toString('ascii',0,4),'RIFF');
   await variant.screenshot({path:resolve(artifacts, 'prototype-layout-desktop.png')});
@@ -275,10 +280,10 @@ try {
   assert.equal(await map.isVisible(),true);
   assert.equal(await list.isVisible(),false);
   await variant.emulateMedia({colorScheme:'dark'});
-  assert.equal(await variant.locator('#theme').count(),0);
+  assert.equal(await variant.locator('#theme').count(), 0);
   assert.equal(await variant.evaluate(() => getComputedStyle(document.documentElement).colorScheme),'light');
   await variant.screenshot({path:resolve(artifacts, 'prototype-layout-mobile.png')});
-  await variant.goto('http://localhost:24173/prototype-layout#profile');
+  await variant.goto(`${origin}/prototype-layout#profile`);
   await variant.getByRole('heading',{name:'나의 기본 정보'}).waitFor();
   await variant.getByLabel('생년월일 년',{exact:true}).fill('1999');
   await variant.getByLabel('생년월일 월',{exact:true}).fill('04');
@@ -335,7 +340,7 @@ try {
     }];
     await route.fulfill({ json: { items, page, size: 20, totalElements: items.length ? 21 : 0 } });
   });
-  await listSource.goto('http://localhost:24173/prototype-layout#explore');
+  await listSource.goto(`${origin}/prototype-layout#explore`);
   const first = listSource.getByRole('link', { name: /서버 응답 확인용 공고/ });
   await first.waitFor();
   assert.equal(await first.getAttribute('href'), '#notice/1024');
@@ -344,7 +349,7 @@ try {
   await listSource.getByRole('link', { name: /두 번째 페이지 공고/ }).waitFor();
   responseType = 'empty';
   await listSource.reload();
-  await listSource.getByText('이 페이지에서 표시할 공고가 없습니다.').waitFor();
+  await listSource.getByText('이 페이지에는 검색 조건에 맞는 공고가 없습니다.').waitFor();
   assert.equal(await listSource.locator('#results .notice-row').count(),0);
   responseType = 'error';
   await listSource.reload();
@@ -353,6 +358,20 @@ try {
   responseType = 'page';
   await listSource.getByRole('button', { name:'목록 다시 조회' }).click();
   await first.waitFor();
+  let releaseRequest;
+  const pending = new Promise(resolve => { releaseRequest = resolve; });
+  await listSource.route(/\/api\/v1\/announcements\/1024$/, async route => {
+    await pending;
+    await route.fulfill({ status: 502, json: { code: 'UPSTREAM_UNAVAILABLE' } }).catch(() => {});
+  });
+  await first.click();
+  await listSource.getByRole('status').filter({ hasText: '공고를 불러오고 있습니다.' }).waitFor();
+  await listSource.locator('.skeleton-list').waitFor();
+  await listSource.getByRole('link', { name: '홈', exact: true }).click();
+  await listSource.getByRole('heading', { name: '내 집을 향한 첫 청약' }).waitFor();
+  releaseRequest();
+  await listSource.unrouteAll({ behavior: 'wait' });
+  assert.equal(await listSource.getByRole('button', { name: '다시 조회', exact: true }).count(), 0);
   await listSource.close();
   assert.deepEqual(errors,[]);
   console.log({baseline,after,prototypeLayout:'passed',errors});
