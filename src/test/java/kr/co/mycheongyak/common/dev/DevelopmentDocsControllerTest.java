@@ -16,8 +16,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 개발 문서(Swagger)용 OpenAPI 가공 결과를 검사합니다.
  *
  * <ul>
- *   <li>developmentDocumentsExactlyTheSixDeclaredScaffoldingResponses: 개발 프로필 문서에는 아직 구현 전인 operation 4개에만
- *       501 응답이 정확히 붙어야 함. 하나라도 빠지거나 더 붙으면 팀원이 Swagger를 보고 구현 상태를 오해합니다.</li>
+ *   <li>개발 프로필 문서의 501 응답은 계약에 미구현으로 선언한 operation에만 붙습니다.</li>
  *   <li>demo 테스트들: demo 문서에는 계약의 {@code x-scaffolding-contract.demo.operationIds}에 승인한 operation만 남고,
  *       메서드별로 따로 승인하며, 목록이 비면 아무것도 노출하지 않고, 잘못된 목록(없는 operationId·미구현 API)은 시작 단계에서 막습니다.</li>
  * </ul>
@@ -40,9 +39,7 @@ class DevelopmentDocsControllerTest {
         var declared = new TreeSet<String>();
         source.at("/x-scaffolding-contract/notImplemented/operationIds")
                 .forEach(operation -> declared.add(operation.asString()));
-        assertThat(documented).containsExactlyInAnyOrder(
-                "listAnnouncements", "analyzeGuestEligibility"
-        );
+        assertThat(documented).containsExactly("analyzeGuestEligibility");
         assertThat(documented).isEqualTo(declared);
         assertThat(decorated.at("/paths/~1announcements~1{announcementId}")).isEqualTo(
                 source.at("/paths/~1announcements~1{announcementId}"));
@@ -100,10 +97,10 @@ class DevelopmentDocsControllerTest {
     @Test
     void rejectsApprovedOperationThatIsNotImplemented() throws IOException {
         var source = contract();
-        approve(source, "getAnnouncement", "listAnnouncements");
+        approve(source, "getAnnouncement", "analyzeGuestEligibility");
 
         assertThatThrownBy(() -> DevelopmentDocsController.scaffold(source, false))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("listAnnouncements");
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("analyzeGuestEligibility");
     }
 
     /** 문서에 남은 모든 operationId를 모읍니다. */

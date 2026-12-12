@@ -53,7 +53,7 @@ class DatabaseOutageErrorLogTest {
                     .build(), HttpResponse.BodyHandlers.ofString());
             long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
 
-            assertThat(response.statusCode()).isEqualTo(500);
+            assertThat(response.statusCode()).as("body=%s", response.body()).isEqualTo(500);
             var body = new JsonMapper().readTree(response.body());
             assertThat(body.path("code").asString()).isEqualTo("INTERNAL_ERROR");
             // 연결 대기 상한 5초가 적용되면 5.2초 안팎(실측)에 끝납니다. 기본값 30초였다면 이 범위를 크게 넘습니다.
@@ -61,10 +61,11 @@ class DatabaseOutageErrorLogTest {
 
             var logLine = output.getAll().lines().filter(line -> line.contains("Request GET")).findFirst()
                     .orElseThrow(() -> new AssertionError("요청 실패 로그가 없습니다:\n" + output.getAll()));
-            // 실제 출력 예: "Request GET /api/v1/announcements/1 failed with jakarta.servlet.ServletException
-            // (root cause java.net.ConnectException)". Tomcat은 원인을 ServletException으로 감싸 전달합니다.
-            assertThat(logLine).contains("Request GET /api/v1/announcements/1 failed with",
-                            "(root cause java.net.ConnectException)")
+            // 새 연결이 거부되면 ConnectException, 기존 연결이 끊기면 EOFException이 발생할 수 있습니다.
+            // PostgreSQL이 종료를 알리는 오류를 보내면 PSQLException에 SQLState 57P01이 기록됩니다.
+            assertThat(logLine).contains("Request GET /api/v1/announcements/1 failed with")
+                    .containsPattern("\\(root cause (java\\.net\\.ConnectException|java\\.io\\.EOFException"
+                            + "|org\\.postgresql\\.util\\.PSQLException, SQLState 57P01)\\)")
                     .doesNotContain(POSTGRES.getHost(), POSTGRES.getUsername(), "?");
             // #104: Tomcat이 예외 메시지(접속 주소 등)를 담아 따로 남기는 로그는 없어야 합니다.
             assertThat(output.getAll()).doesNotContain("Servlet.service() for servlet");

@@ -100,11 +100,14 @@ class AnnouncementQueryServiceTest {
     }
 
     @Test
-    void queryStubsDoNotFakeResults() {
-        var service = new AnnouncementQueryService(mock(AnnouncementRepository.class));
-        assertThatThrownBy(() -> service.listAnnouncements(null, 0, 20))
-                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(501));
+    void missingNoticeForEligibilityReturnsPublicNotFoundError() {
+        var repository = mock(AnnouncementRepository.class);
+        when(repository.findById(1024L)).thenReturn(Optional.empty());
+        var service = new AnnouncementQueryService(repository);
         assertThatThrownBy(() -> service.requireEligibilitySource(1024, 2050, null))
-                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(501));
+                .isInstanceOfSatisfying(ApiException.class, error -> {
+                    assertThat(error.status()).isEqualTo(404);
+                    assertThat(error.error().code()).isEqualTo("RESOURCE_NOT_FOUND");
+                });
     }
 }

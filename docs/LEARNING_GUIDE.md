@@ -4,7 +4,7 @@ Java·Spring 기초는 배웠지만 실제 프로젝트 경험이 적은 팀원�
 
 - 실행 방법과 실행 오류 해결은 [개발 환경 설정](LOCAL_SETUP.md), 담당 작업·계약·표본 기대값은 [팀 준비 문서](TEAM_PREPARATION.md), 브랜치·커밋·PR 규칙은 [협업 가이드](GUIDE.md), CI 정책은 [CI/CD 운영 기준](CI_CD.md)에 있습니다. 이 문서는 그 내용을 반복하지 않고 **왜 그렇게 되어 있는지와 코드가 실제로 어떻게 움직이는지**를 설명합니다.
 - 규칙의 근거는 `산출물/02_설계문서/`의 승인 문서(ERD, 03 보안 요구사항, 06 청약 규칙, OpenAPI)입니다. 이 문서와 승인 문서가 다르면 승인 문서가 우선이며, 차이를 발견하면 Issue로 알려 주세요.
-- **아직 구현되지 않은 기능**(공고 목록, 수집, 비회원 초안, 자격 분석)은 "계획" 또는 "TODO"로 표시합니다. 현재 실제로 동작하는 API는 공고 상세 조회(`GET /api/v1/announcements/{id}`) 하나이고, 나머지는 입력 검증 뒤 501을 돌려줍니다.
+- 공고 목록(`GET /api/v1/announcements`)과 상세(`GET /api/v1/announcements/{id}`)는 DB에서 조회합니다. 개발 Swagger에서 501을 표시하는 미구현 API는 첫 통합 OpenAPI의 `x-scaffolding-contract.notImplemented.operationIds`를 확인하세요.
 
 ## 목차
 
@@ -316,6 +316,12 @@ sequenceDiagram
 5. `.\gradlew.bat integrationTest`로 Testcontainers의 새 DB에 V1→V2→V3가 적용되는지 확인합니다. 기존 데이터를 바꾸는 변경이면 `AnnouncementMigrationTest` 방식의 테스트를 추가합니다.
 6. PR을 올립니다. `db/migration/` 변경은 CODEOWNERS 리뷰 대상입니다.
 7. `develop`에 병합된 뒤 **스키마 담당 1인이** 공용 `shared-dev` Supabase에 적용합니다. 팀원은 공용 DB에 직접 적용하지 않습니다(`shared-dev`는 Flyway 자동 적용이 꺼져 있음).
+   - 적용은 관리자 계정(`postgres`)으로만 합니다. 접속 정보는 개발용 `.env.shared-dev`와 분리해 `.env.shared-admin`(Git 제외, 내 PC에만)에 두고 한 번만 지정합니다.
+     `./gradlew bootRun --args="--spring.profiles.active=shared-dev --spring.flyway.enabled=true --spring.config.import=optional:file:.env.shared-admin[.properties]"`
+     (Windows는 `.\gradlew.bat`). 앱이 쓰는 Flyway 설정과 마이그레이션 파일을 그대로 쓰려고 `bootRun`을 씁니다. 다만 웹 서버도 `postgres` 권한으로 함께 뜹니다(접속은 `127.0.0.1`만). 로그에서 `Successfully applied`나 `up to date`를 확인하면 바로 `Ctrl+C`로 끄고, 실행 중에는 Swagger·API를 열지 않습니다. 웹 서버 없이 띄우는 `--spring.main.web-application-type=none`은 `ApiSecurity`가 `HttpSecurity` 빈을 요구해 기동에 실패하므로 쓰지 않습니다(2026-12-11 확인).
+   - 새 테이블이 생겼다면 `scripts/shared-dev/01-grants.sql`의 테이블 목록에 추가해 관리자 계정으로 실행합니다. 앞으로 `postgres`가 만드는 테이블은 개발 계정(`my_cheongyak_dev`)이 조회·추가·수정·삭제 권한을 자동으로 받지만, 목록에 없는 테이블은 점검에서 걸리도록 해 두었습니다.
+   - 적용 뒤 `scripts/shared-dev/02-verify-admin.sql`로 권한을 점검합니다(읽기 전용). 개인 계정으로 접속해 `03-verify-as-dev.sql`을 실행하면 허용·거부 동작을 직접 확인할 수 있습니다(변경은 모두 `ROLLBACK`).
+   - 개인 계정의 비밀번호는 평문 대신 SCRAM 검증값으로 설정합니다. 서버가 DDL을 로그에 남기므로 `ALTER ROLE … PASSWORD '평문'`을 쓰지 않습니다.
 
 ## 10. 새 기능을 만들 때 건드리는 파일
 

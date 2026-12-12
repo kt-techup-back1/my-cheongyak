@@ -178,7 +178,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 | `.\gradlew.bat clean check assemble` | PR 전 전체 검사 (테스트, Checkstyle, 커버리지, 빌드) | 필요 |
 | `python .github/scripts/verify-backend-reports.py` | 위 전체 검사의 리포트 재확인 (Python 필요) | 불필요 |
 
-- 단위·통합 테스트를 합산한 **LINE 커버리지가 70% 미만이면 빌드가 실패**합니다. 리포트는 `build/reports/jacoco/test/html/index.html`에 생성됩니다.
+- 단위·통합 테스트를 합산한 **LINE 커버리지가 70% 미만이면 빌드가 실패**합니다. 합산 리포트는 `build/reports/jacoco/test/html/index.html`, 단위·통합 리포트(참고용)는 `build/reports/jacoco/unit/html/index.html`, `build/reports/jacoco/integration/html/index.html`에 생성됩니다.
 - 통합 테스트는 일회용 PostgreSQL 컨테이너를 띄우며 로컬·공용 DB를 사용하지 않습니다.
 - PR에서는 비밀값 스캔, 의존성 취약점 검토, OpenAPI 검사, SonarQube Quality Gate가 추가로 실행됩니다([CI/CD 운영 기준](docs/CI_CD.md)).
 - 의존성을 바꾸면 `.\gradlew.bat dependencies --write-locks`로 `gradle.lockfile`을 갱신합니다.

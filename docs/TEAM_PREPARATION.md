@@ -119,7 +119,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | 소비자 → 제공자 | 제안 계약 | 데이터·실패 처리 |
 | --- | --- | --- |
 | 자격 → 회원 임시 입력 | `GuestDraftService.requireActiveAnswers(String cookieToken) → GuestAnswers` | 유효한 최신 답변의 불변 사본. 소유·만료 검사는 제공자가 맡고 누락·무효·만료는 GUEST_DRAFT_NOT_FOUND. null과 키 생략 보존 |
-| 자격 → 공고 | `AnnouncementQueryService.requireEligibilitySource(long announcementId, long supplyId, Long housingModelId) → EligibilitySource` | 같은 리비전의 공고·소속 공급에서 ID, 공급 세부 유형, 확인된 민영 여부, 기준일, 출처 상태·URL, 지문, 검증된 지역·규제 근거와 선택 주택형의 면적·수량 및 근거가 확인된 접수 일정을 반환. 미존재·다른 공고 소속은 RESOURCE_NOT_FOUND(404) |
+| 자격 → 공고 | `AnnouncementQueryService.requireEligibilitySource(long announcementId, long supplyId, Long housingModelId) → EligibilitySource` | 같은 리비전의 공고·소속 공급에서 ID, 공급 세부 유형, 주택 분류, 기준일, 출처 상태·URL, 지문, 공고 지역과 주택건설지역 코드, 선택 주택형의 면적·수량·수량 상태 및 해당 공급의 접수 일정을 반환합니다. 주택건설지역 근거가 없으면 `housingAreaCodes`가 null이고, 주택형을 생략하면 `model`이 null입니다. 미존재·다른 공고 소속·공급 연결 미확인은 RESOURCE_NOT_FOUND(404)입니다. |
 | 수집 → 공고 | `AnnouncementImportService.apply(AnnouncementBatch batch) → SyncResult` | 검증된 정규화 레코드와 조회 범위·완전성·관측 시각. 수집기는 원천 통신·정규화와 범위·완료 증거를 제공하고, 공고 도메인이 DB 쓰기 트랜잭션과 상태 전이를 관리(외부 통신과 DB 쓰기 분리). 누락 상태 갱신에는 범위 내 기존 행, 원천별 기대 건수 및 고유 키·페이지 성공으로 입증한 완전 수집 필요 |
 
 패키지 방향은 `eligibility → member.guest, housing`, `integration → housing`입니다. 서로의 Repository·Entity·HTTP DTO에 직접 의존하지 않고, 내부 값 객체와 구체 서비스의 공개 메서드를 공유하며 Mockito로 대역을 만듭니다. 계약 변경은 호출자·제공자가 함께 검토합니다. 초기 Flyway와 공통 DTO·오류·CI의 소유자는 한욱님이며, 후속 스키마 변경은 담당자가 리뷰 가능한 새 마이그레이션으로 제안하고 순서를 함께 확인합니다(절차는 [학습 가이드 9절](LEARNING_GUIDE.md#9-db-스키마-변경과-flyway)).
@@ -168,7 +168,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | 담당 · 기본 리뷰어 | 첫 변경과 가장 먼저 올릴 검증 | 최종 인수 기준 |
 | --- | --- | --- |
 | **김한욱** · 팀 리뷰어는 팀 확인 | 공통 기반, 공통 DTO·오류, 초기 Flyway·CI, 문래 상세 예제와 도메인별 TODO·테스트 템플릿. 문래 상세 200을 Controller에서 실제 PostgreSQL까지 연결하고 400·404를 재현합니다. | 스켈레톤 인수(기준선 #40, 스켈레톤 #42 병합). 목록·수집·임시 입력·자격 분석의 본 구현은 해당 팀원이 맡습니다. |
-| **김동윤** · 강영훈 | `AnnouncementQueryService.listAnnouncements`부터 시작하며 목록 쿼리는 `AnnouncementRepository`의 TODO 자리에 추가합니다. `FirstIntegrationTest#listValidatesAllowedFiltersBeforeReturning501`의 입력 가드 검증을 유지하고, 공용 Fixture로 문래 공고가 서울 목록에 표시되는 테스트를 작성한 뒤 지역·취소·null 날짜·동일 날짜·빈 페이지를 격리 DB에서 검증합니다. `requireEligibilitySource`는 공급과 모델의 소속·연결 및 같은 revision을 확인합니다. | 지역 필터·정렬·페이지·총건수·취소 제외. 자격에 제공하는 공고·공급·주택형의 소속과 버전이 일치하고 오소속은 404. |
+| **김동윤** · 강영훈 | 공고 목록은 `AnnouncementQueryService.listAnnouncements`와 `AnnouncementRepository`에서 조회합니다. `FirstIntegrationTest#listValidatesAllowedFilters`는 입력 가드를, `AnnouncementListTest`는 공용 표본과 격리 DB로 목록 계약을 검증합니다. `requireEligibilitySource`는 공급과 모델의 소속·연결 및 같은 revision을 확인합니다. | 지역 필터·정렬·페이지·총건수·취소 제외. 자격에 제공하는 공고·공급·주택형의 소속과 버전이 일치하고 오소속은 404. |
 | **강영훈** · 김한욱(공통 계약) | `CheongyakHomeClient` → `CheongyakHomeMapper` → `AnnouncementSyncJob` → `AnnouncementImportService.apply` 순으로 시작합니다. `CheongyakHomeFlowTest`는 외부 페이지 실패·정규화·완전성 증거의 테스트 시작점입니다. 문래 원천을 정규화해 공고·주택형·수량을 보존하고 같은 원천을 두 번 적용해 중복이 없음을 확인한 뒤, `AnnouncementSyncTest`에서 S06 단계대로 DB를 검증합니다. 실제 수집에만 `DATA_GO_SERVICE_KEY`가 필요합니다. | 정정·부분 실패·완전 수집 누락·재등장·공식 취소(남은 확인 F-01·02·04는 아래 표). 주소·원본 보존. 목록에 영향이 있으면 김동윤님과 계약을 확인. |
 | **심민승** · 김한욱 | `GuestDraftService`의 메서드부터 구현하고 `GuestDraftController`의 응답·쿠키 TODO를 연결합니다. 입력 검증(`GuestAnswersValidator`)은 구현되어 있습니다. `GuestAnswersValidatorTest`와 `FirstIntegrationTest`의 개인 경로 가드가 출발점이며, 생성·조회 API를 격리 DB 테스트와 함께 먼저 연결합니다. 해시·7일 만료·교체·삭제·429를 실제 테스트에 연결합니다. 검증기는 행정안전부 법정동 코드표의 현행 시·도/시·군·구와 경기 일반구의 시 매핑을 사용합니다. 브라우저 화면은 화면 작업 범위입니다. | 수정·삭제까지 완성. 쿠키 소유권·Origin·만료, 답변 전체 교체, 생략과 null 구분, 자격에 제공하는 최신 답변. |
 | **박상민** · 김한욱 | `EligibilityService.analyze`, `RuleSetCatalog.select`, `EligibilityEvaluator.evaluate`를 구현하며 두 제공자 서비스는 이미 주입되어 있습니다. `fixtures/s03.json`을 `GuidedFixtureContractTest`의 계약 기대값과 비교한 뒤 실제 평가기에 연결합니다. 문래 S03 기대 결과를 한욱님과 확인하고, 공고·답변 대역으로 대표 판정과 경계값 테스트를 먼저 작성합니다. 쿠키 → 공고·공급·주택형 소속 → 공고별 근거·개정 → 조건 평가 순으로 확인합니다. | 실제 공고 조회와 임시 답변 연결. 거주 시작일·예치금 경계, 공식 근거 미확인 시 보류, 순위 미확인 시 후보 배열이 빔. |
@@ -184,7 +184,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 ### 아키텍처 규칙(ArchUnit)과 디자인 패턴 적용 기준
 
-팀 규모와 일정에 맞춰 불필요한 추상화(단일 구현 Service 인터페이스, 헥사고날·CQRS 등)를 배제하고, `src/test/java/kr/co/mycheongyak/ArchitectureTest.java`로 다음 핵심 경계만 자동 검증합니다.
+모든 Service에 인터페이스를 만들거나 새로운 아키텍처를 도입할 필요는 없습니다. 다만 구현체가 하나라도 다른 도메인에 필요한 메서드만 보여 주고 잘못된 호출을 막을 수 있다면 인터페이스를 검토합니다. 현재 계층 구조는 유지하며, `src/test/java/kr/co/mycheongyak/ArchitectureTest.java`로 다음 규칙을 자동 검증합니다.
 
 - `..application..`은 `..web..`, `jakarta.servlet..`, `org.springframework.web..`에 의존하지 않습니다(HTTP 파싱·오류 응답은 `web` 계층이 담당).
 - `..web..`은 `..persistence..`를 직접 사용하지 않고, `..persistence..`는 `..application..`과 `..web..`에 역으로 의존하지 않습니다.
@@ -199,7 +199,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | 외부 API 경계 | 스켈레톤 | Client는 HTTP, Mapper는 원천 값의 변환, SyncJob은 페이지와 수집 증거를 맡습니다. |
 | 명시적 상태 전이 | 스켈레톤 | 수집 구현 시 `AnnouncementImportService`에서 ERD의 상태 전이와 개정 조건을 검증합니다. |
 
-공급 유형이나 검색 조건을 추가할 때는 실제 분기와 중복을 보고 추상화가 필요한지 판단합니다.
+공급 유형이나 검색 조건을 추가할 때는 실제로 달라지는 규칙과 중복을 보고 추상화를 결정합니다. 중간 발표 이후에는 [코드 안전장치 개선 계획](POST_MIDTERM_CODE_SAFETY.md)에 따라 팀원이 실수하기 쉬운 부분과 기존 검증의 빈틈을 점검합니다. 현재 발표 범위와 회원·JWT 우선순위는 유지합니다.
 
 ## 일정과 용량 (중간 발표 범위)
 
