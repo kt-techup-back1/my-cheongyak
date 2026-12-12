@@ -1,7 +1,21 @@
 package kr.co.mycheongyak.housing.application;
 
 import kr.co.mycheongyak.common.ApiException;
-import kr.co.mycheongyak.housing.persistence.*;
+import kr.co.mycheongyak.housing.persistence.Announcement;
+import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatch;
+import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatchRepository;
+import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
+import kr.co.mycheongyak.housing.persistence.NoticeComplex;
+import kr.co.mycheongyak.housing.persistence.NoticeComplexRepository;
+import kr.co.mycheongyak.housing.persistence.NoticeHousingModel;
+import kr.co.mycheongyak.housing.persistence.NoticeHousingModelRepository;
+import kr.co.mycheongyak.housing.persistence.NoticeMissingField;
+import kr.co.mycheongyak.housing.persistence.NoticeQuantity;
+import kr.co.mycheongyak.housing.persistence.NoticeQuantityRepository;
+import kr.co.mycheongyak.housing.persistence.NoticeSchedule;
+import kr.co.mycheongyak.housing.persistence.NoticeScheduleRepository;
+import kr.co.mycheongyak.housing.persistence.NoticeSupply;
+import kr.co.mycheongyak.housing.persistence.NoticeSupplyRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -10,7 +24,14 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.*;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * 수집기가 정리해 넘긴 공고 묶음(batch)을 DB에 저장하고 공고 상태를 바꾸는 서비스입니다. 담당: 강영훈.
