@@ -13,6 +13,7 @@ const theme = document.querySelector('#theme');
 const inspectionEnabled = document.documentElement.dataset.inspection === 'on';
 const inspection = inspectionEnabled ? (await import('./inspection.js')).mount() : null;
 const request = createApi(inspection?.observe);
+const draftEnabled = document.documentElement.dataset.draft !== 'off';
 const filterKeys = ['query', 'day'];
 const search = { query: '', region: [], kind: [], housing: [], supply: [], minimumAreaM2: null, day: '', view: layout ? 'map' : 'list', group: 'all', order: 'sample' };
 const filterOptions = {
@@ -70,6 +71,10 @@ function heading(title, description) {
 
 function note(message) {
   return `<p class="note">${escape(message)}</p>`;
+}
+
+function loadingRows() {
+  return '<div class="skeleton-list" aria-hidden="true">' + '<div class="skeleton-row"></div>'.repeat(3) + '</div>';
 }
 
 function displayArea(squareMeters) {
@@ -183,6 +188,12 @@ function home(signal) {
   inspection?.context(['calendar', 'draft']);
   const action = main.querySelector('#home-preparation-link');
   const description = main.querySelector('#home-preparation-description');
+  if (!draftEnabled) {
+    action.href = '#guide';
+    action.textContent = '청약 신청 안내';
+    description.textContent = '처음이라면 공식 접수처와 준비할 정보를 확인해 보세요.';
+    return;
+  }
   request('draft', { signal }).then((draft) => {
     if (signal.aborted) return;
     if (!draft.answers || !Number.isFinite(Date.parse(draft.expiresAt)) || Date.parse(draft.expiresAt) <= Date.now()) return;
@@ -335,7 +346,7 @@ async function loadNoticeList(page, signal) {
   } catch (error) {
     if (signal.aborted) return;
     const unimplemented = error.status === 501 && error.code === 'NOT_IMPLEMENTED';
-    noticeList = { source: unimplemented ? 'example' : 'error', page };
+    noticeList = { source: unimplemented ? 'example' : error.status === 403 ? 'restricted' : 'error', page };
     inspection?.result('list', unimplemented
       ? '백엔드 목록 API가 아직 미구현이라 예시 목록을 표시했습니다.'
       : '공고 목록을 불러오지 못해 오류 상태를 표시했습니다.');
@@ -353,7 +364,8 @@ function updateNoticeListStatus() {
     loading: '공고 목록을 불러오고 있습니다.',
     backend: '실제 공고 · 현재 페이지의 공고명, 시·도 및 공급 방식으로 검색합니다.',
     example: '예시 공고 · 공고 목록 API는 준비 중입니다.',
-    error: '공고 목록을 불러오지 못했습니다.'
+    error: '공고 목록을 불러오지 못했습니다.',
+    restricted: '이 환경에서는 공고 목록을 열 수 없습니다.'
   }[source];
   if (sourceNote.textContent !== label) sourceNote.textContent = label;
   const pagination = main.querySelector('#notice-pages');
@@ -365,6 +377,8 @@ function updateNoticeListStatus() {
     pagination.querySelector('[data-page-offset="1"]').disabled = page + 1 >= pageCount;
   }
   main.querySelector('.variant-results').dataset.view = search.view;
+  main.querySelector('#results').setAttribute('aria-busy', String(source === 'loading'));
+  main.querySelector('#query').placeholder = source === 'backend' ? '공고명 또는 시·도' : '공고명 또는 지역';
   for (const key of ['list', 'map']) document.getElementById(key).setAttribute('aria-pressed', String(key === search.view));
 }
 
@@ -386,7 +400,7 @@ function renderBackendResults() {
       <span class="notice-dates">${item.noticeDate ? `모집공고일 ${escape(item.noticeDate)}` : '모집공고일 미확인'}</span></span>
       <span class="notice-arrow" aria-hidden="true">↗</span>
     </a></li>`).join('')}</ul>`
-    : '<p class="variant-empty">이 페이지에서 표시할 공고가 없습니다.</p>';
+    : '<p class="variant-empty">이 페이지에는 검색 조건에 맞는 공고가 없습니다.</p>';
 }
 
 function renderResults() {
@@ -413,8 +427,10 @@ function renderResults() {
       } else {
         main.querySelector('#count').textContent = '';
         main.querySelector('#results').innerHTML = source === 'error'
-          ? '<div class="variant-empty"><p>잠시 뒤 다시 시도해 주세요.</p><button type="button" id="retry-notice-list">목록 다시 조회</button></div>'
-          : '<p class="variant-empty">목록을 불러오는 중입니다.</p>';
+          ? '<div class="feedback" data-tone="error"><p>잠시 뒤 다시 시도해 주세요.</p><button type="button" id="retry-notice-list">목록 다시 조회</button></div>'
+          : source === 'restricted'
+            ? '<div class="feedback"><p>공고 번호를 알고 있다면 위의 상세 조회를 이용해 주세요.</p></div>'
+            : loadingRows();
         const retry = main.querySelector('#retry-notice-list');
         const signal = active.signal;
         if (retry) retry.onclick = () => loadNoticeList(noticeList.page, signal);
@@ -638,7 +654,7 @@ async function detail(id, signal) {
     return detail(id, active.signal);
   };
   inspection?.context(layout ? ['detail', 'map', 'eligibility', 'finance'] : ['detail', 'eligibility', 'finance'], { detail: load });
-  main.innerHTML = '<a class="back" href="#explore">← 공고 탐색</a><h1>공고 상세</h1><p role="status">공고를 불러오고 있습니다.</p>';
+  main.innerHTML = '<a class="back" href="#explore">← 공고 탐색</a><h1>공고 상세</h1><p role="status">공고를 불러오고 있습니다.</p>' + loadingRows();
   try {
     const data = await request('detail', { id, signal });
     if (signal.aborted) return;
@@ -694,14 +710,20 @@ async function detail(id, signal) {
     if (signal.aborted) return;
     const message = error.status === 404 ? '해당 번호의 공고를 찾을 수 없습니다.' : '공고를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
     main.innerHTML = '<a class="back" href="#explore">← 공고 탐색</a><h1>공고 상세</h1>'
-      + note(message)
-      + '<button id="retry">다시 조회</button>';
+      + `<div class="feedback" data-tone="error"><p role="alert">${escape(message)}</p>
+        <button id="retry" type="button">다시 조회</button></div>`;
     document.querySelector('#retry').onclick = load;
     inspection?.result('detail', message);
   }
 }
 
 function profile(signal, restore = false, returnTo = '#home') {
+  if (!draftEnabled) {
+    main.innerHTML = heading('내 청약 정보', '이 환경에서는 비회원 답변을 저장하거나 복원할 수 없습니다.')
+      + '<a class="button" href="#guide">청약 신청 안내</a>';
+    inspection?.context(['draft']);
+    return;
+  }
   main.innerHTML = heading('내 청약 정보', '비회원 임시 답변을 저장하거나 현재 브라우저에서 복원할 수 있습니다.')
     + `<section class="form-panel">
       ${layout ? '' : note('입력은 선택입니다. 이 브라우저에 저장한 답변은 7일 뒤 만료됩니다. 개발·시연 중에는 테스트 정보만 사용해 주세요.')}
@@ -725,6 +747,8 @@ function profile(signal, restore = false, returnTo = '#home') {
     busy = true;
     const buttons = new Set([...form.querySelectorAll('button'), restoreButton]);
     for (const button of buttons) button.disabled = true;
+    delete message.dataset.tone;
+    form.setAttribute('aria-busy', 'true');
     message.textContent = '서버에 요청하고 있습니다.';
     try {
       const draft = await request(key, { body, signal });
@@ -740,10 +764,12 @@ function profile(signal, restore = false, returnTo = '#home') {
         form.elements.recognizedAmountWon.value = account?.recognizedAmountWon ?? '';
         profileSteps?.sync();
       }
+      message.dataset.tone = 'success';
       message.textContent = `${key === 'save' ? '저장했습니다.' : '복원했습니다.'} 만료 시각 ${new Date(draft.expiresAt).toLocaleString('ko-KR')}`;
       inspection?.result(key, key === 'save' ? '저장 완료와 만료 시각을 표시했습니다.' : '저장된 답변을 입력 폼에 채우고 만료 시각을 표시했습니다.');
     } catch (error) {
       if (signal.aborted) return;
+      message.dataset.tone = 'error';
       message.textContent = {
         400: '입력값을 확인해 주세요.',
         403: '서버가 현재 출처의 저장 요청을 허용하지 않습니다.',
@@ -753,6 +779,7 @@ function profile(signal, restore = false, returnTo = '#home') {
       inspection?.result(key, message.textContent);
     } finally {
       busy = false;
+      form.removeAttribute('aria-busy');
       for (const button of buttons) button.disabled = false;
     }
   }

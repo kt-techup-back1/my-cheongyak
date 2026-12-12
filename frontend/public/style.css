@@ -1,43 +1,101 @@
 :root {
   color-scheme: light;
-  --paper: #f6f7f3;
-  --surface: #fff;
-  --ink: #182b25;
-  --muted: #50635b;
-  --line: #dce4dc;
-  --primary: #176247;
-  --on-primary: #fff;
-  --soft: #e9f2e8;
-  --focus: #2465bd;
-  --radius: .55rem;
+  --primary: #14795f;
+  --primary-hover: #126b50;
+  --on-primary: #ffffff;
+  --soft: #e6f3ec;
+  --soft-text: #145b46;
+  --paper: #f7faf7;
+  --surface: #ffffff;
+  --panel-muted: #f0f5f1;
+  --ink: #1c2d25;
+  --muted: #53665c;
+  --line: #dce6de;
+  --control-border: #7d9185;
+  --focus: #1d4ed8;
+  --control-hover: #eef6f0;
+  --control-selected-hover: #d8eadf;
+  --success-text: #167a5a;
+  --success-surface: #e7f4ec;
+  --warning-text: #8a4b08;
+  --warning-surface: #fff4db;
+  --error-text: #b42318;
+  --error-surface: #feeceb;
+  --info-text: #1d4ed8;
+  --info-surface: #eaf1ff;
+  --neutral-text: #53665c;
+  --neutral-surface: #eef1ee;
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --radius-small: .35rem;
+  --radius-control: .65rem;
+  --radius: .9rem;
+  --control-height: 2.75rem;
   --width: 72rem;
   font-family: "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   line-height: 1.55;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #131e1a;
-  --surface: #1d2923;
-  --ink: #eef7ef;
-  --muted: #b4c5b9;
-  --line: #35473d;
-  --primary: #9de0b2;
-  --on-primary: #122d21;
-  --soft: #253a2e;
-  --focus: #a6c9ff;
+  --primary: #69c99b;
+  --primary-hover: #82d6a7;
+  --on-primary: #10261b;
+  --soft: #203a2b;
+  --soft-text: #b8e3ca;
+  --paper: #111d18;
+  --surface: #192820;
+  --panel-muted: #17251e;
+  --ink: #eaf3ec;
+  --muted: #b3c4b8;
+  --line: #354a3d;
+  --control-border: #607a6a;
+  --focus: #a9c7ff;
+  --control-hover: #263f31;
+  --control-selected-hover: #2d4b39;
+  --success-text: #86d5ae;
+  --success-surface: #1e3a2d;
+  --warning-text: #f4c46d;
+  --warning-surface: #3c3020;
+  --error-text: #ff9b91;
+  --error-surface: #422524;
+  --info-text: #a7c5ff;
+  --info-surface: #1f3047;
+  --neutral-text: #b3c4b8;
+  --neutral-surface: #26372e;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --paper: #131e1a;
-    --surface: #1d2923;
-    --ink: #eef7ef;
-    --muted: #b4c5b9;
-    --line: #35473d;
-    --primary: #9de0b2;
-    --on-primary: #122d21;
-    --soft: #253a2e;
-    --focus: #a6c9ff;
+    --primary: #69c99b;
+    --primary-hover: #82d6a7;
+    --on-primary: #10261b;
+    --soft: #203a2b;
+    --soft-text: #b8e3ca;
+    --paper: #111d18;
+    --surface: #192820;
+    --panel-muted: #17251e;
+    --ink: #eaf3ec;
+    --muted: #b3c4b8;
+    --line: #354a3d;
+    --control-border: #607a6a;
+    --focus: #a9c7ff;
+    --control-hover: #263f31;
+    --control-selected-hover: #2d4b39;
+    --success-text: #86d5ae;
+    --success-surface: #1e3a2d;
+    --warning-text: #f4c46d;
+    --warning-surface: #3c3020;
+    --error-text: #ff9b91;
+    --error-surface: #422524;
+    --info-text: #a7c5ff;
+    --info-surface: #1f3047;
+    --neutral-text: #b3c4b8;
+    --neutral-surface: #26372e;
   }
 }
 * { box-sizing: border-box; }
@@ -45,14 +103,14 @@ body { margin: 0; background: var(--paper); color: var(--ink); }
 a { color: var(--primary); text-underline-offset: .2em; }
 button, input, select { font: inherit; color: var(--ink); }
 button, input, select, .button {
-  min-height: 2.75rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  min-height: var(--control-height);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
   padding: .5rem .8rem;
   background: var(--surface);
 }
 button, .button { cursor: pointer; font-weight: 650; }
-button:disabled { cursor: wait; opacity: .65; }
+button:disabled { cursor: not-allowed; color: var(--neutral-text); background: var(--neutral-surface); border-color: var(--control-border); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .button {
   display: inline-flex;
@@ -109,7 +167,7 @@ p, small, dt { color: var(--muted); }
 .filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: .75rem; }
 .filters input, .filters select { width: 100%; min-width: 0; }
 .results-heading { margin-top: 1.5rem; padding-bottom: .78rem; align-items: center; border-bottom: 1px solid var(--line); }
-button[aria-pressed="true"] { background: var(--soft); border-color: var(--primary); color: var(--primary); }
+button[aria-pressed="true"] { background: var(--soft); border-color: var(--primary); color: var(--soft-text); }
 .notice-list, .model-list { list-style: none; padding: 0; margin: 0; }
 .notice-row { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .95rem .25rem; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
 .notice-row strong { display: block; margin-top: .18rem; }
@@ -329,3 +387,35 @@ dd { margin: 0; }
   .calendar-filters button { gap: .25rem; padding: .35rem .38rem; font-size: .76rem; }
   .calendar-marker > span:last-child { display: none; }
 }
+
+::selection { background: var(--soft); color: var(--soft-text); }
+input { caret-color: var(--primary); }
+input::placeholder { color: var(--muted); opacity: 1; }
+.site-footer a { display: inline-flex; align-items: center; min-height: var(--control-height); }
+.feedback {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  border-radius: var(--radius-control);
+  padding: var(--space-4);
+  background: var(--panel-muted);
+}
+.feedback[data-tone="error"] { background: var(--error-surface); color: var(--error-text); }
+.feedback[data-tone="error"] p { color: inherit; }
+#draft-status[data-tone="error"] { color: var(--error-text); }
+#draft-status[data-tone="success"] { color: var(--success-text); }
+.skeleton-list {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+.skeleton-row { display: grid; gap: var(--space-2); padding-block: var(--space-2); }
+.skeleton-row::before, .skeleton-row::after {
+  content: "";
+  display: block;
+  height: .9rem;
+  width: min(75%, 22rem);
+  border-radius: var(--radius-small);
+  background: var(--line);
+}
+.skeleton-row::after { width: min(40%, 12rem); }
