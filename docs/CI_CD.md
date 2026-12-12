@@ -36,7 +36,9 @@
 
 ## CD
 
-Docker 이미지 빌드/검사, GHCR 게시, 환경별 승인, Health Check 및 롤백은 배포 환경 확정 후 추가한다. PR에서 실제 배포하지 않는다.
+백엔드 CI에서 Node.js 24로 프론트엔드 단위 테스트를 실행하고, Gradle 검증 후 단일 서비스 Docker 이미지를 빌드한다. 이미지에는 정적 프론트엔드 자산을 담은 Spring Boot JAR과 Java 런타임이 들어간다. [실행 방법](../frontend/README.md#빌드와-배포)을 참고한다.
+
+GHCR 게시, 환경별 승인, 배포 후 Health Check와 롤백은 서버 및 레지스트리 선정 후 연결한다. PR에서 실제 배포하지 않는다.
 
 ## 공통 설정 소유권 및 Actions 보안 감사
 
@@ -66,7 +68,8 @@ Docker 이미지 빌드/검사, GHCR 게시, 환경별 승인, Health Check 및 
 - [ ] **Gradle Dependency Verification (보류)**: 미검증 체크섬 일괄 승인 금지 원칙에 따라 자동 생성하지 않았다. PGP 신뢰 키 감사와 Dependabot 공존 절차를 마련한 뒤 후속 도입한다.
 - [ ] **OSV-Scanner (보류)**: PR Dependency Review와 기본 브랜치 Dependency Submission(GHSA/CVE/OSV 연동)과 탐지 범위가 중복된다. 병합 후 Dependency Graph 기반 취약점 탐지에 공백이 확인될 때 추가한다.
 - [ ] **Postman E2E 및 OWASP ZAP (향후 도입)**: 첫 통합 7개 API 구현 완료 시 부트캠프 필수 과업인 Postman E2E 컬렉션과 실행 결과를 연결한다(12/14 통합 검증·12/24 핵심 통합 기준). OWASP ZAP은 격리 테스트 서버 준비 후 검토하며 운영 서버 자동 공격은 금지한다.
-- [ ] **Docker/Trivy/SBOM/Cosign/CD (향후 도입)**: Dockerfile과 배포 환경 확정 후 Docker Buildx, Hadolint, Trivy, GHCR, SBOM, 이미지 서명, Health Check, 롤백을 단계적으로 도입한다.
+- [x] **Docker 이미지 빌드**: 백엔드 CI에서 Spring Boot 단일 서비스 이미지를 빌드한다.
+- [ ] **컨테이너 보안 검사·게시·CD (향후 도입)**: Hadolint, Trivy, GHCR, SBOM, 이미지 서명, Health Check, 롤백을 단계적으로 도입한다.
 
 ## 저장소 보호 정책 (2026-12-08 갱신)
 

@@ -7,6 +7,7 @@ import kr.co.mycheongyak.common.web.ApiErrorResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
@@ -117,6 +118,16 @@ class ApiSecurity {
                     // Tomcat 내부 오류 전달(ERROR 디스패치)로 들어온 /error만 허용 → JSON 오류 본문을 만들 수 있게 함.
                     authorize.requestMatchers(new AndRequestMatcher(
                             new DispatcherTypeRequestMatcher(DispatcherType.ERROR), error)).permitAll();
+                    // 화면과 빌드에 포함된 공개 자산만 허용합니다. 운영에서 검증 스크립트는 계속 닫힙니다.
+                    for (HttpMethod method : new HttpMethod[]{HttpMethod.GET, HttpMethod.HEAD}) {
+                        authorize.requestMatchers(method, "/", "/prototype-layout", "/first-integration",
+                                "/style.css", "/layout.css", "/app.js", "/layout.js", "/api.js", "/data.js",
+                                "/naver-map.js", "/notice-location.js", "/mark.svg", "/layout-map.webp",
+                                "/notice-neighborhood.webp").permitAll();
+                        if (docs) {
+                            authorize.requestMatchers(method, "/inspection.js").permitAll();
+                        }
+                    }
                     // 공개 공고 상세는 모든 환경에서 허용. (GET 외 메서드는 CSRF 검사에서 403이 됩니다.)
                     authorize.requestMatchers(paths.matcher("/api/v1/announcements/{announcementId}")).permitAll();
                     // 시연 프로필의 공개 범위는 OpenAPI의 demo.operationIds에 맞춥니다.
