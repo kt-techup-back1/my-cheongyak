@@ -54,7 +54,7 @@ public class EligibilityController {
      * @param supplyId 경로의 공급 ID 문자열
      * @param token 임시 입력 쿠키(없으면 null)
      * @param request 쿼리 문자열(housingModelId)을 읽기 위한 요청
-     * @return 조건별 분석 결과. 현재는 구현 전이라 항상 예외
+     * @return 조건별 근거와 종합 상태를 담은 분석 결과
      */
     @PostMapping("/api/v1/announcements/{announcementId}/supplies/{supplyId}/eligibility")
     public EligibilityResult analyzeGuestEligibility(@PathVariable String announcementId,

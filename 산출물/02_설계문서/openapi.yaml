@@ -369,7 +369,7 @@ paths:
                 missingDraft:
                   value: {code: GUEST_DRAFT_NOT_FOUND, message: 임시 입력을 찾을 수 없습니다.}
                 missingSupply:
-                  value: {code: RESOURCE_NOT_FOUND, message: 공고 또는 공급 방식을 찾을 수 없습니다.}
+                  value: {code: RESOURCE_NOT_FOUND, message: 요청한 공고 또는 공급 방식을 찾을 수 없습니다.}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '401': {$ref: '#/components/responses/Unauthorized'}
       x-stage: first-integration

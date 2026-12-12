@@ -2,7 +2,6 @@ package kr.co.mycheongyak;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,6 +18,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -27,7 +27,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -44,11 +43,15 @@ class EligibilityApiTest {
     private static final String ORIGIN = "http://localhost:8080";
     private static final String ANNOUNCEMENTS = "/api/v1/announcements";
     private static final String ELIGIBILITY = ANNOUNCEMENTS + "/1024/supplies/2050/eligibility";
+    private static final String CONTRACT_RESPONSES =
+            "/paths/~1announcements~1{announcementId}~1supplies~1{supplyId}~1eligibility/post/responses";
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final JsonMapper JSON = new JsonMapper();
 
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
+
+    private static JsonNode contractResponses;
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry properties) {
@@ -60,12 +63,15 @@ class EligibilityApiTest {
     }
 
     @BeforeAll
-    static void setupFixtures(@Autowired DataSource dataSource) {
+    static void setupFixtures(@Autowired DataSource dataSource) throws IOException {
         var fixture = new ResourceDatabasePopulator(new ClassPathResource("fixtures/munrae.sql"));
         fixture.setSeparator(ScriptUtils.EOF_STATEMENT_SEPARATOR);
         fixture.execute(dataSource);
         new ResourceDatabasePopulator(new ClassPathResource("fixtures/announcement-detail-variants.sql"))
                 .execute(dataSource);
+        try (var input = new ClassPathResource("contracts/openapi-first-integration.yaml").getInputStream()) {
+            contractResponses = new YAMLMapper().readTree(input).requiredAt(CONTRACT_RESPONSES);
+        }
     }
 
     @Autowired
@@ -81,29 +87,34 @@ class EligibilityApiTest {
 
     /** Origin 통과 후 쿠키가 없거나 만료면 404 GUEST_DRAFT_NOT_FOUND. */
     @Test
-    @Disabled("[자격 1] #62·#66 병합 뒤 활성화하고 FirstIntegrationTest의 자격 분석 501 테스트를 삭제합니다.")
     void requiresActiveDraftBeforeReadingTheNotice() throws IOException, InterruptedException {
-        assertNotFound(post(ELIGIBILITY, null, null), "GUEST_DRAFT_NOT_FOUND");
+        assertNotFound(post(ELIGIBILITY, null, null), "missingDraft");
         assertNotFound(post(ANNOUNCEMENTS + "/999999/supplies/2050/eligibility", null, null),
-                "GUEST_DRAFT_NOT_FOUND");
+                "missingDraft");
 
         String cookie = createDraft();
         assertThat(jdbc.update("""
                 update guest_draft
                 set created_at = now() - interval '169 hours', expires_at = now() - interval '1 hour'
                 """)).isEqualTo(1);
-        assertNotFound(post(ELIGIBILITY, cookie, null), "GUEST_DRAFT_NOT_FOUND");
+        assertNotFound(post(ELIGIBILITY, cookie, null), "missingDraft");
     }
 
     /** 다른 공고의 공급·주택형은 404 RESOURCE_NOT_FOUND. */
     @Test
-    @Disabled("[자격 1] #62·#66 병합 뒤 활성화합니다.")
     void rejectsSupplyOrHousingModelOutsideTheNotice() throws IOException, InterruptedException {
         String cookie = createDraft();
 
         assertNotFound(post(ANNOUNCEMENTS + "/1024/supplies/2059/eligibility", cookie, null),
-                "RESOURCE_NOT_FOUND");
-        assertNotFound(post(ELIGIBILITY + "?housingModelId=3109", cookie, null), "RESOURCE_NOT_FOUND");
+                "missingSupply");
+        assertNotFound(post(ELIGIBILITY + "?housingModelId=3109", cookie, null), "missingSupply");
+    }
+
+    @Test
+    void returnsTheOpenApiExampleWithoutASelectedHousingModel() throws IOException, InterruptedException {
+        var expected = contractResponses.requiredAt("/200/content/application~1json/example");
+
+        assertContractResponse(post(ELIGIBILITY, createDraft(), null), 200, expected);
     }
 
     /** [자격 2] 답변 수정 후 재분석 → 최신 답변, NEEDS_REVIEW, 빈 후보 배열. */
@@ -194,12 +205,16 @@ class EligibilityApiTest {
         throw new AssertionError("SUBSCRIPTION_ACCOUNT_AMOUNT 조건이 없습니다.");
     }
 
-    private static void assertNotFound(HttpResponse<String> response, String code) {
-        assertThat(response.statusCode()).as("API status for %s", response.uri().getPath()).isEqualTo(404);
-        var error = JSON.readTree(response.body());
-        assertThat(error.propertyNames()).isEqualTo(Set.of("code", "message"));
-        assertThat(error.path("code").asString()).isEqualTo(code);
-        assertThat(error.path("message").asString()).isNotBlank();
+    private static void assertNotFound(HttpResponse<String> response, String exampleName) {
+        var expected = contractResponses.requiredAt("/404/content/application~1json/examples")
+                .required(exampleName).required("value");
+        assertContractResponse(response, 404, expected);
+    }
+
+    private static void assertContractResponse(HttpResponse<String> response, int status, JsonNode expected) {
+        assertThat(response.statusCode()).as("API status for %s", response.uri().getPath()).isEqualTo(status);
         assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        // YAML과 JSON의 숫자 표현을 맞춘 뒤 응답 본문 전체를 비교합니다.
+        assertThat(JSON.readTree(response.body())).isEqualTo(JSON.readTree(JSON.writeValueAsString(expected)));
     }
 }
