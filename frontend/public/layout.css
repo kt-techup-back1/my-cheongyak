@@ -42,6 +42,8 @@
 [data-layout] .variant-intro {
   padding: var(--space-4) 0;
   align-items: center;
+  background: transparent;
+  border: 0;
   margin-bottom: var(--space-4);
 }
 [data-layout] .variant-intro h1 { font-size: clamp(1.65rem, 3.2vw, 2.65rem); letter-spacing: -.034em; }
@@ -247,7 +249,8 @@
   border-bottom: 1px solid var(--line);
 }
 .variant-list-header label { font-size: .85rem; white-space: nowrap; }
-.variant-list-header :is(label, button) { flex-shrink: 0; }
+.variant-list-header :is(label, .single-dropdown) { flex-shrink: 0; }
+.variant-list-header .single-dropdown > span { white-space: nowrap; }
 .variant-list-header p { color: var(--ink); font-weight: 750; }
 @container service (width > 48rem) {
   .variant-list { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; contain: size; }
@@ -775,5 +778,6 @@
 @media (max-width: 30rem) {
   .variant-account .theme { gap: .25rem; font-size: .75rem; }
   .variant-account select { max-width: 6.5rem; padding-inline: .35rem; }
+  .variant-list-header { flex-wrap: wrap; }
   [data-layout] .header-inner nav { flex-wrap: wrap; overflow: visible; }
 }
