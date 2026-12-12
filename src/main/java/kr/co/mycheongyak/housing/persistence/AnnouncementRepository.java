@@ -1,6 +1,8 @@
 package kr.co.mycheongyak.housing.persistence;
 
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -15,11 +17,16 @@ import java.util.Optional;
  *
  * <h2>왜 {@code JpaRepository}가 아니라 {@code Repository}를 상속하나요?</h2>
  * 상세·수집에 필요한 조회와 저장만 선별해 선언합니다. 전체 삭제처럼 업무 흐름에서 쓰지 않는 연산은 노출하지 않습니다.
- * 목록 조회 쿼리는 담당자가 아래 TODO 자리에 추가합니다.
  *
  * <p>규칙: Repository는 같은 도메인의 Service만 사용합니다. Controller나 다른 도메인이 직접 쓰면 {@code ArchitectureTest}가 실패합니다.
  */
 public interface AnnouncementRepository extends Repository<Announcement, Long> {
+    String VISIBLE_NOTICES = """
+            FROM announcement
+            WHERE source_status <> 'CANCELED_CONFIRMED'
+              AND (CAST(:region AS text) IS NULL OR region = :region)
+            """;
+
     /** 공고가 없으면 빈 Optional을 돌려줍니다(null을 돌려주지 않음). */
     Optional<Announcement> findById(long id);
 
@@ -32,9 +39,16 @@ public interface AnnouncementRepository extends Repository<Announcement, Long> {
 
     Announcement save(Announcement announcement);
 
-    // TODO(김동윤, #61): [공고 1] 목록 조회 쿼리 메서드를 여기에 선언한다.
-    //   조건: 취소(CANCELED_CONFIRMED) 제외, region이 null이면 전체 지역.
-    //   정렬: notice_date DESC NULLS LAST, id DESC. 총건수는 같은 조건으로 센다.
-    //   Spring Data의 Pageable을 입력, Page<Announcement>를 반환으로 두면 총건수를 함께 받는다.
-    //   검색값은 바인딩 매개변수로 넘긴다(03 보안 요구사항 3절).
+    @Query(value = "SELECT count(*) " + VISIBLE_NOTICES, nativeQuery = true)
+    long countVisible(@Param("region") String region);
+
+    @Query(value = "SELECT * " + VISIBLE_NOTICES + """
+            ORDER BY notice_date DESC NULLS LAST, id DESC
+            LIMIT :size OFFSET :offset
+            """, nativeQuery = true)
+    List<Announcement> findVisiblePage(@Param("region") String region, @Param("size") int size,
+                                       @Param("offset") long offset);
+
+    @Query("SELECT s FROM NoticeSupply s WHERE s.announcementId IN :noticeIds ORDER BY s.id")
+    List<NoticeSupply> findSuppliesForNotices(@Param("noticeIds") List<Long> noticeIds);
 }

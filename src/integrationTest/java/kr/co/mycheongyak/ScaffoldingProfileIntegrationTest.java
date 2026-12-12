@@ -53,7 +53,8 @@ class ScaffoldingProfileIntegrationTest {
              var client = HttpClient.newHttpClient()) {
             int port = ((WebServerApplicationContext) app).getWebServer().getPort();
             assertThat(get(client, port, "/api/v1/announcements/0").statusCode()).isEqualTo(400);
-            assertThat(get(client, port, "/api/v1/announcements").statusCode()).isEqualTo(403);
+            assertThat(get(client, port, "/api/v1/announcements").statusCode())
+                    .isEqualTo(profiles.isEmpty() ? 200 : 403);
             assertThat(get(client, port, "/api/v1/guest/draft").statusCode()).isEqualTo(403);
             assertThat(get(client, port, "/api/v1/announcements/1024/supplies/2050/eligibility").statusCode())
                     .isEqualTo(403);

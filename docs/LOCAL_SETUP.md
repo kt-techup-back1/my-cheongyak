@@ -220,7 +220,7 @@ IntelliJ에서는 실행 구성 **`서버 실행 - 공용 개발 환경`**을 �
 | 서버 실행 | 서버 실행 - 공용 개발 환경 | 개인 `.env.shared-dev`를 먼저 준비합니다. 공용 DB에 자동으로 Flyway를 적용하지 않습니다. |
 | 테스트 | 전체 단위 테스트 | DB 없이 단위 테스트와 아키텍처 규칙을 검사합니다. |
 | 테스트 | 전체 통합 테스트 | Docker에서 일회용 테스트 DB를 띄워 통합 테스트를 실행합니다. |
-| 테스트 | 공고 상세 통합 테스트 | Docker에서 `FirstIntegrationTest`만 실행합니다. 공고 목록의 미구현 테스트는 포함하지 않습니다. |
+| 테스트 | 공고 상세 통합 테스트 | Docker에서 `FirstIntegrationTest`만 실행합니다. 목록의 지역·정렬·페이징 시나리오는 `AnnouncementListTest`에서 실행합니다. |
 | 빌드 및 검증 | 로컬 품질 검사 | `check`: 단위·통합 테스트, Checkstyle, 커버리지 기준 검사. Docker가 필요합니다. |
 | 빌드 및 검증 | 테스트 커버리지 보고서 | 단위·통합 테스트를 실행하고 합산 보고서를 생성합니다. Docker가 필요하며 결과는 `build/reports/jacoco/test/html/index.html`입니다. |
 | 빌드 및 검증 | PR 전 전체 빌드 및 검사 | `clean check assemble`: 기존 빌드 결과를 지우고 품질 검사와 빌드를 실행합니다. Docker가 필요합니다. |

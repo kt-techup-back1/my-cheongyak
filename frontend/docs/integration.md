@@ -8,7 +8,7 @@
 | 내 청약 정보 | `POST /api/v1/guest/draft` · `birthDate`, `residence.current.sidoCode`, `subscriptionAccount` | 저장 201, 교차 출처 거부 403 |
 | 내 청약 정보 복원 | `GET /api/v1/guest/draft` · `answers`, `expiresAt` | 동일 브라우저 쿠키 복원 200, 쿠키 없이 404 |
 | 임시 답변 수정·삭제 | `PUT/DELETE /api/v1/guest/draft` | 둘 다 501. 관련 버튼 미제공 |
-| 공고 목록 | `GET /api/v1/announcements?page=0&size=20` · `items`, `page`, `size`, `totalElements` | 실제 목록 응답을 우선 표시합니다. 현재 격리 백엔드는 `501 NOT_IMPLEMENTED`를 응답하므로 예시를 표시합니다. 200 빈 목록과 실패는 별도 상태로 처리합니다. |
+| 공고 목록 | `GET /api/v1/announcements?page=0&size=20` · `items`, `page`, `size`, `totalElements` | 이슈 #61부터 백엔드가 실제 목록을 200으로 반환합니다. `001a935`의 501에는 예시가 표시됩니다. 200 빈 목록과 실패는 별도 상태로 처리합니다. |
 | 자격 분석 | `POST /api/v1/announcements/{id}/supplies/{supplyId}/eligibility` | 저장된 테스트 답변을 사용한 호출에서 501. 정적 결과 화면 예시 |
 | 지도·시설 | 공고 상세의 `noticeAddress` → 네이버 Geocoder 좌표 → 공고 핀 | 상세의 주소 핀 연동. 백엔드 공고 좌표·시설 API와 도보 경로 미연동 |
 | 일정 | `GET /api/v1/announcements/calendar` | 가상 달력, 날짜 선택 및 일정 종류 필터. 후보·즐겨찾기 범위 미연동 |
