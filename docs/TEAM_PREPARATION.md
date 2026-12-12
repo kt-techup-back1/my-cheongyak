@@ -119,7 +119,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | 소비자 → 제공자 | 제안 계약 | 데이터·실패 처리 |
 | --- | --- | --- |
 | 자격 → 회원 임시 입력 | `GuestDraftService.requireActiveAnswers(String cookieToken) → GuestAnswers` | 유효한 최신 답변의 불변 사본. 소유·만료 검사는 제공자가 맡고 누락·무효·만료는 GUEST_DRAFT_NOT_FOUND. null과 키 생략 보존 |
-| 자격 → 공고 | `AnnouncementQueryService.requireEligibilitySource(long announcementId, long supplyId, Long housingModelId) → EligibilitySource` | 같은 리비전의 공고·소속 공급에서 ID, 공급 세부 유형, 확인된 민영 여부, 기준일, 출처 상태·URL, 지문, 검증된 지역·규제 근거와 선택 주택형의 면적·수량 및 근거가 확인된 접수 일정을 반환. 미존재·다른 공고 소속은 RESOURCE_NOT_FOUND(404) |
+| 자격 → 공고 | `AnnouncementQueryService.requireEligibilitySource(long announcementId, long supplyId, Long housingModelId) → EligibilitySource` | 같은 리비전의 공고·소속 공급에서 ID, 공급 세부 유형, 확인된 민영 여부, 기준일, 출처 상태·URL, 지문, 검증된 지역·규제 근거와 선택 주택형의 면적·수량 및 해당 공급의 접수 일정을 반환합니다. 주택형을 생략하면 `model`은 null입니다. 미존재·다른 공고 소속·공급 연결 미확인은 RESOURCE_NOT_FOUND(404)입니다. |
 | 수집 → 공고 | `AnnouncementImportService.apply(AnnouncementBatch batch) → SyncResult` | 검증된 정규화 레코드와 조회 범위·완전성·관측 시각. 수집기는 원천 통신·정규화와 범위·완료 증거를 제공하고, 공고 도메인이 DB 쓰기 트랜잭션과 상태 전이를 관리(외부 통신과 DB 쓰기 분리). 누락 상태 갱신에는 범위 내 기존 행, 원천별 기대 건수 및 고유 키·페이지 성공으로 입증한 완전 수집 필요 |
 
 패키지 방향은 `eligibility → member.guest, housing`, `integration → housing`입니다. 서로의 Repository·Entity·HTTP DTO에 직접 의존하지 않고, 내부 값 객체와 구체 서비스의 공개 메서드를 공유하며 Mockito로 대역을 만듭니다. 계약 변경은 호출자·제공자가 함께 검토합니다. 초기 Flyway와 공통 DTO·오류·CI의 소유자는 한욱님이며, 후속 스키마 변경은 담당자가 리뷰 가능한 새 마이그레이션으로 제안하고 순서를 함께 확인합니다(절차는 [학습 가이드 9절](LEARNING_GUIDE.md#9-db-스키마-변경과-flyway)).

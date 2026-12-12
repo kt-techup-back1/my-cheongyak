@@ -10,7 +10,6 @@ import java.util.List;
  * <h2>왜 Entity 대신 이 record를 넘기나요?</h2>
  * 자격 분석 코드가 공고 Entity를 직접 받으면 공고 테이블 구조에 묶이고, 트랜잭션 밖에서 지연 로딩 오류가 날 수 있습니다.
  * 필요한 값만 담은 불변 record를 계약으로 정하면, 두 팀원이 서로의 내부 구현과 무관하게 병렬로 개발할 수 있습니다.
- * 자격 담당은 구현 전까지 이 record를 Mockito 대역의 반환값으로 만들어 테스트합니다.
  *
  * <h2>주요 필드의 의미</h2>
  * <ul>
@@ -20,6 +19,7 @@ import java.util.List;
  *   <li>{@code sourceStatus}: ACTIVE / MISSING_UNCONFIRMED / CANCELED_CONFIRMED. 취소 확정 공고는 분석 사유가 NOTICE_CANCELED입니다.</li>
  *   <li>{@code housingClassification}: PRIVATE(민영) / NATIONAL(국민) / UNKNOWN. 첫 통합의 민영 규칙은 PRIVATE에만 적용합니다.</li>
  *   <li>{@code housingAreaCodes}: 공고의 주택건설지역 코드. 근거가 없으면 null이며, 빈 목록과 구별합니다.</li>
+ *   <li>{@code model}: 요청에서 주택형을 선택하지 않으면 null입니다.</li>
  * </ul>
  *
  * <h2>compact 생성자의 방어 복사</h2>

@@ -1,6 +1,8 @@
 package kr.co.mycheongyak;
 
-import org.junit.jupiter.api.Disabled;
+import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
+import kr.co.mycheongyak.housing.application.EligibilitySource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,14 +30,11 @@ import java.net.http.HttpResponse;
 import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.fail;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 공고 목록과 자격 분석용 공고 조회의 인수 테스트(담당: 김동윤). 격리 PostgreSQL에 표본을 넣고 확인합니다.
  * 근거: docs/TEAM_PREPARATION.md "공고 목록", OpenAPI listAnnouncements.
- *
- * <p>작성 방법: 구현하는 TODO 번호의 메서드에서 Given·When·Then 주석대로 코드를 쓴 뒤, 그 메서드의
- * {@code fail}·{@code @Disabled}·TODO 줄을 지웁니다. 자세한 절차는 docs/GUIDE.md 11절을 봅니다.
  *
  * <p>공통 준비: HTTP 호출·표본 적재는 {@code FirstIntegrationTest}의 request·setupFixture를 참고합니다.
  * 테스트끼리 DB를 공유하므로 시작할 때 announcement를 CASCADE로 비우고 필요한 표본만 넣습니다.
@@ -48,6 +47,7 @@ class AnnouncementListTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired DataSource dataSource;
+    @Autowired AnnouncementQueryService announcementQueryService;
     @LocalServerPort int port;
 
     @Container
@@ -165,14 +165,14 @@ class AnnouncementListTest {
                 """, id, Long.toString(id), region, date, status);
     }
 
-    private JsonNode get(String query) throws Exception {
-        return get(query, 200);
+    private JsonNode get(String pathSuffix) throws Exception {
+        return get(pathSuffix, 200);
     }
 
-    private JsonNode get(String query, int expectedStatus) throws Exception {
+    private JsonNode get(String pathSuffix, int expectedStatus) throws Exception {
         try (var client = HttpClient.newHttpClient()) {
             var request = HttpRequest.newBuilder(
-                    URI.create("http://localhost:" + port + "/api/v1/announcements" + query)).build();
+                    URI.create("http://localhost:" + port + "/api/v1/announcements" + pathSuffix)).build();
             var response = client.send(request, HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).as(response.body()).isEqualTo(expectedStatus);
             return JSON.readTree(response.body());
@@ -185,39 +185,78 @@ class AnnouncementListTest {
         assertThat(items).extracting(item -> item.path("id").asString()).containsExactly(ids);
     }
 
-    /** [공고 2] (1024, 2050, 3101) → 같은 revision의 공고·공급·주택형·일정. */
     @Test
-    @Disabled("[공고 2] 기능 구현과 함께 작성합니다.")
-    void returnsEligibilitySourceFromOneRevision() {
-        // TODO(김동윤, #62): [공고 2] requireEligibilitySource의 값과 상세의 announcementRevision을 비교한다.
+    void returnsEligibilitySourceFromOneRevision() throws Exception {
+        // Given: 문래 표본과 선택 공급의 당첨 일정, 다른 공급의 접수 일정.
+        loadFixtures();
+        jdbc.update("UPDATE announcement SET revision = 7 WHERE id = 1024");
+        jdbc.update("""
+                INSERT INTO announcement_schedule
+                    (id, announcement_id, event_key, type, supply_id, starts_on)
+                VALUES (4201, 1024, 'test-winner', 'WINNER', 2050, DATE '2026-12-02'),
+                       (4202, 1024, 'test-other-supply', 'SPECIAL_RECEIPT', 2051, DATE '2026-11-23')
+                """);
 
-        // Given: fixtures/munrae.sql을 적재하고 AnnouncementQueryService를 주입받는다.
-        // When: requireEligibilitySource에 (1024, 2050, 3101)을 넘기고, GET /api/v1/announcements/1024도 호출한다.
-        // Then:
-        //   - revision이 상세 응답의 announcementRevision(표본은 1)과 같다.
-        //   - noticeDate 2026-11-13, region SEOUL, sourceStatus ACTIVE, housingClassification PRIVATE,
-        //     noticeFingerprint fixture:2026000560, supplyId 2050, supplyType GENERAL이다.
-        //   - model은 id 3101, 전용면적 84.9409, 세대 수 51, 수량 상태 CONFIRMED다.
-        //   - 일정은 공급 2050에 연결된 4103~4106만 있다.
-        //   - 원천에 없는 housingAreaCodes는 빈 목록이 아니라 null이다.
-        //   - 주택형 ID를 null로 넘길 때의 반환 모양은 자격 담당과 합의한 뒤 확인을 추가한다.
+        // When: 자격 분석용 데이터와 공고 상세를 같은 표본에서 읽는다.
+        var source = announcementQueryService.requireEligibilitySource(1024, 2050, 3101L);
+        var detail = get("/1024");
 
-        fail("[공고 2] 시나리오를 작성하세요.");
+        // Then: 같은 개정의 공고·공급·주택형과 해당 공급의 접수 일정만 반환한다.
+        assertThat(source.announcementId()).isEqualTo(1024);
+        assertThat(source.revision()).isEqualTo(7).isEqualTo(detail.path("announcementRevision").asLong());
+        assertThat(source.noticeDate()).isEqualTo(LocalDate.of(2026, 11, 13));
+        assertThat(source.officialUrl()).isEqualTo(detail.path("officialUrl").asString());
+        assertThat(source.region()).isEqualTo("SEOUL");
+        assertThat(source.sourceStatus()).isEqualTo("ACTIVE");
+        assertThat(source.housingClassification()).isEqualTo("PRIVATE");
+        assertThat(source.noticeFingerprint()).isEqualTo("fixture:2026000560");
+        assertThat(source.housingAreaCodes()).isNull();
+        assertThat(source.supplyId()).isEqualTo(2050);
+        assertThat(source.supplyType()).isEqualTo("GENERAL");
+        assertThat(source.model().id()).isEqualTo(3101);
+        assertThat(source.model().exclusiveAreaM2()).isEqualByComparingTo("84.9409");
+        assertThat(source.model().householdCount()).isEqualTo(51);
+        assertThat(source.model().quantityStatus()).isEqualTo("CONFIRMED");
+        assertThat(source.schedules()).extracting(EligibilitySource.Schedule::id)
+                .containsExactly(4103L, 4104L, 4105L, 4106L);
+        assertThat(source.schedules().getFirst()).isEqualTo(new EligibilitySource.Schedule(
+                4103, "PRIORITY_1_RECEIPT", LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24), "LOCAL"));
+
+        var withoutModel = announcementQueryService.requireEligibilitySource(1024, 2050, null);
+        assertThat(withoutModel.model()).isNull();
+        assertThat(withoutModel.revision()).isEqualTo(source.revision());
+        assertThat(withoutModel.schedules()).isEqualTo(source.schedules());
+
+        var withoutQuantity = announcementQueryService.requireEligibilitySource(1025, 2059, 3109L);
+        assertThat(withoutQuantity.model().householdCount()).isNull();
+        assertThat(withoutQuantity.model().quantityStatus()).isEqualTo("SOURCE_EMPTY");
+        assertThat(withoutQuantity.sourceStatus()).isEqualTo("CANCELED_CONFIRMED");
+        assertThat(withoutQuantity.officialUrl()).isNull();
     }
 
-    /** [공고 2] 다른 공고 소속·연결 없는 주택형은 RESOURCE_NOT_FOUND. */
     @Test
-    @Disabled("[공고 2] 기능 구현과 함께 작성합니다.")
     void rejectsSupplyOrModelOfAnotherNotice() {
-        // TODO(김동윤, #62): [공고 2] 공급·주택형 소속이 틀린 조합을 확인한다.
+        // Given: 다른 공고에 속한 공급·주택형과 연결이 없는 문래 주택형.
+        loadFixtures();
+        jdbc.update("""
+                INSERT INTO housing_model (id, announcement_id, model_key, model_no, name, source_supply_counts)
+                VALUES (3190, 1024, 'unlinked-test', '90', '연결 검증용', '{}')
+                """);
 
-        // Given: fixtures/munrae.sql과 announcement-detail-variants.sql을 적재한다. 공급 2059와 주택형 3109는 공고 1025 소속이다.
-        //   연결 없는 주택형은 1024에 가상 주택형 1건을 넣고 housing_model_supply 행은 만들지 않아 재현한다.
-        // When: requireEligibilitySource를 다음 조합으로 각각 호출한다.
-        //   (1024, 2059, null), (1024, 9999, null), (1024, 2050, 3109), (1024, 2050, 연결 없는 주택형 ID).
-        // Then: 모두 ApiException이며 status 404, error의 code는 RESOURCE_NOT_FOUND다.
-        //   실패하면 공급과 주택형의 공고 소속 조건, 수량 연결 확인을 본다.
+        // When / Then: 공고·공급·주택형이 없거나 연결을 확인할 수 없으면 404를 반환한다.
+        assertEligibilityNotFound(9999, 2050, null);
+        assertEligibilityNotFound(1024, 2059, null);
+        assertEligibilityNotFound(1024, 9999, null);
+        assertEligibilityNotFound(1024, 2050, 3109L);
+        assertEligibilityNotFound(1024, 2050, 3190L);
+        assertEligibilityNotFound(1025, 2060, 3109L);
+    }
 
-        fail("[공고 2] 시나리오를 작성하세요.");
+    private void assertEligibilityNotFound(long announcementId, long supplyId, Long modelId) {
+        assertThatThrownBy(() -> announcementQueryService.requireEligibilitySource(announcementId, supplyId, modelId))
+                .isInstanceOfSatisfying(ApiException.class, error -> {
+                    assertThat(error.status()).isEqualTo(404);
+                    assertThat(error.error().code()).isEqualTo("RESOURCE_NOT_FOUND");
+                });
     }
 }
