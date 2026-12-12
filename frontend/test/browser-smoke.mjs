@@ -74,9 +74,10 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true,`overflow at ${width}`);
   }
   await page.setViewportSize({width:390,height:844});
-  await page.getByLabel('화면 테마').selectOption('dark');
-  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme),'dark');
-  await page.screenshot({path:resolve(artifacts, 'frontend-mobile-dark.png')});
+  await page.emulateMedia({colorScheme:'dark'});
+  assert.equal(await page.locator('#theme').count(), 0);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme),'light');
+  await page.screenshot({path:resolve(artifacts, 'frontend-mobile-light.png')});
   assert.deepEqual(errors,[]);
   const variant = await browser.newPage({viewport:{width:1440,height:1000},colorScheme:'light'});
   // 예시 지도는 목록 API의 명시적 미구현 응답에서만 열립니다.
@@ -86,12 +87,6 @@ try {
   await variant.clock.setFixedTime(new Date('2026-12-11T06:00:00Z'));
   await variant.goto(`${origin}/`);
   await variant.getByRole('heading',{name:'내 집을 향한 첫 청약'}).waitFor();
-  await variant.getByLabel('화면 테마').selectOption('dark');
-  assert.equal(await variant.locator('html').getAttribute('data-theme'), 'dark');
-  await variant.reload();
-  await variant.getByRole('heading',{name:'내 집을 향한 첫 청약'}).waitFor();
-  assert.equal(await variant.getByLabel('화면 테마').inputValue(), 'dark');
-  await variant.getByLabel('화면 테마').selectOption('light');
   const week = variant.getByRole('region',{name:'이번 주 청약 일정'});
   await week.getByText('예시 일정',{exact:true}).waitFor();
   assert.equal(await week.locator('li').count(),3);
@@ -285,8 +280,8 @@ try {
   assert.equal(await map.isVisible(),true);
   assert.equal(await list.isVisible(),false);
   await variant.emulateMedia({colorScheme:'dark'});
-  await variant.getByLabel('화면 테마').selectOption('');
-  assert.equal(await variant.evaluate(() => getComputedStyle(document.documentElement).colorScheme),'dark');
+  assert.equal(await variant.locator('#theme').count(), 0);
+  assert.equal(await variant.evaluate(() => getComputedStyle(document.documentElement).colorScheme),'light');
   await variant.screenshot({path:resolve(artifacts, 'prototype-layout-mobile.png')});
   await variant.goto(`${origin}/prototype-layout#profile`);
   await variant.getByRole('heading',{name:'나의 기본 정보'}).waitFor();

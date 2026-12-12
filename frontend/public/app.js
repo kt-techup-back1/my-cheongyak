@@ -9,7 +9,6 @@ if (layout) {
     main.focus();
   });
 }
-const theme = document.querySelector('#theme');
 const inspectionEnabled = document.documentElement.dataset.inspection === 'on';
 const inspection = inspectionEnabled ? (await import('./inspection.js')).mount() : null;
 const request = createApi(inspection?.observe);
@@ -123,20 +122,6 @@ main.addEventListener('click', (event) => {
   for (const item of main.querySelectorAll('[data-area-m2]')) item.textContent = areaText(Number(item.dataset.areaM2));
   refreshAreaFilter();
 });
-
-function updateTheme(value) {
-  document.documentElement.dataset.theme = value;
-  try { localStorage.setItem('mycheongyak-theme', value); } catch { /* 저장소 제한 환경 */ }
-}
-
-if (theme) {
-  try {
-    const saved = localStorage.getItem('mycheongyak-theme');
-    if (['light', 'dark'].includes(saved)) theme.value = saved;
-  } catch { /* 저장소 제한 환경 */ }
-  updateTheme(theme.value);
-  theme.addEventListener('change', () => updateTheme(theme.value));
-}
 
 function resetSearchFilters() {
   for (const key of filterKeys) search[key] = '';
