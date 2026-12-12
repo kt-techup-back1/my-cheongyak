@@ -38,7 +38,7 @@ Node.js 24 이상과 기존 백엔드 실행 환경이 필요합니다. 프론�
   PLAYWRIGHT_MODULE=/설치경로/playwright/index.mjs node frontend/test/browser-smoke.mjs
   ```
 
-[API 매핑과 검증 기록](docs/integration.md) · [디자인 결정](docs/design.md)
+[API 매핑과 검증 기록](docs/integration.md) · [디자인 시스템 및 UI 가이드](docs/design.md)
 
 ## 화면 버전
 

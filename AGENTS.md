@@ -5,6 +5,7 @@
 - 협업·브랜치·PR·주석: [docs/GUIDE.md](docs/GUIDE.md)
 - 코드 구조·테스트·새 API·DB·개인 에이전트 설정: [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md)
 - 설계·명세 안내: [산출물/README.md](산출물/README.md) · 담당별 시작점: [docs/TEAM_PREPARATION.md](docs/TEAM_PREPARATION.md)
+- 프론트엔드 화면·디자인 토큰·접근성 기준: [frontend/docs/design.md](frontend/docs/design.md)
 
 ## 1. 작업 전 확인 및 기준 원천
 
