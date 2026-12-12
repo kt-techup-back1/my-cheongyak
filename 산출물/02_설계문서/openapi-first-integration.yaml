@@ -7,7 +7,7 @@ x-scaffolding-contract:
   profiles: [local, shared-dev, development, test]
   notImplemented:
     statusCode: 501
-    operationIds: [listAnnouncements, analyzeGuestEligibility]
+    operationIds: [analyzeGuestEligibility]
     after: applicable-input-and-security-guards
     response: {$ref: '#/components/responses/ScaffoldingNotImplemented'}
   demo:

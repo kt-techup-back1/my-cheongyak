@@ -4,7 +4,7 @@ Java·Spring 기초는 배웠지만 실제 프로젝트 경험이 적은 팀원�
 
 - 실행 방법과 실행 오류 해결은 [개발 환경 설정](LOCAL_SETUP.md), 담당 작업·계약·표본 기대값은 [팀 준비 문서](TEAM_PREPARATION.md), 브랜치·커밋·PR 규칙은 [협업 가이드](GUIDE.md), CI 정책은 [CI/CD 운영 기준](CI_CD.md)에 있습니다. 이 문서는 그 내용을 반복하지 않고 **왜 그렇게 되어 있는지와 코드가 실제로 어떻게 움직이는지**를 설명합니다.
 - 규칙의 근거는 `산출물/02_설계문서/`의 승인 문서(ERD, 03 보안 요구사항, 06 청약 규칙, OpenAPI)입니다. 이 문서와 승인 문서가 다르면 승인 문서가 우선이며, 차이를 발견하면 Issue로 알려 주세요.
-- **아직 구현되지 않은 기능**(공고 목록, 수집, 비회원 초안, 자격 분석)은 "계획" 또는 "TODO"로 표시합니다. 현재 실제로 동작하는 API는 공고 상세 조회(`GET /api/v1/announcements/{id}`) 하나이고, 나머지는 입력 검증 뒤 501을 돌려줍니다.
+- 공고 목록(`GET /api/v1/announcements`)과 상세(`GET /api/v1/announcements/{id}`)는 DB에서 조회합니다. 개발 Swagger에서 501을 표시하는 미구현 API는 첫 통합 OpenAPI의 `x-scaffolding-contract.notImplemented.operationIds`를 확인하세요.
 
 ## 목차
 
