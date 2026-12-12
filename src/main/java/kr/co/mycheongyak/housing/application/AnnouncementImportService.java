@@ -1,27 +1,20 @@
 package kr.co.mycheongyak.housing.application;
 
 import kr.co.mycheongyak.common.ApiException;
-import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatchRepository;
-import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
-import kr.co.mycheongyak.housing.persistence.NoticeComplexRepository;
-import kr.co.mycheongyak.housing.persistence.NoticeHousingModelRepository;
-import kr.co.mycheongyak.housing.persistence.NoticeQuantityRepository;
-import kr.co.mycheongyak.housing.persistence.NoticeScheduleRepository;
-import kr.co.mycheongyak.housing.persistence.NoticeSupplyRepository;
+import kr.co.mycheongyak.housing.persistence.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Instant;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.*;
 
 /**
- * 수집기가 정리해 넘긴 공고 묶음(batch)을 DB에 저장하고 공고 상태를 바꾸는 서비스입니다. <b>현재 미구현(501)</b>, 담당: 강영훈.
+ * 수집기가 정리해 넘긴 공고 묶음(batch)을 DB에 저장하고 공고 상태를 바꾸는 서비스입니다. 담당: 강영훈.
+ * {@link #apply}의 실행 증거 저장·공고별 upsert 연결은 #64, 누락·취소 처리는 #65입니다.
  *
  * <h2>왜 수집기와 저장을 나눴나요?</h2>
  * <pre>
@@ -55,6 +48,37 @@ import java.util.Set;
  */
 @Service
 public class AnnouncementImportService {
+    /**
+     * 신생아 특별공급 자동 등록을 허용하는 최초 모집공고일(ERD 2절).
+     */
+    private static final LocalDate NEWBORN_AUTO_REGISTER_FROM = LocalDate.of(2026, 6, 15);
+
+    /**
+     * 원천 수량 필드 → 공급 유형. YOUTH·ETC는 공식 대조 전 자동 등록하지 않음(ERD 2절).
+     */
+    private static final Map<String, String> SOURCE_FIELD_TO_SUPPLY_TYPE = Map.of(
+        "SUPLY_HSHLDCO", "GENERAL",
+        "LFE_FRST_HSHLDCO", "FIRST_TIME_BUYER",
+        "NWWDS_HSHLDCO", "NEWLYWED",
+        "MNYCH_HSHLDCO", "MULTI_CHILD",
+        "OLD_PARNTS_SUPORT_HSHLDCO", "ELDERLY_PARENT_SUPPORT",
+        "INSTT_RECOMEND_HSHLDCO", "INSTITUTION_RECOMMENDATION",
+        "TRANSR_INSTT_ENFSN_HSHLDCO", "RELOCATED_INSTITUTION",
+        "NWBB_HSHLDCO", "NEWBORN");
+
+    /**
+     * 신생아 검산에 쓰는 독립 특별공급 원천 필드.
+     * 합이 {@code SPSPLY_HSHLDCO}(specialHouseholdTotal)와 같아야 NEWBORN을 등록함(ERD 2절).
+     */
+    private static final List<String> NEWBORN_AUDIT_FIELDS = List.of(
+        "LFE_FRST_HSHLDCO",
+        "NWWDS_HSHLDCO",
+        "MNYCH_HSHLDCO",
+        "OLD_PARNTS_SUPORT_HSHLDCO",
+        "INSTT_RECOMEND_HSHLDCO",
+        "TRANSR_INSTT_ENFSN_HSHLDCO",
+        "NWBB_HSHLDCO");
+
     private final AnnouncementRepository announcements;
     private final AnnouncementImportBatchRepository batches;
     private final NoticeComplexRepository complexes;
@@ -62,7 +86,9 @@ public class AnnouncementImportService {
     private final NoticeSupplyRepository supplies;
     private final NoticeQuantityRepository quantities;
     private final NoticeScheduleRepository schedules;
-    /** 공고 단위 트랜잭션용. 같은 클래스 안에서 부르는 메서드의 {@code @Transactional}은 적용되지 않아 직접 감쌉니다. */
+    /**
+     * 공고 단위 트랜잭션용. 같은 클래스 안에서 부르는 메서드의 {@code @Transactional}은 적용되지 않아 직접 감쌉니다.
+     */
     private final TransactionTemplate transaction;
 
     public AnnouncementImportService(AnnouncementRepository announcements, AnnouncementImportBatchRepository batches,
@@ -80,7 +106,7 @@ public class AnnouncementImportService {
     }
 
     /**
-     * 정규화된 공고 묶음을 저장하고 상태를 갱신합니다. <b>현재는 항상 501</b>을 던집니다.
+     * 정규화된 공고 묶음을 저장하고 상태를 갱신합니다.
      *
      * <h2>구현 순서 가이드</h2>
      * <ol>
@@ -103,32 +129,446 @@ public class AnnouncementImportService {
      *
      * @param batch 수집기가 만든 정규화 공고 묶음과 수집 범위·완전성 증거
      * @return 신규·갱신·변경 없음·누락·취소 건수
-     * @throws ApiException 현재는 항상 501
+     * @throws ApiException cancellations가 비어 있지 않은데 #65(취소 반영)가 아직 없으면 501
      */
     public SyncResult apply(AnnouncementBatch batch) {
-        // TODO(강영훈, #64): [수집 2] 실행 증거를 저장하고 공고마다 transaction 안에서 upsert를 호출해 SyncResult를 만든다.
-        //   [수집 3] 전에는 missing·canceled가 0이며, cancellations가 있으면 무시하지 말고 501을 유지한다.
-        //   AnnouncementSyncTest의 [수집 2] 시나리오로 ID·revision·lastSeenAt을 비교한다.
+        // [수집 3/#65] 취소 입력이 오면 조용히 무시하면 안 됨. 아직 applyCancellation이 없어서 501로 막음(이슈 #64 완료 기준).
+        if (!batch.cancellations().isEmpty()) {
+            throw ApiException.notImplemented();
+        }
+
+        // 이번 수집 실행 1회의 범위·완전성 증거를 announcement_import_batch에 남김(ERD 2·4절).
+        // 나중에 #65 markMissing이 "같은 scopeKey로 COMPLETE였는지"를 이 기록으로 판단함.
+        saveExecutionEvidence(batch);
+
+        // 공고마다 별도 트랜잭션으로 upsert. 한 건 실패가 다른 공고 저장을 되돌리지 않게 함.
+        int inserted = 0;
+        int revised = 0;
+        int unchanged = 0;
+        for (Notice notice : batch.announcements()) {
+            Change change = transaction.execute(status -> upsert(batch.source(), notice, batch.observedAt()));
+            if (change == Change.INSERTED) {
+                inserted++;
+            } else if (change == Change.REVISED) {
+                revised++;
+            } else {
+                unchanged++;
+            }
+        }
+
         // TODO(강영훈, #65): [수집 3] markMissing·applyCancellation 호출을 연결하고 SyncResult의 missing·canceled를 채운다.
-        throw ApiException.notImplemented();
+        // [수집 2/#64] 단계에서는 누락·취소를 처리하지 않으므로 missing·canceled는 0으로 고정함.
+        return new SyncResult(inserted, revised, unchanged, 0, 0);
     }
 
-    /** 공고 1건과 하위 행을 저장합니다. 호출자가 연 트랜잭션 안에서 실행합니다. */
+    /**
+     * 수집 실행 1회의 범위({@link Scope})와 완전성 증거({@link Evidence})를
+     * {@code announcement_import_batch}에 저장함(ERD 2·4절).
+     *
+     * <p>한 번 기록한 증거는 바꾸지 않음({@link AnnouncementImportBatch}에 변경 메서드 없음).
+     */
+    private void saveExecutionEvidence(AnnouncementBatch batch) {
+        Scope scope = batch.scope();
+        Evidence evidence = batch.evidence();
+
+        // query_scope: 실행 당시 절대 날짜 범위와 지역 필터. Map.of는 null을 거부해 LinkedHashMap을 씀.
+        Map<String, Object> queryScope = new LinkedHashMap<>();
+        queryScope.put("from", scope.from() == null ? null : scope.from().toString());
+        queryScope.put("to", scope.to() == null ? null : scope.to().toString());
+        queryScope.put("regions", List.copyOf(scope.regions()));
+
+        // page_evidence: 페이지별 수신 행 수·성공 여부. COMPLETE/PARTIAL 판단 근거를 남김.
+        List<Map<String, Object>> pageEvidence = evidence.pages().stream()
+            .map(page -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("page", page.page());
+                row.put("receivedRows", page.receivedRows());
+                row.put("succeeded", page.succeeded());
+                return row;
+            })
+            .toList();
+
+        batches.save(new AnnouncementImportBatch(
+            batch.source(),
+            scope.key(),
+            queryScope,
+            OffsetDateTime.ofInstant(batch.observedAt(), ZoneOffset.UTC),
+            evidence.outcome().name(),
+            new AnnouncementImportBatch.Counts(
+                evidence.receivedRows(),
+                evidence.distinctKeys(),
+                evidence.expectedRows(),
+                evidence.countBasis()),
+            pageEvidence));
+    }
+
+    /**
+     * 정정공고 등으로 공고 내용이 바뀌었는지 판별하기 위한 내용 지문(SHA-256 16진수)을 생성함(ERD 2절).
+     * 실제 정렬·정규화 및 해시 계산은 {@link NoticeFingerprint}에 위임함.
+     * <p>
+     * 원래라면 클래스명을 CreateFingerPrint 로 하고, 이걸 바로 쓰면 됨
+     * 이 함수부터 만들어두고 나중에 쓴 다음, 리팩토링 하면 되기에 남겨둠
+     *
+     * @param notice 정규화된 공고 1건
+     * @return 64자리 SHA-256 16진수 지문 문자열
+     */
+    String createFingerPrint(Notice notice) {
+        return NoticeFingerprint.of(notice);
+    }
+
+    /**
+     * 공고 1건과 하위 행을 저장함. 호출자가 연 트랜잭션 안에서 실행함(ERD 2절).
+     *
+     * <p>원천 키로 기존 공고를 찾고, 없으면 신규({@link Change#INSERTED}).
+     * 있으면 지문·상태(MISSING 재등장)를 비교해 의미 있는 변경일 때만 revision을 올림({@link Change#REVISED}).
+     * 내용·상태가 같으면 {@code last_seen_at}만 갱신함({@link Change#UNCHANGED}).
+     * 주택형·일정·공급은 각각 model_key·event_key·type으로 찾아 기존 ID를 유지함.
+     *
+     * @param source     원천 이름(예: CHEONGYAKHOME)
+     * @param notice     정규화된 공고 1건
+     * @param observedAt 이번 수집 시각
+     * @return 신규·개정·변경 없음 중 하나
+     */
     Change upsert(String source, Notice notice, Instant observedAt) {
-        // TODO(강영훈, #64): [수집 2] 원천 키로 기존 공고를 찾아 없으면 만들고, 지문과 상태가 의미 있게 바뀐 경우만 revision을 올린다.
-        //   내용이 같으면 markSeen만 한다. 주택형은 modelKey, 일정은 eventKey, 공급은 type으로 찾아 ID를 유지한다.
-        //   단지 연결·공급 등록·수량 상태·신생아 검산은 ERD 2절 규칙을 따른다.
-        throw ApiException.notImplemented();
+        OffsetDateTime seenAt = OffsetDateTime.ofInstant(observedAt, ZoneOffset.UTC);
+        String fingerprint = NoticeFingerprint.of(notice);
+        SourceKey key = notice.key();
+
+        // 원천 키(UQ)로 같은 공고를 찾음. 없으면 신규 저장.
+        Optional<Announcement> existing = announcements.findBySourceAndHouseManageNoAndNoticeNo(
+            source, key.houseManageNo(), key.noticeNo());
+        if (existing.isEmpty()) {
+            Announcement created = new Announcement(source, key.houseManageNo(), key.noticeNo());
+            created.applyContent(toAnnouncementContent(notice, fingerprint));
+            created.applyState("ACTIVE", null, 1L, seenAt);
+            created.markSeen(seenAt);
+            Announcement saved = announcements.save(created);
+            // 단지·주택형·공급·수량·일정은 공고 ID가 생긴 뒤에 연결함.
+            syncChildren(saved, notice);
+            return Change.INSERTED;
+        }
+
+        Announcement announcement = existing.get();
+        boolean contentChanged = !fingerprint.equals(announcement.noticeFingerprint());
+        // MISSING_UNCONFIRMED → ACTIVE 재등장만 상태 전이로 봄. 취소 확정 공고는 단순 재등장으로 ACTIVE가 되지 않음(#65).
+        boolean reappearedFromMissing = "MISSING_UNCONFIRMED".equals(announcement.sourceStatus());
+
+        // 내용·상태 모두 같으면 last_seen_at만 갱신(멱등).
+        if (!contentChanged && !reappearedFromMissing) {
+            announcement.markSeen(seenAt);
+            announcements.save(announcement);
+            return Change.UNCHANGED;
+        }
+
+        // 내용이 바뀌면 내용을 갱신한다
+        if (contentChanged) {
+            announcement.applyContent(toAnnouncementContent(notice, fingerprint));
+            syncChildren(announcement, notice);
+        }
+
+        // 이 부분은 상태가 바뀌었을때 실행되며, 상태를 갱신한다.
+        // - 내용 바뀌었는지 여부랑 무관하게 실행
+        String nextStatus = reappearedFromMissing ? "ACTIVE" : announcement.sourceStatus();
+        announcement.applyState(nextStatus, announcement.cancellationEvidence(),
+            announcement.revision() + 1L, seenAt);
+        announcement.markSeen(seenAt);
+        announcements.save(announcement);
+        return Change.REVISED;
     }
 
-    /** 완전 수집 범위에서 빠진 기존 공고를 미확인으로 바꾸고 그 건수를 돌려줍니다. */
+    /**
+     * Notice 필드를 Announcement.Content로 옮김. missingFields도 엔티티 JSON 형태로 변환함.
+     */
+    private Announcement.Content toAnnouncementContent(Notice notice, String fingerprint) {
+        List<NoticeMissingField> missing = notice.missingFields().stream()
+            .map(field -> new NoticeMissingField(field.field(), field.cause()))
+            .toList();
+        String classification = notice.housingClassification() == null ? "UNKNOWN" : notice.housingClassification();
+        return new Announcement.Content(
+            notice.title(),
+            notice.region(),
+            notice.noticeDate(),
+            notice.officialUrl(),
+            notice.sourceAddress(),
+            classification,
+            notice.housingAreaCodes(),
+            fingerprint,
+            missing);
+    }
+
+    /**
+     * 공고 하위 행(단지·주택형·공급·수량·일정)을 동기화함.
+     * 삭제 API는 열지 않으므로, 원천에서 빠진 기존 행은 그대로 둠.
+     */
+    private void syncChildren(Announcement announcement, Notice notice) {
+        Long announcementId = announcement.id();
+        Long complexId = syncComplex(announcementId, notice);
+        Map<String, Long> supplyIdsByType = syncSupplies(announcementId, notice);
+        syncModelsAndQuantities(announcementId, complexId, notice, supplyIdsByType);
+        syncSchedules(announcementId, notice, supplyIdsByType);
+    }
+
+    /**
+     * 청약홈 APT 단일 단지 묶음을 NOTICE_GROUP으로 유지함(ERD 2절).
+     * 주택관리번호·공급주소가 있으면 complex_key=houseManageNo 로 단지를 만들고 주택형에 연결함.
+     * 주소가 없으면 단지 소속을 추정하지 않고 null을 돌려 주택형의 notice_complex_id를 비움.
+     *
+     * @return 연결할 단지 ID, 없으면 null
+     */
+    private Long syncComplex(Long announcementId, Notice notice) {
+        String complexKey = notice.key().houseManageNo();
+        String address = notice.sourceAddress();
+        if (complexKey == null || complexKey.isBlank() || address == null || address.isBlank()) {
+            return null;
+        }
+
+        NoticeComplex complex = complexes.findByAnnouncementId(announcementId).stream()
+            .filter(row -> complexKey.equals(row.complexKey()))
+            .findFirst()
+            .orElseGet(() -> new NoticeComplex(announcementId, complexKey));
+        // 자동 수집은 NOTICE_GROUP. VERIFIED는 공식 단일 단지 근거가 확인된 뒤에만 씀.
+        complex.apply(notice.title(), address, "NOTICE_GROUP");
+        return complexes.save(complex).id();
+    }
+
+    /**
+     * 양수 물량이 확인된 공급 유형만 등록·유지함(ERD 2절).
+     * 이미 있는 유형은 ID를 유지하고, NEWBORN은 신생아 검산을 통과한 경우에만 등록함.
+     *
+     * @return 공급 유형 → announcement_supply.id
+     */
+    private Map<String, Long> syncSupplies(Long announcementId, Notice notice) {
+        Set<String> typesToKeep = resolveSupplyTypes(notice);
+        // 일정에 연결된 공급 유형도 행이 있어야 FK를 걸 수 있음.
+        for (ScheduleSlot slot : notice.schedules()) {
+            if (slot.supplyType() != null && !slot.supplyType().isBlank()) {
+                typesToKeep.add(slot.supplyType());
+            }
+        }
+
+        Map<String, NoticeSupply> existingByType = new HashMap<>();
+        for (NoticeSupply supply : supplies.findByAnnouncementId(announcementId)) {
+            existingByType.put(supply.type(), supply);
+        }
+
+        Map<String, Long> supplyIdsByType = new LinkedHashMap<>();
+        for (String type : typesToKeep) {
+            NoticeSupply supply = existingByType.get(type);
+            if (supply == null) {
+                supply = supplies.save(new NoticeSupply(announcementId, type));
+            }
+            supplyIdsByType.put(type, supply.id());
+        }
+        return supplyIdsByType;
+    }
+
+    /**
+     * 주택형별 원천 수량에서 등록할 공급 유형을 고름.
+     * 양수일 때만 새 유형 근거로 인정하고, 0만 있는 유형은 새로 만들지 않음(ERD 2절).
+     */
+    private Set<String> resolveSupplyTypes(Notice notice) {
+        Set<String> types = new LinkedHashSet<>();
+        boolean newbornAllowed = isNewbornAnnouncementEligible(notice);
+        for (Model model : notice.models()) {
+            for (Map.Entry<String, Integer> entry : model.sourceSupplyCounts().entrySet()) {
+                String supplyType = SOURCE_FIELD_TO_SUPPLY_TYPE.get(entry.getKey());
+                if (supplyType == null) {
+                    // YGMN·ETC 등은 공식 대조 전 자동 등록하지 않음.
+                    continue;
+                }
+                Integer count = entry.getValue();
+                if (count == null || count <= 0) {
+                    continue;
+                }
+                if ("NEWBORN".equals(supplyType)) {
+                    if (newbornAllowed && passesNewbornAudit(model)) {
+                        types.add(supplyType);
+                    }
+                    continue;
+                }
+                types.add(supplyType);
+            }
+        }
+        return types;
+    }
+
+    /**
+     * 신생아 자동 등록의 공고 단위 조건: 민영이고 모집공고일이 2026-06-15 이후(ERD 2절).
+     */
+    private boolean isNewbornAnnouncementEligible(Notice notice) {
+        if (!"PRIVATE".equals(notice.housingClassification())) {
+            return false;
+        }
+        LocalDate noticeDate = notice.noticeDate();
+        return noticeDate != null && !noticeDate.isBefore(NEWBORN_AUTO_REGISTER_FROM);
+    }
+
+    /**
+     * 주택형 1건의 신생아 검산: NWBB 양수이고, 독립 특별공급 원천 합이 specialHouseholdTotal과 같음.
+     * 검산 필드가 키에 있으면 null을 0으로 바꾸지 않고 실패 처리함(ERD 2절).
+     */
+    private boolean passesNewbornAudit(Model model) {
+        Integer newbornCount = model.sourceSupplyCounts().get("NWBB_HSHLDCO");
+        if (newbornCount == null || newbornCount <= 0 || model.specialHouseholdTotal() == null) {
+            return false;
+        }
+        int sum = 0;
+        for (String field : NEWBORN_AUDIT_FIELDS) {
+            if (!model.sourceSupplyCounts().containsKey(field)) {
+                continue;
+            }
+            Integer value = model.sourceSupplyCounts().get(field);
+            if (value == null) {
+                return false;
+            }
+            sum += value;
+        }
+        return sum == model.specialHouseholdTotal();
+    }
+
+    /**
+     * 주택형을 model_key(MODEL_NO)로 찾아 ID를 유지하고, 등록된 공급 유형별 수량을 갱신함.
+     */
+    private void syncModelsAndQuantities(Long announcementId, Long complexId, Notice notice,
+                                         Map<String, Long> supplyIdsByType) {
+        Map<String, NoticeHousingModel> existingByKey = new HashMap<>();
+        for (NoticeHousingModel model : models.findByAnnouncementId(announcementId)) {
+            existingByKey.put(model.modelKey(), model);
+        }
+        Map<NoticeQuantity.Key, NoticeQuantity> existingQuantities = new HashMap<>();
+        for (NoticeQuantity quantity : quantities.findByAnnouncementId(announcementId)) {
+            existingQuantities.put(new NoticeQuantity.Key(quantity.housingModelId(), quantity.supplyId()), quantity);
+        }
+
+        for (Model model : notice.models()) {
+            if (model.modelNo() == null || model.modelNo().isBlank()) {
+                // model_key가 없으면 같은 행을 다시 찾을 수 없어 건너뜀.
+                continue;
+            }
+            NoticeHousingModel row = existingByKey.get(model.modelNo());
+            if (row == null) {
+                row = new NoticeHousingModel(announcementId, model.modelNo(), model.modelNo());
+            }
+            row.apply(new NoticeHousingModel.Content(
+                complexId,
+                model.name(),
+                model.exclusiveAreaM2(),
+                model.topPriceWon(),
+                model.specialHouseholdTotal(),
+                toObjectCounts(model.sourceSupplyCounts())));
+            NoticeHousingModel savedModel = models.save(row);
+            syncQuantitiesForModel(announcementId, savedModel, model, notice, supplyIdsByType, existingQuantities);
+        }
+    }
+
+    /**
+     * 주택형 × 등록된 공급 유형마다 수량 행을 만들거나 갱신함.
+     * 값이 있으면 CONFIRMED, 키가 있는데 값이 null이면 SOURCE_EMPTY, 키 누락이면 UNVERIFIED_MAPPING(ERD 2절).
+     */
+    private void syncQuantitiesForModel(Long announcementId, NoticeHousingModel savedModel, Model model,
+                                        Notice notice, Map<String, Long> supplyIdsByType,
+                                        Map<NoticeQuantity.Key, NoticeQuantity> existingQuantities) {
+        for (Map.Entry<String, Long> supplyEntry : supplyIdsByType.entrySet()) {
+            String supplyType = supplyEntry.getKey();
+            Long supplyId = supplyEntry.getValue();
+            String sourceField = sourceFieldForSupplyType(supplyType);
+            Integer count = sourceField == null ? null : model.sourceSupplyCounts().get(sourceField);
+            boolean keyPresent = sourceField != null && model.sourceSupplyCounts().containsKey(sourceField);
+
+            String status;
+            Integer householdCount;
+            if ("NEWBORN".equals(supplyType) && !(isNewbornAnnouncementEligible(notice) && passesNewbornAudit(model))) {
+                // 공고/주택형 검산을 통과하지 못한 신생아 수량은 공개 확정하지 않음.
+                status = "UNVERIFIED_MAPPING";
+                householdCount = null;
+            } else if (keyPresent && count != null) {
+                status = "CONFIRMED";
+                householdCount = count;
+            } else if (keyPresent) {
+                status = "SOURCE_EMPTY";
+                householdCount = null;
+            } else {
+                status = "UNVERIFIED_MAPPING";
+                householdCount = null;
+            }
+
+            NoticeQuantity.Key quantityKey = new NoticeQuantity.Key(savedModel.id(), supplyId);
+            NoticeQuantity quantity = existingQuantities.get(quantityKey);
+            if (quantity == null) {
+                quantity = new NoticeQuantity(announcementId, savedModel.id(), supplyId);
+            }
+            quantity.apply(householdCount, status);
+            quantities.save(quantity);
+        }
+    }
+
+    /**
+     * 공급 유형에 대응하는 원천 수량 필드명을 찾음.
+     */
+    private String sourceFieldForSupplyType(String supplyType) {
+        for (Map.Entry<String, String> entry : SOURCE_FIELD_TO_SUPPLY_TYPE.entrySet()) {
+            if (entry.getValue().equals(supplyType)) {
+                return entry.getKey();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Integer 맵을 JSON 저장용 Object 맵으로 바꿈. 명시적 null 값을 유지함.
+     */
+    private Map<String, Object> toObjectCounts(Map<String, Integer> sourceSupplyCounts) {
+        Map<String, Object> counts = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> entry : sourceSupplyCounts.entrySet()) {
+            counts.put(entry.getKey(), entry.getValue());
+        }
+        return counts;
+    }
+
+    /**
+     * 일정을 event_key로 찾아 ID를 유지한 채 날짜·공급 연결을 갱신함.
+     * 날짜 정정 시에도 같은 일정 ID가 남도록 함(ERD 2절, S06 dateCorrection).
+     */
+    private void syncSchedules(Long announcementId, Notice notice, Map<String, Long> supplyIdsByType) {
+        Map<String, NoticeSchedule> existingByKey = new HashMap<>();
+        for (NoticeSchedule schedule : schedules.findByAnnouncementId(announcementId)) {
+            existingByKey.put(schedule.eventKey(), schedule);
+        }
+
+        for (ScheduleSlot slot : notice.schedules()) {
+            if (slot.key() == null || slot.key().isBlank()) {
+                continue;
+            }
+            NoticeSchedule schedule = existingByKey.get(slot.key());
+            if (schedule == null) {
+                schedule = new NoticeSchedule(announcementId, slot.key());
+            }
+            Long supplyId = null;
+            if (slot.supplyType() != null && !slot.supplyType().isBlank()) {
+                supplyId = supplyIdsByType.get(slot.supplyType());
+            }
+            schedule.apply(new NoticeSchedule.Content(
+                supplyId,
+                slot.type(),
+                slot.startsOn(),
+                slot.endsOn(),
+                slot.area()));
+            schedules.save(schedule);
+        }
+    }
+
+    /**
+     * 완전 수집 범위에서 빠진 기존 공고를 미확인으로 바꾸고 그 건수를 돌려줍니다.
+     */
     int markMissing(AnnouncementBatch batch) {
         // TODO(강영훈, #65): [수집 3] evidence.outcome이 COMPLETE이고 조회 범위가 확인된 공고만 MISSING_UNCONFIRMED로 바꾼다.
         //   PARTIAL·FAILED, 날짜 창 밖, 범위 포함을 입증할 수 없는 공고는 상태를 유지한다(ERD 4절).
         throw ApiException.notImplemented();
     }
 
-    /** 검토된 취소 근거 1건을 반영합니다. 공고 전체 상태를 바꿨으면 true입니다. */
+    /**
+     * 검토된 취소 근거 1건을 반영합니다. 공고 전체 상태를 바꿨으면 true입니다.
+     */
     boolean applyCancellation(String source, Cancellation cancellation) {
         // TODO(강영훈, #65): [수집 3] entireNotice=true이고 원천 키가 일치하는 공식 근거만 CANCELED_CONFIRMED로 바꾼다.
         //   근거의 구조는 V2 CHECK 제약(key·officialUrl·publishedOn·verifiedAt·entireNotice)과 맞춘다.
@@ -136,8 +576,10 @@ public class AnnouncementImportService {
         throw ApiException.notImplemented();
     }
 
-    /** upsert 한 건의 결과. */
-    enum Change { INSERTED, REVISED, UNCHANGED }
+    /**
+     * upsert 한 건의 결과.
+     */
+    enum Change {INSERTED, REVISED, UNCHANGED}
 
     /**
      * 한 번의 수집 실행 결과. {@code source}는 원천 이름(예: 청약홈), {@code observedAt}은 수집 시각입니다.
@@ -151,14 +593,18 @@ public class AnnouncementImportService {
         }
     }
 
-    /** 조회 범위(기간·지역). 범위가 다른 두 수집 결과를 비교해 누락으로 판단하면 안 됩니다. */
+    /**
+     * 조회 범위(기간·지역). 범위가 다른 두 수집 결과를 비교해 누락으로 판단하면 안 됩니다.
+     */
     public record Scope(String key, LocalDate from, LocalDate to, Set<String> regions) {
         public Scope {
             regions = Set.copyOf(regions);
         }
     }
 
-    /** 완전 수집 증거. 받은 행 수·고유 키 수·기대 행 수·페이지별 성공 여부로 "전부 받았음"을 입증합니다. */
+    /**
+     * 완전 수집 증거. 받은 행 수·고유 키 수·기대 행 수·페이지별 성공 여부로 "전부 받았음"을 입증합니다.
+     */
     public record Evidence(Outcome outcome, int receivedRows, int distinctKeys, Integer expectedRows,
                            String countBasis, List<PageEvidence> pages) {
         public Evidence {
@@ -166,13 +612,19 @@ public class AnnouncementImportService {
         }
     }
 
-    /** COMPLETE만 누락 처리 근거가 됩니다. PARTIAL·FAILED는 기존 상태를 유지합니다. */
-    public enum Outcome { COMPLETE, PARTIAL, FAILED }
+    /**
+     * COMPLETE만 누락 처리 근거가 됩니다. PARTIAL·FAILED는 기존 상태를 유지합니다.
+     */
+    public enum Outcome {COMPLETE, PARTIAL, FAILED}
 
-    public record PageEvidence(int page, int receivedRows, boolean succeeded) { }
+    public record PageEvidence(int page, int receivedRows, boolean succeeded) {
+    }
 
-    /** 원천 공고 식별 키. DB의 UNIQUE(source, house_manage_no, notice_no)와 대응합니다. */
-    public record SourceKey(String houseManageNo, String noticeNo) { }
+    /**
+     * 원천 공고 식별 키. DB의 UNIQUE(source, house_manage_no, notice_no)와 대응합니다.
+     */
+    public record SourceKey(String houseManageNo, String noticeNo) {
+    }
 
     /**
      * 정규화된 공고 1건. sourceAddress는 원천 공급주소 원문으로, 단지 연결과 별개로 보존합니다.
@@ -201,16 +653,26 @@ public class AnnouncementImportService {
         }
     }
 
-    /** 원천에서 확인하지 못한 상세 응답 경로와 사유. */
-    public record MissingField(String field, String cause) { }
+    /**
+     * 원천에서 확인하지 못한 상세 응답 경로와 사유.
+     */
+    public record MissingField(String field, String cause) {
+    }
 
-    /** 일정 슬롯. key가 같으면 같은 일정으로 보고 ID를 유지합니다(날짜 정정 시 ID 유지). */
+    /**
+     * 일정 슬롯. key가 같으면 같은 일정으로 보고 ID를 유지합니다(날짜 정정 시 ID 유지).
+     */
     public record ScheduleSlot(String key, String supplyType, String type, String area,
-                               LocalDate startsOn, LocalDate endsOn) { }
+                               LocalDate startsOn, LocalDate endsOn) {
+    }
 
-    /** 공식 취소 근거. entireNotice=true일 때만 공고 전체 취소로 처리합니다. */
+    /**
+     * 공식 취소 근거. entireNotice=true일 때만 공고 전체 취소로 처리합니다.
+     */
     public record Cancellation(SourceKey key, String officialUrl, LocalDate publishedOn, Instant verifiedAt,
-                               boolean entireNotice) { }
+                               boolean entireNotice) {
+    }
 
-    public record SyncResult(int inserted, int revised, int unchanged, int missing, int canceled) { }
+    public record SyncResult(int inserted, int revised, int unchanged, int missing, int canceled) {
+    }
 }
