@@ -1,8 +1,10 @@
 package kr.co.mycheongyak.housing.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.housing.persistence.Announcement;
 import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
 import kr.co.mycheongyak.housing.persistence.NoticeHousingModel;
+import kr.co.mycheongyak.housing.persistence.NoticeSupply;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * 공고 데이터를 읽어 다른 계층·도메인이 쓸 수 있는 형태로 만들어 주는 조회 서비스입니다.
@@ -18,7 +21,7 @@ import java.util.Objects;
  * <ul>
  *   <li>{@link #getAnnouncement(long)}: 공고 상세 API의 실제 처리(완성된 대표 예제).</li>
  *   <li>{@link #requireEligibilitySource(long, long, Long)}: 자격 분석 도메인에 공고 정보를 넘겨 주는 공개 계약(김동윤 담당, 미구현).</li>
- *   <li>{@link #listAnnouncements(String, int, int)}: 공고 목록 API의 처리(김동윤 담당, 미구현).</li>
+ *   <li>{@link #listAnnouncements(String, int, int)}: 지역별 공고 목록 조회.</li>
  * </ul>
  *
  * <h2>왜 Entity를 그대로 응답하지 않고 {@code AnnouncementDetail}로 바꾸나요? (Entity와 DTO)</h2>
@@ -124,19 +127,7 @@ public class AnnouncementQueryService {
     }
 
     /**
-     * 지역별 공고를 최신순 한 페이지로 돌려줍니다. <b>현재 미구현(501)</b>, 담당: 김동윤(공고 목록).
-     *
-     * <h2>입력과 기대 결과</h2>
-     * 근거: OpenAPI listAnnouncements, docs/TEAM_PREPARATION.md 작업 표 "공고 목록".
-     * <ul>
-     *   <li>region=SEOUL → 서울 공고만. 날짜가 같으면 ID가 큰 공고가 먼저이고 공식 취소 공고는 없습니다.</li>
-     *   <li>범위를 넘은 page는 400이 아니라 빈 items와 실제 총건수입니다.</li>
-     *   <li>supplyTypes는 공급 행에서 파생합니다. 공급 행이 없으면 빈 배열입니다.</li>
-     * </ul>
-     *
-     * <h2>작성할 테스트와 완료 기준</h2>
-     * {@code AnnouncementListTest}의 [공고 1] 시나리오를 채우고 해당 메서드의 {@code @Disabled}를 제거합니다.
-     * {@code ./gradlew check}가 통과하고 501 대신 계약 예시 형태의 200을 돌려주면 완료입니다.
+     * 취소 확정 공고를 제외한 목록과 총건수를 같은 DB 스냅샷에서 조회합니다.
      *
      * @param region SEOUL 또는 GYEONGGI. null이면 전체 지역(Controller에서 검증됨)
      * @param page 0부터 시작하는 페이지 번호
@@ -145,13 +136,23 @@ public class AnnouncementQueryService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AnnouncementPage listAnnouncements(String region, int page, int size) {
-        // TODO(김동윤, #61): [공고 1] 지역·취소 필터, 날짜/ID 정렬, 페이징과 총건수를 구현한다.
-        //   1) AnnouncementRepository에 목록 쿼리를 추가한다.
-        //   2) 공고일 내림차순(null은 맨 뒤), 같은 날짜는 ID 내림차순, page·size로 자른다.
-        //   3) AnnouncementPage.Summary로 옮긴다. id는 문자열, officialUrl은 NoticeLinks.publicLink를 거친다.
-        //   4) 공고마다 공급을 따로 읽으면 N+1이 되므로 실행 쿼리 수를 확인한다.
-        //   5) 큰 page에서도 오프셋을 int로 곱하거나 변환해 500이 나지 않는지 테스트한다.
-        throw ApiException.notImplemented();
+        long totalElements = repository.countVisible(region);
+        long offset = (long) page * size;
+        if (offset >= totalElements) {
+            return new AnnouncementPage(List.of(), page, size, totalElements);
+        }
+
+        var notices = repository.findVisiblePage(region, size, offset);
+        var noticeIds = notices.stream().map(Announcement::id).toList();
+        var supplyTypes = repository.findSuppliesForNotices(noticeIds).stream()
+                .collect(Collectors.groupingBy(NoticeSupply::announcementId,
+                        Collectors.mapping(NoticeSupply::type, Collectors.toList())));
+        var items = notices.stream()
+                .map(notice -> new AnnouncementPage.Summary(notice.id().toString(), notice.title(), notice.region(),
+                        notice.noticeDate(), NoticeLinks.publicLink(notice.officialUrl()), notice.sourceStatus(),
+                        supplyTypes.getOrDefault(notice.id(), List.of())))
+                .toList();
+        return new AnnouncementPage(items, page, size, totalElements);
     }
 
     /**

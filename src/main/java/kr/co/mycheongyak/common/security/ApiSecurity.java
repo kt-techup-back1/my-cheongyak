@@ -41,7 +41,8 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  *   <caption>경로별 허용 환경</caption>
  *   <tr><th>경로</th><th>개발(local, test 등)</th><th>demo</th><th>프로필 없음</th></tr>
  *   <tr><td>GET 공고 상세</td><td>허용</td><td>허용</td><td>허용</td></tr>
- *   <tr><td>공고 목록, 비회원 임시 답변, 자격 분석</td><td>허용(현재 501)</td><td>403</td><td>403</td></tr>
+ *   <tr><td>공고 목록</td><td>허용</td><td>403</td><td>허용</td></tr>
+ *   <tr><td>비회원 임시 답변, 자격 분석</td><td>허용</td><td>403</td><td>403</td></tr>
  *   <tr><td>Swagger, 검증 화면</td><td>허용</td><td>허용</td><td>403</td></tr>
  *   <tr><td>/error 직접 호출</td><td>403</td><td>403</td><td>403</td></tr>
  *   <tr><td>등록되지 않은 모든 경로</td><td>404</td><td>404</td><td>404</td></tr>
@@ -118,9 +119,12 @@ class ApiSecurity {
                             new DispatcherTypeRequestMatcher(DispatcherType.ERROR), error)).permitAll();
                     // 공개 공고 상세는 모든 환경에서 허용. (GET 외 메서드는 CSRF 검사에서 403이 됩니다.)
                     authorize.requestMatchers(paths.matcher("/api/v1/announcements/{announcementId}")).permitAll();
+                    // 시연 프로필의 공개 범위는 OpenAPI의 demo.operationIds에 맞춥니다.
+                    if (!environment.matchesProfiles("demo")) {
+                        authorize.requestMatchers(list).permitAll();
+                    }
                     if (development) {
-                        // 아직 구현 중(501)인 목록·개인 경로는 개발 환경에서만 엽니다.
-                        authorize.requestMatchers(personal, list).permitAll();
+                        authorize.requestMatchers(personal).permitAll();
                     }
                     if (docs) {
                         authorize.requestMatchers(documentation).permitAll();

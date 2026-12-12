@@ -100,10 +100,8 @@ class AnnouncementQueryServiceTest {
     }
 
     @Test
-    void queryStubsDoNotFakeResults() {
+    void eligibilitySourceStubDoesNotFakeResults() {
         var service = new AnnouncementQueryService(mock(AnnouncementRepository.class));
-        assertThatThrownBy(() -> service.listAnnouncements(null, 0, 20))
-                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(501));
         assertThatThrownBy(() -> service.requireEligibilitySource(1024, 2050, null))
                 .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(501));
     }

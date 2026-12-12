@@ -1,15 +1,33 @@
 package kr.co.mycheongyak;
 
 import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
+import javax.sql.DataSource;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.LocalDate;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
@@ -21,12 +39,17 @@ import static org.assertj.core.api.Assertions.fail;
  *
  * <p>공통 준비: HTTP 호출·표본 적재는 {@code FirstIntegrationTest}의 request·setupFixture를 참고합니다.
  * 테스트끼리 DB를 공유하므로 시작할 때 announcement를 CASCADE로 비우고 필요한 표본만 넣습니다.
- * [공고 1]을 구현하면 {@code FirstIntegrationTest}의 목록 501 기대값도 함께 갱신합니다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @Testcontainers
 class AnnouncementListTest {
+    private static final JsonMapper JSON = new JsonMapper();
+
+    @Autowired JdbcTemplate jdbc;
+    @Autowired DataSource dataSource;
+    @LocalServerPort int port;
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
 
@@ -39,55 +62,127 @@ class AnnouncementListTest {
         properties.add("my-cheongyak.origin", () -> "http://localhost:8080");
     }
 
-    /** Given 서울·경기·취소 공고, When region=SEOUL, Then 취소를 뺀 서울 공고만. */
+    @BeforeEach
+    void clearAnnouncements() {
+        jdbc.execute("TRUNCATE announcement CASCADE");
+    }
+
     @Test
-    @Disabled("[공고 1] 기능 구현과 함께 작성합니다.")
-    void filtersByRegionAndExcludesCanceledNotices() {
-        // TODO(김동윤, #61): [공고 1] 표본을 넣고 지역 필터와 취소 제외를 확인한다.
+    void filtersByRegionAndExcludesCanceledNotices() throws Exception {
+        // Given: 서울 공고 표본과 원천 누락이 확정되지 않은 경기 공고.
+        loadFixtures();
+        insertNotice(1028, "GYEONGGI", LocalDate.of(2026, 11, 14), "MISSING_UNCONFIRMED");
 
-        // Given: fixtures/munrae.sql(1024, 서울 ACTIVE)과 announcement-detail-variants.sql(1025 서울 취소 확정,
-        //   1026 서울 ACTIVE)을 적재하고, GYEONGGI·ACTIVE 가상 공고 1건을 announcement에 직접 넣는다.
-        // When: GET /api/v1/announcements?region=SEOUL 과 region 없는 GET /api/v1/announcements를 호출한다.
-        // Then:
-        //   - 두 요청 모두 200이다.
-        //   - 서울 요청의 items id는 1026, 1024뿐이고 totalElements는 2다. 취소 1025와 경기 공고는 없다.
-        //   - region이 없으면 경기 공고까지 3건이며 취소 1025는 여전히 없다.
-        //   - id는 문자열이고 응답 항목 이름은 OpenAPI AnnouncementSummary와 같다.
+        // When: 서울, 경기, 전체 목록을 각각 조회한다.
+        var seoul = get("?region=SEOUL");
+        var gyeonggi = get("?region=GYEONGGI");
+        var all = get("");
 
-        fail("[공고 1] 시나리오를 작성하세요.");
+        // Then: 취소 확정 공고만 제외하고 지역별 건수를 반환한다.
+        assertIds(seoul, "1026", "1024", "1027");
+        assertThat(seoul.path("totalElements").asLong()).isEqualTo(3);
+        assertIds(gyeonggi, "1028");
+        assertThat(gyeonggi.path("totalElements").asLong()).isEqualTo(1);
+        assertThat(gyeonggi.at("/items/0/officialUrl").isNull()).isTrue();
+        assertIds(all, "1026", "1028", "1024", "1027");
+        assertThat(all.path("totalElements").asLong()).isEqualTo(4);
+    }
+
+    @Test
+    void matchesOpenApiExamplesForListAndInvalidRegion() throws Exception {
+        loadFixtures();
+        var page = get("?region=SEOUL&page=1&size=1");
+        var invalidRegion = get("?region=INCHEON", 400);
+
+        try (var input = new ClassPathResource("contracts/openapi-first-integration.yaml").getInputStream()) {
+            var contract = new YAMLMapper().readTree(input);
+            var pageExample = contract.at("/paths/~1announcements/get/responses/200/content/application~1json/example");
+            var invalidExample = contract.at("/components/responses/FirstBadRequest/content/application~1json/example");
+            assertThat(page).isEqualTo(JSON.readTree(JSON.writeValueAsString(pageExample)));
+            assertThat(invalidRegion).isEqualTo(JSON.readTree(JSON.writeValueAsString(invalidExample)));
+        }
     }
 
     /** Given 같은 날짜·null 날짜, Then 날짜 DESC(null 마지막), ID DESC. */
     @Test
-    @Disabled("[공고 1] 기능 구현과 함께 작성합니다.")
-    void ordersByNoticeDateThenIdWithNullDatesLast() {
-        // TODO(김동윤, #61): [공고 1] 응답 items의 ID 순서를 확인한다.
+    void ordersByNoticeDateThenIdWithNullDatesLast() throws Exception {
+        // Given: 날짜 순서와 ID 순서가 다른 공고들.
+        var latest = LocalDate.of(2026, 11, 15);
+        insertNotice(100, "SEOUL", latest, "ACTIVE");
+        insertNotice(200, "SEOUL", latest, "ACTIVE");
+        insertNotice(300, "SEOUL", latest.minusDays(1), "ACTIVE");
+        insertNotice(400, "SEOUL", null, "ACTIVE");
 
-        // Given: ACTIVE 가상 공고를 직접 넣는다. 같은 notice_date 2건(ID가 서로 다름), 더 이른 날짜 1건,
-        //   notice_date가 null인 1건. 정렬이 우연히 맞지 않도록 ID 크기와 날짜 순서를 섞는다.
-        // When: GET /api/v1/announcements를 호출한다.
-        // Then: items의 id 순서가 최신 날짜 → 같은 날짜 안에서는 큰 ID 먼저 → 이른 날짜 → null 날짜(맨 뒤)다.
-        //   null 날짜 항목의 noticeDate는 응답에서 null이다.
+        // When: 정렬된 목록을 두 페이지로 조회한다.
+        var first = get("?page=0&size=2");
+        var second = get("?page=1&size=2");
 
-        fail("[공고 1] 시나리오를 작성하세요.");
+        // Then: 최신 날짜, 같은 날짜에서는 큰 ID가 먼저이고 null 날짜가 마지막이다.
+        assertIds(first, "200", "100");
+        assertIds(second, "300", "400");
+        assertThat(second.at("/items/1/noticeDate").isNull()).isTrue();
+        assertThat(second.path("page").asInt()).isEqualTo(1);
+        assertThat(second.path("totalElements").asLong()).isEqualTo(4);
     }
 
     /** When 범위를 넘은 page, Then 200 빈 items와 실제 totalElements. */
     @Test
-    @Disabled("[공고 1] 기능 구현과 함께 작성합니다.")
-    void returnsEmptyPageWithRealTotalBeyondRange() {
-        // TODO(김동윤, #61): [공고 1] 페이지·총건수와 공급 유형 요약, 공급 없는 공고의 빈 배열을 확인한다.
+    void returnsEmptyPageWithRealTotalBeyondRange() throws Exception {
+        // Given: 공급 7종인 문래와 공급 행이 없는 서울 공고.
+        loadFixtures();
 
-        // Given: fixtures/munrae.sql과 announcement-detail-variants.sql을 적재한다.
-        //   목록 대상은 1024(공급 7종)와 1026(공급 없음) 2건이다.
-        // When: GET /api/v1/announcements?page=99&size=20, 기본 값 요청, page=2147483647 요청을 각각 호출한다.
-        // Then:
-        //   - 범위를 넘은 요청은 200이고 items는 빈 배열, page·size는 요청 값, totalElements는 2다.
-        //   - 아주 큰 page도 500이 아니라 같은 모양의 200이다.
-        //   - 기본 요청은 page 0, size 20이다. 1024의 supplyTypes는 상세 응답의 7종과 같은 집합이고
-        //     1026의 supplyTypes는 null이 아닌 빈 배열이다.
+        // When / Then: 범위를 넘은 페이지도 요청 정보와 필터 전체 건수를 돌려준다.
+        for (int page : new int[]{99, Integer.MAX_VALUE}) {
+            var empty = get("?page=" + page + "&size=20");
+            assertIds(empty);
+            assertThat(empty.path("page").asInt()).isEqualTo(page);
+            assertThat(empty.path("size").asInt()).isEqualTo(20);
+            assertThat(empty.path("totalElements").asLong()).isEqualTo(3);
+        }
 
-        fail("[공고 1] 시나리오를 작성하세요.");
+        var defaults = get("");
+        assertThat(defaults.path("page").asInt()).isZero();
+        assertThat(defaults.path("size").asInt()).isEqualTo(20);
+        assertThat(defaults.at("/items/0/supplyTypes").isArray()).isTrue();
+        assertThat(defaults.at("/items/0/supplyTypes").size()).isZero();
+        assertThat(defaults.at("/items/1/supplyTypes").size()).isEqualTo(7);
+    }
+
+    private void loadFixtures() {
+        var munrae = new ResourceDatabasePopulator(new ClassPathResource("fixtures/munrae.sql"));
+        munrae.setSeparator(ScriptUtils.EOF_STATEMENT_SEPARATOR);
+        munrae.execute(dataSource);
+        new ResourceDatabasePopulator(new ClassPathResource("fixtures/announcement-detail-variants.sql"))
+                .execute(dataSource);
+    }
+
+    private void insertNotice(long id, String region, LocalDate date, String status) {
+        jdbc.update("""
+                INSERT INTO announcement (id, source, house_manage_no, notice_no, title, region, notice_date,
+                    official_url, source_status, revision, notice_fingerprint, updated_at, last_seen_at)
+                VALUES (?, 'FIXTURE', 'list-test', ?, '목록 검증 공고', ?, ?, 'javascript:invalid', ?, 1,
+                    'fixture:list', now(), now())
+                """, id, Long.toString(id), region, date, status);
+    }
+
+    private JsonNode get(String query) throws Exception {
+        return get(query, 200);
+    }
+
+    private JsonNode get(String query, int expectedStatus) throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            var request = HttpRequest.newBuilder(
+                    URI.create("http://localhost:" + port + "/api/v1/announcements" + query)).build();
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).as(response.body()).isEqualTo(expectedStatus);
+            return JSON.readTree(response.body());
+        }
+    }
+
+    private static void assertIds(JsonNode body, String... ids) {
+        var items = body.path("items");
+        assertThat(items.isArray()).isTrue();
+        assertThat(items).extracting(item -> item.path("id").asString()).containsExactly(ids);
     }
 
     /** [공고 2] (1024, 2050, 3101) → 같은 revision의 공고·공급·주택형·일정. */
