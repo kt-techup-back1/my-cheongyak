@@ -60,6 +60,16 @@ class ScaffoldingProfileIntegrationTest {
                     .isEqualTo(403);
             assertThat(get(client, port, "/error").statusCode()).isEqualTo(403);
             assertThat(get(client, port, "/api/v1/unknown").statusCode()).isEqualTo(404);
+            var page = get(client, port, "/");
+            assertThat(page.statusCode()).isEqualTo(200);
+            assertThat(page.headers().firstValue("Content-Security-Policy")).isPresent();
+            assertThat(page.body()).contains(profiles.isEmpty() ? "data-inspection=\"off\"" : "data-inspection=\"on\"");
+            assertThat(get(client, port, "/prototype-layout").body()).isEqualTo(page.body());
+            assertThat(get(client, port, "/first-integration").statusCode()).isEqualTo(200);
+            assertThat(get(client, port, "/app.js").statusCode()).isEqualTo(200);
+            assertThat(get(client, port, "/layout.css").statusCode()).isEqualTo(200);
+            assertThat(get(client, port, "/inspection.js").statusCode()).isEqualTo(profiles.isEmpty() ? 404 : 200);
+            assertThat(get(client, port, "/frontend/inspection.js").statusCode()).isEqualTo(404);
             var contract = get(client, port, "/dev/openapi");
             if (profiles.isEmpty()) {
                 assertThat(contract.statusCode()).isEqualTo(403);

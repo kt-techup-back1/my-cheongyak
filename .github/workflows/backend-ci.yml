@@ -35,6 +35,12 @@ jobs:
           cache-provider: basic
           cache-read-only: ${{ github.event_name != 'push' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
           dependency-graph: disabled
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test frontend
+        run: npm --prefix frontend test
       - name: Check Docker availability
         run: docker info
       - name: Build, style checks and tests
@@ -42,6 +48,8 @@ jobs:
         run: |
           set -euo pipefail
           bash ./gradlew --no-daemon --no-build-cache clean check assemble
+      - name: Build single-service Docker image
+        run: docker build --tag my-cheongyak:ci .
       - name: Verify actual test counts and line coverage
         id: reports
         shell: bash

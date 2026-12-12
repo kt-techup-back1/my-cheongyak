@@ -225,3 +225,16 @@ sonar {
         property 'sonar.coverage.exclusions', '.github/**'
     }
 }
+
+// 네이티브 CSS와 JavaScript 모듈을 JAR에 포함합니다. Node.js는 개발 서버와 프론트엔드 검사에만 사용합니다.
+tasks.named('processResources') {
+    from('frontend/public') {
+        include '*.css', '*.js', '*.svg', '*.webp'
+        exclude 'inspection.js'
+        into 'static'
+    }
+    from('frontend/public') {
+        include 'layout.html', 'index.html', 'inspection.js'
+        into 'frontend'
+    }
+}
