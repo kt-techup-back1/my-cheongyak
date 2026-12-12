@@ -184,7 +184,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 ### 아키텍처 규칙(ArchUnit)과 디자인 패턴 적용 기준
 
-팀 규모와 일정에 맞춰 불필요한 추상화(단일 구현 Service 인터페이스, 헥사고날·CQRS 등)를 배제하고, `src/test/java/kr/co/mycheongyak/ArchitectureTest.java`로 다음 핵심 경계만 자동 검증합니다.
+모든 Service에 인터페이스를 만들거나 새로운 아키텍처를 도입할 필요는 없습니다. 다만 구현체가 하나라도 다른 도메인에 필요한 메서드만 보여 주고 잘못된 호출을 막을 수 있다면 인터페이스를 검토합니다. 현재 계층 구조는 유지하며, `src/test/java/kr/co/mycheongyak/ArchitectureTest.java`로 다음 규칙을 자동 검증합니다.
 
 - `..application..`은 `..web..`, `jakarta.servlet..`, `org.springframework.web..`에 의존하지 않습니다(HTTP 파싱·오류 응답은 `web` 계층이 담당).
 - `..web..`은 `..persistence..`를 직접 사용하지 않고, `..persistence..`는 `..application..`과 `..web..`에 역으로 의존하지 않습니다.
@@ -199,7 +199,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | 외부 API 경계 | 스켈레톤 | Client는 HTTP, Mapper는 원천 값의 변환, SyncJob은 페이지와 수집 증거를 맡습니다. |
 | 명시적 상태 전이 | 스켈레톤 | 수집 구현 시 `AnnouncementImportService`에서 ERD의 상태 전이와 개정 조건을 검증합니다. |
 
-공급 유형이나 검색 조건을 추가할 때는 실제 분기와 중복을 보고 추상화가 필요한지 판단합니다.
+공급 유형이나 검색 조건을 추가할 때는 실제로 달라지는 규칙과 중복을 보고 추상화를 결정합니다. 중간 발표 이후에는 [코드 안전장치 개선 계획](POST_MIDTERM_CODE_SAFETY.md)에 따라 팀원이 실수하기 쉬운 부분과 기존 검증의 빈틈을 점검합니다. 현재 발표 범위와 회원·JWT 우선순위는 유지합니다.
 
 ## 일정과 용량 (중간 발표 범위)
 
