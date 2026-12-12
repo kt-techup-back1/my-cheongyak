@@ -3,8 +3,8 @@
 ## 결정 (2026-12-06)
 
 - 코드 품질: SonarQube Cloud. 코드 스타일: Checkstyle.
-- 커버리지: 전체 프로덕션 Java 코드의 LINE 기준 70% 이상을 첫 백엔드 PR부터 강제한다. 단위/통합 테스트 실행 데이터를 합산한다. 임의 제외로 수치를 부풀리지 않는다.
-- 병합 정책: 보안·빌드·단위/통합 테스트 및 커버리지·Checkstyle 통과 필수. 팀 리뷰 1명 등 기존 협업 규칙은 유지한다. Sonar 추가 품질 결과는 초기에는 리뷰 참고(보안 발견은 해결).
+- 커버리지: 전체 프로덕션 Java 코드의 LINE 기준 70% 이상을 첫 백엔드 PR부터 강제한다. 단위/통합 테스트 실행 데이터를 합산해 판정한다(강사·멘토 확인, 이슈 #72). 단위·통합 리포트는 합산과 별도로 생성해 참고용으로 남긴다. 제외는 테스트 대상이 아닌 패키지에만 허용하며, 제외하려면 대상과 이유를 이슈에 기록한다. 임의 제외로 수치를 부풀리지 않는다. SonarQube Cloud Quality Gate의 **신규 코드 커버리지 80%**는 전체 70% 하한과 대상이 달라(새로 쓰는 코드 기준) 유지한다. 이 값은 저장소 파일이 아니라 SonarQube Cloud 웹의 Quality Gate 설정에 있으며, 정당한 PR이 80% 때문에만 반복해서 막히면 그때 조정한다(이슈 #72).
+- 병합 정책: 보안·빌드·단위/통합 테스트 및 커버리지·Checkstyle 통과 필수. 팀 리뷰 1명 등 기존 협업 규칙은 유지한다. SonarQube Cloud Quality Gate(신규 코드 커버리지 80% 포함)는 필수 검사에 포함한다(아래 "SonarQube Cloud 및 시크릿 정책" 참고).
 - 배포: 서버/레지스트리 선정 전 CD 보류.
 
 ## 현재 적용
@@ -22,7 +22,7 @@
 - **조건부 실행 원칙**: `README.md`, `SECURITY.md`, `docs/**/*.md`, `산출물/**/*.md`만 변경한 경우에만 `backend` 작업을 생략한다. 코드·빌드 설정·lockfile·테스트·마이그레이션·OpenAPI·워크플로·신규/미지 경로·빈 diff·비교 실패 시에는 백엔드 전체 검사를 실행한다.
 - **요약 게이트(`Repository CI summary`)**: `.github/scripts/ci-summary.py`가 `changes`, `workflow-lint`, `secret-scan`, `dependency-review`, `openapi-lint`, `backend`, `gradle-dependency-submission` 결과를 전수 검증한다. 실패·취소·누락·비정상 생략을 모두 실패로 처리하며, 문서 전용 변경의 정당한 `backend` 생략만 통과로 인정한다.
 - **빌드·캐시·잠금**: Java 21, 저장소의 Gradle Wrapper(버전은 `gradle/wrapper/gradle-wrapper.properties`가 기준), Checkstyle, `dependencyLocking` (`lockAllConfigurations()`, `LockMode.STRICT`, `gradle.lockfile`, CODEOWNERS 보호)을 적용한다. 의존성을 변경한 경우 `./gradlew dependencies --write-locks`로 lockfile을 갱신해 리뷰를 받는다. `gradle/actions/setup-gradle`의 `cache-provider: basic`을 사용하며 PR에서는 `cache-read-only: true`로 캐시 오염을 차단하고 기본 브랜치 push에서만 캐시를 기록한다. 빌드 명령은 `--no-build-cache clean check assemble`로 매번 전체 테스트와 커버리지를 새로 계산한다.
-- **테스트·아키텍처·커버리지**: 단위 테스트(`test`, JUnit5/Mockito + ArchUnit 계층 규칙)와 DB 통합 테스트(`integrationTest`, Testcontainers `postgres:17.12-alpine` + 적용된 Flyway 마이그레이션 전체)를 실행한다. 운영/공용 Supabase 연결 금지, 컨테이너 기동 실패·테스트 0건·전부 skip·JaCoCo 실행 파일 누락 시 실패한다. 두 테스트 실행 데이터를 합산해 전체 프로덕션 LINE 70% 이상을 강제하며 `.github/scripts/verify-backend-reports.py`가 JUnit XML과 JaCoCo XML을 독립 재검증한다.
+- **테스트·아키텍처·커버리지**: 단위 테스트(`test`, JUnit5/Mockito + ArchUnit 계층 규칙)와 DB 통합 테스트(`integrationTest`, Testcontainers `postgres:17.12-alpine` + 적용된 Flyway 마이그레이션 전체)를 실행한다. 운영/공용 Supabase 연결 금지, 컨테이너 기동 실패·테스트 0건·전부 skip·JaCoCo 실행 파일 누락 시 실패한다. 두 테스트 실행 데이터를 합산해 전체 프로덕션 LINE 70% 이상을 강제하며(`jacocoTestReport`, `jacocoTestCoverageVerification`) `.github/scripts/verify-backend-reports.py`가 JUnit XML과 합산 JaCoCo XML을 독립 재검증한다. 합산 리포트와 별도로 단위(`jacocoUnitTestReport`)·통합(`jacocoIntegrationTestReport`) 리포트를 `build/reports/jacoco/{unit,integration}/`에 생성하며 합격 판정에는 쓰지 않는다.
 - **SonarQube Cloud 및 시크릿 정책**: 동일 저장소 PR 및 push에서 `org.sonarqube` 7.6.0.18749로 분석하며 `-Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300`으로 분석 성공과 Quality Gate 통과를 모두 검증한다. fork PR 및 Dependabot PR에서는 `SONAR_TOKEN`이 없으므로 Sonar 단계만 생략하고 빌드·테스트·Checkstyle·JaCoCo·ArchUnit은 그대로 실행한다. 신뢰되지 않은 코드를 높은 권한으로 실행하는 `pull_request_target`은 사용하지 않는다.
 - **의존성 제출 및 Dependabot**: 기본 브랜치 `develop` push에서 백엔드 영향 변경이 있으면 `gradle/actions/dependency-submission`이 resolved dependency graph를 제출한다(`contents: write`는 해당 작업에만 부여). Dependabot Gradle은 주간 확인·7일 cooldown(새로 배포된 버전을 곧바로 도입하지 않기 위한 대기이며, 보안 업데이트에는 적용하지 않는다)을 적용하며, Spring Boot 4.1 BOM과 충돌하는 `org.springdoc:*` minor/major 갱신은 Boot 업그레이드와 함께 검토하도록 ignore 규칙을 둔다.
 
@@ -56,7 +56,7 @@ Docker 이미지 빌드/검사, GHCR 게시, 환경별 승인, Health Check 및 
 - [x] **Gradle Dependency Locking**: `build.gradle`에 `lockAllConfigurations()` + `LockMode.STRICT` 적용, `gradle.lockfile` 생성 및 CODEOWNERS 보호.
 - [x] **Gradle 빌드·의존성 캐싱**: `setup-gradle` `cache-provider: basic`, PR `cache-read-only: true`, `--no-build-cache`로 테스트 재실행 보장.
 - [x] **Checkstyle**: 팀 코딩 컨벤션(탭 금지, 개행, 와일드카드·미사용 import 금지, 중괄호, 한 줄 한 문장) 적용.
-- [x] **JaCoCo**: 단위·통합 테스트 합산 LINE 70% 이상 및 실행 데이터 양측 존재·독립 검증 스크립트 강제.
+- [x] **JaCoCo**: 단위·통합 테스트 합산 LINE 70% 이상 및 실행 데이터 양측 존재·독립 검증 스크립트 강제. 단위·통합 리포트는 따로 생성(참고용).
 - [x] **ArchUnit**: `ArchitectureTest`로 `application`의 `web`/Servlet/Spring Web 의존 금지, `web` 및 타 도메인의 `persistence` 직접 접근 금지, 최상위 도메인 순환 의존 금지를 `test` 및 CI에서 자동 검증.
 - [x] **SonarQube Cloud Java 분석 및 Quality Gate**: Gradle 플러그인 분석 + `sonar.qualitygate.wait=true` 적용, fork/Dependabot 안전 제외.
 - [x] **조건부 백엔드 실행 및 요약 게이트**: `ci-changes.py` + `ci-summary.py`로 문서 전용 변경만 백엔드 생략 허용, 실패·취소·누락·비정상 생략 차단.

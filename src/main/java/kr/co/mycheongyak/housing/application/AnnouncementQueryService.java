@@ -1,8 +1,10 @@
 package kr.co.mycheongyak.housing.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.housing.persistence.Announcement;
 import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
 import kr.co.mycheongyak.housing.persistence.NoticeHousingModel;
+import kr.co.mycheongyak.housing.persistence.NoticeSupply;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,6 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 공고 데이터를 읽어 다른 계층·도메인이 쓸 수 있는 형태로 만들어 주는 조회 서비스입니다.
@@ -17,8 +21,8 @@ import java.util.Objects;
  * <h2>이 클래스가 하는 일</h2>
  * <ul>
  *   <li>{@link #getAnnouncement(long)}: 공고 상세 API의 실제 처리(완성된 대표 예제).</li>
- *   <li>{@link #requireEligibilitySource(long, long, Long)}: 자격 분석 도메인에 공고 정보를 넘겨 주는 공개 계약(김동윤 담당, 미구현).</li>
- *   <li>{@link #listAnnouncements(String, int, int)}: 공고 목록 API의 처리(김동윤 담당, 미구현).</li>
+ *   <li>{@link #requireEligibilitySource(long, long, Long)}: 자격 분석에 필요한 공고와 공급 정보 조회.</li>
+ *   <li>{@link #listAnnouncements(String, int, int)}: 지역별 공고 목록 조회.</li>
  * </ul>
  *
  * <h2>왜 Entity를 그대로 응답하지 않고 {@code AnnouncementDetail}로 바꾸나요? (Entity와 DTO)</h2>
@@ -35,6 +39,8 @@ import java.util.Objects;
 public class AnnouncementQueryService {
     /** 응답의 시각은 한국 시간대(+09:00)로 표시합니다. DB에는 시간대가 있는 timestamptz로 저장돼 있습니다. */
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    private static final Set<String> RECEIPT_TYPES =
+            Set.of("RECEIPT", "SPECIAL_RECEIPT", "PRIORITY_1_RECEIPT", "PRIORITY_2_RECEIPT");
     private final AnnouncementRepository repository;
 
     /**
@@ -124,19 +130,7 @@ public class AnnouncementQueryService {
     }
 
     /**
-     * 지역별 공고를 최신순 한 페이지로 돌려줍니다. <b>현재 미구현(501)</b>, 담당: 김동윤(공고 목록).
-     *
-     * <h2>입력과 기대 결과</h2>
-     * 근거: OpenAPI listAnnouncements, docs/TEAM_PREPARATION.md 작업 표 "공고 목록".
-     * <ul>
-     *   <li>region=SEOUL → 서울 공고만. 날짜가 같으면 ID가 큰 공고가 먼저이고 공식 취소 공고는 없습니다.</li>
-     *   <li>범위를 넘은 page는 400이 아니라 빈 items와 실제 총건수입니다.</li>
-     *   <li>supplyTypes는 공급 행에서 파생합니다. 공급 행이 없으면 빈 배열입니다.</li>
-     * </ul>
-     *
-     * <h2>작성할 테스트와 완료 기준</h2>
-     * {@code AnnouncementListTest}의 [공고 1] 시나리오를 채우고 해당 메서드의 {@code @Disabled}를 제거합니다.
-     * {@code ./gradlew check}가 통과하고 501 대신 계약 예시 형태의 200을 돌려주면 완료입니다.
+     * 취소 확정 공고를 제외한 목록과 총건수를 같은 DB 스냅샷에서 조회합니다.
      *
      * @param region SEOUL 또는 GYEONGGI. null이면 전체 지역(Controller에서 검증됨)
      * @param page 0부터 시작하는 페이지 번호
@@ -145,57 +139,66 @@ public class AnnouncementQueryService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AnnouncementPage listAnnouncements(String region, int page, int size) {
-        // TODO(김동윤, #61): [공고 1] 지역·취소 필터, 날짜/ID 정렬, 페이징과 총건수를 구현한다.
-        //   1) AnnouncementRepository에 목록 쿼리를 추가한다.
-        //   2) 공고일 내림차순(null은 맨 뒤), 같은 날짜는 ID 내림차순, page·size로 자른다.
-        //   3) AnnouncementPage.Summary로 옮긴다. id는 문자열, officialUrl은 NoticeLinks.publicLink를 거친다.
-        //   4) 공고마다 공급을 따로 읽으면 N+1이 되므로 실행 쿼리 수를 확인한다.
-        //   5) 큰 page에서도 오프셋을 int로 곱하거나 변환해 500이 나지 않는지 테스트한다.
-        throw ApiException.notImplemented();
+        long totalElements = repository.countVisible(region);
+        long offset = (long) page * size;
+        if (offset >= totalElements) {
+            return new AnnouncementPage(List.of(), page, size, totalElements);
+        }
+
+        var notices = repository.findVisiblePage(region, size, offset);
+        var noticeIds = notices.stream().map(Announcement::id).toList();
+        var supplyTypes = repository.findSuppliesForNotices(noticeIds).stream()
+                .collect(Collectors.groupingBy(NoticeSupply::announcementId,
+                        Collectors.mapping(NoticeSupply::type, Collectors.toList())));
+        var items = notices.stream()
+                .map(notice -> new AnnouncementPage.Summary(notice.id().toString(), notice.title(), notice.region(),
+                        notice.noticeDate(), NoticeLinks.publicLink(notice.officialUrl()), notice.sourceStatus(),
+                        supplyTypes.getOrDefault(notice.id(), List.of())))
+                .toList();
+        return new AnnouncementPage(items, page, size, totalElements);
     }
 
     /**
-     * 자격 분석 도메인에 "분석에 필요한 공고 정보"를 같은 공고 버전으로 묶어 제공합니다. <b>현재 미구현(501)</b>입니다.
-     *
-     * <h2>담당과 목적</h2>
-     * 담당: 김동윤(리뷰 강영훈). 박상민님의 자격 분석은 이 메서드의 반환값만 보고 판정하므로, 여기서 잘못된 공급·주택형을
-     * 섞어 돌려주면 사용자는 엉뚱한 공고 기준으로 "신청 가능" 안내를 받게 됩니다. 소속 확인이 이 메서드의 핵심입니다.
-     *
-     * <h2>입력과 기대 결과</h2>
-     * <pre>
-     *   (1024, 2050, 3101)  → 문래 공고 · 일반공급 · 84A 주택형 정보, revision 포함
-     *   (1024, 2050, null)  → 주택형을 고르지 않은 요청. 06 청약규칙은 분석에 필요한 주택형 생략을 MORE_INPUT_REQUIRED로
-     *                         보므로, null일 때 무엇을 반환할지 자격 담당(박상민)과 먼저 합의합니다.
-     *   (1024, 9999, ...)   → 다른 공고의 공급이거나 없는 공급 → 404 RESOURCE_NOT_FOUND
-     *   (1024, 2050, 다른 공고의 주택형 ID) → 404, 해당 공급과 수량 연결이 확인되지 않은 주택형 → 404
-     * </pre>
-     *
-     * <h2>구현 순서 가이드(정답 코드가 아니라 생각할 순서)</h2>
-     * <ol>
-     *   <li>{@link #getAnnouncement(long)}처럼 읽기 전용 + REPEATABLE_READ 트랜잭션을 사용해, 공고·공급·주택형·수량·일정을
-     *       같은 스냅샷에서 읽습니다. 반환하는 revision도 그 스냅샷의 값이어야 합니다.</li>
-     *   <li>공급이 이 공고 소속인지, 주택형이 이 공고 소속이고 해당 공급과 수량 행(housing_model_supply)으로 연결됐는지 확인합니다.</li>
-     *   <li>필요한 값을 {@link EligibilitySource}로 옮깁니다. 접수 일정은 해당 공급에 연결된 일정만 넣습니다.
-     *       값이 원천에 없으면 추정해서 채우지 말고 null(미확인)로 둡니다.</li>
-     * </ol>
-     *
-     * <h2>작성할 테스트와 완료 기준</h2>
-     * {@code AnnouncementListTest}에서 정상 반환, 다른 공고 소속 공급·주택형 404,
-     * 반환 revision이 상세 응답의 announcementRevision과 같은지 확인합니다. 자격 담당과 반환 예시를 먼저 합의하세요.
-     * 참고: {@code docs/TEAM_PREPARATION.md} "합의할 경계".
+     * 자격 분석에 필요한 공고·공급·주택형·접수 일정을 같은 DB 스냅샷에서 읽습니다.
+     * 주택형을 생략한 요청은 {@code model}이 null이며 공고와 공급 정보는 그대로 제공합니다.
      *
      * @param announcementId 공고 ID
      * @param supplyId 공급 ID(같은 공고 소속이어야 함)
      * @param housingModelId 선택한 주택형 ID. 선택하지 않았으면 {@code null}
      * @return 같은 revision으로 묶인 공고·공급·주택형·일정 정보
-     * @throws ApiException 현재는 항상 501. 구현 후에는 없거나 다른 공고 소속이면 404
+     * @throws ApiException 공고·공급·주택형이 없거나 같은 공고와 공급에 속하는지 확인되지 않으면 404
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public EligibilitySource requireEligibilitySource(long announcementId, long supplyId, Long housingModelId) {
-        // TODO(김동윤, #62): [공고 2] 공고, 공급, 선택 주택형과 수량·일정을 동일 스냅샷으로 읽는다.
-        //   다른 공고 소속 또는 확인된 공급 연결이 없는 주택형은 RESOURCE_NOT_FOUND(ApiException.resourceNotFound).
-        //   지문·주택 분류·주택건설지역 코드는 Announcement의 noticeFingerprint·housingClassification·housingAreaCodes를 쓴다.
-        //   AnnouncementListTest의 소속·버전 시나리오로 검증한다.
-        throw ApiException.notImplemented();
+        var notice = repository.findById(announcementId).orElseThrow(ApiException::resourceNotFound);
+        var supply = notice.supplies().stream()
+                .filter(candidate -> candidate.id() == supplyId)
+                .findFirst()
+                .orElseThrow(ApiException::resourceNotFound);
+        var model = housingModelId == null ? null : requireEligibilityModel(notice, supply.id(), housingModelId);
+        var schedules = notice.schedules().stream()
+                .filter(schedule -> Objects.equals(schedule.supplyId(), supply.id()))
+                .filter(schedule -> RECEIPT_TYPES.contains(schedule.type()))
+                .map(schedule -> new EligibilitySource.Schedule(schedule.id(), schedule.type(),
+                        schedule.startsOn(), schedule.endsOn(), schedule.area()))
+                .toList();
+        return new EligibilitySource(notice.id(), notice.revision(), notice.noticeFingerprint(), notice.noticeDate(),
+                NoticeLinks.publicLink(notice.officialUrl()), notice.region(), notice.sourceStatus(),
+                notice.housingClassification(), notice.housingAreaCodes(), supply.id(), supply.type(), model, schedules);
+    }
+
+    private static EligibilitySource.Model requireEligibilityModel(Announcement notice, Long supplyId, Long modelId) {
+        var model = notice.models().stream()
+                .filter(candidate -> candidate.id().equals(modelId))
+                .findFirst()
+                .orElseThrow(ApiException::resourceNotFound);
+        var quantity = model.quantities().stream()
+                .filter(candidate -> candidate.supplyId().equals(supplyId))
+                // SOURCE_EMPTY는 공급 연결이 확인됐고 수량만 비어 있는 경우입니다.
+                .filter(candidate -> !"UNVERIFIED_MAPPING".equals(candidate.status()))
+                .findFirst()
+                .orElseThrow(ApiException::resourceNotFound);
+        return new EligibilitySource.Model(model.id(), model.exclusiveAreaM2(), quantity.householdCount(),
+                quantity.status());
     }
 }

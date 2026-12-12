@@ -150,11 +150,11 @@ class FirstIntegrationTest {
         assertThat(body.at("/unassignedHousingModels/0/id").asString()).isEqualTo("3113");
     }
 
-    /** 목록 API: 잘못된 입력은 400이 먼저, 올바른 입력은 구현 전이라 501(작업 [공고 1]). */
+    /** 목록 API의 입력 가드와 허용되는 최대 페이지 크기를 검증합니다. */
     @Test
-    void listValidatesAllowedFiltersBeforeReturning501() throws Exception {
+    void listValidatesAllowedFilters() throws Exception {
         String list = "/api/v1/announcements";
-        verifyError(request("GET", list + "?region=SEOUL&page=0&size=50", null, null), 501, "NOT_IMPLEMENTED");
+        assertThat(request("GET", list + "?region=SEOUL&page=0&size=50", null, null).statusCode()).isEqualTo(200);
         for (String query : Set.of("region=INCHEON", "page=-1", "size=51", "size=0", "size=1&size=2",
                 "sort=title", "page=2147483648", "size=")) {
             verifyError(request("GET", list + "?" + query, null, null), 400, "INVALID_REQUEST");
