@@ -893,7 +893,7 @@ async function analysis(id, selected, signal) {
     };
     return;
   }
-  const back = `<a class="back" href="#notice/${id}">← 공고 상세</a>`;
+  const back = `<a class="back" href="#notice/${encodeURIComponent(id)}">← 공고 상세</a>`;
   main.innerHTML = back + title + '<p role="status">공고를 불러오고 있습니다.</p>' + loadingRows();
   let notice;
   try {
