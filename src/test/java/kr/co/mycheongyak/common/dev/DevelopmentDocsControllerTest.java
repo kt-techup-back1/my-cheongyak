@@ -39,7 +39,7 @@ class DevelopmentDocsControllerTest {
         var declared = new TreeSet<String>();
         source.at("/x-scaffolding-contract/notImplemented/operationIds")
                 .forEach(operation -> declared.add(operation.asString()));
-        assertThat(documented).containsExactly("analyzeGuestEligibility");
+        assertThat(documented).isEmpty();
         assertThat(documented).isEqualTo(declared);
         assertThat(decorated.at("/paths/~1announcements~1{announcementId}")).isEqualTo(
                 source.at("/paths/~1announcements~1{announcementId}"));
@@ -97,6 +97,8 @@ class DevelopmentDocsControllerTest {
     @Test
     void rejectsApprovedOperationThatIsNotImplemented() throws IOException {
         var source = contract();
+        ((ObjectNode) source.path("x-scaffolding-contract").path("notImplemented"))
+                .putArray("operationIds").add("analyzeGuestEligibility");
         approve(source, "getAnnouncement", "analyzeGuestEligibility");
 
         assertThatThrownBy(() -> DevelopmentDocsController.scaffold(source, false))
