@@ -242,6 +242,169 @@ class AnnouncementSyncTest {
         assertThat(pageEvidence.get(0).get("succeeded").asBoolean()).isTrue();
     }
 
+    /**
+     * 양수였던 공급량이 전량 0으로 정정돼도 기존 공급 ID를 유지하고 수량을 0(CONFIRMED)으로 갱신함(#64 리뷰).
+     */
+    @Test
+    void updatesExistingSupplyQuantitiesWhenCorrectedToZero() {
+        // Given: 일반공급 51세대로 최초 저장
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T00:00:00Z")));
+        Long announcementId = announcementId();
+        Long generalSupplyId = supplyId(announcementId, "GENERAL");
+        assertThat(jdbc.queryForObject(
+                """
+                        select hms.household_count from housing_model_supply hms
+                        join housing_model hm on hm.id = hms.housing_model_id
+                        where hms.announcement_id = ? and hms.supply_id = ? and hm.model_key = ?
+                        """,
+                Integer.class, announcementId, generalSupplyId, "01"))
+                .isEqualTo(51);
+
+        // When: 매핑된 원천 수량을 모두 0으로 정정
+        Map<String, Integer> zeroCounts = munraeSourceCounts();
+        zeroCounts.replaceAll((key, value) -> 0);
+        Notice corrected = munraeNotice(LocalDate.of(2026, 11, 24), zeroCounts, List.of(
+                new ScheduleSlot("PRIORITY_1_RECEIPT:LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                        LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24))));
+        SyncResult result = importService.apply(completeBatch(corrected, Instant.parse("2026-12-08T04:00:00Z")));
+
+        // Then: 공급 ID 유지, 수량 0·CONFIRMED, 신규 공급 유형은 생기지 않음
+        assertThat(result.revised()).isEqualTo(1);
+        assertThat(supplyId(announcementId, "GENERAL")).isEqualTo(generalSupplyId);
+        assertThat(jdbc.queryForObject(
+                """
+                        select hms.household_count from housing_model_supply hms
+                        join housing_model hm on hm.id = hms.housing_model_id
+                        where hms.announcement_id = ? and hms.supply_id = ? and hm.model_key = ?
+                        """,
+                Integer.class, announcementId, generalSupplyId, "01"))
+                .isEqualTo(0);
+        assertThat(jdbc.queryForObject(
+                """
+                        select hms.status from housing_model_supply hms
+                        join housing_model hm on hm.id = hms.housing_model_id
+                        where hms.announcement_id = ? and hms.supply_id = ? and hm.model_key = ?
+                        """,
+                String.class, announcementId, generalSupplyId, "01"))
+                .isEqualTo("CONFIRMED");
+    }
+
+    /**
+     * 기존 공급의 원천이 null 또는 키 누락으로 바뀌면 공급 ID는 유지하고 상태만 SOURCE_EMPTY·UNVERIFIED_MAPPING으로 갱신함.
+     */
+    @Test
+    void updatesExistingSupplyQuantitiesWhenSourceBecomesNullOrMissing() {
+        // Given
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T00:00:00Z")));
+        Long announcementId = announcementId();
+        Long generalSupplyId = supplyId(announcementId, "GENERAL");
+        Long multiChildSupplyId = supplyId(announcementId, "MULTI_CHILD");
+
+        // When: GENERAL은 명시 null, MULTI_CHILD는 키 제거. 다른 양수 유형은 유지해 공고가 개정되게 함.
+        Map<String, Integer> counts = munraeSourceCounts();
+        counts.put("SUPLY_HSHLDCO", null);
+        counts.remove("MNYCH_HSHLDCO");
+        Notice corrected = munraeNotice(LocalDate.of(2026, 11, 24), counts, List.of(
+                new ScheduleSlot("PRIORITY_1_RECEIPT:LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                        LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24))));
+        importService.apply(completeBatch(corrected, Instant.parse("2026-12-08T04:10:00Z")));
+
+        // Then
+        assertThat(supplyId(announcementId, "GENERAL")).isEqualTo(generalSupplyId);
+        assertThat(supplyId(announcementId, "MULTI_CHILD")).isEqualTo(multiChildSupplyId);
+        assertThat(jdbc.queryForObject(
+                """
+                        select hms.household_count from housing_model_supply hms
+                        where hms.announcement_id = ? and hms.supply_id = ?
+                        """,
+                Integer.class, announcementId, generalSupplyId))
+                .isNull();
+        assertThat(jdbc.queryForObject(
+                """
+                        select hms.status from housing_model_supply hms
+                        where hms.announcement_id = ? and hms.supply_id = ?
+                        """,
+                String.class, announcementId, generalSupplyId))
+                .isEqualTo("SOURCE_EMPTY");
+        assertThat(jdbc.queryForObject(
+                """
+                        select hms.household_count from housing_model_supply hms
+                        where hms.announcement_id = ? and hms.supply_id = ?
+                        """,
+                Integer.class, announcementId, multiChildSupplyId))
+                .isNull();
+        assertThat(jdbc.queryForObject(
+                """
+                        select hms.status from housing_model_supply hms
+                        where hms.announcement_id = ? and hms.supply_id = ?
+                        """,
+                String.class, announcementId, multiChildSupplyId))
+                .isEqualTo("UNVERIFIED_MAPPING");
+    }
+
+    /**
+     * 일정에만 있는 공급 유형은 신규 등록하지 않음. 등록된 공급에만 일정을 연결함.
+     */
+    @Test
+    void doesNotRegisterSupplyTypeFromScheduleAlone() {
+        // Given: 원천 수량은 비어 있고, 일정만 GENERAL을 가리킴
+        clearAnnouncementTables();
+        Notice notice = munraeNotice(
+                LocalDate.of(2026, 11, 24),
+                Map.of(),
+                List.of(new ScheduleSlot(
+                        "PRIORITY_1_RECEIPT:LOCAL",
+                        "GENERAL",
+                        "PRIORITY_1_RECEIPT",
+                        "LOCAL",
+                        LocalDate.of(2026, 11, 24),
+                        LocalDate.of(2026, 11, 24))));
+
+        // When
+        importService.apply(completeBatch(notice, Instant.parse("2026-12-08T04:20:00Z")));
+        Long announcementId = announcementId();
+
+        // Then: 공급 행 없음, 일정은 저장되지만 supply_id는 null
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_supply where announcement_id = ?",
+                Integer.class, announcementId))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                "select supply_id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "PRIORITY_1_RECEIPT:LOCAL"))
+                .isNull();
+    }
+
+    /**
+     * 신생아 검산 필수 필드가 하나라도 없으면, 나머지 합이 총계와 같아도 NEWBORN을 등록하지 않음.
+     */
+    @Test
+    void doesNotRegisterNewbornWhenAuditFieldMissing() {
+        // Given: TRANSR 키를 빼고 나머지 합은 specialHouseholdTotal(59)과 같음
+        clearAnnouncementTables();
+        Map<String, Integer> counts = munraeSourceCounts();
+        counts.remove("TRANSR_INSTT_ENFSN_HSHLDCO");
+        Notice notice = munraeNotice(LocalDate.of(2026, 11, 24), counts, List.of(
+                new ScheduleSlot("PRIORITY_1_RECEIPT:LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                        LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24))));
+
+        // When
+        importService.apply(completeBatch(notice, Instant.parse("2026-12-08T04:30:00Z")));
+        Long announcementId = announcementId();
+
+        // Then: GENERAL 등은 등록되고 NEWBORN만 없음
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_supply where announcement_id = ? and type = ?",
+                Integer.class, announcementId, "GENERAL"))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_supply where announcement_id = ? and type = ?",
+                Integer.class, announcementId, "NEWBORN"))
+                .isZero();
+    }
+
     /** S06 partialFailure·duplicatePages·outsideScope: 상태 유지. */
     @Test
     @Disabled("[수집 3] 기능 구현과 함께 작성합니다.")
@@ -316,15 +479,20 @@ class AnnouncementSyncTest {
      * 날짜 정정 시 같은 event_key로 ID가 유지되는지 확인할 때 씀.
      */
     private static Notice munraeNotice(LocalDate priority1LocalOn) {
-        Map<String, Integer> counts = new LinkedHashMap<>();
-        counts.put("SUPLY_HSHLDCO", 51);
-        counts.put("INSTT_RECOMEND_HSHLDCO", 11);
-        counts.put("MNYCH_HSHLDCO", 11);
-        counts.put("NWWDS_HSHLDCO", 16);
-        counts.put("OLD_PARNTS_SUPORT_HSHLDCO", 3);
-        counts.put("LFE_FRST_HSHLDCO", 7);
-        counts.put("NWBB_HSHLDCO", 11);
+        return munraeNotice(
+                priority1LocalOn,
+                munraeSourceCounts(),
+                List.of(new ScheduleSlot(
+                        "PRIORITY_1_RECEIPT:LOCAL",
+                        "GENERAL",
+                        "PRIORITY_1_RECEIPT",
+                        "LOCAL",
+                        priority1LocalOn,
+                        priority1LocalOn)));
+    }
 
+    private static Notice munraeNotice(LocalDate priority1LocalOn, Map<String, Integer> counts,
+                                       List<ScheduleSlot> schedules) {
         return new Notice(
                 new SourceKey("2026000560", "2026000560"),
                 "해링턴 플레이스 문래",
@@ -336,14 +504,36 @@ class AnnouncementSyncTest {
                 "PRIVATE",
                 null,
                 List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_827_000_000L, 59, counts)),
-                List.of(new ScheduleSlot(
-                        "PRIORITY_1_RECEIPT:LOCAL",
-                        "GENERAL",
-                        "PRIORITY_1_RECEIPT",
-                        "LOCAL",
-                        priority1LocalOn,
-                        priority1LocalOn)),
+                schedules,
                 List.of());
+    }
+
+    /**
+     * 문래 주택형 01의 원천 수량. 신생아 검산 필수 필드(이관기관 강제 포함)를 모두 넣음.
+     */
+    private static Map<String, Integer> munraeSourceCounts() {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("SUPLY_HSHLDCO", 51);
+        counts.put("INSTT_RECOMEND_HSHLDCO", 11);
+        counts.put("MNYCH_HSHLDCO", 11);
+        counts.put("NWWDS_HSHLDCO", 16);
+        counts.put("OLD_PARNTS_SUPORT_HSHLDCO", 3);
+        counts.put("LFE_FRST_HSHLDCO", 7);
+        counts.put("NWBB_HSHLDCO", 11);
+        counts.put("TRANSR_INSTT_ENFSN_HSHLDCO", 0);
+        return counts;
+    }
+
+    private Long announcementId() {
+        return jdbc.queryForObject(
+                "select id from announcement where source = ? and house_manage_no = ? and notice_no = ?",
+                Long.class, "CHEONGYAKHOME", "2026000560", "2026000560");
+    }
+
+    private Long supplyId(Long announcementId, String type) {
+        return jdbc.queryForObject(
+                "select id from announcement_supply where announcement_id = ? and type = ?",
+                Long.class, announcementId, type);
     }
 
     /**

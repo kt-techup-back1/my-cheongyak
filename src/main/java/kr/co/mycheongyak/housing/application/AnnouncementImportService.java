@@ -353,19 +353,14 @@ public class AnnouncementImportService {
     }
 
     /**
-     * 양수 물량이 확인된 공급 유형만 등록·유지함(ERD 2절).
-     * 이미 있는 유형은 ID를 유지하고, NEWBORN은 신생아 검산을 통과한 경우에만 등록함.
+     * 양수 물량이 확인된 공급 유형만 새로 등록함(ERD 2절).
+     * 이미 있는 유형은 ID를 유지하고 수량 갱신 대상에 포함함(0·null·키 누락 정정 포함).
+     * 일정에만 있는 유형은 등록 근거로 쓰지 않음. NEWBORN은 신생아 검산을 통과한 경우에만 등록함.
      *
-     * @return 공급 유형 → announcement_supply.id
+     * @return 공급 유형 → announcement_supply.id (신규·기존 포함)
      */
     private Map<String, Long> syncSupplies(Long announcementId, Notice notice) {
-        Set<String> typesToKeep = resolveSupplyTypes(notice);
-        // 일정에 연결된 공급 유형도 행이 있어야 FK를 걸 수 있음.
-        for (ScheduleSlot slot : notice.schedules()) {
-            if (slot.supplyType() != null && !slot.supplyType().isBlank()) {
-                typesToKeep.add(slot.supplyType());
-            }
-        }
+        Set<String> typesToRegister = resolveSupplyTypes(notice);
 
         Map<String, NoticeSupply> existingByType = new HashMap<>();
         for (NoticeSupply supply : supplies.findByAnnouncementId(announcementId)) {
@@ -373,19 +368,24 @@ public class AnnouncementImportService {
         }
 
         Map<String, Long> supplyIdsByType = new LinkedHashMap<>();
-        for (String type : typesToKeep) {
+        for (String type : typesToRegister) {
             NoticeSupply supply = existingByType.get(type);
             if (supply == null) {
                 supply = supplies.save(new NoticeSupply(announcementId, type));
+                existingByType.put(type, supply);
             }
             supplyIdsByType.put(type, supply.id());
+        }
+        // 원천에서 0·null·누락으로 바뀌어도 기존 공급 ID로 수량을 갱신함.
+        for (Map.Entry<String, NoticeSupply> entry : existingByType.entrySet()) {
+            supplyIdsByType.putIfAbsent(entry.getKey(), entry.getValue().id());
         }
         return supplyIdsByType;
     }
 
     /**
-     * 주택형별 원천 수량에서 등록할 공급 유형을 고름.
-     * 양수일 때만 새 유형 근거로 인정하고, 0만 있는 유형은 새로 만들지 않음(ERD 2절).
+     * 주택형별 원천 수량에서 새로 등록할 공급 유형을 고름.
+     * 양수일 때만 새 유형 근거로 인정하고, 0·null·키 누락만으로는 새로 만들지 않음(ERD 2절).
      */
     private Set<String> resolveSupplyTypes(Notice notice) {
         Set<String> types = new LinkedHashSet<>();
@@ -426,7 +426,7 @@ public class AnnouncementImportService {
 
     /**
      * 주택형 1건의 신생아 검산: NWBB 양수이고, 독립 특별공급 원천 합이 specialHouseholdTotal과 같음.
-     * 검산 필드가 키에 있으면 null을 0으로 바꾸지 않고 실패 처리함(ERD 2절).
+     * 필수 검산 필드가 없거나 값이 null이면 0으로 맞추지 않고 실패 처리함(ERD 2절).
      */
     private boolean passesNewbornAudit(Model model) {
         Integer newbornCount = model.sourceSupplyCounts().get("NWBB_HSHLDCO");
@@ -436,7 +436,7 @@ public class AnnouncementImportService {
         int sum = 0;
         for (String field : NEWBORN_AUDIT_FIELDS) {
             if (!model.sourceSupplyCounts().containsKey(field)) {
-                continue;
+                return false;
             }
             Integer value = model.sourceSupplyCounts().get(field);
             if (value == null) {
