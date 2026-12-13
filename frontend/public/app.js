@@ -708,7 +708,7 @@ async function detail(id, signal) {
   }
 }
 
-function profile(signal, restore = false, returnTo = '#home') {
+function profile(signal, restore = false, { returnTo = '#home', noticeId } = {}) {
   if (!draftEnabled) {
     main.innerHTML = heading('내 청약 정보', '이 환경에서는 비회원 답변을 저장하거나 복원할 수 없습니다.')
       + '<a class="button" href="#guide">청약 신청 안내</a>';
@@ -774,10 +774,10 @@ function profile(signal, restore = false, returnTo = '#home') {
       message.dataset.tone = 'success';
       message.textContent = `${stored ? '저장했습니다.' : '저장한 답변을 복원했습니다. 고친 뒤 임시 저장하면 바뀝니다.'} 만료 시각 ${new Date(draft.expiresAt).toLocaleString('ko-KR')}`;
       if (stored) {
-        const back = returnTo.startsWith('#analysis');
+        const back = returnTo.startsWith('#analysis/');
         const link = document.createElement('a');
-        link.href = back ? returnTo : '#analysis';
-        link.textContent = back ? '자격 분석으로 돌아가기' : '자격 분석하러 가기';
+        link.href = back ? returnTo : noticeId ? `#analysis/${encodeURIComponent(noticeId)}` : '#analysis';
+        link.textContent = back ? '자격 분석으로 돌아가기' : noticeId ? '보던 공고 자격 분석하기' : '자격 분석하러 가기';
         message.append(' ', link);
       }
       inspection?.result(key, stored ? '저장 완료와 만료 시각을 표시했습니다.' : '저장된 답변을 입력 폼에 채우고 만료 시각을 표시했습니다.');
@@ -994,6 +994,9 @@ function missing() {
   main.innerHTML = heading('페이지를 찾을 수 없습니다', '공고 탐색에서 다시 시작해 주세요.') + '<a href="#explore">공고 탐색으로 이동</a>';
 }
 
+// 답변을 저장한 뒤 이어서 분석할, 마지막으로 본 실제 공고입니다.
+let viewedNoticeId;
+
 function route(event) {
   main.classList.remove('analysis-page');
   if (layout) main.classList.remove('variant-profile');
@@ -1002,6 +1005,8 @@ function route(event) {
   clearHighlights = undefined;
   active = new AbortController();
   const [page, id, supplyId, modelId] = (location.hash.slice(1) || (layout ? 'home' : 'explore')).split('/');
+  if (['notice', 'analysis'].includes(page) && /^\d+$/.test(id)) viewedNoticeId = id;
+  else if (page === 'example') viewedNoticeId = undefined;
   inspection?.context([]);
   for (const link of document.querySelectorAll('nav a')) {
     if (link.hash === '#' + (layout && ['notice', 'example'].includes(page) ? 'explore' : page)) link.setAttribute('aria-current', 'page');
@@ -1011,8 +1016,15 @@ function route(event) {
   else if (page === 'explore') explore();
   else if (page === 'calendar') calendar();
   else if (page === 'profile') {
-    const previous = event ? new URL(event.oldURL).hash : '';
-    profile(active.signal, id === 'restore', previous && !previous.startsWith('#profile') ? previous : '#home');
+    // 새로고침하면 이전 주소를 알 수 없으므로, 들어온 경로를 방문 기록에 남겨 둡니다.
+    let from = history.state?.from;
+    if (!from) {
+      const previous = event ? new URL(event.oldURL).hash : '';
+      from = { returnTo: previous && !previous.startsWith('#profile') ? previous : '#home', noticeId: viewedNoticeId };
+      history.replaceState({ from }, '');
+    }
+    viewedNoticeId ??= from.noticeId;
+    profile(active.signal, id === 'restore', from);
   }
   else if (page === 'notice' && /^\d+$/.test(id)) detail(id, active.signal);
   else if (page === 'example') example(id);

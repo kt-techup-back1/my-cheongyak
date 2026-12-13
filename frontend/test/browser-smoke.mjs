@@ -470,6 +470,28 @@ try {
   await analysis.getByRole('link',{name:'내 자격 분석하기'}).click();
   await supplySelect.waitFor();
 
+  // 공고를 보다가 답변을 저장하면, 새로고침하거나 홈을 거쳐도 그 공고의 분석으로 이어집니다.
+  const saveToNotice = async () => {
+    await analysis.getByText(/복원했습니다/).waitFor();
+    for (let step = 0; step < 6; step += 1) await nextStep();
+    await analysis.getByRole('button',{name:'임시 저장',exact:true}).click();
+    await analysis.getByText(/^저장했습니다/).waitFor();
+    assert.equal(await analysis.getByRole('link',{name:'보던 공고 자격 분석하기'}).getAttribute('href'),'#analysis/1024');
+  };
+  await analysis.goto(`${origin}/#notice/1024`);
+  await analysis.getByRole('link',{name:'내 청약 준비'}).first().click();
+  await analysis.getByRole('link',{name:'내 청약 정보',exact:true}).click();
+  await saveToNotice();
+  await analysis.reload();
+  assert.equal(await analysis.getByRole('link',{name:'닫기'}).getAttribute('href'),'#dashboard');
+  await saveToNotice();
+  await analysis.getByRole('link',{name:'닫기'}).click();
+  await analysis.getByRole('link',{name:'홈',exact:true}).click();
+  await analysis.getByRole('link',{name:'저장한 답변 이어보기'}).click();
+  await saveToNotice();
+  await analysis.getByRole('link',{name:'보던 공고 자격 분석하기'}).click();
+  await supplySelect.waitFor();
+
   // 초안을 열지 않는 환경(demo·운영)에서는 개인 API를 부르지 않습니다.
   const closed = await browser.newPage({viewport:{width:390,height:844}});
   closed.on('pageerror', error => errors.push(error.message));
