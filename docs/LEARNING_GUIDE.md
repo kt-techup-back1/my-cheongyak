@@ -4,15 +4,15 @@ Java·Spring 기초는 배웠지만 실제 프로젝트 경험이 적은 팀원�
 
 - 실행 방법과 실행 오류 해결은 [개발 환경 설정](LOCAL_SETUP.md), 담당 작업·계약·표본 기대값은 [팀 준비 문서](TEAM_PREPARATION.md), 브랜치·커밋·PR 규칙은 [협업 가이드](GUIDE.md), CI 정책은 [CI/CD 운영 기준](CI_CD.md)에 있습니다. 이 문서는 그 내용을 반복하지 않고 **왜 그렇게 되어 있는지와 코드가 실제로 어떻게 움직이는지**를 설명합니다.
 - 규칙의 근거는 `산출물/02_설계문서/`의 승인 문서(ERD, 03 보안 요구사항, 06 청약 규칙, OpenAPI)입니다. 이 문서와 승인 문서가 다르면 승인 문서가 우선이며, 차이를 발견하면 Issue로 알려 주세요.
-- 공고 목록(`GET /api/v1/announcements`)과 상세(`GET /api/v1/announcements/{id}`)는 DB에서 조회합니다. 개발 Swagger에서 501을 표시하는 미구현 API는 첫 통합 OpenAPI의 `x-scaffolding-contract.notImplemented.operationIds`를 확인하세요.
+- 첫 통합 API 7개(공고 목록·상세, 비회원 임시 답변, 자격 분석)는 실제로 동작합니다. 청약홈 수집 결과의 DB 저장은 아직 501입니다. API의 미구현 목록은 첫 통합 OpenAPI의 `x-scaffolding-contract.notImplemented.operationIds`가 기준이며, API가 아닌 수집은 여기에 포함되지 않습니다.
 
 ## 목차
 
 1. [폴더 구조](#1-폴더-구조)
 2. [앱이 시작되는 과정과 의존성 주입](#2-앱이-시작되는-과정과-의존성-주입)
 3. [요청이 DB를 거쳐 응답이 되기까지](#3-요청이-db를-거쳐-응답이-되기까지)
-4. [계획된 공고 수집 흐름](#4-계획된-공고-수집-흐름)
-5. [계획된 비회원 입력 → 자격 분석 흐름](#5-계획된-비회원-입력--자격-분석-흐름)
+4. [공고 수집 흐름](#4-공고-수집-흐름)
+5. [비회원 입력 → 자격 분석 흐름](#5-비회원-입력--자격-분석-흐름)
 6. [도메인 규칙 한눈에 보기](#6-도메인-규칙-한눈에-보기)
 7. [테스트 작성과 실행](#7-테스트-작성과-실행)
 8. [새 API 체크리스트와 404 문제 해결](#8-새-api-체크리스트와-404-문제-해결)
@@ -39,7 +39,7 @@ src/main/java/kr/co/mycheongyak/
 │  └─ persistence/                Entity, Repository (DB 매핑)
 ├─ member/guest/                  비회원 임시 입력 도메인
 ├─ eligibility/                   자격 분석 도메인
-└─ integration/cheongyakhome/     외부(청약홈) 연동 – 뼈대만 있음
+└─ integration/cheongyakhome/     외부(청약홈) 연동 – 조회·변환
 src/main/resources/
 ├─ application.yml                설정
 ├─ db/migration/V1__…, V2__…      Flyway 스키마 이력 (수정 금지)
@@ -126,9 +126,9 @@ sequenceDiagram
 
 **Entity를 그대로 응답하지 않는 이유** · Entity는 DB 구조, 응답 DTO(`AnnouncementDetail`)는 API 계약입니다. 둘을 분리해야 테이블 열을 추가해도 API가 의도치 않게 바뀌지 않고, 트랜잭션이 끝난 뒤 지연 로딩이 터지는 문제도 피합니다. 1차 감사에서 상세 조회의 `@Transactional`을 지우는 변형(M7)을 넣자 지연 로딩 실패로 500이 났고, 통합 테스트가 이를 잡았습니다.
 
-## 4. 계획된 공고 수집 흐름
+## 4. 공고 수집 흐름
 
-> 아직 구현 전입니다([수집 1~3] TODO. 담당자는 코드의 TODO 표시와 GitHub Issues가 기준입니다). 아래 클래스는 뼈대와 TODO만 있으며, 그림은 설계 문서에 정리된 목표입니다.
+> 조회(`CheongyakHomeClient`)·변환(`CheongyakHomeMapper`)·완전성 판정(`AnnouncementSyncJob`)은 구현됐습니다. DB 저장(`AnnouncementImportService.apply`)은 아직 501이라 수집한 공고가 저장되지 않으며, 정기 실행은 기본으로 꺼져 있습니다(`my-cheongyak.cheongyakhome.sync-enabled`). 저장 단계의 담당자는 코드의 [수집 2·3] TODO 표시와 GitHub Issues가 기준입니다. 아래 상태 전이는 저장 단계가 따라야 할 목표입니다.
 
 ```mermaid
 flowchart LR

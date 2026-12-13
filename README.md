@@ -18,7 +18,7 @@
 KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2027-01-07).
 
 > [!IMPORTANT]
-> **개발 중입니다.** 첫 통합 API 7개 중 **공고 상세 조회 1개가 동작**하고, 나머지 6개는 입력·보안 검사 뒤 `501 NOT_IMPLEMENTED`를 반환합니다. 공고 자동 수집, 자격 판정, 회원 로그인(JWT), 배포는 아직 없습니다. ([상세 상태](#구현-상태))
+> **개발 중입니다.** 첫 통합 API **7개가 모두 동작**합니다. 비회원 입력과 자격 분석은 개발 프로필에서만 열리며, 자격 규칙은 표본 공고 1건(해링턴 플레이스 문래)의 민영 일반공급만 검증했고 종합 결과는 항상 `NEEDS_REVIEW`입니다. 청약홈 수집 결과의 DB 저장, 회원 로그인(JWT), 배포는 아직 없습니다. ([상세 상태](#구현-상태))
 
 ## 해결하려는 문제
 
@@ -54,10 +54,10 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 | 기능 | API (`/api/v1`) | 상태 | 담당 이슈 |
 | --- | --- | --- | --- |
 | 공고 상세 | `GET /announcements/{id}` | ✅ 동작 | [#42](https://github.com/kt-techup-back1/my-cheongyak/issues/42) |
-| 공고 목록 | `GET /announcements` | 🚧 입력 검증까지 | [#57](https://github.com/kt-techup-back1/my-cheongyak/issues/57) |
-| 비회원 임시 입력 | `POST` `GET` `PUT` `DELETE /guest/draft` | 🚧 입력 검증·보안 필터까지 | [#59](https://github.com/kt-techup-back1/my-cheongyak/issues/59) |
-| 자격 분석 | `POST /announcements/{id}/supplies/{supplyId}/eligibility` | 🚧 입력 검증·서비스 연결까지 | [#60](https://github.com/kt-techup-back1/my-cheongyak/issues/60) |
-| 청약홈 공고 수집 | (API 아님, 배치) | 🚧 클래스 뼈대와 TODO | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58) |
+| 공고 목록 | `GET /announcements` | ✅ 동작 | [#57](https://github.com/kt-techup-back1/my-cheongyak/issues/57) |
+| 비회원 임시 입력 | `POST` `GET` `PUT` `DELETE /guest/draft` | ✅ 동작(개발 프로필), 요청 제한(429)은 예정 | [#59](https://github.com/kt-techup-back1/my-cheongyak/issues/59) |
+| 자격 분석 | `POST /announcements/{id}/supplies/{supplyId}/eligibility` | ✅ 동작(개발 프로필), 문래 표본 규칙만 검증 | [#60](https://github.com/kt-techup-back1/my-cheongyak/issues/60) |
+| 청약홈 공고 수집 | (API 아님, 배치) | 🚧 조회·변환 구현, DB 저장은 501(정기 실행 기본 꺼짐) | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58) |
 | 회원·JWT 인증 | 전체 MVP 계약 | ⬜ 예정 | [#74](https://github.com/kt-techup-back1/my-cheongyak/issues/74) |
 
 회원, 순위·가점, 자금, 생활환경·지도, 알림을 포함한 전체 MVP는 [42개 API 초안](산출물/02_설계문서/openapi.yaml)과 [MVP 기능 정의서](산출물/02_설계문서/04_MVP_기능정의서.md)에서 관리합니다.
@@ -72,20 +72,20 @@ flowchart LR
 
     subgraph app[Spring Boot 단일 서버]
         security --> housing[housing<br/>공고]
-        security -.-> guest[member.guest<br/>비회원 입력]
-        security -.-> eligibility[eligibility<br/>자격 분석]
+        security --> guest[member.guest<br/>비회원 입력]
+        security --> eligibility[eligibility<br/>자격 분석]
         collector[integration.cheongyakhome<br/>수집]
-        eligibility -.-> guest
-        eligibility -.-> housing
+        eligibility --> guest
+        eligibility --> housing
         collector -.-> housing
     end
 
     source[(청약홈 공공 API)] -.-> collector
     housing --> db[(PostgreSQL)]
-    guest -.-> db
+    guest --> db
 ```
 
-실선은 지금 동작하는 흐름(공고 상세 조회), 점선은 구현 중이거나 예정인 흐름입니다.
+실선은 지금 동작하는 흐름(공고 조회, 비회원 입력, 자격 분석), 점선은 아직 끝까지 동작하지 않는 청약홈 수집입니다. 수집은 조회·변환까지 구현됐고 DB 저장 단계가 남았습니다.
 
 - 각 도메인은 `web → application → persistence` 한 방향으로만 호출합니다.
 - 다른 도메인의 데이터는 그 도메인의 **Service**를 통해서만 가져옵니다.
@@ -165,7 +165,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 
 - **IntelliJ**: DB를 켠 뒤 실행 구성 `서버 실행 - 로컬 개발 환경`을 고릅니다. `main` 옆의 ▶는 프로필이 없어 실패합니다.
 - **팀 공용 Supabase**: `shared-dev` 프로필을 사용하며 `.env.shared-dev`에 `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `SERVICE_ORIGIN`을 설정합니다([예시](.env.example)). 공용 DB 스키마는 스키마 담당자만 적용합니다.
-- **청약홈 수집**: 직접 실행할 때만 `DATA_GO_SERVICE_KEY`가 필요합니다(수집은 아직 구현 전).
+- **청약홈 수집**: 직접 실행할 때만 `DATA_GO_SERVICE_KEY`가 필요합니다(조회·변환까지 구현됐고 DB 저장은 아직이라, 키를 넣어도 공고가 저장되지 않습니다).
 
 설정 절차와 오류 문구별 해결 방법은 [개발 환경 설정과 실행](docs/LOCAL_SETUP.md)에 있습니다.
 
