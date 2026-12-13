@@ -28,3 +28,32 @@ test('미연동 API와 잘못된 상세 ID에는 네트워크 요청을 하지 �
   await assert.rejects(request('detail', { id: '../guest/draft' }));
   assert.equal(fetchMock.mock.callCount(), 0);
 });
+
+test('자격 분석은 공고·공급 번호와 선택 주택형으로 요청하고 검증 이벤트에 결과를 싣지 않는다', async (t) => {
+  const calls = [];
+  const events = [];
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push([options.method, path]);
+    return Response.json({ priorityGroup: 'LOCAL' });
+  });
+  const request = createApi((key, trace) => events.push(trace));
+  await request('eligibility', { id: '1024', supplyId: '2050', query: { housingModelId: '3101' } });
+  await request('eligibility', { id: '1024', supplyId: '2050' });
+  assert.deepEqual(calls, [
+    ['POST', '/api/v1/announcements/1024/supplies/2050/eligibility?housingModelId=3101'],
+    ['POST', '/api/v1/announcements/1024/supplies/2050/eligibility']
+  ]);
+  assert.doesNotMatch(JSON.stringify(events), /LOCAL/);
+  await assert.rejects(request('eligibility', { id: '1024', supplyId: '../draft' }), /번호/);
+  assert.equal(calls.length, 2);
+});
+
+test('저장한 답변 수정은 PUT으로 요청한다', async (t) => {
+  let method;
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    method = `${options.method} ${path}`;
+    return Response.json({ answers: {} });
+  });
+  await createApi()('replace', { body: {} });
+  assert.equal(method, 'PUT /api/v1/guest/draft');
+});

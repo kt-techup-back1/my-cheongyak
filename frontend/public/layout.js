@@ -629,6 +629,8 @@ export function mountProfileSteps(form, returnTo) {
   const questions = [
     ['birthDate', '생년월일이 언제인가요?', '생년월일은 공고일 기준 연령을 확인하는 데 사용합니다.'],
     ['sidoCode', '현재 어디에 거주하시나요?', '공고마다 해당지역과 기타지역의 접수 조건이 다를 수 있어요.'],
+    ['sidoSince', '지금 사는 시·도에 언제부터 계속 살았나요?', '서울·경기 안에서 이사했다면 같은 시·도에 계속 산 첫날을 입력해 주세요. 모르면 비워 두세요.'],
+    ['overseasStayExceeded', '공고 기준을 넘는 국외 장기체류가 있었나요?', '체류 기준은 공고문에서 확인해 주세요. 확실하지 않으면 ‘잘 모르겠어요’를 선택하세요.'],
     ['accountType', '어떤 청약통장을 가지고 계신가요?', '통장 종류는 은행 앱이나 통장에서 확인할 수 있어요.'],
     ['qualifyingJoinedOn', '가입기간 산정 시작일은 언제인가요?', '공고 기준으로 확인한 가입기간 산정 시작일을 입력해 주세요.'],
     ['recognizedAmountWon', '인정 금액은 얼마인가요?', '은행에서 확인한 인정 금액을 원 단위로 입력해 주세요.']
@@ -706,12 +708,16 @@ export function mountProfileSteps(form, returnTo) {
 
   let step = 0;
   function available() {
-    return asksSubscriptionDetails(form.elements.accountType.value) ? questions : questions.slice(0, 3);
+    const details = asksSubscriptionDetails(form.elements.accountType.value);
+    return questions.filter(([name]) => {
+      if (name === 'sidoSince') return ['11', '41'].includes(form.elements.sidoCode.value);
+      return details || !['qualifyingJoinedOn', 'recognizedAmountWon'].includes(name);
+    });
   }
   function showStep(focus = false) {
     const visible = available();
     step = Math.min(step, visible.length - 1);
-    const accountStep = step >= 2;
+    const accountStep = step >= visible.findIndex(([name]) => name === 'accountType');
     const pane = panes.get(visible[step][0]);
     for (const item of panes.values()) item.hidden = item !== pane;
     title.textContent = accountStep ? '청약통장 정보' : '나의 기본 정보';
@@ -743,6 +749,8 @@ export function mountProfileSteps(form, returnTo) {
   demo.onclick = () => {
     form.elements.birthDate.value = '2000-04-01';
     form.elements.sidoCode.value = '11';
+    form.elements.sidoSince.value = '2020-01-01';
+    form.elements.overseasStayExceeded.value = 'NO';
     form.elements.accountType.value = 'HOUSING_SUBSCRIPTION_SAVINGS';
     form.elements.qualifyingJoinedOn.value = '2019-03-15';
     form.elements.recognizedAmountWon.value = '3000000';
