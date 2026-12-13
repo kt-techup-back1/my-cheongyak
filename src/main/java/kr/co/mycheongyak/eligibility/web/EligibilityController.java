@@ -17,7 +17,7 @@ import java.util.Set;
 /**
  * 비회원 자격 분석 API({@code POST /api/v1/announcements/{id}/supplies/{id}/eligibility})입니다. 담당: 박상민(자격 분석).
  *
- * <h2>이 API가 하는 일(구현 목표)</h2>
+ * <h2>자격 분석</h2>
  * 브라우저 쿠키로 찾은 비회원 임시 답변과, 공고·공급의 공식 정보를 비교해 조건별로
  * MET(충족)·NOT_MET(미충족)·NOT_ANSWERED(미답변)·UNKNOWN(판단 불가)을 알려 줍니다.
  * 1차 통합에서 종합 status는 항상 {@code NEEDS_REVIEW}(최종 판단은 사용자가 공식 공고로 확인)입니다.
@@ -33,9 +33,7 @@ import java.util.Set;
  *       MISSING_NOTICE_EVIDENCE입니다(OpenAPI reason 설명, S06 기대값).</li>
  * </ul>
  *
- * <h2>지금 상태</h2>
- * 경로 ID와 쿼리 키 검증, 보안 필터(Origin·CSRF·no-store), 서비스 연결까지 동작하고 {@code EligibilityService}가 501을 던집니다.
- * 개발 프로필에서만 켜지는 이유는 {@code AnnouncementListController} 설명과 같습니다.
+ * 비회원 임시 답변을 사용하는 개인 API로, 개발 프로필에서 제공됩니다.
  */
 @RestController
 @Profile(ScaffoldingProfiles.DEVELOPMENT)
@@ -56,7 +54,7 @@ public class EligibilityController {
      * @param supplyId 경로의 공급 ID 문자열
      * @param token 임시 입력 쿠키(없으면 null)
      * @param request 쿼리 문자열(housingModelId)을 읽기 위한 요청
-     * @return 조건별 분석 결과. 현재는 구현 전이라 항상 예외
+     * @return 조건별 근거와 종합 상태를 담은 분석 결과
      */
     @PostMapping("/api/v1/announcements/{announcementId}/supplies/{supplyId}/eligibility")
     public EligibilityResult analyzeGuestEligibility(@PathVariable String announcementId,

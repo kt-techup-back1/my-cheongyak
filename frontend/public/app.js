@@ -443,7 +443,7 @@ function renderResults() {
     main.querySelector('.variant-results').dataset.view = search.view;
     updateMap(items);
     main.querySelector('#results').innerHTML = unavailable
-      ? `<div class="variant-empty"><h3>자격 분석 준비 중</h3><p>자격 분석에 연결되면 후보와 제외 공고를 확인할 수 있습니다.</p><a href="#profile">내 청약 정보 입력</a></div>`
+      ? `<div class="variant-empty"><h3>후보·제외 분류 준비 중</h3><p>공고를 한꺼번에 분류하지는 않습니다. 공고 상세에서 공고별로 자격을 분석할 수 있습니다.</p>${draftEnabled ? '<a href="#analysis">자격 분석하러 가기</a>' : ''}</div>`
       : items.length ? `<ul class="notice-list">${items.map((item) => `<li><a class="notice-row" href="#example/${item.id}" data-notice="${item.id}">
         <span class="notice-index" aria-hidden="true">${item.id}</span>
         <span class="notice-content"><small>${housingTypes[item.type]} · ${item.kind}</small><strong>${item.name}</strong>
@@ -567,7 +567,12 @@ function calendar() {
   inspection?.context(['calendar']);
 }
 
-const neighborhoodQualification = '<section class="neighborhood-qualification"><h3>내 청약 자격 분석</h3><p>청약 정보를 먼저 입력해 둘 수 있습니다. 실제 자격 분석은 연동 준비 중입니다.</p><a class="button" href="#profile">청약 정보 입력하기</a></section>';
+function neighborhoodQualification(noticeId) {
+  const [message, link] = !draftEnabled ? ['이 환경에서는 자격 분석을 제공하지 않습니다. 공식 공고문에서 신청 조건을 확인하세요.', '']
+    : noticeId ? ['저장한 답변과 이 공고의 조건을 비교합니다.', `<a class="button" href="#analysis/${escape(noticeId)}">자격 분석 화면 열기</a>`]
+      : ['가상 공고는 분석 대상이 아닙니다. 실제 공고 번호로 분석할 수 있습니다.', '<a class="button" href="#analysis">자격 분석하러 가기</a>'];
+  return `<section class="neighborhood-qualification"><h3>내 청약 자격 분석</h3><p>${message}</p>${link}</section>`;
+}
 
 function example(id) {
   const item = examples.find((entry) => String(entry.id) === id);
@@ -588,7 +593,7 @@ function example(id) {
 
     main.insertAdjacentHTML('beforeend', `<p class="notice-price-summary">${rental ? `보증금 ${price} / 월 ${rent}` : `가격 ${price}`} <span>예시</span></p>` +
       layout.detailPanels({
-        facilities: layout.sampleNeighborhood(item, facilityNames, neighborhoodQualification),
+        facilities: layout.sampleNeighborhood(item, facilityNames, neighborhoodQualification()),
         schedule: layout.noticeSchedule(dates),
         finance,
         guide
@@ -599,7 +604,7 @@ function example(id) {
     const schedule = `<section><h2>모집 정보</h2><dl><dt>공급 유형</dt><dd>${item.supply.join(', ')}</dd><dt>전용면적</dt><dd>${areaMarkup(item.size)}</dd>
       <dt>접수 기간</dt><dd>${item.start}~${item.end}일</dd></dl></section>`;
     const facilities = `<section><h2>생활환경</h2><p>시설별 예시 도보 시간</p><dl>${facilityNames.map((name, index) => `<dt>${name}</dt><dd>${item.walk[index] == null ? '미확인' : item.walk[index] + '분'}</dd>`).join('')}</dl></section>`;
-    const qualification = '<section><h2>자격 확인</h2><p>자격 분석 API는 준비 중입니다. 공고의 공급 유형별 신청 조건을 공식 공고문에서 확인하세요.</p><a href="#analysis">자격 분석 화면 예시 →</a></section>';
+    const qualification = `<section><h2>자격 확인</h2><p>가상 공고는 분석 대상이 아닙니다. 공급 유형별 신청 조건은 공식 공고문에서 확인하세요.</p>${draftEnabled ? '<a href="#analysis">자격 분석하러 가기 →</a>' : ''}</section>`;
     main.insertAdjacentHTML('beforeend', note('가상 공고입니다. 접수, 자격, 가격 및 시설 정보는 예시입니다.')
       + `<div class="detail-grid">${schedule}${finance}${facilities}${qualification}</div>`);
   }
@@ -646,7 +651,8 @@ async function detail(id, signal) {
     if (data.id !== id.replace(/^0+(?=\d)/, '') || typeof data.title !== 'string' || !Array.isArray(data.complexes) || !Array.isArray(data.schedules) || !Array.isArray(data.supplies)) throw new Error('공고 응답 형식이 다릅니다.');
     const supplies = new Map(data.supplies.map((entry) => [entry.id, supplyName[entry.type] ?? entry.type]));
     const scheduleEntries = detailScheduleEntries(data.schedules, supplies);
-    const links = `<p class="links">${sourceLink(data.officialUrl, '공식 공고문 ↗')} ${sourceLink(data.cancellationNoticeUrl, '취소 공고문 ↗')}</p>`;
+    const analyze = draftEnabled ? `<a class="button" href="#analysis/${escape(data.id)}">내 자격 분석하기</a> ` : '';
+    const links = `<p class="links">${analyze}${sourceLink(data.officialUrl, '공식 공고문 ↗')} ${sourceLink(data.cancellationNoticeUrl, '취소 공고문 ↗')}</p>`;
     const schedule = `<section id="notice-schedule"><h2>모집 일정</h2>
       ${scheduleEntries.length ? `<ul class="model-list">${scheduleEntries.map(({ label, periods, supply }) => `<li>
         <strong>${label}</strong>${supply ? `<p>${supply}</p>` : ''}
@@ -655,7 +661,7 @@ async function detail(id, signal) {
     const finance = `<section id="notice-complexes"><header class="area-panel-heading"><h2>주택형과 공급 수량</h2>${areaUnitSwitch()}</header>${data.complexes.map((complex) => `<h3>${escape(complex.name)}</h3>${modelsMarkup(complex.housingModels ?? [], supplies)}`).join('')}
       ${data.unassignedHousingModels?.length ? `<h3>단지 연결 미확인</h3>${modelsMarkup(data.unassignedHousingModels, supplies)}` : ''}
       ${!data.complexes.length && !data.unassignedHousingModels?.length ? '<p>확인된 주택형이 없습니다.</p>' : ''}</section>`;
-    const qualification = `<section><h2>자격과 필요 자금</h2><p>자격 판정과 필요 자금 계산은 연동 준비 중입니다.</p><a href="#profile">내 청약 정보 입력 →</a></section>`;
+    const qualification = `<section><h2>자격과 필요 자금</h2><p>필요 자금 계산은 연동 준비 중입니다.</p>${draftEnabled ? '<a href="#profile">내 청약 정보 입력 →</a>' : ''}</section>`;
     const missingFields = data.missingFields?.length ? `<section><h2>원천 데이터 누락</h2><ul>${data.missingFields.map((item) => `<li>${escape(item.field)} · ${escape(item.cause)}</li>`).join('')}</ul></section>` : '';
     const address = typeof data.noticeAddress === 'string' ? data.noticeAddress.trim() : '';
     const addressLink = layout && address
@@ -669,7 +675,7 @@ async function detail(id, signal) {
         </figure>
         <div class="neighborhood-sidebar">
           <div class="neighborhood-availability"><h3>주변 시설</h3><p>시설 위치와 도보 시간은 준비 중입니다.</p></div>
-          ${neighborhoodQualification}
+          ${neighborhoodQualification(data.id)}
         </div>
       </div></section>`;
     const detailSchedule = layout ? '<div id="notice-schedule">' + layout.noticeSchedule(scheduleEntries) + '</div>' : '';
@@ -702,7 +708,7 @@ async function detail(id, signal) {
   }
 }
 
-function profile(signal, restore = false, returnTo = '#home') {
+function profile(signal, restore = false, { returnTo = '#home', noticeId } = {}) {
   if (!draftEnabled) {
     main.innerHTML = heading('내 청약 정보', '이 환경에서는 비회원 답변을 저장하거나 복원할 수 없습니다.')
       + '<a class="button" href="#guide">청약 신청 안내</a>';
@@ -715,6 +721,8 @@ function profile(signal, restore = false, returnTo = '#home') {
       <form id="draft-form">
         <label>생년월일 <input type="date" name="birthDate"></label>
         <label>현재 거주 시도 <select name="sidoCode"><option value="">미입력</option><option value="null">잘 모르겠어요</option><option value="11">서울특별시</option><option value="41">경기도</option></select></label>
+        <label>현재 시도 계속 거주 시작일 <input type="date" name="sidoSince"></label>
+        <label>국외 장기체류 여부 <select name="overseasStayExceeded"><option value="">미입력</option><option value="null">잘 모르겠어요</option><option value="NO">아니요</option><option value="YES">예</option></select></label>
         <label>청약통장 종류 <select name="accountType"><option value="">미입력</option><option value="null">잘 모르겠어요</option><option value="HOUSING_SUBSCRIPTION_SAVINGS">주택청약종합저축</option><option value="SUBSCRIPTION_DEPOSIT">청약예금</option><option value="SUBSCRIPTION_INSTALLMENT">청약부금</option><option value="NONE">없음</option></select></label>
         <label>가입기간 산정 시작일 <input type="date" name="qualifyingJoinedOn"></label>
         <label>인정 금액 (원) <input type="number" name="recognizedAmountWon" min="0" max="9007199254740991" step="1"></label>
@@ -727,14 +735,22 @@ function profile(signal, restore = false, returnTo = '#home') {
   const message = document.querySelector('#draft-status');
   const restoreButton = document.querySelector('#restore');
   let busy = false;
-  async function submit(key, body) {
+  let saved = false;
+  // 거주 시작일은 선택한 시도의 값이라, 시도를 바꾸면 다시 입력받습니다.
+  form.addEventListener('change', (event) => {
+    if (!['sidoCode', 'choice-sidoCode'].includes(event.target.name)) return;
+    form.elements.sidoSince.value = '';
+    profileSteps?.sync();
+  });
+  async function submit(key, body, { quiet = false } = {}) {
     if (busy || signal.aborted) return;
     busy = true;
-    const buttons = new Set([...form.querySelectorAll('button'), restoreButton]);
-    for (const button of buttons) button.disabled = true;
+    // 불러오는 동안의 입력이 복원 값에 덮이지 않도록 입력칸도 함께 잠급니다.
+    const controls = new Set([...form.elements, restoreButton]);
+    for (const control of controls) control.disabled = true;
     delete message.dataset.tone;
     form.setAttribute('aria-busy', 'true');
-    message.textContent = '서버에 요청하고 있습니다.';
+    message.textContent = quiet ? '' : '서버에 요청하고 있습니다.';
     try {
       const draft = await request(key, { body, signal });
       if (signal.aborted) return;
@@ -744,28 +760,46 @@ function profile(signal, restore = false, returnTo = '#home') {
         const current = draft.answers.residence?.current;
         const account = draft.answers.subscriptionAccount;
         form.elements.sidoCode.value = current?.sidoCode === null ? 'null' : current?.sidoCode ?? '';
+        form.elements.sidoSince.value = draft.answers.residence?.continuousSince
+          ?.find(({ level, regionCode }) => level === 'SIDO' && regionCode === current?.sidoCode)?.since ?? '';
+        const overseas = draft.answers.residence?.overseasStayExceeded;
+        form.elements.overseasStayExceeded.value = overseas === null ? 'null' : overseas ?? '';
         form.elements.accountType.value = account?.type === null ? 'null' : account?.type ?? '';
         form.elements.qualifyingJoinedOn.value = account?.qualifyingJoinedOn ?? '';
         form.elements.recognizedAmountWon.value = account?.recognizedAmountWon ?? '';
         profileSteps?.sync();
       }
+      saved = true;
+      const stored = key !== 'draft';
       message.dataset.tone = 'success';
-      message.textContent = `${key === 'save' ? '저장했습니다.' : '복원했습니다.'} 만료 시각 ${new Date(draft.expiresAt).toLocaleString('ko-KR')}`;
-      inspection?.result(key, key === 'save' ? '저장 완료와 만료 시각을 표시했습니다.' : '저장된 답변을 입력 폼에 채우고 만료 시각을 표시했습니다.');
+      message.textContent = `${stored ? '저장했습니다.' : '저장한 답변을 복원했습니다. 고친 뒤 임시 저장하면 바뀝니다.'} 만료 시각 ${new Date(draft.expiresAt).toLocaleString('ko-KR')}`;
+      if (stored) {
+        const back = returnTo.startsWith('#analysis/');
+        const link = document.createElement('a');
+        link.href = back ? returnTo : noticeId ? `#analysis/${encodeURIComponent(noticeId)}` : '#analysis';
+        link.textContent = back ? '자격 분석으로 돌아가기' : noticeId ? '보던 공고 자격 분석하기' : '자격 분석하러 가기';
+        message.append(' ', link);
+      }
+      inspection?.result(key, stored ? '저장 완료와 만료 시각을 표시했습니다.' : '저장된 답변을 입력 폼에 채우고 만료 시각을 표시했습니다.');
     } catch (error) {
       if (signal.aborted) return;
+      if (quiet && error.status === 404) {
+        message.textContent = '';
+        return;
+      }
+      if (key === 'replace' && error.status === 404) saved = false;
       message.dataset.tone = 'error';
       message.textContent = {
         400: '입력값을 확인해 주세요.',
         403: '서버가 현재 출처의 저장 요청을 허용하지 않습니다.',
-        404: '현재 브라우저에 복원할 답변이 없습니다.',
+        404: key === 'replace' ? '저장 기간이 지났거나 답변이 삭제됐습니다. 임시 저장을 다시 눌러 주세요.' : '현재 브라우저에 복원할 답변이 없습니다.',
         409: '이미 저장된 답변이 있습니다. 복원 버튼을 사용해 주세요.'
       }[error.status] ?? '요청을 완료하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
       inspection?.result(key, message.textContent);
     } finally {
       busy = false;
       form.removeAttribute('aria-busy');
-      for (const button of buttons) button.disabled = false;
+      for (const control of controls) control.disabled = false;
     }
   }
   form.onsubmit = (event) => {
@@ -779,7 +813,13 @@ function profile(signal, restore = false, returnTo = '#home') {
     const qualifyingJoinedOn = values.get('qualifyingJoinedOn');
     const recognizedAmountWon = values.get('recognizedAmountWon');
     if (birthDate) answers.birthDate = birthDate;
-    if (sidoCode) answers.residence = { current: { sidoCode: sidoCode === 'null' ? null : sidoCode } };
+    const overseas = values.get('overseasStayExceeded');
+    const since = values.get('sidoSince');
+    const residence = {};
+    if (sidoCode) residence.current = { sidoCode: sidoCode === 'null' ? null : sidoCode };
+    if (overseas) residence.overseasStayExceeded = overseas === 'null' ? null : overseas;
+    if (since && ['11', '41'].includes(sidoCode)) residence.continuousSince = [{ level: 'SIDO', regionCode: sidoCode, since }];
+    if (Object.keys(residence).length) answers.residence = residence;
     const account = {};
     if (accountType) account.type = accountType === 'null' ? null : accountType;
     if (!layout || layout.asksSubscriptionDetails(accountType)) {
@@ -799,24 +839,174 @@ function profile(signal, restore = false, returnTo = '#home') {
       inspection.result('save', '서비스 모드에서 임시 저장 버튼을 누르면 요청이 전송됩니다.', { local: true });
       return;
     }
-    submit('save', answers);
+    submit(saved ? 'replace' : 'save', answers);
   };
   restoreButton.onclick = () => submit('draft');
-  inspection?.context(['draft', 'save', 'eligibility'], { draft: () => submit('draft') });
-  if (restore) submit('draft');
+  inspection?.context(['draft', 'save', 'replace'], { draft: () => submit('draft') });
+  submit('draft', undefined, { quiet: !restore });
+}
+
+const analysisReason = {
+  NOTICE_CANCELED: '취소가 확인된 공고라 조건을 분석하지 않았습니다.',
+  MISSING_NOTICE_EVIDENCE: '공고 근거가 부족해 일부 또는 전체 조건을 판단하지 않았습니다.',
+  UNSUPPORTED_SUPPLY: '이 공급 유형은 아직 조건별 분석을 지원하지 않습니다.',
+  RULE_NOT_VERIFIED: '이 공고에 적용할 검증된 규칙이 없습니다.',
+  MORE_INPUT_REQUIRED: '답변이나 주택형 선택이 더 필요합니다.',
+  PARTIAL_RULES: '검증된 조건만 확인했습니다. 나머지 조건은 공식 공고문에서 확인하세요.'
+};
+const conditionStatus = { MET: '충족', NOT_MET: '미충족', NOT_ANSWERED: '답변 없음', UNKNOWN: '판단 불가' };
+const conditionScope = { APPLICATION: '신청 자격', REGIONAL_PRIORITY: '지역 우선순위', SUBSCRIPTION_ACCOUNT: '청약통장' };
+const priorityName = { LOCAL: '해당지역', PROVINCE: '경기지역', METROPOLITAN_OTHER: '수도권 기타지역', UNKNOWN: '확인 불가' };
+
+function eligibilityMarkup(data, withModel) {
+  const groups = Object.entries(conditionScope).map(([scope, title]) => {
+    const checks = data.checks.filter((check) => check.scope === scope);
+    return checks.length ? `<h3>${title}</h3><ul class="condition-list">${checks.map((check) => `<li data-condition="${escape(check.conditionCode)}">
+      <div class="condition-title"><strong>${escape(check.label)}</strong><span class="condition-status" data-status="${escape(check.status)}">${escape(conditionStatus[check.status] ?? check.status)}</span></div>
+      <p>${escape(check.reason)}</p>${sourceLink(check.evidenceUrl, '근거 공고문 ↗')}</li>`).join('')}</ul>` : '';
+  }).join('');
+  const accountSkipped = !withModel && data.checks.some((check) => check.scope === 'SUBSCRIPTION_ACCOUNT');
+  return `<h2>분석 결과</h2>
+    <p class="analysis-summary"><strong>${data.status === 'NEEDS_REVIEW' ? '추가 확인 필요' : escape(data.status)}</strong>
+    <span>${escape(analysisReason[data.reason] ?? '공식 공고문에서 조건을 확인하세요.')}</span></p>
+    <dl><dt>판단 기준일</dt><dd>${escape(data.referenceDate)}</dd><dt>지역 우선 그룹</dt><dd>${escape(priorityName[data.priorityGroup] ?? data.priorityGroup)}</dd></dl>
+    ${accountSkipped ? note('주택형을 선택하지 않아 청약통장 조건을 확인하지 않았습니다.') : ''}
+    ${groups}
+    <p class="analysis-disclaimer">참고용 결과입니다. 최종 신청 자격은 공식 모집공고에서 확인하세요. ${sourceLink(data.officialUrl, '공식 공고문 ↗')}</p>`;
+}
+
+async function analysis(id, selected, signal) {
+  const title = heading('청약 자격 분석', '저장한 답변과 공고의 조건을 하나씩 비교합니다.');
+  inspection?.context(['eligibility']);
+  main.classList.add('analysis-page');
+  if (!draftEnabled) {
+    main.innerHTML = title + '<p class="note">이 환경에서는 자격 분석을 사용할 수 없습니다.</p><a href="#explore">공고 둘러보기</a>';
+    return;
+  }
+  if (!/^\d+$/.test(id ?? '')) {
+    main.innerHTML = title + `<section class="form-panel"><form id="analysis-lookup">
+      <label>공고 번호 <input name="id" inputmode="numeric" pattern="[0-9]+" required placeholder="예: 1024"></label>
+      <div class="form-actions"><button class="button" type="submit">공고 불러오기</button><a href="#explore">공고 탐색에서 찾기</a></div></form></section>`;
+    main.querySelector('#analysis-lookup').onsubmit = (event) => {
+      event.preventDefault();
+      location.hash = 'analysis/' + new FormData(event.currentTarget).get('id');
+    };
+    return;
+  }
+  const back = `<a class="back" href="#notice/${encodeURIComponent(id)}">← 공고 상세</a>`;
+  main.innerHTML = back + title + '<p role="status">공고를 불러오고 있습니다.</p>' + loadingRows();
+  let notice;
+  try {
+    notice = await request('detail', { id, signal });
+    if (signal.aborted) return;
+    if (!Array.isArray(notice.supplies) || !Array.isArray(notice.complexes)) throw new Error('공고 응답 형식이 다릅니다.');
+  } catch (error) {
+    if (signal.aborted) return;
+    main.innerHTML = back + title + `<div class="feedback" data-tone="error"><p role="alert">${error.status === 404 ? '해당 번호의 공고를 찾을 수 없습니다.' : '공고를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.'}</p>
+      <button id="retry" type="button">다시 조회</button></div><a href="#analysis">다른 공고 번호 입력</a>`;
+    main.querySelector('#retry').onclick = () => analysis(id, selected, signal);
+    return;
+  }
+  if (!notice.supplies.length) {
+    main.innerHTML = back + title + '<p class="note">확인된 공급 유형이 없어 분석할 수 없습니다.</p>';
+    return;
+  }
+
+  const supply = notice.supplies.find((entry) => entry.id === selected.supplyId)
+    ?? notice.supplies.find((entry) => entry.type === 'GENERAL') ?? notice.supplies[0];
+  main.innerHTML = back + title + `<p class="analysis-notice">${escape(notice.title)}</p>
+    <section class="form-panel"><form id="eligibility-form">
+      <label>공급 유형 <select name="supply">${notice.supplies.map((entry) => `<option value="${escape(entry.id)}">${escape(supplyName[entry.type] ?? entry.type)}</option>`).join('')}</select></label>
+      <label>주택형 <select name="model"></select></label>
+      <p class="analysis-hint">청약통장 조건은 주택형을 선택해야 확인합니다.</p>
+      <div class="form-actions"><button class="button" type="submit">자격 분석하기</button><a href="#profile">답변 수정</a></div>
+    </form></section>
+    <section id="eligibility-result" class="analysis-result" aria-label="분석 결과" aria-live="polite"></section>`;
+  const form = main.querySelector('#eligibility-form');
+  const { supply: supplySelect, model: modelSelect } = form.elements;
+  const button = form.querySelector('button');
+  const result = main.querySelector('#eligibility-result');
+  const models = [...notice.complexes.flatMap((complex) => complex.housingModels ?? []), ...(notice.unassignedHousingModels ?? [])];
+  let pending;
+
+  function fillModels(preferred) {
+    const available = models.filter((model) => (model.supplyQuantities ?? []).some((quantity) => quantity.supplyId === supplySelect.value));
+    modelSelect.innerHTML = '<option value="">선택 안 함</option>' + available.map((model) => `<option value="${escape(model.id)}">${escape(model.name)}</option>`).join('');
+    modelSelect.value = preferred === '' || available.some((model) => model.id === preferred) ? preferred : available[0]?.id ?? '';
+  }
+
+  // 선택을 주소에 남겨, 답변을 고치고 돌아오거나 새로고침해도 같은 조합을 봅니다.
+  function remember() {
+    history.replaceState(null, '', `#analysis/${id}/${supplySelect.value}${modelSelect.value ? '/' + modelSelect.value : ''}`);
+  }
+
+  function reset() {
+    pending?.abort();
+    button.disabled = false;
+    result.removeAttribute('aria-busy');
+    result.replaceChildren();
+  }
+
+  async function run() {
+    reset();
+    remember();
+    pending = new AbortController();
+    const current = AbortSignal.any([signal, pending.signal]);
+    const housingModelId = modelSelect.value;
+    button.disabled = true;
+    result.setAttribute('aria-busy', 'true');
+    result.innerHTML = '<p>분석하고 있습니다.</p>' + loadingRows();
+    try {
+      const data = await request('eligibility', {
+        id, supplyId: supplySelect.value, query: housingModelId ? { housingModelId } : undefined, signal: current
+      });
+      if (current.aborted) return;
+      if (!Array.isArray(data.checks)) throw new Error('분석 응답 형식이 다릅니다.');
+      result.innerHTML = eligibilityMarkup(data, Boolean(housingModelId));
+      inspection?.result('eligibility', '조건별 판정과 근거를 표시했습니다.');
+    } catch (error) {
+      if (current.aborted) return;
+      const noDraft = error.status === 404 && error.code === 'GUEST_DRAFT_NOT_FOUND';
+      const message = noDraft ? '저장한 답변이 없거나 만료됐습니다.'
+        : error.status === 404 ? '선택한 공급 유형·주택형을 찾을 수 없습니다.'
+          : error.status === 403 ? '서버가 현재 출처의 분석 요청을 허용하지 않습니다.'
+            : '분석하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+      result.innerHTML = `<div class="feedback" data-tone="error"><p role="alert">${message}</p>${noDraft ? '<a href="#profile">청약 정보 입력하기</a>' : ''}</div>`;
+      inspection?.result('eligibility', message);
+    }
+    button.disabled = false;
+    result.removeAttribute('aria-busy');
+  }
+
+  supplySelect.value = supply.id;
+  // 주소에 공급만 있으면 "선택 안 함"을 고른 상태입니다.
+  fillModels(selected.supplyId === supply.id ? selected.modelId ?? '' : undefined);
+  supplySelect.onchange = () => { reset(); fillModels(modelSelect.value); remember(); };
+  modelSelect.onchange = () => { reset(); remember(); };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    run();
+  };
+  if (selected.supplyId === supply.id) run();
 }
 
 function missing() {
   main.innerHTML = heading('페이지를 찾을 수 없습니다', '공고 탐색에서 다시 시작해 주세요.') + '<a href="#explore">공고 탐색으로 이동</a>';
 }
 
+// 답변을 저장한 뒤 이어서 분석할, 마지막으로 본 실제 공고입니다.
+let viewedNoticeId;
+
 function route(event) {
+  main.classList.remove('analysis-page');
   if (layout) main.classList.remove('variant-profile');
   active?.abort();
   updateMap = undefined;
   clearHighlights = undefined;
   active = new AbortController();
-  const [page, id] = (location.hash.slice(1) || (layout ? 'home' : 'explore')).split('/');
+  const [page, id, supplyId, modelId] = (location.hash.slice(1) || (layout ? 'home' : 'explore')).split('/');
+  if (['notice', 'analysis'].includes(page) && /^\d+$/.test(id)) viewedNoticeId = id;
+  else if (page === 'example') viewedNoticeId = undefined;
   inspection?.context([]);
   for (const link of document.querySelectorAll('nav a')) {
     if (link.hash === '#' + (layout && ['notice', 'example'].includes(page) ? 'explore' : page)) link.setAttribute('aria-current', 'page');
@@ -826,8 +1016,15 @@ function route(event) {
   else if (page === 'explore') explore();
   else if (page === 'calendar') calendar();
   else if (page === 'profile') {
-    const previous = event ? new URL(event.oldURL).hash : '';
-    profile(active.signal, id === 'restore', previous && !previous.startsWith('#profile') ? previous : '#home');
+    // 새로고침하면 이전 주소를 알 수 없으므로, 들어온 경로를 방문 기록에 남겨 둡니다.
+    let from = history.state?.from;
+    if (!from) {
+      const previous = event ? new URL(event.oldURL).hash : '';
+      from = { returnTo: previous && !previous.startsWith('#profile') ? previous : '#home', noticeId: viewedNoticeId };
+      history.replaceState({ from }, '');
+    }
+    viewedNoticeId ??= from.noticeId;
+    profile(active.signal, id === 'restore', from);
   }
   else if (page === 'notice' && /^\d+$/.test(id)) detail(id, active.signal);
   else if (page === 'example') example(id);
@@ -841,17 +1038,8 @@ function route(event) {
     main.innerHTML = heading('즐겨찾기', '관심 공고와 신청 현황을 모아보는 공간입니다.')
       + '<section class="form-panel"><h2>즐겨찾기 준비 중</h2><p>회원 인증과 저장 기능이 연결되면 사용할 수 있습니다.</p><a href="#explore">공고 둘러보기</a></section>';
     inspection?.context(['interests', 'account']);
-  } else if (page === 'analysis') {
-    main.innerHTML = heading('청약 자격 분석', '공급 방식마다 확인해야 할 조건을 살펴보세요.')
-      + note('결과 화면 예시입니다. 입력하신 답변을 사용하거나 실제 자격을 판정하지 않습니다.')
-      + `<section class="form-panel"><h2>일반공급 예시</h2><dl>
-      <dt>종합 결과</dt><dd>추가 확인 필요</dd>
-      <dt>연령 요건</dt><dd>모집공고일 기준 확인</dd>
-      <dt>거주지역 조건</dt><dd>공고문에 명시된 거주기간 및 해당지역 기준 확인</dd>
-      <dt>청약통장 요건</dt><dd>가입기간 산정일과 인정 금액 확인</dd></dl>
-      <a href="#profile">비회원 청약 정보 입력</a></section>`;
-    inspection?.context(['eligibility']);
-  } else if (page === 'dashboard') {
+  } else if (page === 'analysis') analysis(id, { supplyId, modelId }, active.signal);
+  else if (page === 'dashboard') {
     main.innerHTML = heading('내 청약 준비', '청약 정보와 관심 공고, 알림을 한 곳에서 확인하는 화면입니다.')
       + `<div class="detail-grid"><section><h2>내 답변</h2><p>이 브라우저에서 이전에 저장한 답변을 복원할 수 있습니다.</p><a href="#profile">내 청약 정보</a></section>
       <section><h2>관심 공고</h2><p>관심 공고 저장 기능을 준비 중입니다.</p><a href="#explore">공고 탐색</a></section>
