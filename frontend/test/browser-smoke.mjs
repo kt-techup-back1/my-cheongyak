@@ -149,7 +149,7 @@ try {
   assert.equal(await variant.getByRole('searchbox').inputValue(),'창동');
   assert.equal((await mainContent.boundingBox()).width,beforeInspection.width);
   await variant.getByRole('button',{name:'후보',exact:true}).click();
-  await variant.getByRole('heading',{name:'자격 분석 준비 중'}).waitFor();
+  await variant.getByRole('heading',{name:'후보·제외 분류 준비 중'}).waitFor();
   await variant.getByRole('button',{name:'전체',exact:true}).click();
   await variant.getByText('예시 공고 1건').waitFor();
   await list.locator('[data-notice="1"]').click();
@@ -294,10 +294,13 @@ try {
   assert.equal(await variant.getByLabel('생년월일 년',{exact:true}).inputValue(),'1999');
   await variant.getByRole('button',{name:'저장 후 계속',exact:true}).click();
   assert.ok(await variant.getByRole('radio',{name:'경기도'}).isChecked());
-  await variant.getByRole('button',{name:'저장 후 계속',exact:true}).click();
+  // 거주 시작일과 국외 체류는 비워 두고 통장 질문으로 이동합니다.
+  for (let skipped = 0; skipped < 3; skipped += 1) {
+    await variant.getByRole('button',{name:'저장 후 계속',exact:true}).click();
+  }
   await variant.getByRole('heading',{name:'청약통장 정보'}).waitFor();
   await variant.getByRole('radio',{name:'잘 모르겠어요',exact:true}).check();
-  await variant.getByText('질문 3 / 5',{exact:true}).waitFor();
+  await variant.getByText('질문 5 / 7',{exact:true}).waitFor();
   await variant.getByRole('button',{name:'저장 후 계속',exact:true}).click();
   await variant.getByRole('heading',{name:'가입기간 산정 시작일은 언제인가요?'}).waitFor();
   await variant.getByRole('button',{name:'뒤로',exact:true}).click();
@@ -373,8 +376,119 @@ try {
   await listSource.unrouteAll({ behavior: 'wait' });
   assert.equal(await listSource.getByRole('button', { name: '다시 조회', exact: true }).count(), 0);
   await listSource.close();
+  // 자격 분석: 답변 없음 → 저장 → 분석 → 수정 → 재분석. 1024 표본(munrae.sql)이 있는 DB가 필요합니다.
+  const analysisContext = await browser.newContext({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+  const analysis = await analysisContext.newPage();
+  analysis.on('pageerror', error => errors.push(error.message));
+  await analysis.goto(`${origin}/#analysis`);
+  await analysis.getByRole('heading',{name:'청약 자격 분석',level:1}).waitFor();
+  await analysis.getByLabel('공고 번호').fill('1024');
+  await analysis.getByRole('button',{name:'공고 불러오기'}).click();
+  const supplySelect = analysis.getByLabel('공급 유형');
+  const modelSelect = analysis.getByLabel('주택형');
+  await supplySelect.waitFor();
+  assert.equal(await supplySelect.inputValue(),'2050');
+  assert.equal(await modelSelect.inputValue(),'3101');
+  const run = analysis.getByRole('button',{name:'자격 분석하기'});
+  await run.click();
+  await analysis.getByText('저장한 답변이 없거나 만료됐습니다.').waitFor();
+  await analysis.getByRole('link',{name:'청약 정보 입력하기'}).click();
+
+  const nextStep = () => analysis.getByRole('button',{name:'저장 후 계속',exact:true}).click();
+  const fillDate = async (label, [year, month, day]) => {
+    await analysis.getByLabel(`${label} 년`,{exact:true}).fill(year);
+    await analysis.getByLabel(`${label} 월`,{exact:true}).fill(month);
+    await analysis.getByLabel(`${label} 일`,{exact:true}).fill(day);
+  };
+  await fillDate('생년월일', ['1990','01','01']);
+  await nextStep();
+  await analysis.getByRole('radio',{name:'서울특별시'}).check();
+  await nextStep();
+  await fillDate('현재 시도 계속 거주 시작일', ['2024','11','13']);
+  await nextStep();
+  await analysis.getByRole('radio',{name:'아니요'}).check();
+  await nextStep();
+  await analysis.getByRole('radio',{name:'주택청약종합저축'}).check();
+  await nextStep();
+  await fillDate('가입기간 산정 시작일', ['2020','01','01']);
+  await nextStep();
+  await analysis.getByLabel('인정 금액 (원)').fill('3000000');
+  const created = analysis.waitForResponse(response => response.url().endsWith('/api/v1/guest/draft') && response.request().method() === 'POST');
+  await analysis.getByRole('button',{name:'임시 저장',exact:true}).click();
+  assert.equal((await created).status(),201);
+  await analysis.getByRole('link',{name:'자격 분석으로 돌아가기'}).click();
+
+  // 선택을 유지한 채 돌아오면 최신 답변으로 다시 분석합니다.
+  const result = analysis.getByRole('region',{name:'분석 결과'});
+  const condition = code => result.locator(`[data-condition="${code}"]`);
+  await result.getByText('추가 확인 필요').waitFor();
+  assert.equal(await result.locator('[data-condition]').count(),6);
+  assert.equal(await result.locator('[data-status="MET"]').count(),6);
+  await result.getByText('해당지역',{exact:true}).waitFor();
+  assert.equal(await condition('SUBSCRIPTION_ACCOUNT_AMOUNT').getByRole('link',{name:/근거 공고문/}).count(),1);
+  await analysis.screenshot({path:resolve(artifacts, 'eligibility-desktop.png'),fullPage:true});
+
+  await analysis.getByRole('link',{name:'답변 수정'}).click();
+  await analysis.getByText(/복원했습니다/).waitFor();
+  assert.equal(await analysis.getByLabel('생년월일 년',{exact:true}).inputValue(),'1990');
+  for (let step = 0; step < 6; step += 1) await nextStep();
+  await analysis.getByLabel('인정 금액 (원)').fill('2999999');
+  const replaced = analysis.waitForResponse(response => response.url().endsWith('/api/v1/guest/draft') && response.request().method() === 'PUT');
+  await analysis.getByRole('button',{name:'임시 저장',exact:true}).click();
+  assert.equal((await replaced).status(),200);
+  await analysis.getByRole('link',{name:'자격 분석으로 돌아가기'}).click();
+  await condition('SUBSCRIPTION_ACCOUNT_AMOUNT').getByText('미충족',{exact:true}).waitFor();
+  await analysis.screenshot({path:resolve(artifacts, 'eligibility-desktop-not-met.png'),fullPage:true});
+
+  // 선택을 바꾸면 이전 결과를 지웁니다.
+  await modelSelect.selectOption('');
+  assert.equal(await result.locator('[data-condition]').count(),0);
+  await run.click();
+  await result.getByText('주택형을 선택하지 않아 청약통장 조건을 확인하지 않았습니다.').waitFor();
+  assert.equal(await result.locator('[data-status="NOT_ANSWERED"]').count(),3);
+  await supplySelect.selectOption({label:'다자녀'});
+  await modelSelect.selectOption('3101');
+  await run.click();
+  await result.getByText('이 공급 유형은 아직 조건별 분석을 지원하지 않습니다.').waitFor();
+  assert.equal(await result.locator('[data-condition]').count(),0);
+
+  await supplySelect.selectOption({label:'일반공급'});
+  await run.click();
+  await condition('MINIMUM_ADULT_AGE').waitFor();
+  for (const width of [320,390]) {
+    await analysis.setViewportSize({width,height:844});
+    assert.ok(await analysis.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `analysis overflow at ${width}`);
+  }
+  await analysis.screenshot({path:resolve(artifacts, 'eligibility-mobile.png'),fullPage:true});
+
+  await analysis.route(/\/api\/v1\/announcements\/1024\/supplies\//, route =>
+    route.fulfill({ status: 404, json: { code: 'RESOURCE_NOT_FOUND' } }));
+  await run.click();
+  await analysis.getByText('선택한 공급 유형·주택형을 찾을 수 없습니다.').waitFor();
+  await analysis.unrouteAll({ behavior: 'wait' });
+  await analysis.goto(`${origin}/#notice/1024`);
+  await analysis.getByRole('link',{name:'내 자격 분석하기'}).click();
+  await supplySelect.waitFor();
+
+  // 초안을 열지 않는 환경(demo·운영)에서는 개인 API를 부르지 않습니다.
+  const closed = await browser.newPage({viewport:{width:390,height:844}});
+  closed.on('pageerror', error => errors.push(error.message));
+  const personalCalls = [];
+  closed.on('request', request => {
+    if (/\/guest\/draft|\/eligibility/.test(request.url())) personalCalls.push(request.url());
+  });
+  await closed.route(`${origin}/`, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('data-draft="on"', 'data-draft="off"') });
+  });
+  await closed.goto(`${origin}/#analysis/1024/2050/3101`);
+  await closed.getByText('이 환경에서는 자격 분석을 사용할 수 없습니다.').waitFor();
+  await closed.goto(`${origin}/#notice/1024`);
+  await closed.getByRole('heading',{name:'해링턴 플레이스 문래',level:1}).waitFor();
+  assert.equal(await closed.getByRole('link',{name:/자격 분석/}).count(),0);
+  assert.deepEqual(personalCalls,[]);
   assert.deepEqual(errors,[]);
-  console.log({baseline,after,prototypeLayout:'passed',errors});
+  console.log({baseline,after,prototypeLayout:'passed',eligibility:'passed',errors});
 } finally {
   await browser.close();
 }
