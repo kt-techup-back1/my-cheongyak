@@ -1,6 +1,5 @@
 package kr.co.mycheongyak.housing.application;
 
-import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.housing.persistence.Announcement;
 import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatch;
 import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatchRepository;
@@ -36,6 +35,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * 수집기가 정리해 넘긴 공고 묶음(batch)을 DB에 저장하고 공고 상태를 바꾸는 서비스입니다. 담당: 강영훈.
@@ -74,6 +74,13 @@ import java.util.Set;
 @Service
 public class AnnouncementImportService {
     private static final Logger LOG = LoggerFactory.getLogger(AnnouncementImportService.class);
+
+    /**
+     * V2 announcement_confirmed_cancellation_evidence의 officialUrl 패턴과 동일함.
+     * {@code ^https?://[^[:space:]]+$}(대소문자 무시). 무효 URL은 DB CHECK 전에 false로 건너뜀.
+     */
+    private static final Pattern OFFICIAL_CANCELLATION_URL =
+            Pattern.compile("^https?://\\S+$", Pattern.CASE_INSENSITIVE);
 
     /**
      * 신생아 특별공급 자동 등록을 허용하는 최초 모집공고일(ERD 2절).
@@ -171,14 +178,8 @@ public class AnnouncementImportService {
      *
      * @param batch 수집기가 만든 정규화 공고 묶음과 수집 범위·완전성 증거
      * @return 신규·갱신·변경 없음·누락·취소 건수
-     * @throws ApiException cancellations가 비어 있지 않은데 #65(취소 반영)가 아직 없으면 501
      */
     public SyncResult apply(AnnouncementBatch batch) {
-        // [수집 3/#65] 취소 입력이 오면 조용히 무시하면 안 됨. 아직 applyCancellation이 없어서 501로 막음(이슈 #64 완료 기준).
-        if (!batch.cancellations().isEmpty()) {
-            throw ApiException.notImplemented();
-        }
-
         // 공고마다 별도 트랜잭션으로 upsert. 한 건 실패는 롤백만 하고 다음 공고는 계속 저장함.
         // 동일 키는 배치 안에서 한 번만 적용(마지막 값). 충돌·동일 중복 모두 반복 개정을 막음.
         int inserted = 0;
@@ -227,17 +228,37 @@ public class AnnouncementImportService {
                 recordedEvidence.countBasis(),
                 recordedEvidence.pages());
         }
-        saveExecutionEvidence(new AnnouncementBatch(
+        AnnouncementBatch recordedBatch = new AnnouncementBatch(
             batch.source(),
             batch.scope(),
             batch.observedAt(),
             recordedEvidence,
             batch.announcements(),
-            batch.cancellations()));
+            batch.cancellations());
+        saveExecutionEvidence(recordedBatch);
 
-        // TODO(강영훈, #65): [수집 3] markMissing·applyCancellation 호출을 연결하고 SyncResult의 missing·canceled를 채운다.
-        // [수집 2/#64] 단계에서는 누락·취소를 처리하지 않으므로 missing·canceled는 0으로 고정함.
-        return new SyncResult(inserted, revised, unchanged, 0, 0);
+        // 재등장(upsert) 반영 후, 기록된 증거가 COMPLETE일 때만 누락 처리하고, 마지막에 공식 취소를 적용함.
+        Integer missingCount = transaction.execute(status -> markMissing(recordedBatch));
+        int missing = missingCount == null ? 0 : missingCount;
+
+        // 취소도 공고 upsert처럼 건별 격리. 한 건의 DB·런타임 예외가 뒤 정상 취소를 막지 않음.
+        int canceled = 0;
+        for (Cancellation cancellation : batch.cancellations()) {
+            try {
+                Boolean changed = transaction.execute(status -> applyCancellation(batch.source(), cancellation));
+                if (Boolean.TRUE.equals(changed)) {
+                    canceled++;
+                }
+            } catch (RuntimeException ex) {
+                SourceKey key = cancellation == null ? null : cancellation.key();
+                LOG.warn("Skipping failed cancellation houseManageNo={} noticeNo={}: {}",
+                    key == null ? null : key.houseManageNo(),
+                    key == null ? null : key.noticeNo(),
+                    ex.toString(),
+                    ex);
+            }
+        }
+        return new SyncResult(inserted, revised, unchanged, missing, canceled);
     }
 
     /**
@@ -1152,22 +1173,143 @@ public class AnnouncementImportService {
     }
 
     /**
-     * 완전 수집 범위에서 빠진 기존 공고를 미확인으로 바꾸고 그 건수를 돌려줍니다.
+     * 완전 수집 범위에서 빠진 기존 공고를 미확인으로 바꾸고 그 건수를 돌려줌(ERD 4절).
+     *
+     * <p>{@code evidence.outcome}이 COMPLETE일 때만 동작함. PARTIAL·FAILED면 0을 반환하고 상태를 바꾸지 않음.
+     * 날짜 창·지역 필터에 속함이 입증된 ACTIVE 공고 중, 이번 배치에 없는 것만 MISSING_UNCONFIRMED로 바꿈.
+     * 이미 미확인·취소 확정인 공고와 범위 밖·공고일 null(입증 불가)은 그대로 둠.
      */
     int markMissing(AnnouncementBatch batch) {
-        // TODO(강영훈, #65): [수집 3] evidence.outcome이 COMPLETE이고 조회 범위가 확인된 공고만 MISSING_UNCONFIRMED로 바꾼다.
-        //   PARTIAL·FAILED, 날짜 창 밖, 범위 포함을 입증할 수 없는 공고는 상태를 유지한다(ERD 4절).
-        throw ApiException.notImplemented();
+        if (batch.evidence().outcome() != Outcome.COMPLETE) {
+            return 0;
+        }
+
+        Set<String> receivedKeys = new LinkedHashSet<>();
+        for (Notice notice : batch.announcements()) {
+            if (notice.key() == null) {
+                continue;
+            }
+            receivedKeys.add(sourceIdentity(notice.key().houseManageNo(), notice.key().noticeNo()));
+        }
+
+        OffsetDateTime changedAt = OffsetDateTime.ofInstant(batch.observedAt(), ZoneOffset.UTC);
+        int missing = 0;
+        for (Announcement existing : announcements.findBySource(batch.source())) {
+            if (!"ACTIVE".equals(existing.sourceStatus())) {
+                continue;
+            }
+            if (receivedKeys.contains(sourceIdentity(existing.houseManageNo(), existing.noticeNo()))) {
+                continue;
+            }
+            if (!isInQueryScope(existing, batch.scope())) {
+                continue;
+            }
+            // upsert와 같이, 이미 더 최근 last_seen_at이 있으면 지연 COMPLETE 배치로 누락 처리하지 않음.
+            if (existing.lastSeenAt() != null && changedAt.isBefore(existing.lastSeenAt())) {
+                continue;
+            }
+            existing.applyState("MISSING_UNCONFIRMED", existing.cancellationEvidence(),
+                    existing.revision() + 1L, changedAt);
+            announcements.save(existing);
+            missing++;
+        }
+        return missing;
     }
 
     /**
-     * 검토된 취소 근거 1건을 반영합니다. 공고 전체 상태를 바꿨으면 true입니다.
+     * 기존 공고가 이번 조회 범위(날짜 창·지역)에 속하는지 확인함.
+     * 공고일이 null이거나 지역 매칭이 안 되면 포함을 입증할 수 없어 false(상태 유지).
+     */
+    private boolean isInQueryScope(Announcement announcement, Scope scope) {
+        LocalDate from = scope.from();
+        LocalDate to = scope.to();
+        if (from != null || to != null) {
+            LocalDate noticeDate = announcement.noticeDate();
+            if (noticeDate == null) {
+                return false;
+            }
+            if (from != null && noticeDate.isBefore(from)) {
+                return false;
+            }
+            if (to != null && noticeDate.isAfter(to)) {
+                return false;
+            }
+        }
+        if (!scope.regions().isEmpty()) {
+            String announcementRegion = toStoredRegion(announcement.region());
+            boolean matched = false;
+            for (String scopeRegion : scope.regions()) {
+                if (announcementRegion != null && announcementRegion.equals(toStoredRegion(scopeRegion))) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String sourceIdentity(String houseManageNo, String noticeNo) {
+        return houseManageNo + '\0' + noticeNo;
+    }
+
+    /**
+     * 검토된 취소 근거 1건을 반영함. 공고 전체 상태를 바꿨으면 true(ERD 4절, V2 CHECK).
+     *
+     * <p>{@code entireNotice=true}이고 URL·공고일·확인 시각·원천 키가 있을 때만 CANCELED_CONFIRMED로 바꿈.
+     * officialUrl은 V2 CHECK와 같은 HTTP(S) 패턴만 허용해, 무효 URL이 DB 예외로 뒤 취소를 막지 않게 함.
+     * 부분 취소와 대상 공고 없음·이미 취소 확정은 false(상태 유지).
+     * 취소 확정 공고는 이후 단순 재등장(upsert)만으로 ACTIVE가 되지 않음.
      */
     boolean applyCancellation(String source, Cancellation cancellation) {
-        // TODO(강영훈, #65): [수집 3] entireNotice=true이고 원천 키가 일치하는 공식 근거만 CANCELED_CONFIRMED로 바꾼다.
-        //   근거의 구조는 V2 CHECK 제약(key·officialUrl·publishedOn·verifiedAt·entireNotice)과 맞춘다.
-        //   취소 후 단순 재등장과 부분 취소는 공고 전체 상태를 바꾸지 않는다.
-        throw ApiException.notImplemented();
+        if (cancellation == null || !cancellation.entireNotice()) {
+            return false;
+        }
+        if (cancellation.key() == null
+                || isBlank(cancellation.key().houseManageNo())
+                || isBlank(cancellation.key().noticeNo())
+                || !isOfficialCancellationUrl(cancellation.officialUrl())
+                || cancellation.publishedOn() == null
+                || cancellation.verifiedAt() == null) {
+            return false;
+        }
+
+        Optional<Announcement> found = announcements.findBySourceAndHouseManageNoAndNoticeNo(
+                source, cancellation.key().houseManageNo(), cancellation.key().noticeNo());
+        if (found.isEmpty()) {
+            return false;
+        }
+
+        Announcement announcement = found.get();
+        if ("CANCELED_CONFIRMED".equals(announcement.sourceStatus())) {
+            return false;
+        }
+
+        Map<String, Object> key = new LinkedHashMap<>();
+        key.put("houseManageNo", announcement.houseManageNo());
+        key.put("noticeNo", announcement.noticeNo());
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("key", key);
+        evidence.put("officialUrl", cancellation.officialUrl());
+        evidence.put("publishedOn", cancellation.publishedOn().toString());
+        evidence.put("verifiedAt", cancellation.verifiedAt().toString());
+        evidence.put("entireNotice", true);
+
+        OffsetDateTime changedAt = OffsetDateTime.ofInstant(cancellation.verifiedAt(), ZoneOffset.UTC);
+        announcement.applyState("CANCELED_CONFIRMED", evidence, announcement.revision() + 1L, changedAt);
+        announcements.save(announcement);
+        return true;
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    /** V2 officialUrl CHECK와 동일한 HTTP(S)·비공백 경로 검사. */
+    private static boolean isOfficialCancellationUrl(String url) {
+        return url != null && OFFICIAL_CANCELLATION_URL.matcher(url).matches();
     }
 
     /**
