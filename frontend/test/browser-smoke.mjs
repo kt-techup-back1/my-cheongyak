@@ -425,14 +425,11 @@ try {
   const created = analysis.waitForResponse(response => response.url().endsWith('/api/v1/guest/draft') && response.request().method() === 'POST');
   await analysis.getByRole('button',{name:'임시 저장',exact:true}).click();
   assert.equal((await created).status(),201);
-  // 저장 후에는 공고 탐색으로 이동하므로, 분석하던 주소로 다시 엽니다.
-  const reopenAnalysis = async () => {
-    await analysis.waitForFunction(() => location.hash === '#explore');
-    await analysis.goto(`${origin}/#analysis/1024/2050/3101`);
-  };
-  await reopenAnalysis();
+  // 자격 분석에서 답변을 입력하러 왔다면 저장 후 보던 분석으로 돌아갑니다.
+  const backToAnalysis = () => analysis.waitForFunction(() => location.hash === '#analysis/1024/2050/3101');
+  await backToAnalysis();
 
-  // 주소에 공급 유형·주택형이 있으면 최신 답변으로 바로 분석합니다.
+  // 선택을 유지한 채 돌아오면 최신 답변으로 다시 분석합니다.
   const result = analysis.getByRole('region',{name:'분석 결과'});
   const condition = code => result.locator(`[data-condition="${code}"]`);
   await result.getByText('추가 확인 필요').waitFor();
@@ -451,7 +448,7 @@ try {
   const replaced = analysis.waitForResponse(response => response.url().endsWith('/api/v1/guest/draft') && response.request().method() === 'PUT');
   await analysis.getByRole('button',{name:'임시 저장',exact:true}).click();
   assert.equal((await replaced).status(),200);
-  await reopenAnalysis();
+  await backToAnalysis();
   await condition('SUBSCRIPTION_ACCOUNT_AMOUNT').getByText('미충족',{exact:true}).waitFor();
   await analysis.screenshot({path:resolve(artifacts, 'eligibility-desktop-not-met.png'),fullPage:true});
 
@@ -485,7 +482,7 @@ try {
   await analysis.getByRole('link',{name:'내 자격 분석하기'}).click();
   await supplySelect.waitFor();
 
-  // 어느 경로로 답변을 저장하든 공고 탐색의 후보 탭에서 저장한 답변으로 공고를 분류합니다.
+  // 자격 분석이 아닌 곳에서 답변을 저장하면 공고 탐색의 후보 탭에서 저장한 답변으로 공고를 분류합니다.
   const saveToExplore = async () => {
     await analysis.getByText(/복원했습니다/).waitFor();
     for (let step = 0; step < 6; step += 1) await nextStep();
@@ -496,7 +493,12 @@ try {
     await analysis.locator('[data-group="candidate"][aria-pressed="true"]').waitFor();
     // 로컬 표본의 첫 페이지에는 후보가 없을 수 있어 전체 탭에서 분류 배지를 확인합니다.
     await analysis.locator('[data-group="all"]').click();
-    await analysis.locator('.notice-eligibility-badge').first().waitFor();
+    // 분석 중 배지도 같은 클래스이므로, 모든 공고의 분석이 끝날 때까지 기다립니다.
+    await analysis.waitForFunction(() => {
+      const badges = [...document.querySelectorAll('.notice-eligibility-badge')];
+      return badges.length > 0 && badges.every(badge => badge.dataset.bucket !== 'pending');
+    });
+    assert.equal(await analysis.locator('.notice-eligibility-badge',{hasText:'분석 실패'}).count(),0);
   };
   await analysis.goto(`${origin}/#notice/1024`);
   await analysis.getByRole('link',{name:'내 청약 준비'}).first().click();
