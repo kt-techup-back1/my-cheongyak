@@ -358,10 +358,13 @@ public class AnnouncementImportService {
         // MISSING_UNCONFIRMED → ACTIVE 재등장만 상태 전이로 봄. 취소 확정 공고는 단순 재등장으로 ACTIVE가 되지 않음(#65).
         boolean reappearedFromMissing = "MISSING_UNCONFIRMED".equals(announcement.sourceStatus());
 
-        // 내용·상태 모두 같으면 last_seen_at만 갱신(멱등).
+        // 내용·상태 모두 같아도 COMPLETE면 관계(빈 단지·0 수량·보존 일정 공급 연결)를 한 번 더 맞춤.
         if (!contentChanged && !reappearedFromMissing) {
             announcement.markSeen(seenAt);
             announcements.save(announcement);
+            if (outcome == Outcome.COMPLETE) {
+                syncChildren(announcement, notice, outcome);
+            }
             return Change.UNCHANGED;
         }
 
@@ -382,7 +385,7 @@ public class AnnouncementImportService {
     }
 
     /**
-     * 신생아 검산에 필요한 원천 필드가 빠져 있으면 공고 missingFields에 보류 사유를 남김.
+     * 신생아 검산 필드 누락·null·합계 불일치를 공고 missingFields에 보류 사유로 남김.
      */
     private Notice enrichNewbornMissingFields(Notice notice) {
         if (!isNewbornAnnouncementEligible(notice)) {
@@ -394,27 +397,39 @@ public class AnnouncementImportService {
             if (model.modelNo() == null || model.modelNo().isBlank()) {
                 continue;
             }
-            Integer newbornCount = model.sourceSupplyCounts().get("NWBB_HSHLDCO");
-            if (newbornCount == null) {
+            if (!model.sourceSupplyCounts().containsKey("NWBB_HSHLDCO")) {
                 continue;
             }
             String path = "models[" + model.modelNo() + "]";
+            boolean auditComplete = true;
             for (String field : NEWBORN_AUDIT_FIELDS) {
-                if (model.sourceSupplyCounts().containsKey(field)) {
+                String fieldPath = path + "." + field;
+                if (!model.sourceSupplyCounts().containsKey(field)) {
+                    if (addMissingIfAbsent(missing, fieldPath, "신생아 검산 필드가 없어 공급 수량을 확정하지 못함")) {
+                        added = true;
+                    }
+                    auditComplete = false;
                     continue;
                 }
-                String fieldPath = path + "." + field;
-                boolean already = missing.stream().anyMatch(m -> fieldPath.equals(m.field()));
-                if (!already) {
-                    missing.add(new MissingField(fieldPath, "신생아 검산 필드가 없어 공급 수량을 확정하지 못함"));
-                    added = true;
+                if (model.sourceSupplyCounts().get(field) == null) {
+                    if (addMissingIfAbsent(missing, fieldPath, "신생아 검산 필드가 비어 있어 공급 수량을 확정하지 못함")) {
+                        added = true;
+                    }
+                    auditComplete = false;
                 }
             }
             if (model.specialHouseholdTotal() == null) {
-                String fieldPath = path + ".SPSPLY_HSHLDCO";
-                boolean already = missing.stream().anyMatch(m -> fieldPath.equals(m.field()));
-                if (!already) {
-                    missing.add(new MissingField(fieldPath, "신생아 검산용 특별공급 총세대가 없어 확정하지 못함"));
+                if (addMissingIfAbsent(missing, path + ".SPSPLY_HSHLDCO",
+                        "신생아 검산용 특별공급 총세대가 없어 확정하지 못함")) {
+                    added = true;
+                }
+                auditComplete = false;
+            }
+            Integer newbornCount = model.sourceSupplyCounts().get("NWBB_HSHLDCO");
+            if (auditComplete && newbornCount != null && newbornCount >= 0
+                    && !newbornSpecialSumMatches(model)) {
+                if (addMissingIfAbsent(missing, path + ".NWBB_HSHLDCO",
+                        "신생아 검산 합계가 특별공급 총세대와 맞지 않아 확정하지 못함")) {
                     added = true;
                 }
             }
@@ -434,6 +449,15 @@ public class AnnouncementImportService {
             notice.models(),
             notice.schedules(),
             missing);
+    }
+
+    private static boolean addMissingIfAbsent(List<MissingField> missing, String field, String cause) {
+        boolean already = missing.stream().anyMatch(m -> field.equals(m.field()));
+        if (already) {
+            return false;
+        }
+        missing.add(new MissingField(field, cause));
+        return true;
     }
 
     /**
@@ -487,8 +511,9 @@ public class AnnouncementImportService {
             .filter(row -> complexKey.equals(row.complexKey()))
             .findFirst()
             .orElseGet(() -> new NoticeComplex(announcementId, complexKey));
-        // 자동 수집은 NOTICE_GROUP. VERIFIED는 공식 단일 단지 근거가 확인된 뒤에만 씀.
-        complex.apply(notice.title(), address, "NOTICE_GROUP");
+        // 자동 수집은 NOTICE_GROUP. 이미 VERIFIED면 강등하지 않고 이름·주소만 갱신함.
+        String association = "VERIFIED".equals(complex.associationStatus()) ? "VERIFIED" : "NOTICE_GROUP";
+        complex.apply(notice.title(), address, association);
         return complexes.save(complex).id();
     }
 
@@ -809,18 +834,7 @@ public class AnnouncementImportService {
                 if (incomingKeys.contains(entry.getKey())) {
                     continue;
                 }
-                NoticeSchedule schedule = entry.getValue();
-                Long supplyId = resolveSupplyIdForPreservedSchedule(schedule, supplyIdsByType);
-                if (Objects.equals(supplyId, schedule.supplyId())) {
-                    continue;
-                }
-                schedule.apply(new NoticeSchedule.Content(
-                    supplyId,
-                    schedule.type(),
-                    schedule.startsOn(),
-                    schedule.endsOn(),
-                    schedule.area()));
-                schedules.save(schedule);
+                refreshPreservedScheduleSupply(entry.getValue(), supplyIdsByType);
             }
             return;
         }
@@ -828,11 +842,13 @@ public class AnnouncementImportService {
             if (incomingKeys.contains(entry.getKey())) {
                 continue;
             }
-            // 파싱 실패·형식 오류로 슬롯이 빠진 경우에는 기존 일정을 지우지 않음.
+            NoticeSchedule schedule = entry.getValue();
+            // 파싱 실패·형식 오류로 슬롯이 빠진 경우에는 기존 일정을 지우고 공급 연결만 갱신함.
             if (hasScheduleParseFailure(notice, entry.getKey())) {
+                refreshPreservedScheduleSupply(schedule, supplyIdsByType);
                 continue;
             }
-            schedules.delete(entry.getValue());
+            schedules.delete(schedule);
         }
     }
 
@@ -849,6 +865,21 @@ public class AnnouncementImportService {
             }
         }
         return schedule.supplyId();
+    }
+
+    private void refreshPreservedScheduleSupply(NoticeSchedule schedule,
+                                                Map<String, Long> supplyIdsByType) {
+        Long supplyId = resolveSupplyIdForPreservedSchedule(schedule, supplyIdsByType);
+        if (Objects.equals(supplyId, schedule.supplyId())) {
+            return;
+        }
+        schedule.apply(new NoticeSchedule.Content(
+            supplyId,
+            schedule.type(),
+            schedule.startsOn(),
+            schedule.endsOn(),
+            schedule.area()));
+        schedules.save(schedule);
     }
 
     /**

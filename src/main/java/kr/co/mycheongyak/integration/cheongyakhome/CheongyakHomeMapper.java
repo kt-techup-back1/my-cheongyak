@@ -298,13 +298,17 @@ public class CheongyakHomeMapper {
     }
 
     /**
-     * JSON 필드를 문자열로 읽음. 키 누락·null·공백뿐인 값은 null로 돌려줌.
+     * JSON 필드를 문자열로 읽음. 키 누락·null·객체·배열·공백뿐인 값은 null로 돌려줌.
      */
     private String textOrNull(JsonNode node, String field) {
         if (node == null || !node.has(field) || node.get(field).isNull()) {
             return null;
         }
-        String value = node.get(field).asString();
+        JsonNode valueNode = node.get(field);
+        if (!valueNode.isValueNode() || valueNode.isObject() || valueNode.isArray()) {
+            return null;
+        }
+        String value = valueNode.asString();
         return value == null || value.isBlank() ? null : value;
     }
 

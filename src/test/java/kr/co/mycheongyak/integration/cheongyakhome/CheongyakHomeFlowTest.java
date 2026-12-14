@@ -807,6 +807,92 @@ class CheongyakHomeFlowTest {
     }
 
     @Test
+    void isolatesObjectHouseManageNoAndKeepsFollowingNoticeWithRealMapper() throws Exception {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = new CheongyakHomeMapper();
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+
+        ObjectMapper json = new ObjectMapper();
+        JsonNode badRow = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": {},
+                  "PBLANC_NO": "BAD",
+                  "HOUSE_NM": "오류",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-13"
+                }
+                """);
+        JsonNode goodRow = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "GOOD",
+                  "PBLANC_NO": "GOOD",
+                  "HOUSE_NM": "정상",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-13",
+                  "HOUSE_DTL_SECD": "01"
+                }
+                """);
+        when(client.fetchAnnouncements(any(), any(), anyString(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 2, List.of(badRow, goodRow)));
+        when(client.fetchModels(anyString(), anyString(), anyInt()))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        when(importService.apply(any())).thenReturn(new SyncResult(1, 0, 0, 0, 0));
+
+        Scope scope = new Scope("object-key", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울"));
+        job.sync(scope, List.of());
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).apply(captor.capture());
+        assertEquals(Outcome.PARTIAL, captor.getValue().evidence().outcome());
+        assertEquals(1, captor.getValue().announcements().size());
+        assertEquals("GOOD", captor.getValue().announcements().getFirst().key().houseManageNo());
+    }
+
+    @Test
+    void marksPartialWhenQuantityMappingFailsWithRealMapper() throws Exception {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = new CheongyakHomeMapper();
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+
+        ObjectMapper json = new ObjectMapper();
+        JsonNode row = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000560",
+                  "PBLANC_NO": "2026000560",
+                  "HOUSE_NM": "수량오류",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-13",
+                  "HOUSE_DTL_SECD": "01"
+                }
+                """);
+        JsonNode model = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000560",
+                  "PBLANC_NO": "2026000560",
+                  "MODEL_NO": "01",
+                  "HOUSE_TY": "084.9409A",
+                  "LTTOT_TOP_AMOUNT": "100000",
+                  "SUPLY_HSHLDCO": {}
+                }
+                """);
+        when(client.fetchAnnouncements(any(), any(), anyString(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(row)));
+        when(client.fetchModels(eq("2026000560"), eq("2026000560"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(model)));
+        when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
+
+        Scope scope = new Scope("qty-fail", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울"));
+        job.sync(scope, List.of());
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).apply(captor.capture());
+        assertEquals(Outcome.PARTIAL, captor.getValue().evidence().outcome());
+        assertTrue(AnnouncementSyncJob.hasQuantityMappingFailure(captor.getValue().announcements().getFirst()));
+    }
+
+    @Test
     void rejectsMalformedQuantityTokensWithoutThrowing() throws Exception {
         CheongyakHomeMapper mapper = new CheongyakHomeMapper();
         ObjectMapper json = new ObjectMapper();
@@ -838,5 +924,6 @@ class CheongyakHomeFlowTest {
         assertTrue(notice.missingFields().stream().anyMatch(f -> f.field().endsWith("SUPLY_HSHLDCO")));
         assertTrue(notice.missingFields().stream().anyMatch(f -> f.field().endsWith("MNYCH_HSHLDCO")));
         assertTrue(notice.missingFields().stream().anyMatch(f -> f.field().endsWith("NWBB_HSHLDCO")));
+        assertTrue(AnnouncementSyncJob.hasQuantityMappingFailure(notice));
     }
 }

@@ -173,29 +173,36 @@ public class AnnouncementSyncJob {
                 }
 
                 for (JsonNode row : rawPage.rows()) {
-                    String houseManageNo = textOrNull(row, "HOUSE_MANAGE_NO");
-                    String noticeNo = textOrNull(row, "PBLANC_NO");
-                    ModelFetchResult modelResult = fetchAllModels(houseManageNo, noticeNo);
-                    if (!modelResult.succeeded()) {
-                        allModelPagesSucceeded = false;
-                    }
-
-                    Notice notice;
                     try {
-                        notice = mapper.toNotice(row, modelResult.rows());
+                        // 키·MODEL_NO가 객체인 경우 asString 예외·무효 키를 공고 단위로 격리함.
+                        if (hasUnreadableTextField(row, "HOUSE_MANAGE_NO")
+                                || hasUnreadableTextField(row, "PBLANC_NO")) {
+                            hasMappingFailure = true;
+                            continue;
+                        }
+                        String houseManageNo = textOrNull(row, "HOUSE_MANAGE_NO");
+                        String noticeNo = textOrNull(row, "PBLANC_NO");
+                        ModelFetchResult modelResult = fetchAllModels(houseManageNo, noticeNo);
+                        if (!modelResult.succeeded()) {
+                            allModelPagesSucceeded = false;
+                        }
+
+                        Notice notice = mapper.toNotice(row, modelResult.rows());
+                        if (hasQuantityMappingFailure(notice)) {
+                            // missingFields로만 남는 수량 오류도 COMPLETE 삭제를 막기 위해 PARTIAL로 둠.
+                            hasMappingFailure = true;
+                        }
+                        if (!isInScope(notice, scope, region)) {
+                            // 범위 밖 행은 PARTIAL 판정에만 쓰고, DB CHECK 실패를 피하기 위해 저장 목록에는 넣지 않음.
+                            hasOutOfScopeRow = true;
+                            continue;
+                        }
+                        notices.add(notice);
+                        if (!seenKeys.add(notice.key())) {
+                            hasDuplicateKey = true;
+                        }
                     } catch (RuntimeException ex) {
-                        // 수량 객체·범위 밖 숫자 등 한 공고 변환 실패가 배치 전체를 막지 않게 함.
                         hasMappingFailure = true;
-                        continue;
-                    }
-                    if (!isInScope(notice, scope, region)) {
-                        // 범위 밖 행은 PARTIAL 판정에만 쓰고, DB CHECK 실패를 피하기 위해 저장 목록에는 넣지 않음.
-                        hasOutOfScopeRow = true;
-                        continue;
-                    }
-                    notices.add(notice);
-                    if (!seenKeys.add(notice.key())) {
-                        hasDuplicateKey = true;
                     }
                 }
 
@@ -266,6 +273,12 @@ public class AnnouncementSyncJob {
             }
 
             for (JsonNode row : rawPage.rows()) {
+                if (hasUnreadableTextField(row, "HOUSE_MANAGE_NO")
+                        || hasUnreadableTextField(row, "PBLANC_NO")
+                        || hasUnreadableTextField(row, "MODEL_NO")) {
+                    hasInvalidRow = true;
+                    continue;
+                }
                 String rowHouse = textOrNull(row, "HOUSE_MANAGE_NO");
                 String rowNotice = textOrNull(row, "PBLANC_NO");
                 if (!houseManageNo.equals(rowHouse) || !noticeNo.equals(rowNotice)) {
@@ -352,12 +365,45 @@ public class AnnouncementSyncJob {
         return receivedRows > 0 ? Outcome.PARTIAL : Outcome.FAILED;
     }
 
-    /** JSON 필드를 문자열로 읽음. 키 누락이나 null이면 null을 돌려줌. */
+    /**
+     * JSON 필드를 문자열로 읽음. 키 누락·null·객체·배열은 null.
+     * 객체에 asString을 호출하면 예외가 날 수 있어 값 노드만 문자열로 읽음.
+     */
     private String textOrNull(JsonNode node, String field) {
         if (node == null || !node.has(field) || node.get(field).isNull()) {
             return null;
         }
-        return node.get(field).asString();
+        JsonNode value = node.get(field);
+        if (!value.isValueNode() || value.isObject() || value.isArray()) {
+            return null;
+        }
+        String text = value.asString();
+        return text == null || text.isBlank() ? null : text;
+    }
+
+    /** 문자열 키 필드가 객체·배열이면 읽지 않고 매핑 실패로 처리함. */
+    private static boolean hasUnreadableTextField(JsonNode node, String field) {
+        if (node == null || !node.has(field) || node.get(field).isNull()) {
+            return false;
+        }
+        JsonNode value = node.get(field);
+        return !value.isValueNode() || value.isObject() || value.isArray();
+    }
+
+    /**
+     * 매퍼가 예외 없이 남긴 수량 해석 실패(객체·범위 밖·잘못된 표기)를 PARTIAL 근거로 봄.
+     */
+    public static boolean hasQuantityMappingFailure(Notice notice) {
+        for (var missing : notice.missingFields()) {
+            String cause = missing.cause();
+            if (cause == null) {
+                continue;
+            }
+            if (cause.startsWith("수량을") || cause.startsWith("정수 범위를")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 주택형 조회 결과. succeeded=false면 일부만 받은 상태이고, rows에는 받은 행만 들어 있음. */
