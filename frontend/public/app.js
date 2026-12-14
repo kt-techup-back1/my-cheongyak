@@ -907,6 +907,11 @@ function profile(signal, restore = false, { returnTo = '#home', noticeId } = {})
       message.dataset.tone = 'success';
       message.textContent = `${stored ? '저장했습니다.' : '저장한 답변을 복원했습니다. 고친 뒤 임시 저장하면 바뀝니다.'} 만료 시각 ${new Date(draft.expiresAt).toLocaleString('ko-KR')}`;
       if (stored) {
+        // 자격 분석에서 답변을 입력하러 왔다면 보던 분석으로 돌아가 최신 답변으로 다시 분석합니다.
+        if (returnTo.startsWith('#analysis/')) {
+          location.hash = returnTo;
+          return;
+        }
         justSavedDraft = true;
         search.group = 'candidate';
         location.hash = '#explore';
