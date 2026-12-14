@@ -144,6 +144,7 @@ public class AnnouncementSyncJob {
         boolean countDrifted = false;
         boolean hasDuplicateKey = false;
         boolean hasOutOfScopeRow = false;
+        boolean hasMappingFailure = false;
         boolean allRegionCountsMatched = true;
 
         for (String region : regions) {
@@ -172,20 +173,37 @@ public class AnnouncementSyncJob {
                 }
 
                 for (JsonNode row : rawPage.rows()) {
-                    String houseManageNo = textOrNull(row, "HOUSE_MANAGE_NO");
-                    String noticeNo = textOrNull(row, "PBLANC_NO");
-                    ModelFetchResult modelResult = fetchAllModels(houseManageNo, noticeNo);
-                    if (!modelResult.succeeded()) {
-                        allModelPagesSucceeded = false;
-                    }
+                    try {
+                        // 키·MODEL_NO가 객체인 경우 asString 예외·무효 키를 공고 단위로 격리함.
+                        if (hasUnreadableTextField(row, "HOUSE_MANAGE_NO")
+                                || hasUnreadableTextField(row, "PBLANC_NO")) {
+                            hasMappingFailure = true;
+                            continue;
+                        }
+                        String houseManageNo = textOrNull(row, "HOUSE_MANAGE_NO");
+                        String noticeNo = textOrNull(row, "PBLANC_NO");
+                        ModelFetchResult modelResult = fetchAllModels(houseManageNo, noticeNo);
+                        if (!modelResult.succeeded()) {
+                            allModelPagesSucceeded = false;
+                        }
 
-                    Notice notice = mapper.toNotice(row, modelResult.rows());
-                    notices.add(notice);
-                    if (!seenKeys.add(notice.key())) {
-                        hasDuplicateKey = true;
-                    }
-                    if (!isInScope(notice, scope, region)) {
-                        hasOutOfScopeRow = true;
+                        Notice notice = mapper.toNotice(row, modelResult.rows());
+                        if (hasQuantityMappingFailure(notice)) {
+                            // 수량 해석 실패는 COMPLETE 삭제를 막기 위해 PARTIAL로 둠.
+                            // 특별공급 총계 불일치는 배치 전체가 아니라 apply의 공고 단위 PARTIAL에 맡김.
+                            hasMappingFailure = true;
+                        }
+                        if (!isInScope(notice, scope, region)) {
+                            // 범위 밖 행은 PARTIAL 판정에만 쓰고, DB CHECK 실패를 피하기 위해 저장 목록에는 넣지 않음.
+                            hasOutOfScopeRow = true;
+                            continue;
+                        }
+                        notices.add(notice);
+                        if (!seenKeys.add(notice.key())) {
+                            hasDuplicateKey = true;
+                        }
+                    } catch (RuntimeException ex) {
+                        hasMappingFailure = true;
                     }
                 }
 
@@ -209,7 +227,7 @@ public class AnnouncementSyncJob {
         Integer expectedRows = expectedCountKnown ? totalExpectedRows : null;
         Outcome outcome = determineOutcome(
                 allPagesSucceeded && allRegionCountsMatched, allModelPagesSucceeded, expectedCountKnown,
-                countDrifted, hasDuplicateKey, hasOutOfScopeRow,
+                countDrifted, hasDuplicateKey, hasOutOfScopeRow, hasMappingFailure,
                 expectedRows, totalReceivedRows, seenKeys.size());
 
         Evidence evidence = new Evidence(
@@ -256,6 +274,12 @@ public class AnnouncementSyncJob {
             }
 
             for (JsonNode row : rawPage.rows()) {
+                if (hasUnreadableTextField(row, "HOUSE_MANAGE_NO")
+                        || hasUnreadableTextField(row, "PBLANC_NO")
+                        || hasUnreadableTextField(row, "MODEL_NO")) {
+                    hasInvalidRow = true;
+                    continue;
+                }
                 String rowHouse = textOrNull(row, "HOUSE_MANAGE_NO");
                 String rowNotice = textOrNull(row, "PBLANC_NO");
                 if (!houseManageNo.equals(rowHouse) || !noticeNo.equals(rowNotice)) {
@@ -264,7 +288,9 @@ public class AnnouncementSyncJob {
                 }
                 String modelNo = textOrNull(row, "MODEL_NO");
                 if (modelNo == null || modelNo.isBlank() || !seenModelNos.add(modelNo)) {
+                    // 중복·빈 MODEL_NO는 저장 목록에 넣지 않아 housing_model UQ 위반을 막음.
                     hasInvalidRow = true;
+                    continue;
                 }
                 models.add(row);
             }
@@ -294,14 +320,24 @@ public class AnnouncementSyncJob {
             return false;
         }
         if (requestedRegion != null && !requestedRegion.isBlank()
-                && !requestedRegion.equals(notice.region())) {
+                && !sameRegion(requestedRegion, notice.region())) {
             return false;
         }
         if (!scope.regions().isEmpty()
-                && (notice.region() == null || !scope.regions().contains(notice.region()))) {
+                && (notice.region() == null
+                || scope.regions().stream().noneMatch(region -> sameRegion(region, notice.region())))) {
             return false;
         }
         return true;
+    }
+
+    /**
+     * 조회 필터(서울)와 정규화 공고(SEOUL)를 같은 지역으로 비교함.
+     */
+    private static boolean sameRegion(String left, String right) {
+        String normalizedLeft = CheongyakHomeMapper.toStoredRegion(left);
+        String normalizedRight = CheongyakHomeMapper.toStoredRegion(right);
+        return normalizedLeft != null && normalizedLeft.equals(normalizedRight);
     }
 
     /**
@@ -312,6 +348,7 @@ public class AnnouncementSyncJob {
     private Outcome determineOutcome(boolean allPagesSucceeded, boolean allModelPagesSucceeded,
                                      boolean expectedCountKnown, boolean countDrifted,
                                      boolean hasDuplicateKey, boolean hasOutOfScopeRow,
+                                     boolean hasMappingFailure,
                                      Integer expectedRows, int receivedRows, int distinctKeys) {
         boolean complete = allPagesSucceeded
                 && allModelPagesSucceeded
@@ -319,6 +356,7 @@ public class AnnouncementSyncJob {
                 && !countDrifted
                 && !hasDuplicateKey
                 && !hasOutOfScopeRow
+                && !hasMappingFailure
                 && expectedRows != null
                 && receivedRows == expectedRows
                 && distinctKeys == expectedRows;
@@ -328,12 +366,45 @@ public class AnnouncementSyncJob {
         return receivedRows > 0 ? Outcome.PARTIAL : Outcome.FAILED;
     }
 
-    /** JSON 필드를 문자열로 읽음. 키 누락이나 null이면 null을 돌려줌. */
+    /**
+     * JSON 필드를 문자열로 읽음. 키 누락·null·객체·배열은 null.
+     * 객체에 asString을 호출하면 예외가 날 수 있어 값 노드만 문자열로 읽음.
+     */
     private String textOrNull(JsonNode node, String field) {
         if (node == null || !node.has(field) || node.get(field).isNull()) {
             return null;
         }
-        return node.get(field).asString();
+        JsonNode value = node.get(field);
+        if (!value.isValueNode() || value.isObject() || value.isArray()) {
+            return null;
+        }
+        String text = value.asString();
+        return text == null || text.isBlank() ? null : text;
+    }
+
+    /** 문자열 키 필드가 객체·배열이면 읽지 않고 매핑 실패로 처리함. */
+    private static boolean hasUnreadableTextField(JsonNode node, String field) {
+        if (node == null || !node.has(field) || node.get(field).isNull()) {
+            return false;
+        }
+        JsonNode value = node.get(field);
+        return !value.isValueNode() || value.isObject() || value.isArray();
+    }
+
+    /**
+     * 매퍼가 예외 없이 남긴 수량 해석 실패(객체·범위 밖·잘못된 표기)를 PARTIAL 근거로 봄.
+     */
+    public static boolean hasQuantityMappingFailure(Notice notice) {
+        for (var missing : notice.missingFields()) {
+            String cause = missing.cause();
+            if (cause == null) {
+                continue;
+            }
+            if (cause.startsWith("수량을") || cause.startsWith("정수 범위를")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 주택형 조회 결과. succeeded=false면 일부만 받은 상태이고, rows에는 받은 행만 들어 있음. */
