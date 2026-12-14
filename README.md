@@ -166,7 +166,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 
 - **IntelliJ**: DB를 켠 뒤 실행 구성 `서버 실행 - 로컬 개발 환경`을 고릅니다. `main` 옆의 ▶는 프로필이 없어 실패합니다.
 - **팀 공용 Supabase**: `shared-dev` 프로필을 사용하며 `.env.shared-dev`에 `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `SERVICE_ORIGIN`을 설정합니다([예시](.env.example)). 공용 DB 스키마는 스키마 담당자만 적용합니다.
-- **청약홈 수집**: 기본으로 꺼져 있습니다. 환경변수 `DATA_GO_SERVICE_KEY`를 설정하고 `.\gradlew.bat bootRun --args="--my-cheongyak.cheongyakhome.sync-enabled=true"`로 실행하면(macOS·Linux·WSL은 `./gradlew`), 시작할 때와 이후 주기마다 서울·경기 공고를 수집해 로컬 DB에 저장합니다.
+- **청약홈 수집**: 기본으로 꺼져 있습니다. 환경변수 `DATA_GO_SERVICE_KEY`를 설정하고 `.\gradlew.bat bootRun --args="--my-cheongyak.cheongyakhome.sync-enabled=true"`로 실행하면(macOS·Linux·WSL은 `./gradlew`), 시작할 때 최근 60일 수집(이후 1시간마다)과 날짜 제한 없는 전체 수집(이후 24시간마다)이 함께 실행되어 서울·경기 공고를 로컬 DB에 저장합니다. 전체 수집은 공고·주택형 페이지를 모두 조회하므로 API 호출량과 소요 시간이 크게 늘 수 있습니다.
 
 설정 절차와 오류 문구별 해결 방법은 [개발 환경 설정과 실행](docs/LOCAL_SETUP.md)에 있습니다.
 

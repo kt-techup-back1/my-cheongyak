@@ -214,7 +214,7 @@ sequenceDiagram
 
 1. 지금 구현하는 TODO 번호의 메서드 하나를 고릅니다.
 2. 주석 순서대로 코드를 씁니다. "합의 필요"라고 적힌 값은 추측하지 말고 담당자와 정한 뒤 주석도 고칩니다.
-3. `fail()`과 `@Disabled`를 지우고 그 테스트만 실행합니다. 구현 전이라면 501 때문에 실패해야 정상입니다.
+3. `fail()`과 `@Disabled`를 지우고 그 테스트만 실행합니다. 구현 전에는 미구현 상태나 기대값 불일치로 실패해야 정상입니다.
 4. 구현해서 통과하면 [협업 가이드 11절](GUIDE.md#todo-작성과-관리)의 "테스트를 완성했을 때"대로 정리합니다.
 
 | 종류 | 도구 | 언제 쓰나 | 예시 |
@@ -421,7 +421,7 @@ flowchart LR
 | 새 API가 404 | `ApiSecurity` 미등록, 프로필 불일치 | 8절 확인 순서 |
 | 개인 API POST가 403 `REQUEST_ORIGIN_REJECTED` | Origin 헤더 없음·불일치(끝의 `/` 포함) | 브라우저 출처와 `SERVICE_ORIGIN`을 정확히 일치. 테스트는 `Origin: http://localhost:8080` |
 | 400 `INVALID_REQUEST` | 허용되지 않은 쿼리 키, ID 형식, JSON 중복 키·크기 초과 | `ApiInput`, `GuestAnswersRequest` 주석의 규칙 확인 |
-| 501 `NOT_IMPLEMENTED` | 정상. 아직 구현 전인 API | 담당 TODO 구현 |
+| 501 `NOT_IMPLEMENTED` | 개발용 미구현 API 응답(현재 첫 통합 7개 API에는 미구현 항목 없음) | 새 API 스캐폴딩 단계라면 담당 TODO 구현 |
 | 앱 시작 시 `Schema-validation: missing column` | Entity와 테이블 불일치 | 마이그레이션 추가 또는 Entity 수정 |
 | 앱 시작 시 Flyway checksum mismatch | 적용된 V 파일을 수정함 | 수정을 되돌리고 새 V 파일로 추가 |
 | `LazyInitializationException` 또는 상세 조회 500 | 트랜잭션 밖에서 연관 데이터 접근 | Service 메서드에 `@Transactional`, 응답 DTO 변환을 트랜잭션 안에서 |

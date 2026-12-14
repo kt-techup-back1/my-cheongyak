@@ -183,7 +183,7 @@ IntelliJ에서는 실행 구성 **`서버 실행 - 공용 개발 환경`**을 �
 
 같은 값이 여러 곳에 있으면 **실행 인자 → OS 환경변수 → `.env.shared-dev` → `application.yml`** 순으로 앞의 것이 이깁니다. `.env.shared-dev`를 고쳐도 반영되지 않으면 예전에 등록한 환경변수가 있는지 확인합니다(PowerShell: `Get-ChildItem Env:DATABASE*, Env:SPRING*`).
 
-청약홈 수집을 직접 실행할 때만 `DATA_GO_SERVICE_KEY`(공공데이터포털 서비스 키)가 필요하며, 정기 실행은 기본으로 꺼져 있습니다(`--my-cheongyak.cheongyakhome.sync-enabled=true`로 활성화). 비워 두어도 앱과 테스트는 실행됩니다. `local`에서는 OS 환경변수나 개인 실행 구성에 넣고 파일·커밋·로그에 남기지 않습니다.
+청약홈 수집을 직접 실행할 때만 `DATA_GO_SERVICE_KEY`(공공데이터포털 서비스 키)가 필요하며, 정기 실행은 기본으로 꺼져 있습니다(`--my-cheongyak.cheongyakhome.sync-enabled=true`로 활성화하면 시작 시 최근 60일 수집과 날짜 제한 없는 전체 수집이 함께 실행되어 API 호출량과 시간이 늘 수 있습니다). 비워 두어도 앱과 테스트는 실행됩니다. `local`에서는 OS 환경변수나 개인 실행 구성에 넣고 파일·커밋·로그에 남기지 않습니다.
 
 ## 6. 실행이 안 될 때
 
