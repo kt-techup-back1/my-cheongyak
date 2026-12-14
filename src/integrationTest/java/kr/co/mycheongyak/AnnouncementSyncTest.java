@@ -1559,11 +1559,11 @@ class AnnouncementSyncTest {
     }
 
     /**
-     * 특별공급 총계만 있는 국민 공고는 보류 사유를 남기고 COMPLETE 삭제 없이 PARTIAL로 기록됨.
-     * 세부 합이 총계와 맞는 공고는 사유가 없고, 기존 공고가 총계만 있는 상태로 정정돼도 보존됨.
+     * 특별공급 총계만 있는 국민 공고는 보류 사유를 남기고 공고 단위 PARTIAL로 기존 관계를 보존함.
+     * 배치 증거는 COMPLETE를 유지할 수 있고, 세부 합이 맞는 공고는 사유가 없음.
      */
     @Test
-    void recordsSpecialTotalOnlyDeferralAndKeepsPartial() {
+    void recordsSpecialTotalOnlyDeferralPerNoticeWithoutBatchPartial() {
         clearAnnouncementTables();
         Map<String, Integer> totalOnly = specialDetailCounts(0, 0, 0, 0, 0, 0, 0);
         totalOnly.put("SUPLY_HSHLDCO", 0);
@@ -1582,7 +1582,7 @@ class AnnouncementSyncTest {
         assertThat(first.inserted()).isEqualTo(1);
         Long announcementId = announcementId();
         assertThat(jdbc.queryForObject("select outcome from announcement_import_batch", String.class))
-                .isEqualTo("PARTIAL");
+                .isEqualTo("COMPLETE");
         assertThat(queryService.getAnnouncement(announcementId).missingFields())
                 .anyMatch(f -> f.field().contains("SPSPLY_HSHLDCO") && f.cause().contains("특별공급 총세대"));
         assertThat(jdbc.queryForObject(
@@ -1639,12 +1639,89 @@ class AnnouncementSyncTest {
         importService.apply(completeBatch(correctedToTotalOnly, Instant.parse("2026-12-08T21:30:00Z")));
         assertThat(jdbc.queryForObject(
                 "select outcome from announcement_import_batch order by id desc limit 1", String.class))
-                .isEqualTo("PARTIAL");
+                .isEqualTo("COMPLETE");
         assertThat(jdbc.queryForObject(
                 "select count(*) from housing_model where announcement_id = ?",
                 Integer.class, revisedId))
                 .isEqualTo(2);
         assertThat(queryService.getAnnouncement(revisedId).missingFields())
+                .anyMatch(f -> f.field().contains("SPSPLY_HSHLDCO"));
+    }
+
+    /**
+     * 같은 COMPLETE 배치에 정상 정정 공고와 총계 불일치 공고가 함께 오면
+     * 정상 공고만 빠진 주택형을 삭제하고, 총계 불일치 공고는 기존 주택형을 보존함.
+     */
+    @Test
+    void completeBatchDeletesOnlyOnNormalNoticeWhenSpecialTotalMismatchSharesBatch() {
+        clearAnnouncementTables();
+        Map<String, Integer> general = Map.of("SUPLY_HSHLDCO", 51);
+        Notice normalBoth = new Notice(
+                new SourceKey("2026000700", "2026000700"),
+                "정상 정정 대상",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/normal",
+                "서울특별시 영등포구",
+                "PRIVATE",
+                null,
+                List.of(
+                        new Model("01", "084A", new BigDecimal("84.0"), 1_000_000_000L, 0, general),
+                        new Model("02", "084B", new BigDecimal("84.0"), 1_100_000_000L, 0, general)),
+                List.of(), List.of());
+        Map<String, Integer> totalOnly = specialDetailCounts(0, 0, 0, 0, 0, 0, 0);
+        totalOnly.put("SUPLY_HSHLDCO", 0);
+        Notice mismatchBoth = new Notice(
+                new SourceKey("2026000701", "2026000701"),
+                "총계 불일치 대상",
+                "GYEONGGI",
+                LocalDate.of(2026, 3, 1),
+                "https://example.org/mismatch",
+                "경기도 성남시",
+                "NATIONAL",
+                null,
+                List.of(
+                        new Model("01", "059A", new BigDecimal("59.0"), 300_000_000L, 0, general),
+                        new Model("02", "059B", new BigDecimal("59.0"), 310_000_000L, 0, general)),
+                List.of(), List.of());
+        importService.apply(batchWithNotices(
+                List.of(normalBoth, mismatchBoth), Instant.parse("2026-12-08T21:40:00Z"), Outcome.COMPLETE));
+        Long normalId = jdbc.queryForObject(
+                "select id from announcement where house_manage_no = ?", Long.class, "2026000700");
+        Long mismatchId = jdbc.queryForObject(
+                "select id from announcement where house_manage_no = ?", Long.class, "2026000701");
+
+        Notice normalOnlyA = new Notice(
+                normalBoth.key(), normalBoth.title(), normalBoth.region(), normalBoth.noticeDate(),
+                normalBoth.officialUrl(), normalBoth.sourceAddress(), normalBoth.housingClassification(),
+                normalBoth.housingAreaCodes(),
+                List.of(new Model("01", "084A", new BigDecimal("84.0"), 1_000_000_000L, 0, general)),
+                List.of(), List.of());
+        Notice mismatchTotalOnly = new Notice(
+                mismatchBoth.key(), mismatchBoth.title(), mismatchBoth.region(), mismatchBoth.noticeDate(),
+                mismatchBoth.officialUrl(), mismatchBoth.sourceAddress(), mismatchBoth.housingClassification(),
+                mismatchBoth.housingAreaCodes(),
+                List.of(new Model("01", "059A", new BigDecimal("59.0"), 300_000_000L, 120, totalOnly)),
+                List.of(), List.of());
+        importService.apply(batchWithNotices(
+                List.of(normalOnlyA, mismatchTotalOnly), Instant.parse("2026-12-08T21:50:00Z"), Outcome.COMPLETE));
+
+        assertThat(jdbc.queryForObject(
+                "select outcome from announcement_import_batch order by id desc limit 1", String.class))
+                .isEqualTo("COMPLETE");
+        assertThat(jdbc.queryForObject(
+                "select count(*) from housing_model where announcement_id = ?",
+                Integer.class, normalId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select model_key from housing_model where announcement_id = ?",
+                String.class, normalId))
+                .isEqualTo("01");
+        assertThat(jdbc.queryForObject(
+                "select count(*) from housing_model where announcement_id = ?",
+                Integer.class, mismatchId))
+                .isEqualTo(2);
+        assertThat(queryService.getAnnouncement(mismatchId).missingFields())
                 .anyMatch(f -> f.field().contains("SPSPLY_HSHLDCO"));
     }
 

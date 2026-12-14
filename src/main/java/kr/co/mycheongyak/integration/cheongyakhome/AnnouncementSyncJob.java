@@ -188,9 +188,9 @@ public class AnnouncementSyncJob {
                         }
 
                         Notice notice = mapper.toNotice(row, modelResult.rows());
-                        if (hasQuantityMappingFailure(notice)
-                                || AnnouncementImportService.hasSpecialTotalMismatch(notice)) {
-                            // 수량 해석 실패·특별공급 총계 불일치는 COMPLETE 삭제를 막기 위해 PARTIAL로 둠.
+                        if (hasQuantityMappingFailure(notice)) {
+                            // 수량 해석 실패는 COMPLETE 삭제를 막기 위해 PARTIAL로 둠.
+                            // 특별공급 총계 불일치는 배치 전체가 아니라 apply의 공고 단위 PARTIAL에 맡김.
                             hasMappingFailure = true;
                         }
                         if (!isInScope(notice, scope, region)) {

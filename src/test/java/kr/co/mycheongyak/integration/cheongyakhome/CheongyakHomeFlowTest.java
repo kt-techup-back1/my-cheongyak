@@ -893,7 +893,7 @@ class CheongyakHomeFlowTest {
     }
 
     @Test
-    void marksPartialWhenSpecialTotalOnlyWithRealMapper() throws Exception {
+    void keepsBatchCompleteWhenOnlySpecialTotalMismatchesWithRealMapper() throws Exception {
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
         CheongyakHomeMapper mapper = new CheongyakHomeMapper();
         AnnouncementImportService importService = mock(AnnouncementImportService.class);
@@ -939,7 +939,7 @@ class CheongyakHomeFlowTest {
 
         ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importService).apply(captor.capture());
-        assertEquals(Outcome.PARTIAL, captor.getValue().evidence().outcome());
+        assertEquals(Outcome.COMPLETE, captor.getValue().evidence().outcome());
         assertTrue(AnnouncementImportService.hasSpecialTotalMismatch(captor.getValue().announcements().getFirst()));
     }
 

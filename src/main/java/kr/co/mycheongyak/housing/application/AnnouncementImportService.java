@@ -185,15 +185,13 @@ public class AnnouncementImportService {
         int revised = 0;
         int unchanged = 0;
         int failures = 0;
-        boolean forcedPartial = false;
         Outcome outcome = batch.evidence().outcome();
         for (Notice notice : collapseDuplicateKeys(batch.announcements())) {
             try {
+                // 특별공급 총계 불일치는 해당 공고만 PARTIAL로 두어, 같은 COMPLETE 배치의 정상 공고 정리를 막지 않음.
                 Outcome noticeOutcome = outcome;
                 if (outcome == Outcome.COMPLETE && hasSpecialTotalMismatch(notice)) {
-                    // 특별공급 총계 불일치는 COMPLETE 삭제를 막기 위해 공고 단위로 PARTIAL 적용함.
                     noticeOutcome = Outcome.PARTIAL;
-                    forcedPartial = true;
                 }
                 Outcome effectiveOutcome = noticeOutcome;
                 Change change = transaction.execute(status ->
@@ -217,9 +215,10 @@ public class AnnouncementImportService {
             }
         }
 
-        // 원천 수신 완전성과 실제 저장 성공·보류를 구분함. 실패·총계 불일치면 COMPLETE를 PARTIAL로 내림.
+        // 원천 수신 완전성과 실제 저장 성공을 구분함. 저장 실패가 있으면 COMPLETE를 PARTIAL로 내려 #65 오인을 막음.
+        // 특별공급 총계 불일치는 공고 단위 PARTIAL만 쓰고 배치 증거 outcome은 유지함.
         Evidence recordedEvidence = batch.evidence();
-        if ((failures > 0 || forcedPartial) && recordedEvidence.outcome() == Outcome.COMPLETE) {
+        if (failures > 0 && recordedEvidence.outcome() == Outcome.COMPLETE) {
             recordedEvidence = new Evidence(
                 Outcome.PARTIAL,
                 recordedEvidence.receivedRows(),
