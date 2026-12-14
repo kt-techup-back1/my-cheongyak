@@ -1,5 +1,9 @@
 export const operations = {
-  list: { method: 'GET', path: '/api/v1/announcements', title: '공고 목록', fields: 'items → 공고 목록, totalElements → 서버 조회 건수', live: false, probe: true },
+  list: {
+    method: 'GET', path: '/api/v1/announcements', title: '공고 목록', action: '공고 탐색 목록 조회',
+    outputs: [['items', '공고 목록', 'results'], ['totalElements', '서버 조회 건수', 'count']],
+    live: true
+  },
   detail: {
     method: 'GET', path: '/api/v1/announcements/{announcementId}', title: '공고 상세', action: '공고 번호 입력 후 상세 조회',
     outputs: [['title', '공고명', 'notice-title'], ['noticeAddress', '공고 주소', 'notice-address'],
@@ -18,6 +22,10 @@ export const operations = {
   replace: {
     method: 'PUT', path: '/api/v1/guest/draft', title: '임시 답변 수정', action: '저장한 답변을 고쳐 다시 저장',
     outputs: [['expiresAt', '저장 안내', 'draft-status']], live: true, private: true
+  },
+  remove: {
+    method: 'DELETE', path: '/api/v1/guest/draft', title: '임시 답변 삭제', action: '서비스 모드에서 저장한 답변 삭제',
+    fields: 'HTTP 204 → 저장 답변 삭제 및 쿠키 만료', live: true, private: true
   },
   eligibility: {
     method: 'POST', path: '/api/v1/announcements/{announcementId}/supplies/{supplyId}/eligibility', title: '자격 분석',
@@ -67,7 +75,14 @@ export function createApi(observe) {
         signal
       });
       status = response.status;
-      data = await response.json();
+      const text = status === 204 ? '' : await response.text();
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = null;
+        }
+      }
       if (!response.ok) {
         throw Object.assign(new Error('서버가 요청을 처리하지 못했습니다.'), { status, code: data?.code });
       }

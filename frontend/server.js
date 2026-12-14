@@ -44,7 +44,7 @@ const eligibilityRoute = /^\/api\/v1\/announcements\/\d+\/supplies\/\d+\/eligibi
 
 async function proxy(req, res, url) {
   const draft = url.pathname === draftPath;
-  const write = (draft && ['POST', 'PUT'].includes(req.method))
+  const write = (draft && ['POST', 'PUT', 'DELETE'].includes(req.method))
     || (req.method === 'POST' && eligibilityRoute.test(url.pathname));
   const allowed = write || (req.method === 'GET' && (draft || announcementRoute.test(url.pathname)));
   if (!allowed) {
@@ -63,16 +63,19 @@ async function proxy(req, res, url) {
   // 위의 허용 목록과 전체가 일치한 경로만 그대로 전달합니다.
   target.pathname = url.pathname;
   for (const [name, value] of url.searchParams) target.searchParams.append(name, value);
+  const hasBody = write && req.method !== 'DELETE';
   const response = await fetch(target, {
     method: req.method,
     headers,
-    body: write ? req : undefined,
-    duplex: 'half',
+    body: hasBody ? req : undefined,
+    duplex: hasBody ? 'half' : undefined,
     redirect: 'manual',
     signal: AbortSignal.timeout(15000)
   });
   res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Content-Type', response.headers.get('content-type') ?? 'application/json');
+  const contentType = response.headers.get('content-type');
+  if (contentType) res.setHeader('Content-Type', contentType);
+  else if (response.status !== 204) res.setHeader('Content-Type', 'application/json');
   const cookies = response.headers.getSetCookie();
   if (cookies.length) res.setHeader('Set-Cookie', cookies);
   res.writeHead(response.status).end(Buffer.from(await response.arrayBuffer()));

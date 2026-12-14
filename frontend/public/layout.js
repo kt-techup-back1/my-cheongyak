@@ -638,7 +638,9 @@ export function mountProfileSteps(form, returnTo) {
   const actions = form.querySelector('.form-actions');
   const save = actions.querySelector('[type="submit"]');
   const restore = actions.querySelector('#restore');
+  const remove = actions.querySelector('#delete-draft');
   restore.classList.add('profile-inline-button');
+  remove?.classList.add('profile-inline-button');
 
   const header = main.querySelector('.page-heading');
   const intro = header.querySelector('p');
@@ -653,7 +655,7 @@ export function mountProfileSteps(form, returnTo) {
   const close = document.createElement('a');
   close.href = returnTo;
   close.textContent = '닫기';
-  links.append(demo, restore, close);
+  links.append(demo, restore, ...(remove ? [remove] : []), close);
   header.append(links);
   intro.textContent = '답변은 마지막에 임시 저장되며, 이 브라우저에서 7일 동안 복원할 수 있어요.';
 
