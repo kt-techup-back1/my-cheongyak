@@ -153,9 +153,9 @@ stateDiagram-v2
 
 핵심은 **확실할 때만 상태를 바꾼다**는 것입니다. 응답이 일부만 왔는데 "없어졌다"고 처리하면 멀쩡한 공고가 사라집니다. 특정 공급만 취소된 경우에도 공고 전체는 ACTIVE로 남습니다.
 
-## 5. 계획된 비회원 입력 → 자격 분석 흐름
+## 5. 비회원 입력 → 자격 분석 흐름
 
-> 아직 구현 전입니다(임시 입력 [임시 1~5], 자격 분석 [자격 1~2] TODO. 담당자는 코드의 TODO 표시와 GitHub Issues가 기준입니다). 현재는 입력 검증·보안 필터·서비스 연결까지만 동작하고 서비스가 501을 돌려줍니다.
+개발 프로필에서 자격 분석 요청마다 최신 비회원 초안과 공고 개정을 읽습니다. 공식 취소 또는 출처 미확인 공고는 평가 없이 사유와 빈 조건 목록을 반환합니다.
 
 ```mermaid
 sequenceDiagram
@@ -170,7 +170,7 @@ sequenceDiagram
     GS-->>B: 201 + 쿠키
     B->>E: POST …/supplies/2050/eligibility (쿠키, EligibilityController 경유)
     E->>GS: requireActiveAnswers(쿠키) – 없거나 만료면 404
-    E->>Q: requireEligibilitySource(공고, 공급, 주택형) – 다른 공고 소속이면 404
+    E->>Q: requireEligibilitySource(공고, 공급, 주택형) – 유효한 조합이 없으면 404
     E->>E: 취소·출처 확인 → 기준일·규칙 집합 → 조건별 판정
     E-->>B: 200 (조건별 MET / NOT_MET / NOT_ANSWERED / UNKNOWN, 종합 NEEDS_REVIEW)
 ```

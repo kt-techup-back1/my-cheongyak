@@ -160,9 +160,9 @@ class FirstIntegrationTest {
             verifyError(request("GET", list + "?" + query, null, null), 400, "INVALID_REQUEST");
         }
     }
-    /** Origin·입력 검사가 501보다 먼저 실행되는지(잘못된 요청이 "미구현"으로 보이지 않게). */
+    /** 잘못된 Origin과 입력을 거부합니다. */
     @Test
-    void exactOriginAndInputGuardsWinOverScaffolding() throws Exception {
+    void rejectsInvalidOriginAndInput() throws Exception {
         for (String origin : Set.of("null", "https://other.example", ORIGIN + "/")) {
             var response = request("POST", GUEST, origin, "{");
             verifyError(response, 403, "REQUEST_ORIGIN_REJECTED");

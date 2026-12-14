@@ -1,6 +1,6 @@
 # 마이청약 프론트엔드
 
-마이청약 홈에서 지역 검색, 이번 주 일정, 내 청약 준비로 이동합니다. 공고 상세 조회와 비회원 답변 저장·복원은 Spring Boot API를 사용합니다. 공고 탐색은 목록 API의 응답을 사용하고, 명시적으로 미구현 응답을 보내는 개발 환경에서는 예시 공고를 표시합니다.
+마이청약 홈에서 지역 검색, 이번 주 일정, 내 청약 준비로 이동합니다. 공고 상세 조회, 비회원 답변 저장·복원·수정, 공급 유형·주택형별 자격 분석은 Spring Boot API를 사용합니다. 발표 시연 순서는 [로컬 실행 가이드의 시연 절](../docs/LOCAL_SETUP.md#7-자격-분석-화면-시연)에 있습니다. 공고 탐색은 목록 API의 응답을 사용하고, 명시적으로 미구현 응답을 보내는 개발 환경에서는 예시 공고를 표시합니다.
 
 ## 로컬 실행
 
@@ -32,7 +32,7 @@ SERVICE_ORIGIN=http://localhost:24173 ./gradlew bootRun --args='--server.port=24
 
 ## API 검증 모드
 
-`local`, `development`, `test`, `shared-dev`, `demo` 프로필의 Spring Boot 화면에서 열 수 있습니다. Node 개발 프록시에서는 `npm --prefix frontend run dev`로 켭니다. 상단 **API 검증** 버튼에서 매핑 목록, 요청 경로, 관측한 HTTP 상태·요청 시간과 공개 공고 상세 JSON을 확인할 수 있습니다. 임시 답변 요청과 응답은 패널에 싣지 않습니다. 패널은 페이지를 다시 렌더링하지 않으므로 열고 닫아도 입력값과 검색 조건이 유지됩니다. 조회만 패널에서 재실행할 수 있습니다.
+`local`, `development`, `test`, `shared-dev`, `demo` 프로필의 Spring Boot 화면에서 열 수 있습니다. Node 개발 프록시에서는 `npm --prefix frontend run dev`로 켭니다. 상단 **API 검증** 버튼에서 매핑 목록, 요청 경로, 관측한 HTTP 상태·요청 시간과 공개 공고 상세 JSON을 확인할 수 있습니다. 임시 답변과 자격 분석의 요청·응답은 패널에 싣지 않습니다. 패널은 페이지를 다시 렌더링하지 않으므로 열고 닫아도 입력값과 검색 조건이 유지됩니다. 조회만 패널에서 재실행할 수 있습니다.
 
 프로필을 지정하지 않은 Spring Boot JAR에서는 검증 버튼이 표시되지 않으며 스크립트 URL은 404를 반환합니다. `demo`에서도 실제 허용 API는 기존 시연 계약을 따릅니다. 개발 프록시는 루프백에만 바인딩되며 `NODE_ENV=production`에서는 검증 스크립트를 제공하지 않습니다.
 
@@ -48,7 +48,7 @@ SERVICE_ORIGIN=http://localhost:24173 ./gradlew bootRun --args='--server.port=24
 - `public/data.js`의 가상 공고는 목록 API의 `501 NOT_IMPLEMENTED` 응답 및 아직 연결되지 않은 일정 화면에 사용합니다. 정상적인 빈 목록과 실제 요청 실패는 각 상태를 화면에 표시합니다. 데이터 출처는 모드 전환과 독립적입니다.
 - 새 API가 구현되면 계약과 실제 응답을 확인하고, API 등록 정보와 서버 프록시 허용 목록을 갱신합니다. 실제 데이터 화면에서 로딩·실패·빈 응답을 확인하고 예시 ID를 백엔드 ID로 사용하지 않습니다.
 - `npm --prefix frontend test`는 API 오류, 미연동 요청 차단 및 초안 개인정보 가림을 확인합니다.
-- 기존 Playwright와 Chrome을 이용한 브라우저 검증은 아래처럼 실행합니다. 실제 201 응답을 확인하므로 테스트용 DB에만 실행합니다.
+- 기존 Playwright와 Chrome을 이용한 브라우저 검증은 아래처럼 실행합니다. 실제 저장·분석 응답을 확인하므로 표본 1024가 있는 테스트용 DB에만 실행합니다. 주소는 `FRONTEND_TEST_ORIGIN`(기본 `http://localhost:24173`)으로 바꿉니다.
 
   ```sh
   PLAYWRIGHT_MODULE=/설치경로/playwright/index.mjs node frontend/test/browser-smoke.mjs

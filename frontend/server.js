@@ -38,19 +38,20 @@ const assets = new Map([
 ]);
 if (inspection) assets.set('/inspection.js', ['inspection.js', 'text/javascript']);
 
-const announcementsPath = '/api/v1/announcements';
 const draftPath = '/api/v1/guest/draft';
-const announcementRoute = /^\/api\/v1\/announcements(?:\/(\d+))?$/;
+const announcementRoute = /^\/api\/v1\/announcements(?:\/\d+)?$/;
+const eligibilityRoute = /^\/api\/v1\/announcements\/\d+\/supplies\/\d+\/eligibility$/;
 
 async function proxy(req, res, url) {
-  const announcement = announcementRoute.exec(url.pathname);
   const draft = url.pathname === draftPath;
-  const allowed = (req.method === 'GET' && (announcement || draft)) || (req.method === 'POST' && draft);
+  const write = (draft && ['POST', 'PUT'].includes(req.method))
+    || (req.method === 'POST' && eligibilityRoute.test(url.pathname));
+  const allowed = write || (req.method === 'GET' && (draft || announcementRoute.test(url.pathname)));
   if (!allowed) {
     res.writeHead(404).end();
     return;
   }
-  if (req.method === 'POST' && req.headers.origin !== origin) {
+  if (write && req.headers.origin !== origin) {
     res.writeHead(403).end();
     return;
   }
@@ -59,14 +60,13 @@ async function proxy(req, res, url) {
     if (req.headers[name]) headers.set(name, req.headers[name]);
   }
   const target = new URL(upstream.origin);
-  const announcementId = announcement?.[1];
-  target.pathname = draft ? draftPath : announcementsPath;
-  if (announcementId) target.pathname += `/${encodeURIComponent(announcementId)}`;
+  // 위의 허용 목록과 전체가 일치한 경로만 그대로 전달합니다.
+  target.pathname = url.pathname;
   for (const [name, value] of url.searchParams) target.searchParams.append(name, value);
   const response = await fetch(target, {
     method: req.method,
     headers,
-    body: req.method === 'POST' ? req : undefined,
+    body: write ? req : undefined,
     duplex: 'half',
     redirect: 'manual',
     signal: AbortSignal.timeout(15000)
