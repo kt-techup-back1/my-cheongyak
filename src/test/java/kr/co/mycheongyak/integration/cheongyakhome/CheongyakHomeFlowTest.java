@@ -220,7 +220,13 @@ class CheongyakHomeFlowTest {
         //   - 역전된 일정은 schedules에 없고 missingFields에 사유가 남는다.
         assertEquals("0026000560", privateNotice.key().houseManageNo());
         assertEquals("0026000560", privateNotice.key().noticeNo());
+        assertEquals("SEOUL", privateNotice.region());
         assertEquals("서울특별시 영등포구 문래동3가 12-3", privateNotice.sourceAddress());
+        assertNull(privateNotice.housingAreaCodes());
+
+        JsonNode gyeonggiJson = mapper.readTree(baseNoticeJson.formatted("01")
+                .replace("\"SUBSCRPT_AREA_CODE_NM\": \"서울\"", "\"SUBSCRPT_AREA_CODE_NM\": \"경기\""));
+        assertEquals("GYEONGGI", cheongyakHomeMapper.toNotice(gyeonggiJson, List.of(modelJson)).region());
 
         assertEquals(1, privateNotice.models().size());
         Model model = privateNotice.models().get(0);

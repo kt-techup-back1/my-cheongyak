@@ -3,6 +3,7 @@ package kr.co.mycheongyak;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.MissingField;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
@@ -11,6 +12,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.ScheduleS
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
+import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeMapper;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +24,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
@@ -65,6 +68,9 @@ class AnnouncementSyncTest {
 
     @Autowired
     AnnouncementImportService importService;
+
+    @Autowired
+    CheongyakHomeMapper cheongyakHomeMapper;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -386,7 +392,7 @@ class AnnouncementSyncTest {
         clearAnnouncementTables();
         Map<String, Integer> counts = munraeSourceCounts();
         counts.remove("TRANSR_INSTT_ENFSN_HSHLDCO");
-        Notice notice = munraeNotice(LocalDate.of(2026, 11, 24), counts, List.of(
+        Notice notice = munraeNotice(LocalDate.of(2026, 11, 24), counts, 59, List.of(
                 new ScheduleSlot("PRIORITY_1_RECEIPT:LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
                         LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24))));
 
@@ -403,6 +409,339 @@ class AnnouncementSyncTest {
                 "select count(*) from announcement_supply where announcement_id = ? and type = ?",
                 Integer.class, announcementId, "NEWBORN"))
                 .isZero();
+    }
+
+    /**
+     * 매퍼를 거치지 않아도 apply 직전 정규화로 서울·RANK1이 SEOUL·PRIORITY_1로 저장됨.
+     */
+    @Test
+    void normalizesKoreanRegionAndRankTypeBeforeStorage() {
+        clearAnnouncementTables();
+        Notice raw = new Notice(
+                new SourceKey("2026000560", "2026000560"),
+                "해링턴 플레이스 문래",
+                "서울",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/munrae",
+                "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_827_000_000L, 59, munraeSourceCounts())),
+                List.of(new ScheduleSlot(
+                        "GENERAL_RANK1_LOCAL",
+                        "GENERAL",
+                        "RANK1_RECEIPT",
+                        "LOCAL",
+                        LocalDate.of(2026, 11, 24),
+                        LocalDate.of(2026, 11, 24))),
+                List.of());
+
+        importService.apply(completeBatch(raw, Instant.parse("2026-12-08T07:50:00Z")));
+        Long announcementId = announcementId();
+
+        assertThat(jdbc.queryForObject("select region from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("SEOUL");
+        assertThat(jdbc.queryForObject(
+                """
+                        select type from announcement_schedule
+                        where announcement_id = ? and event_key = ?
+                        """,
+                String.class, announcementId, "GENERAL_RANK1_LOCAL"))
+                .isEqualTo("PRIORITY_1_RECEIPT");
+    }
+
+    /**
+     * 원천 JSON → 매퍼 → apply → DB: 지역·순위 일정 type이 저장 계약 값으로 들어가고 재수집 시 ID·revision 유지.
+     */
+    @Test
+    void mapsSourceJsonThroughApplyAndKeepsIdsOnRepeat() {
+        clearAnnouncementTables();
+        JsonMapper json = JsonMapper.builder().build();
+        JsonNode announcement = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000560",
+                  "PBLANC_NO": "2026000560",
+                  "HOUSE_NM": "해링턴 플레이스 문래",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-13",
+                  "PBLANC_URL": "https://example.org/munrae",
+                  "HSSPLY_ADRES": "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                  "HOUSE_DTL_SECD": "01",
+                  "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-11-24",
+                  "GNRL_RNK1_CRSPAREA_ENDDE": "2026-11-24",
+                  "GNRL_RNK2_CRSPAREA_RCPTDE": "2026-11-25",
+                  "GNRL_RNK2_CRSPAREA_ENDDE": "2026-11-25"
+                }
+                """);
+        JsonNode model = json.readTree("""
+                {
+                  "MODEL_NO": "01",
+                  "HOUSE_TY": "084.9409A",
+                  "LTTOT_TOP_AMOUNT": "182700",
+                  "SPSPLY_HSHLDCO": 59,
+                  "SUPLY_HSHLDCO": 51,
+                  "INSTT_RECOMEND_HSHLDCO": 11,
+                  "MNYCH_HSHLDCO": 11,
+                  "NWWDS_HSHLDCO": 16,
+                  "OLD_PARNTS_SUPORT_HSHLDCO": 3,
+                  "LFE_FRST_HSHLDCO": 7,
+                  "NWBB_HSHLDCO": 11,
+                  "TRANSR_INSTT_ENFSN_HSHLDCO": 0
+                }
+                """);
+        Notice mapped = cheongyakHomeMapper.toNotice(announcement, List.of(model));
+        assertThat(mapped.region()).isEqualTo("SEOUL");
+        assertThat(mapped.housingAreaCodes()).isNull();
+        assertThat(mapped.schedules())
+                .anySatisfy(slot -> {
+                    assertThat(slot.key()).isEqualTo("GENERAL_RANK1_LOCAL");
+                    assertThat(slot.type()).isEqualTo("PRIORITY_1_RECEIPT");
+                    assertThat(slot.supplyType()).isEqualTo("GENERAL");
+                })
+                .anySatisfy(slot -> {
+                    assertThat(slot.key()).isEqualTo("GENERAL_RANK2_LOCAL");
+                    assertThat(slot.type()).isEqualTo("PRIORITY_2_RECEIPT");
+                });
+
+        SyncResult first = importService.apply(completeBatch(mapped, Instant.parse("2026-12-08T08:00:00Z")));
+        Long announcementId = announcementId();
+        Long generalSupplyId = supplyId(announcementId, "GENERAL");
+        Long rank1ScheduleId = jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "GENERAL_RANK1_LOCAL");
+
+        SyncResult second = importService.apply(completeBatch(mapped, Instant.parse("2026-12-08T09:00:00Z")));
+
+        assertThat(first.inserted()).isEqualTo(1);
+        assertThat(second.unchanged()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select region from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("SEOUL");
+        assertThat(jdbc.queryForObject(
+                "select type from announcement_schedule where id = ?", String.class, rank1ScheduleId))
+                .isEqualTo("PRIORITY_1_RECEIPT");
+        assertThat(jdbc.queryForObject(
+                "select supply_id from announcement_schedule where id = ?", Long.class, rank1ScheduleId))
+                .isEqualTo(generalSupplyId);
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "GENERAL_RANK1_LOCAL"))
+                .isEqualTo(rank1ScheduleId);
+    }
+
+    /**
+     * 정정본에서 빠진 일정은 삭제하고, 남은 일정의 ID·날짜 변경과 revision 1회 증가를 확인함.
+     */
+    @Test
+    void removesDroppedScheduleOnCorrectionAndKeepsRemainingId() {
+        clearAnnouncementTables();
+        ScheduleSlot scheduleA = new ScheduleSlot(
+                "GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24));
+        ScheduleSlot scheduleB = new ScheduleSlot(
+                "GENERAL_RANK1_OTHER_AREA", "GENERAL", "PRIORITY_1_RECEIPT", "OTHER_AREA",
+                LocalDate.of(2026, 11, 25), LocalDate.of(2026, 11, 25));
+        importService.apply(completeBatch(
+                munraeNotice(LocalDate.of(2026, 11, 24), munraeSourceCounts(), 59, List.of(scheduleA, scheduleB)),
+                Instant.parse("2026-12-08T08:10:00Z")));
+        Long announcementId = announcementId();
+        Long scheduleAId = jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "GENERAL_RANK1_LOCAL");
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_schedule where announcement_id = ?",
+                Integer.class, announcementId))
+                .isEqualTo(2);
+
+        ScheduleSlot correctedA = new ScheduleSlot(
+                "GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                LocalDate.of(2026, 11, 26), LocalDate.of(2026, 11, 26));
+        SyncResult revised = importService.apply(completeBatch(
+                munraeNotice(LocalDate.of(2026, 11, 26), munraeSourceCounts(), 59, List.of(correctedA)),
+                Instant.parse("2026-12-08T08:20:00Z")));
+
+        assertThat(revised.revised()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(2L);
+        assertThat(jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "GENERAL_RANK1_LOCAL"))
+                .isEqualTo(scheduleAId);
+        assertThat(jdbc.queryForObject(
+                "select starts_on from announcement_schedule where id = ?", LocalDate.class, scheduleAId))
+                .isEqualTo(LocalDate.of(2026, 11, 26));
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_schedule where announcement_id = ? and event_key = ?",
+                Integer.class, announcementId, "GENERAL_RANK1_OTHER_AREA"))
+                .isZero();
+
+        SyncResult unchanged = importService.apply(completeBatch(
+                munraeNotice(LocalDate.of(2026, 11, 26), munraeSourceCounts(), 59, List.of(correctedA)),
+                Instant.parse("2026-12-08T08:30:00Z")));
+        assertThat(unchanged.unchanged()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(2L);
+    }
+
+    /**
+     * 날짜 파싱 실패로 슬롯이 빠진 경우에는 기존 일정을 삭제하지 않음.
+     */
+    @Test
+    void keepsScheduleWhenSourceDateParseFails() {
+        clearAnnouncementTables();
+        ScheduleSlot scheduleA = new ScheduleSlot(
+                "GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24));
+        importService.apply(completeBatch(
+                munraeNotice(LocalDate.of(2026, 11, 24), munraeSourceCounts(), 59, List.of(scheduleA)),
+                Instant.parse("2026-12-08T08:40:00Z")));
+        Long announcementId = announcementId();
+        Long scheduleAId = jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "GENERAL_RANK1_LOCAL");
+
+        Notice parseFailed = new Notice(
+                new SourceKey("2026000560", "2026000560"),
+                "해링턴 플레이스 문래",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/munrae",
+                "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_827_000_000L, 59, munraeSourceCounts())),
+                List.of(),
+                List.of(new MissingField("GNRL_RNK1_CRSPAREA_RCPTDE", "날짜 형식을 해석할 수 없습니다: bad")));
+        importService.apply(completeBatch(parseFailed, Instant.parse("2026-12-08T08:50:00Z")));
+
+        assertThat(jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "GENERAL_RANK1_LOCAL"))
+                .isEqualTo(scheduleAId);
+    }
+
+    /**
+     * 기존 NEWBORN 공급의 명시적 0과 총계 정정을 함께 반영해도 CONFIRMED/0·공급·모델 ID를 유지함.
+     */
+    @Test
+    void preservesExistingNewbornExplicitZeroOnCorrection() {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T09:00:00Z")));
+        Long announcementId = announcementId();
+        Long newbornSupplyId = supplyId(announcementId, "NEWBORN");
+        Long modelId = jdbc.queryForObject(
+                "select id from housing_model where announcement_id = ? and model_key = ?",
+                Long.class, announcementId, "01");
+        assertThat(jdbc.queryForObject(
+                """
+                        select household_count from housing_model_supply
+                        where announcement_id = ? and supply_id = ? and housing_model_id = ?
+                        """,
+                Integer.class, announcementId, newbornSupplyId, modelId))
+                .isEqualTo(11);
+
+        Map<String, Integer> correctedCounts = munraeSourceCounts();
+        correctedCounts.put("NWBB_HSHLDCO", 0);
+        Notice corrected = munraeNotice(LocalDate.of(2026, 11, 24), correctedCounts, 48, List.of(
+                new ScheduleSlot("PRIORITY_1_RECEIPT:LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                        LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24))));
+        importService.apply(completeBatch(corrected, Instant.parse("2026-12-08T09:10:00Z")));
+
+        assertThat(supplyId(announcementId, "NEWBORN")).isEqualTo(newbornSupplyId);
+        assertThat(jdbc.queryForObject(
+                "select id from housing_model where announcement_id = ? and model_key = ?",
+                Long.class, announcementId, "01"))
+                .isEqualTo(modelId);
+        assertThat(jdbc.queryForObject(
+                """
+                        select household_count from housing_model_supply
+                        where announcement_id = ? and supply_id = ? and housing_model_id = ?
+                        """,
+                Integer.class, announcementId, newbornSupplyId, modelId))
+                .isEqualTo(0);
+        assertThat(jdbc.queryForObject(
+                """
+                        select status from housing_model_supply
+                        where announcement_id = ? and supply_id = ? and housing_model_id = ?
+                        """,
+                String.class, announcementId, newbornSupplyId, modelId))
+                .isEqualTo("CONFIRMED");
+    }
+
+    /**
+     * 최초 NWBB=0만으로는 NEWBORN을 등록하지 않음.
+     */
+    @Test
+    void doesNotRegisterNewbornWhenInitialCountIsZero() {
+        clearAnnouncementTables();
+        Map<String, Integer> counts = munraeSourceCounts();
+        counts.put("NWBB_HSHLDCO", 0);
+        importService.apply(completeBatch(
+                munraeNotice(LocalDate.of(2026, 11, 24), counts, 48, List.of(
+                        new ScheduleSlot("PRIORITY_1_RECEIPT:LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                                LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24)))),
+                Instant.parse("2026-12-08T09:20:00Z")));
+        Long announcementId = announcementId();
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_supply where announcement_id = ? and type = ?",
+                Integer.class, announcementId, "NEWBORN"))
+                .isZero();
+    }
+
+    /**
+     * 기존 NEWBORN의 명시 null·키 누락·합계 불일치는 CONFIRMED/0으로 바꾸지 않음.
+     */
+    @Test
+    void doesNotConfirmExistingNewbornForNullMissingOrSumMismatch() {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T09:30:00Z")));
+        Long announcementId = announcementId();
+        Long newbornSupplyId = supplyId(announcementId, "NEWBORN");
+
+        Map<String, Integer> nullCounts = munraeSourceCounts();
+        nullCounts.put("NWBB_HSHLDCO", null);
+        importService.apply(completeBatch(
+                munraeNotice(LocalDate.of(2026, 11, 24), nullCounts, 48, List.of(
+                        new ScheduleSlot("PRIORITY_1_RECEIPT:LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                                LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24)))),
+                Instant.parse("2026-12-08T09:31:00Z")));
+        assertThat(jdbc.queryForObject(
+                "select status from housing_model_supply where announcement_id = ? and supply_id = ?",
+                String.class, announcementId, newbornSupplyId))
+                .isEqualTo("SOURCE_EMPTY");
+        assertThat(jdbc.queryForObject(
+                "select household_count from housing_model_supply where announcement_id = ? and supply_id = ?",
+                Integer.class, announcementId, newbornSupplyId))
+                .isNull();
+
+        Map<String, Integer> missingCounts = munraeSourceCounts();
+        missingCounts.remove("NWBB_HSHLDCO");
+        importService.apply(completeBatch(
+                munraeNotice(LocalDate.of(2026, 11, 24), missingCounts, 48, List.of(
+                        new ScheduleSlot("PRIORITY_1_RECEIPT:LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                                LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24)))),
+                Instant.parse("2026-12-08T09:32:00Z")));
+        assertThat(jdbc.queryForObject(
+                "select status from housing_model_supply where announcement_id = ? and supply_id = ?",
+                String.class, announcementId, newbornSupplyId))
+                .isEqualTo("UNVERIFIED_MAPPING");
+
+        Map<String, Integer> mismatchCounts = munraeSourceCounts();
+        mismatchCounts.put("NWBB_HSHLDCO", 0);
+        importService.apply(completeBatch(
+                munraeNotice(LocalDate.of(2026, 11, 24), mismatchCounts, 59, List.of(
+                        new ScheduleSlot("PRIORITY_1_RECEIPT:LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                                LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24)))),
+                Instant.parse("2026-12-08T09:33:00Z")));
+        assertThat(jdbc.queryForObject(
+                "select status from housing_model_supply where announcement_id = ? and supply_id = ?",
+                String.class, announcementId, newbornSupplyId))
+                .isEqualTo("UNVERIFIED_MAPPING");
+        assertThat(jdbc.queryForObject(
+                "select household_count from housing_model_supply where announcement_id = ? and supply_id = ?",
+                Integer.class, announcementId, newbornSupplyId))
+                .isNull();
     }
 
     /** S06 partialFailure·duplicatePages·outsideScope: 상태 유지. */
@@ -493,6 +832,11 @@ class AnnouncementSyncTest {
 
     private static Notice munraeNotice(LocalDate priority1LocalOn, Map<String, Integer> counts,
                                        List<ScheduleSlot> schedules) {
+        return munraeNotice(priority1LocalOn, counts, 59, schedules);
+    }
+
+    private static Notice munraeNotice(LocalDate priority1LocalOn, Map<String, Integer> counts,
+                                       Integer specialHouseholdTotal, List<ScheduleSlot> schedules) {
         return new Notice(
                 new SourceKey("2026000560", "2026000560"),
                 "해링턴 플레이스 문래",
@@ -503,7 +847,8 @@ class AnnouncementSyncTest {
                 "서울특별시 영등포구 문래동3가 27-1번지 일원",
                 "PRIVATE",
                 null,
-                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_827_000_000L, 59, counts)),
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_827_000_000L,
+                        specialHouseholdTotal, counts)),
                 schedules,
                 List.of());
     }

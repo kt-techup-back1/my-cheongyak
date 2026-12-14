@@ -54,11 +54,14 @@ public class CheongyakHomeMapper {
             textOrNull(announcement, "PBLANC_NO")
         );
         String title = textOrNull(announcement, "HOUSE_NM");
-        String region = textOrNull(announcement, "SUBSCRPT_AREA_CODE_NM");
+        // DB CHECK(region IN SEOUL|GYEONGGI). 원천 한글명·이미 정규화된 코드를 저장 코드로 맞춤. event_key는 그대로 둠.
+        String region = toStoredRegion(textOrNull(announcement, "SUBSCRPT_AREA_CODE_NM"));
         LocalDate noticeDate = parseDate(announcement, "RCRIT_PBLANC_DE", missingFields);
         String officialUrl = textOrNull(announcement, "PBLANC_URL");
         String sourceAddress = textOrNull(announcement, "HSSPLY_ADRES");
         String housingClassification = mapHousingClassification(textOrNull(announcement, "HOUSE_DTL_SECD"));
+        // housingAreaCodes: 청약홈 APT 목록·상세 응답에 검증된 주택건설지역 코드 필드가 없어 null 유지(#63).
+        // SUBSCRPT_AREA_CODE_NM은 광역 지역명일 뿐 시·군 코드가 아니며, 지역명만으로 코드를 추론하지 않음.
 
         List<Model> mappedModels = new ArrayList<>();
         if (models != null) {
@@ -73,17 +76,17 @@ public class CheongyakHomeMapper {
             "RCEPT_BGNDE", "RCEPT_ENDDE", schedules, missingFields);
         addRangeSchedule(announcement, "SPECIAL_RECEIPT", null, "SPECIAL_RECEIPT", null,
             "SPSPLY_RCEPT_BGNDE", "SPSPLY_RCEPT_ENDDE", schedules, missingFields);
-        addRangeSchedule(announcement, "GENERAL_RANK1_LOCAL", "GENERAL", "RANK1_RECEIPT", "LOCAL",
+        addRangeSchedule(announcement, "GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
             "GNRL_RNK1_CRSPAREA_RCPTDE", "GNRL_RNK1_CRSPAREA_ENDDE", schedules, missingFields);
-        addRangeSchedule(announcement, "GENERAL_RANK1_PROVINCE", "GENERAL", "RANK1_RECEIPT", "PROVINCE",
+        addRangeSchedule(announcement, "GENERAL_RANK1_PROVINCE", "GENERAL", "PRIORITY_1_RECEIPT", "PROVINCE",
             "GNRL_RNK1_ETC_GG_RCPTDE", "GNRL_RNK1_ETC_GG_ENDDE", schedules, missingFields);
-        addRangeSchedule(announcement, "GENERAL_RANK1_OTHER_AREA", "GENERAL", "RANK1_RECEIPT", "OTHER_AREA",
+        addRangeSchedule(announcement, "GENERAL_RANK1_OTHER_AREA", "GENERAL", "PRIORITY_1_RECEIPT", "OTHER_AREA",
             "GNRL_RNK1_ETC_AREA_RCPTDE", "GNRL_RNK1_ETC_AREA_ENDDE", schedules, missingFields);
-        addRangeSchedule(announcement, "GENERAL_RANK2_LOCAL", "GENERAL", "RANK2_RECEIPT", "LOCAL",
+        addRangeSchedule(announcement, "GENERAL_RANK2_LOCAL", "GENERAL", "PRIORITY_2_RECEIPT", "LOCAL",
             "GNRL_RNK2_CRSPAREA_RCPTDE", "GNRL_RNK2_CRSPAREA_ENDDE", schedules, missingFields);
-        addRangeSchedule(announcement, "GENERAL_RANK2_PROVINCE", "GENERAL", "RANK2_RECEIPT", "PROVINCE",
+        addRangeSchedule(announcement, "GENERAL_RANK2_PROVINCE", "GENERAL", "PRIORITY_2_RECEIPT", "PROVINCE",
             "GNRL_RNK2_ETC_GG_RCPTDE", "GNRL_RNK2_ETC_GG_ENDDE", schedules, missingFields);
-        addRangeSchedule(announcement, "GENERAL_RANK2_OTHER_AREA", "GENERAL", "RANK2_RECEIPT", "OTHER_AREA",
+        addRangeSchedule(announcement, "GENERAL_RANK2_OTHER_AREA", "GENERAL", "PRIORITY_2_RECEIPT", "OTHER_AREA",
             "GNRL_RNK2_ETC_AREA_RCPTDE", "GNRL_RNK2_ETC_AREA_ENDDE", schedules, missingFields);
         addSingleDateSchedule(announcement, "WINNER", null, "WINNER", null,
             "PRZWNER_PRESNATN_DE", schedules, missingFields);
@@ -103,6 +106,20 @@ public class CheongyakHomeMapper {
             schedules,
             missingFields
         );
+    }
+
+    /**
+     * 원천 지역명·코드를 DB·API가 요구하는 SEOUL|GYEONGGI로 맞춤. 모르는 값은 그대로 둠.
+     */
+    static String toStoredRegion(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        return switch (raw) {
+            case "서울", "SEOUL" -> "SEOUL";
+            case "경기", "GYEONGGI" -> "GYEONGGI";
+            default -> raw;
+        };
     }
 
     /**

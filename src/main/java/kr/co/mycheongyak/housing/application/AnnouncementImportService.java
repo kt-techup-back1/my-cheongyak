@@ -100,6 +100,21 @@ public class AnnouncementImportService {
         "TRANSR_INSTT_ENFSN_HSHLDCO",
         "NWBB_HSHLDCO");
 
+    /**
+     * event_key → 원천 날짜 필드. 파싱 실패로 슬롯이 빠진 경우 기존 일정을 지우지 않기 위해 씀.
+     */
+    private static final Map<String, List<String>> SCHEDULE_SOURCE_DATE_FIELDS = Map.ofEntries(
+        Map.entry("RECEIPT", List.of("RCEPT_BGNDE", "RCEPT_ENDDE")),
+        Map.entry("SPECIAL_RECEIPT", List.of("SPSPLY_RCEPT_BGNDE", "SPSPLY_RCEPT_ENDDE")),
+        Map.entry("GENERAL_RANK1_LOCAL", List.of("GNRL_RNK1_CRSPAREA_RCPTDE", "GNRL_RNK1_CRSPAREA_ENDDE")),
+        Map.entry("GENERAL_RANK1_PROVINCE", List.of("GNRL_RNK1_ETC_GG_RCPTDE", "GNRL_RNK1_ETC_GG_ENDDE")),
+        Map.entry("GENERAL_RANK1_OTHER_AREA", List.of("GNRL_RNK1_ETC_AREA_RCPTDE", "GNRL_RNK1_ETC_AREA_ENDDE")),
+        Map.entry("GENERAL_RANK2_LOCAL", List.of("GNRL_RNK2_CRSPAREA_RCPTDE", "GNRL_RNK2_CRSPAREA_ENDDE")),
+        Map.entry("GENERAL_RANK2_PROVINCE", List.of("GNRL_RNK2_ETC_GG_RCPTDE", "GNRL_RNK2_ETC_GG_ENDDE")),
+        Map.entry("GENERAL_RANK2_OTHER_AREA", List.of("GNRL_RNK2_ETC_AREA_RCPTDE", "GNRL_RNK2_ETC_AREA_ENDDE")),
+        Map.entry("WINNER", List.of("PRZWNER_PRESNATN_DE")),
+        Map.entry("CONTRACT", List.of("CNTRCT_CNCLS_BGNDE", "CNTRCT_CNCLS_ENDDE")));
+
     private final AnnouncementRepository announcements;
     private final AnnouncementImportBatchRepository batches;
     private final NoticeComplexRepository complexes;
@@ -251,6 +266,8 @@ public class AnnouncementImportService {
      * @return 신규·개정·변경 없음 중 하나
      */
     Change upsert(String source, Notice notice, Instant observedAt) {
+        // 지문·DB 저장 전에 지역·일정 type을 저장 계약에 맞춤. event_key는 유지함.
+        notice = normalizeForStorage(notice);
         OffsetDateTime seenAt = OffsetDateTime.ofInstant(observedAt, ZoneOffset.UTC);
         String fingerprint = NoticeFingerprint.of(notice);
         SourceKey key = notice.key();
@@ -319,7 +336,7 @@ public class AnnouncementImportService {
 
     /**
      * 공고 하위 행(단지·주택형·공급·수량·일정)을 동기화함.
-     * 삭제 API는 열지 않으므로, 원천에서 빠진 기존 행은 그대로 둠.
+     * 단지·주택형·공급은 삭제하지 않고, 일정만 확인된 정정본에서 빠진 슬롯을 제거함(ERD 2·4절).
      */
     private void syncChildren(Announcement announcement, Notice notice) {
         Long announcementId = announcement.id();
@@ -425,14 +442,29 @@ public class AnnouncementImportService {
     }
 
     /**
-     * 주택형 1건의 신생아 검산: NWBB 양수이고, 독립 특별공급 원천 합이 specialHouseholdTotal과 같음.
-     * 필수 검산 필드가 없거나 값이 null이면 0으로 맞추지 않고 실패 처리함(ERD 2절).
+     * 신규 NEWBORN 등록 검산: NWBB 양수이고 독립 특별공급 원천 합이 specialHouseholdTotal과 같음.
+     * 필수 필드 누락·null은 0으로 맞추지 않고 실패 처리함(ERD 2절).
      */
     private boolean passesNewbornAudit(Model model) {
         Integer newbornCount = model.sourceSupplyCounts().get("NWBB_HSHLDCO");
         if (newbornCount == null || newbornCount <= 0 || model.specialHouseholdTotal() == null) {
             return false;
         }
+        return newbornSpecialSumMatches(model);
+    }
+
+    /**
+     * 기존 NEWBORN 수량 갱신 검산: 명시적 0을 허용하고, 합계만 specialHouseholdTotal과 같으면 통과.
+     */
+    private boolean passesNewbornQuantityAudit(Model model) {
+        Integer newbornCount = model.sourceSupplyCounts().get("NWBB_HSHLDCO");
+        if (newbornCount == null || newbornCount < 0 || model.specialHouseholdTotal() == null) {
+            return false;
+        }
+        return newbornSpecialSumMatches(model);
+    }
+
+    private boolean newbornSpecialSumMatches(Model model) {
         int sum = 0;
         for (String field : NEWBORN_AUDIT_FIELDS) {
             if (!model.sourceSupplyCounts().containsKey(field)) {
@@ -498,10 +530,24 @@ public class AnnouncementImportService {
 
             String status;
             Integer householdCount;
-            if ("NEWBORN".equals(supplyType) && !(isNewbornAnnouncementEligible(notice) && passesNewbornAudit(model))) {
-                // 공고/주택형 검산을 통과하지 못한 신생아 수량은 공개 확정하지 않음.
-                status = "UNVERIFIED_MAPPING";
-                householdCount = null;
+            if ("NEWBORN".equals(supplyType)) {
+                // 신규 등록(양수)과 기존 수량 갱신(명시적 0 포함)을 구분함.
+                if (!isNewbornAnnouncementEligible(notice)) {
+                    status = "UNVERIFIED_MAPPING";
+                    householdCount = null;
+                } else if (!keyPresent) {
+                    status = "UNVERIFIED_MAPPING";
+                    householdCount = null;
+                } else if (count == null) {
+                    status = "SOURCE_EMPTY";
+                    householdCount = null;
+                } else if (passesNewbornQuantityAudit(model)) {
+                    status = "CONFIRMED";
+                    householdCount = count;
+                } else {
+                    status = "UNVERIFIED_MAPPING";
+                    householdCount = null;
+                }
             } else if (keyPresent && count != null) {
                 status = "CONFIRMED";
                 householdCount = count;
@@ -548,7 +594,7 @@ public class AnnouncementImportService {
 
     /**
      * 일정을 event_key로 찾아 ID를 유지한 채 날짜·공급 연결을 갱신함.
-     * 날짜 정정 시에도 같은 일정 ID가 남도록 함(ERD 2절, S06 dateCorrection).
+     * 확인된 정정본에 없는 슬롯은 삭제하고, 날짜 파싱 실패로 빠진 슬롯은 유지함(ERD 2·4절).
      */
     private void syncSchedules(Long announcementId, Notice notice, Map<String, Long> supplyIdsByType) {
         Map<String, NoticeSchedule> existingByKey = new HashMap<>();
@@ -556,10 +602,12 @@ public class AnnouncementImportService {
             existingByKey.put(schedule.eventKey(), schedule);
         }
 
+        Set<String> incomingKeys = new LinkedHashSet<>();
         for (ScheduleSlot slot : notice.schedules()) {
             if (slot.key() == null || slot.key().isBlank()) {
                 continue;
             }
+            incomingKeys.add(slot.key());
             NoticeSchedule schedule = existingByKey.get(slot.key());
             if (schedule == null) {
                 schedule = new NoticeSchedule(announcementId, slot.key());
@@ -576,6 +624,108 @@ public class AnnouncementImportService {
                 slot.area()));
             schedules.save(schedule);
         }
+
+        for (Map.Entry<String, NoticeSchedule> entry : existingByKey.entrySet()) {
+            if (incomingKeys.contains(entry.getKey())) {
+                continue;
+            }
+            // 파싱 실패·형식 오류로 슬롯이 빠진 경우에는 기존 일정을 지우지 않음.
+            if (hasScheduleParseFailure(notice, entry.getKey())) {
+                continue;
+            }
+            schedules.delete(entry.getValue());
+        }
+    }
+
+    /**
+     * 해당 event_key의 원천 날짜 필드가 missingFields에 있으면 파싱 실패로 보고 삭제를 보류함.
+     */
+    private boolean hasScheduleParseFailure(Notice notice, String eventKey) {
+        List<String> sourceFields = SCHEDULE_SOURCE_DATE_FIELDS.get(eventKey);
+        if (sourceFields == null) {
+            return false;
+        }
+        for (MissingField missing : notice.missingFields()) {
+            String field = missing.field();
+            if (field == null) {
+                continue;
+            }
+            for (String sourceField : sourceFields) {
+                if (field.equals(sourceField) || field.startsWith(sourceField + "/")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 저장·지문 전에 지역·일정 type을 DB CHECK/API 계약 값으로 맞춤. event_key는 바꾸지 않음.
+     */
+    private Notice normalizeForStorage(Notice notice) {
+        String region = toStoredRegion(notice.region());
+        List<ScheduleSlot> schedules = notice.schedules().stream()
+            .map(slot -> new ScheduleSlot(
+                slot.key(),
+                slot.supplyType(),
+                toStoredScheduleType(slot.type()),
+                slot.area(),
+                slot.startsOn(),
+                slot.endsOn()))
+            .toList();
+        if (regionEquals(region, notice.region()) && schedulesEqual(notice.schedules(), schedules)) {
+            return notice;
+        }
+        return new Notice(
+            notice.key(),
+            notice.title(),
+            region,
+            notice.noticeDate(),
+            notice.officialUrl(),
+            notice.sourceAddress(),
+            notice.housingClassification(),
+            notice.housingAreaCodes(),
+            notice.models(),
+            schedules,
+            notice.missingFields());
+    }
+
+    private static boolean regionEquals(String left, String right) {
+        return left == null ? right == null : left.equals(right);
+    }
+
+    private static boolean schedulesEqual(List<ScheduleSlot> left, List<ScheduleSlot> right) {
+        if (left.size() != right.size()) {
+            return false;
+        }
+        for (int i = 0; i < left.size(); i++) {
+            if (!left.get(i).equals(right.get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String toStoredRegion(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        return switch (raw) {
+            case "서울", "SEOUL" -> "SEOUL";
+            case "경기", "GYEONGGI" -> "GYEONGGI";
+            default -> raw;
+        };
+    }
+
+    private static String toStoredScheduleType(String type) {
+        if (type == null) {
+            return null;
+        }
+        return switch (type) {
+            case "RANK1_RECEIPT", "PRIORITY_1_RECEIPT" -> "PRIORITY_1_RECEIPT";
+            case "RANK2_RECEIPT", "PRIORITY_2_RECEIPT" -> "PRIORITY_2_RECEIPT";
+            default -> type;
+        };
     }
 
     /**

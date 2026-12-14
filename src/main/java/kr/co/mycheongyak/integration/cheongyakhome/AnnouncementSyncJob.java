@@ -294,14 +294,24 @@ public class AnnouncementSyncJob {
             return false;
         }
         if (requestedRegion != null && !requestedRegion.isBlank()
-                && !requestedRegion.equals(notice.region())) {
+                && !sameRegion(requestedRegion, notice.region())) {
             return false;
         }
         if (!scope.regions().isEmpty()
-                && (notice.region() == null || !scope.regions().contains(notice.region()))) {
+                && (notice.region() == null
+                || scope.regions().stream().noneMatch(region -> sameRegion(region, notice.region())))) {
             return false;
         }
         return true;
+    }
+
+    /**
+     * 조회 필터(서울)와 정규화 공고(SEOUL)를 같은 지역으로 비교함.
+     */
+    private static boolean sameRegion(String left, String right) {
+        String normalizedLeft = CheongyakHomeMapper.toStoredRegion(left);
+        String normalizedRight = CheongyakHomeMapper.toStoredRegion(right);
+        return normalizedLeft != null && normalizedLeft.equals(normalizedRight);
     }
 
     /**
