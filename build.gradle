@@ -136,7 +136,7 @@ tasks.withType(Test).configureEach {
 
 // Checkstyle: 코드 모양 규칙 검사(규칙은 config/checkstyle/checkstyle.xml).
 checkstyle {
-    toolVersion = '10.26.1'
+    toolVersion = '14.5.0'
 }
 
 tasks.named('check') {
