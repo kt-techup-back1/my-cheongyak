@@ -378,6 +378,14 @@ paths:
         addsOverallStatuses:
         - MET
         - NOT_MET
+        addsApplicantParameter:
+          name: applicant
+          in: query
+          values:
+          - SELF
+          - SPOUSE
+          default: SELF
+          description: 신청 명의입니다. SPOUSE는 배우자가 자기 명의로 신청하는 경우를 분석하며, 개인 조건(성년·거주·거주기간·세대주·청약통장·소득세 납부)은 spouse 답변을, 세대 단위 조건(주택 소유·당첨 이력 등)은 같은 가구 답변을 사용합니다. 배우자 답변이 없으면 해당 조건은 NOT_ANSWERED입니다. 결과에는 분석한 명의를 applicant로 함께 반환합니다.
   /auth/signup:
     post:
       tags:
@@ -1012,7 +1020,7 @@ paths:
       - FR-05
       - FR-11
       summary: 입력에 따른 공고별 자격 분류 건수
-      description: 공고 내 여러 공급 방식의 집계 규칙은 검토 중입니다. 미검증 결과를 충족으로 포함하지 않습니다.
+      description: 공고 내 여러 공급 방식의 집계 규칙은 검토 중입니다. 미검증 결과를 충족으로 포함하지 않습니다. 배우자 답변이 있으면 본인 명의와 배우자 명의 중 하나라도 후보인 공고를 한 건으로 집계하며, 명의별 내역 표시 방식은 검토 중입니다.
       security:
       - bearerAuth: []
       - guestDraft: []
@@ -1730,14 +1738,36 @@ components:
           maxItems: 30
         householdSize: {type: integer, nullable: true, minimum: 0}
         childCount: {type: integer, nullable: true, minimum: 0}
+        applyingWith:
+          type: string
+          nullable: true
+          enum:
+          - ALONE
+          - SPOUSE
+          - FIANCE
+          - null
+          description: 함께 신청하는 사람입니다. ALONE이면 spouse·dualIncome 질문을 숨기고 저장하지 않습니다. FIANCE는 예비 배우자이며 marriagePlannedOn과 함께 씁니다.
         spouse:
           type: object
           nullable: true
+          description: 배우자 또는 예비 배우자 답변입니다. 개인 항목(birthDate·residence·isHouseholder·subscriptionAccount·firstTimeBuyer)은 배우자 명의 신청 분석(analyzeGuestEligibility의 applicant=SPOUSE)과 가점의 배우자 통장 가산에만 사용합니다. applyingWith가 ALONE이면 저장하지 않습니다.
           properties:
             marriedOn: {type: string, format: date, nullable: true}
             ownsHome: {type: boolean, nullable: true}
             birthDate: {type: string, nullable: true, format: date}
+            residence: {$ref: '#/components/schemas/Residence'}
+            isHouseholder: {type: boolean, nullable: true}
             subscriptionAccount: {$ref: '#/components/schemas/SubscriptionAnswer'}
+            firstTimeBuyer:
+              type: object
+              nullable: true
+              additionalProperties: false
+              properties:
+                qualifyingIncomeTaxPaymentYears:
+                  type: integer
+                  minimum: 0
+                  nullable: true
+                  description: 배우자 본인의 소득세 납부 인정 통산 연수 자기신고 값입니다. 키 생략은 미입력이며 null은 미확인입니다.
           additionalProperties: false
         marriagePlannedOn: {type: string, nullable: true, format: date}
         paidIncomeTaxForFiveYears: {type: boolean, nullable: true}
@@ -1970,7 +2000,14 @@ components:
       required:
       - relationship
       properties:
-        relationship: {type: string, description: 팀 검토 시 허용 관계 목록 확정}
+        relationship:
+          type: string
+          enum:
+          - LINEAL_ASCENDANT
+          - SPOUSE_LINEAL_ASCENDANT
+          - LINEAL_DESCENDANT
+          - OTHER
+          description: 신청자 기준 관계입니다. 직계존속(LINEAL_ASCENDANT), 배우자의 직계존속(SPOUSE_LINEAL_ASCENDANT), 직계비속(LINEAL_DESCENDANT), 그 밖의 세대원(OTHER)입니다. 노부모 부양 여부와 부양가족 인정은 관계·birthDate·joinedHouseholdOn으로 검증된 규칙에 따라 계산하며 별도 입력으로 받지 않습니다.
         birthDate: {type: string, format: date, nullable: true}
         ownsHome: {type: boolean, nullable: true}
         joinedHouseholdOn: {type: string, format: date, nullable: true}
@@ -2005,14 +2042,36 @@ components:
           maxItems: 30
         householdSize: {type: integer, nullable: true, minimum: 0}
         childCount: {type: integer, nullable: true, minimum: 0}
+        applyingWith:
+          type: string
+          nullable: true
+          enum:
+          - ALONE
+          - SPOUSE
+          - FIANCE
+          - null
+          description: 함께 신청하는 사람입니다. ALONE이면 spouse·dualIncome 질문을 숨기고 저장하지 않습니다. FIANCE는 예비 배우자이며 marriagePlannedOn과 함께 씁니다.
         spouse:
           type: object
           nullable: true
+          description: 배우자 또는 예비 배우자 답변입니다. 개인 항목(birthDate·residence·isHouseholder·subscriptionAccount·firstTimeBuyer)은 배우자 명의 신청 분석(analyzeGuestEligibility의 applicant=SPOUSE)과 가점의 배우자 통장 가산에만 사용합니다. applyingWith가 ALONE이면 저장하지 않습니다.
           properties:
             marriedOn: {type: string, format: date, nullable: true}
             ownsHome: {type: boolean, nullable: true}
             birthDate: {type: string, nullable: true, format: date}
+            residence: {$ref: '#/components/schemas/Residence'}
+            isHouseholder: {type: boolean, nullable: true}
             subscriptionAccount: {$ref: '#/components/schemas/SubscriptionAnswer'}
+            firstTimeBuyer:
+              type: object
+              nullable: true
+              additionalProperties: false
+              properties:
+                qualifyingIncomeTaxPaymentYears:
+                  type: integer
+                  minimum: 0
+                  nullable: true
+                  description: 배우자 본인의 소득세 납부 인정 통산 연수 자기신고 값입니다. 키 생략은 미입력이며 null은 미확인입니다.
           additionalProperties: false
         marriagePlannedOn: {type: string, nullable: true, format: date}
         paidIncomeTaxForFiveYears: {type: boolean, nullable: true}
