@@ -208,10 +208,15 @@ develop 쪽 코드
 
 전체 MVP 백로그는 미리 등록하고, 확정된 착수 주차만 Iteration에 배정합니다. 아직 착수 시점이 정해지지 않은 작업은 주차 미배정으로 남깁니다. 12/18(금)까지 전체 MVP 이슈 등록 및 핵심 통합 대상 팀원·주차 배정을 완료하는 것이 목표입니다(#137).
 
-- [이번 주 작업](https://github.com/orgs/kt-techup-back1/projects/1/views/10), [이번 주 내 작업](https://github.com/orgs/kt-techup-back1/projects/1/views/11)에서 현재 수행할 열린 이슈를 확인합니다.
-- [다음 주 작업](https://github.com/orgs/kt-techup-back1/projects/1/views/12), [팀원별 주차 작업](https://github.com/orgs/kt-techup-back1/projects/1/views/13), [주차 미배정](https://github.com/orgs/kt-techup-back1/projects/1/views/14)에서 다음 작업과 담당자, 미확정 백로그를 확인합니다.
-- Iteration은 12/14~20 중간 발표·개발 준비, 12/21~27 MVP 핵심 통합, 1/4~10 최종 검증·발표입니다. 휴강 기간(12/28~1/3)은 제외하고 실제 개발 목표일은 12/24, 최종 제출은 1/6, 발표는 1/7을 따릅니다. 주말·휴강은 필수 작업일이 아닙니다.
-- 기존 진행 상태를 유지하고 동시에 1~2개 이슈에 집중합니다. 미완료 이슈의 이월은 사유와 우선순위를 담당자와 협의한 뒤 Iteration을 변경합니다.
+- [개발 보드](https://github.com/orgs/kt-techup-back1/projects/1/views/1): 이번 주 팀 전체의 작업 및 진행 상태.
+- [내 작업](https://github.com/orgs/kt-techup-back1/projects/1/views/3): 로그인한 팀원의 이번 주 작업. 매일 확인합니다.
+- [전체 작업](https://github.com/orgs/kt-techup-back1/projects/1/views/2): 담당자별 전체 백로그·우선순위·주차. 필요한 경우 검색창에 `iteration:@next`(다음 주), `no:iteration`(주차 미배정), `iteration:<@current`(지난 주 미완료)를 추가합니다.
+- [개발 로드맵](https://github.com/orgs/kt-techup-back1/projects/1/views/9): 개발 시작일과 목표일을 기준으로 전체 일정을 확인합니다.
+- [도움이 필요한 작업](https://github.com/orgs/kt-techup-back1/projects/1/views/15): 주차와 관계없이 `도움 필요` 라벨이 붙은 열린 이슈를 확인합니다.
+
+Iteration은 12/14~20 중간 발표·개발 준비, 12/21~27 MVP 핵심 통합, 1/4~10 최종 검증·발표입니다. 휴강 기간(12/28~1/3)은 제외하고 실제 개발 목표일은 12/24, 최종 제출은 1/6, 발표는 1/7을 따릅니다. 주말·휴강은 필수 작업일이 아닙니다.
+
+기존 진행 상태를 유지하고 동시에 1~2개 이슈에 집중합니다. 미완료 이슈의 이월은 사유와 우선순위를 담당자와 협의한 뒤 Iteration을 변경합니다.
 
 ### 도움 요청하기
 
