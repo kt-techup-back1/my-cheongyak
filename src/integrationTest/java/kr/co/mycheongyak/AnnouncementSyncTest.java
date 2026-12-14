@@ -2505,6 +2505,277 @@ class AnnouncementSyncTest {
     }
 
     /**
+     * 무효 취소 URL은 건너뛰고, 뒤에 오는 정상(대문자 HTTPS 포함) 취소는 처리함.
+     * V2 CHECK 위반 예외로 취소 루프가 중단되지 않아야 함.
+     */
+    @Test
+    void invalidCancellationUrlDoesNotBlockFollowingCancellation() {
+        clearAnnouncementTables();
+        Notice noticeA = munraeNotice();
+        Notice noticeB = siblingNotice();
+        importService.apply(batchWithNotices(
+                List.of(noticeA, noticeB), Instant.parse("2026-12-08T00:00:00Z"), Outcome.COMPLETE));
+        Long idA = announcementId();
+        Long idB = jdbc.queryForObject(
+                "select id from announcement where house_manage_no = ?", Long.class, "2026000999");
+
+        SyncResult result = importService.apply(new AnnouncementBatch(
+                "CHEONGYAKHOME",
+                defaultScope(),
+                Instant.parse("2026-12-08T11:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 2, 2, 2, "matchCount",
+                        List.of(new PageEvidence(1, 2, true))),
+                List.of(noticeA, noticeB),
+                List.of(
+                        new Cancellation(
+                                new SourceKey("2026000560", "2026000560"),
+                                "ftp://example.org/a",
+                                LocalDate.of(2026, 12, 8),
+                                Instant.parse("2026-12-08T15:00:00Z"),
+                                true),
+                        new Cancellation(
+                                new SourceKey("2026000560", "2026000560"),
+                                "https://",
+                                LocalDate.of(2026, 12, 8),
+                                Instant.parse("2026-12-08T15:01:00Z"),
+                                true),
+                        new Cancellation(
+                                new SourceKey("2026000560", "2026000560"),
+                                "https://example.org/bad path",
+                                LocalDate.of(2026, 12, 8),
+                                Instant.parse("2026-12-08T15:02:00Z"),
+                                true),
+                        new Cancellation(
+                                new SourceKey("2026000999", "2026000999"),
+                                "HTTPS://example.org/fixtures/cancellation-b",
+                                LocalDate.of(2026, 12, 8),
+                                Instant.parse("2026-12-08T15:03:00Z"),
+                                true))));
+
+        assertThat(result.canceled()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, idA))
+                .isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, idA))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "select cancellation_evidence from announcement where id = ?", String.class, idA))
+                .isNull();
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, idB))
+                .isEqualTo("CANCELED_CONFIRMED");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, idB))
+                .isEqualTo(2L);
+        assertThat(queryService.getAnnouncement(idB).cancellationNoticeUrl())
+                .isEqualTo("HTTPS://example.org/fixtures/cancellation-b");
+    }
+
+    /**
+     * 더 최근 last_seen_at이 있는 ACTIVE 공고는 지연 COMPLETE 빈 배치로 누락 처리하지 않음.
+     */
+    @Test
+    void delayedCompleteBatchDoesNotMarkNewerNoticeMissing() {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T10:00:00Z")));
+        Long announcementId = announcementId();
+
+        SyncResult result = importService.apply(emptyAnnouncementsBatch(
+                defaultScope(),
+                Instant.parse("2026-12-08T09:50:00Z"),
+                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
+                        List.of(new PageEvidence(1, 0, true)))));
+
+        assertThat(result.missing()).isZero();
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "select last_seen_at from announcement where id = ?", OffsetDateTime.class, announcementId))
+                .isEqualTo(OffsetDateTime.parse("2026-12-08T10:00:00Z"));
+    }
+
+    /**
+     * 취소에는 lastSeenAt 가드가 없어, 더 최근 관측 이후에도 공식 취소가 적용됨.
+     */
+    @Test
+    void delayedCancellationStillAppliesAfterNewerSighting() {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T10:00:00Z")));
+        Long announcementId = announcementId();
+        Notice notice = munraeNotice();
+
+        SyncResult result = importService.apply(batchWithCancellations(
+                notice,
+                Instant.parse("2026-12-08T09:50:00Z"),
+                List.of(new Cancellation(
+                        new SourceKey("2026000560", "2026000560"),
+                        "https://example.org/fixtures/cancellation",
+                        LocalDate.of(2026, 12, 8),
+                        Instant.parse("2026-12-08T09:40:00Z"),
+                        true))));
+
+        assertThat(result.canceled()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("CANCELED_CONFIRMED");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(2L);
+    }
+
+    /**
+     * CANCELED 공고에 내용만 다른 재등장이 와도 상태는 유지하고 revision만 오른다.
+     */
+    @Test
+    void canceledNoticeContentChangeKeepsCanceledAndRevises() {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T00:00:00Z")));
+        importService.apply(batchWithCancellations(
+                munraeNotice(),
+                Instant.parse("2026-12-08T06:10:00Z"),
+                List.of(new Cancellation(
+                        new SourceKey("2026000560", "2026000560"),
+                        "https://example.org/fixtures/cancellation",
+                        LocalDate.of(2026, 12, 8),
+                        Instant.parse("2026-12-08T15:00:00Z"),
+                        true))));
+        Long announcementId = announcementId();
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("CANCELED_CONFIRMED");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(2L);
+
+        Notice retitled = new Notice(
+                new SourceKey("2026000560", "2026000560"),
+                "해링턴 플레이스 문래(정정)",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/"
+                        + "%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1",
+                "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_827_000_000L,
+                        59, munraeSourceCounts())),
+                List.of(new ScheduleSlot(
+                        "PRIORITY_1_RECEIPT:LOCAL",
+                        "GENERAL",
+                        "PRIORITY_1_RECEIPT",
+                        "LOCAL",
+                        LocalDate.of(2026, 11, 24),
+                        LocalDate.of(2026, 11, 24))),
+                List.of());
+
+        SyncResult result = importService.apply(completeBatch(
+                retitled, Instant.parse("2026-12-08T07:00:00Z")));
+
+        assertThat(result.revised()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("CANCELED_CONFIRMED");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(3L);
+        assertThat(jdbc.queryForObject(
+                "select title from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("해링턴 플레이스 문래(정정)");
+        assertThat(queryService.getAnnouncement(announcementId).cancellationNoticeUrl())
+                .isEqualTo("https://example.org/fixtures/cancellation");
+    }
+
+    /**
+     * Scope from·to 당일 공고는 누락 대상에 포함하고, 하루 벗어난 공고는 제외함.
+     */
+    @Test
+    void markMissingUsesInclusiveScopeDateBoundaries() {
+        clearAnnouncementTables();
+        Notice onFrom = new Notice(
+                new SourceKey("2026000101", "2026000101"),
+                "시작일 공고",
+                "SEOUL",
+                LocalDate.of(2026, 11, 1),
+                "https://example.org/from",
+                "서울특별시",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0,
+                        Map.of("SUPLY_HSHLDCO", 10))),
+                List.of(),
+                List.of());
+        Notice onTo = new Notice(
+                new SourceKey("2026000102", "2026000102"),
+                "종료일 공고",
+                "SEOUL",
+                LocalDate.of(2026, 12, 1),
+                "https://example.org/to",
+                "서울특별시",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0,
+                        Map.of("SUPLY_HSHLDCO", 10))),
+                List.of(),
+                List.of());
+        Notice outside = new Notice(
+                new SourceKey("2026000103", "2026000103"),
+                "범위밖 공고",
+                "SEOUL",
+                LocalDate.of(2026, 12, 2),
+                "https://example.org/out",
+                "서울특별시",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0,
+                        Map.of("SUPLY_HSHLDCO", 10))),
+                List.of(),
+                List.of());
+        importService.apply(batchWithNotices(
+                List.of(onFrom, onTo, outside), Instant.parse("2026-12-08T00:00:00Z"), Outcome.COMPLETE));
+
+        // outside는 기본 Scope(11-01~12-01) 밖이라 첫 COMPLETE에도 누락되지 않음. 빈 COMPLETE로 onFrom·onTo만 누락.
+        SyncResult result = importService.apply(emptyAnnouncementsBatch(
+                defaultScope(),
+                Instant.parse("2026-12-08T12:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
+                        List.of(new PageEvidence(1, 0, true)))));
+
+        assertThat(result.missing()).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where house_manage_no = ?",
+                String.class, "2026000101"))
+                .isEqualTo("MISSING_UNCONFIRMED");
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where house_manage_no = ?",
+                String.class, "2026000102"))
+                .isEqualTo("MISSING_UNCONFIRMED");
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where house_manage_no = ?",
+                String.class, "2026000103"))
+                .isEqualTo("ACTIVE");
+    }
+
+    /**
+     * regions가 비어 있으면 지역과 무관하게 날짜 범위 안 ACTIVE를 누락 처리함.
+     */
+    @Test
+    void emptyRegionScopeMarksMissingRegardlessOfRegion() {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T00:00:00Z")));
+        Long announcementId = announcementId();
+
+        SyncResult result = importService.apply(emptyAnnouncementsBatch(
+                new Scope("청약홈-전국", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of()),
+                Instant.parse("2026-12-08T12:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
+                        List.of(new PageEvidence(1, 0, true)))));
+
+        assertThat(result.missing()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("MISSING_UNCONFIRMED");
+    }
+
+    /**
      * 근거가 빠진 취소·부분 취소는 apply에서도 상태를 바꾸지 않음.
      */
     @Test
@@ -2654,6 +2925,22 @@ class AnnouncementSyncTest {
                 new Evidence(outcome, count, count, count, "matchCount",
                         List.of(new PageEvidence(1, count, true))),
                 notices,
+                List.of());
+    }
+
+    private static Notice siblingNotice() {
+        return new Notice(
+                new SourceKey("2026000999", "2026000999"),
+                "형제 공고",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/sibling",
+                "서울특별시 영등포구",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0,
+                        Map.of("SUPLY_HSHLDCO", 10))),
+                List.of(),
                 List.of());
     }
 

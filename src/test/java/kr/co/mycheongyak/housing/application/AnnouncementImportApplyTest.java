@@ -9,6 +9,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.PageEvidence;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
 import kr.co.mycheongyak.housing.persistence.Announcement;
 import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatchRepository;
 import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
@@ -19,6 +20,8 @@ import kr.co.mycheongyak.housing.persistence.NoticeScheduleRepository;
 import kr.co.mycheongyak.housing.persistence.NoticeSupplyRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -33,8 +36,13 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -235,6 +243,211 @@ class AnnouncementImportApplyTest {
     }
 
     @Test
+    void applyCancellationIgnoresUrlsThatViolateV2Check() {
+        // Given: V2는 ^https?://[^[:space:]]+$ 만 허용. 무효 URL은 DB 전에 false
+        var announcements = mock(AnnouncementRepository.class);
+        var service = newService(announcements);
+        Instant verifiedAt = Instant.parse("2026-12-08T15:00:00Z");
+        LocalDate publishedOn = LocalDate.of(2026, 12, 8);
+        SourceKey key = new SourceKey("2026000560", "2026000560");
+
+        // When / Then
+        assertThat(service.applyCancellation("CHEONGYAKHOME",
+                new Cancellation(key, "ftp://example.org/a", publishedOn, verifiedAt, true))).isFalse();
+        assertThat(service.applyCancellation("CHEONGYAKHOME",
+                new Cancellation(key, "https://", publishedOn, verifiedAt, true))).isFalse();
+        assertThat(service.applyCancellation("CHEONGYAKHOME",
+                new Cancellation(key, "https://example.org/bad path", publishedOn, verifiedAt, true))).isFalse();
+        verifyNoInteractions(announcements);
+    }
+
+    @Test
+    void applyCancellationAcceptsHttpsUrlIgnoringCase() {
+        // Given: HTTPS:// 대문자도 V2 ~* 와 같이 허용
+        var announcements = mock(AnnouncementRepository.class);
+        var active = announcement("ACTIVE", 1L);
+        when(announcements.findBySourceAndHouseManageNoAndNoticeNo("CHEONGYAKHOME", "2026000560", "2026000560"))
+                .thenReturn(Optional.of(active));
+        when(announcements.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var service = newService(announcements);
+        var cancellation = new Cancellation(
+                new SourceKey("2026000560", "2026000560"),
+                "HTTPS://example.org/fixtures/cancellation",
+                LocalDate.of(2026, 12, 8),
+                Instant.parse("2026-12-08T15:00:00Z"),
+                true);
+
+        // When / Then
+        assertThat(service.applyCancellation("CHEONGYAKHOME", cancellation)).isTrue();
+        assertThat(active.sourceStatus()).isEqualTo("CANCELED_CONFIRMED");
+        assertThat(active.cancellationEvidence()).containsEntry("officialUrl",
+                "HTTPS://example.org/fixtures/cancellation");
+    }
+
+    @Test
+    void applyCancellationAcceptsPlainHttpUrl() {
+        // Given: V2 https? 패턴은 http:// 도 허용
+        var announcements = mock(AnnouncementRepository.class);
+        var active = announcement("ACTIVE", 1L);
+        when(announcements.findBySourceAndHouseManageNoAndNoticeNo("CHEONGYAKHOME", "2026000560", "2026000560"))
+                .thenReturn(Optional.of(active));
+        when(announcements.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var service = newService(announcements);
+        var cancellation = new Cancellation(
+                new SourceKey("2026000560", "2026000560"),
+                "http://example.org/fixtures/cancellation",
+                LocalDate.of(2026, 12, 8),
+                Instant.parse("2026-12-08T15:00:00Z"),
+                true);
+
+        // When / Then
+        assertThat(service.applyCancellation("CHEONGYAKHOME", cancellation)).isTrue();
+        assertThat(active.cancellationEvidence()).containsEntry("officialUrl",
+                "http://example.org/fixtures/cancellation");
+    }
+
+    @Test
+    void applyContinuesAfterCancellationTransactionFailure() {
+        // Given: 앞 취소 트랜잭션이 예외여도 뒤 정상 취소는 반영
+        var announcements = mock(AnnouncementRepository.class);
+        when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of());
+        var batches = mock(AnnouncementImportBatchRepository.class);
+        TransactionTemplate tx = executingTransactionTemplate();
+        var service = spy(new AnnouncementImportService(
+                announcements,
+                batches,
+                mock(NoticeComplexRepository.class),
+                mock(NoticeHousingModelRepository.class),
+                mock(NoticeSupplyRepository.class),
+                mock(NoticeQuantityRepository.class),
+                mock(NoticeScheduleRepository.class),
+                tx));
+        doThrow(new IllegalStateException("cancellation save failed"))
+                .when(service).applyCancellation(eq("CHEONGYAKHOME"),
+                        argThat(c -> c != null && c.key() != null && "2026000560".equals(c.key().houseManageNo())));
+        doReturn(true)
+                .when(service).applyCancellation(eq("CHEONGYAKHOME"),
+                        argThat(c -> c != null && c.key() != null && "2026000999".equals(c.key().houseManageNo())));
+
+        var batch = new AnnouncementBatch(
+                "CHEONGYAKHOME",
+                defaultScope(),
+                Instant.parse("2026-12-08T11:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
+                        List.of(new PageEvidence(1, 0, true))),
+                List.of(),
+                List.of(
+                        new Cancellation(
+                                new SourceKey("2026000560", "2026000560"),
+                                "https://example.org/fixtures/cancellation-a",
+                                LocalDate.of(2026, 12, 8),
+                                Instant.parse("2026-12-08T15:00:00Z"),
+                                true),
+                        new Cancellation(
+                                new SourceKey("2026000999", "2026000999"),
+                                "https://example.org/fixtures/cancellation-b",
+                                LocalDate.of(2026, 12, 8),
+                                Instant.parse("2026-12-08T15:01:00Z"),
+                                true)));
+
+        // When
+        SyncResult result = service.apply(batch);
+
+        // Then
+        assertThat(result.canceled()).isEqualTo(1);
+        verify(batches).save(any());
+    }
+
+    @Test
+    void markMissingIncludesNoticeDateOnScopeBoundaries() {
+        // Given: from·to 당일은 포함(isBefore/isAfter만 제외)
+        var announcements = mock(AnnouncementRepository.class);
+        var onFrom = announcementWithIdentity("2026000560", "2026000560",
+                "ACTIVE", 1L, LocalDate.of(2026, 11, 1), "SEOUL");
+        var onTo = announcementWithIdentity("2026000561", "2026000561",
+                "ACTIVE", 1L, LocalDate.of(2026, 12, 1), "SEOUL");
+        when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of(onFrom, onTo));
+        when(announcements.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var service = newService(announcements);
+
+        // When / Then
+        assertThat(service.markMissing(batch(Outcome.COMPLETE, List.of(new PageEvidence(1, 0, true))))).isEqualTo(2);
+        assertThat(onFrom.sourceStatus()).isEqualTo("MISSING_UNCONFIRMED");
+        assertThat(onTo.sourceStatus()).isEqualTo("MISSING_UNCONFIRMED");
+    }
+
+    @Test
+    void markMissingSkipsNoticeDateOutsideScopeBoundaries() {
+        var announcements = mock(AnnouncementRepository.class);
+        var beforeFrom = announcementWithIdentity("2026000560", "2026000560",
+                "ACTIVE", 1L, LocalDate.of(2026, 10, 31), "SEOUL");
+        var afterTo = announcementWithIdentity("2026000561", "2026000561",
+                "ACTIVE", 1L, LocalDate.of(2026, 12, 2), "SEOUL");
+        when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of(beforeFrom, afterTo));
+        var service = newService(announcements);
+
+        assertThat(service.markMissing(batch(Outcome.COMPLETE, List.of(new PageEvidence(1, 0, true))))).isZero();
+        verify(announcements, never()).save(any());
+    }
+
+    @Test
+    void markMissingWithEmptyRegionsMarksAnyMatchingDate() {
+        // Given: regions 빈 집합이면 지역 필터 없음
+        var announcements = mock(AnnouncementRepository.class);
+        var active = announcement("ACTIVE", 1L);
+        when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of(active));
+        when(announcements.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var service = newService(announcements);
+        var batch = new AnnouncementBatch(
+                "CHEONGYAKHOME",
+                new Scope("청약홈-전국", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of()),
+                Instant.parse("2026-12-08T00:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
+                        List.of(new PageEvidence(1, 0, true))),
+                List.of(),
+                List.of());
+
+        assertThat(service.markMissing(batch)).isEqualTo(1);
+        assertThat(active.sourceStatus()).isEqualTo("MISSING_UNCONFIRMED");
+    }
+
+    @Test
+    void markMissingSkipsNullRegionWhenScopeHasRegions() {
+        var announcements = mock(AnnouncementRepository.class);
+        var active = announcement("ACTIVE", 1L, LocalDate.of(2026, 11, 13), null);
+        when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of(active));
+        var service = newService(announcements);
+
+        assertThat(service.markMissing(batch(Outcome.COMPLETE, List.of(new PageEvidence(1, 0, true))))).isZero();
+        verify(announcements, never()).save(any());
+        assertThat(active.sourceStatus()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void markMissingSkipsNoticeSeenAfterBatchObservedAt() {
+        // Given: 배치 observedAt이 공고 lastSeenAt보다 이전(지연 COMPLETE)
+        var announcements = mock(AnnouncementRepository.class);
+        var active = announcement("ACTIVE", 1L);
+        active.markSeen(OffsetDateTime.parse("2026-12-08T10:00:00Z"));
+        when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of(active));
+        var service = newService(announcements);
+        var staleBatch = new AnnouncementBatch(
+                "CHEONGYAKHOME",
+                defaultScope(),
+                Instant.parse("2026-12-08T09:50:00Z"),
+                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
+                        List.of(new PageEvidence(1, 0, true))),
+                List.of(),
+                List.of());
+
+        // When / Then
+        assertThat(service.markMissing(staleBatch)).isZero();
+        verify(announcements, never()).save(any());
+        assertThat(active.sourceStatus()).isEqualTo("ACTIVE");
+        assertThat(active.revision()).isEqualTo(1L);
+    }
+
+    @Test
     void applyCancellationReturnsFalseWhenAnnouncementIsAbsent() {
         // Given: 원천 키에 해당하는 공고가 없음
         var announcements = mock(AnnouncementRepository.class);
@@ -350,7 +563,13 @@ class AnnouncementImportApplyTest {
     }
 
     private static Announcement announcement(String status, long revision, LocalDate noticeDate, String region) {
-        var notice = new Announcement("CHEONGYAKHOME", "2026000560", "2026000560");
+        return announcementWithIdentity("2026000560", "2026000560", status, revision, noticeDate, region);
+    }
+
+    private static Announcement announcementWithIdentity(String houseManageNo, String noticeNo,
+                                                         String status, long revision,
+                                                         LocalDate noticeDate, String region) {
+        var notice = new Announcement("CHEONGYAKHOME", houseManageNo, noticeNo);
         notice.applyContent(new Announcement.Content(
                 "해링턴 플레이스 문래",
                 region,
@@ -365,6 +584,16 @@ class AnnouncementImportApplyTest {
         notice.applyState(status, null, revision, at);
         notice.markSeen(at);
         return notice;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static TransactionTemplate executingTransactionTemplate() {
+        TransactionTemplate tx = mock(TransactionTemplate.class);
+        when(tx.execute(any(TransactionCallback.class))).thenAnswer(invocation -> {
+            TransactionCallback<Object> callback = invocation.getArgument(0);
+            return callback.doInTransaction(mock(TransactionStatus.class));
+        });
+        return tx;
     }
 
     private static AnnouncementImportService newService(AnnouncementRepository announcements) {

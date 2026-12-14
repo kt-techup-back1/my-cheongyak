@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * 수집기가 정리해 넘긴 공고 묶음(batch)을 DB에 저장하고 공고 상태를 바꾸는 서비스입니다. 담당: 강영훈.
@@ -73,6 +74,13 @@ import java.util.Set;
 @Service
 public class AnnouncementImportService {
     private static final Logger LOG = LoggerFactory.getLogger(AnnouncementImportService.class);
+
+    /**
+     * V2 announcement_confirmed_cancellation_evidence의 officialUrl 패턴과 동일함.
+     * {@code ^https?://[^[:space:]]+$}(대소문자 무시). 무효 URL은 DB CHECK 전에 false로 건너뜀.
+     */
+    private static final Pattern OFFICIAL_CANCELLATION_URL =
+            Pattern.compile("^https?://\\S+$", Pattern.CASE_INSENSITIVE);
 
     /**
      * 신생아 특별공급 자동 등록을 허용하는 최초 모집공고일(ERD 2절).
@@ -233,11 +241,21 @@ public class AnnouncementImportService {
         Integer missingCount = transaction.execute(status -> markMissing(recordedBatch));
         int missing = missingCount == null ? 0 : missingCount;
 
+        // 취소도 공고 upsert처럼 건별 격리. 한 건의 DB·런타임 예외가 뒤 정상 취소를 막지 않음.
         int canceled = 0;
         for (Cancellation cancellation : batch.cancellations()) {
-            Boolean changed = transaction.execute(status -> applyCancellation(batch.source(), cancellation));
-            if (Boolean.TRUE.equals(changed)) {
-                canceled++;
+            try {
+                Boolean changed = transaction.execute(status -> applyCancellation(batch.source(), cancellation));
+                if (Boolean.TRUE.equals(changed)) {
+                    canceled++;
+                }
+            } catch (RuntimeException ex) {
+                SourceKey key = cancellation == null ? null : cancellation.key();
+                LOG.warn("Skipping failed cancellation houseManageNo={} noticeNo={}: {}",
+                    key == null ? null : key.houseManageNo(),
+                    key == null ? null : key.noticeNo(),
+                    ex.toString(),
+                    ex);
             }
         }
         return new SyncResult(inserted, revised, unchanged, missing, canceled);
@@ -1186,6 +1204,10 @@ public class AnnouncementImportService {
             if (!isInQueryScope(existing, batch.scope())) {
                 continue;
             }
+            // upsert와 같이, 이미 더 최근 last_seen_at이 있으면 지연 COMPLETE 배치로 누락 처리하지 않음.
+            if (existing.lastSeenAt() != null && changedAt.isBefore(existing.lastSeenAt())) {
+                continue;
+            }
             existing.applyState("MISSING_UNCONFIRMED", existing.cancellationEvidence(),
                     existing.revision() + 1L, changedAt);
             announcements.save(existing);
@@ -1237,6 +1259,7 @@ public class AnnouncementImportService {
      * 검토된 취소 근거 1건을 반영함. 공고 전체 상태를 바꿨으면 true(ERD 4절, V2 CHECK).
      *
      * <p>{@code entireNotice=true}이고 URL·공고일·확인 시각·원천 키가 있을 때만 CANCELED_CONFIRMED로 바꿈.
+     * officialUrl은 V2 CHECK와 같은 HTTP(S) 패턴만 허용해, 무효 URL이 DB 예외로 뒤 취소를 막지 않게 함.
      * 부분 취소와 대상 공고 없음·이미 취소 확정은 false(상태 유지).
      * 취소 확정 공고는 이후 단순 재등장(upsert)만으로 ACTIVE가 되지 않음.
      */
@@ -1247,7 +1270,7 @@ public class AnnouncementImportService {
         if (cancellation.key() == null
                 || isBlank(cancellation.key().houseManageNo())
                 || isBlank(cancellation.key().noticeNo())
-                || isBlank(cancellation.officialUrl())
+                || !isOfficialCancellationUrl(cancellation.officialUrl())
                 || cancellation.publishedOn() == null
                 || cancellation.verifiedAt() == null) {
             return false;
@@ -1282,6 +1305,11 @@ public class AnnouncementImportService {
 
     private static boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    /** V2 officialUrl CHECK와 동일한 HTTP(S)·비공백 경로 검사. */
+    private static boolean isOfficialCancellationUrl(String url) {
+        return url != null && OFFICIAL_CANCELLATION_URL.matcher(url).matches();
     }
 
     /**
