@@ -35,14 +35,24 @@ public class EligibilityEvaluator {
         }
         String url = source.officialUrl();
         ConditionCheck adult = check("MINIMUM_ADULT_AGE", "성년", "APPLICATION", age, url);
-        RuleSetCatalog.NoticeRules notice = RuleSetCatalog.noticeRules(source, rules);
-        if (notice == null) {
-            return new Evaluation(List.of(adult), reason(missingModelArea, List.of(adult)), "UNKNOWN");
-        }
-
         JsonNode residence = input.path("residence");
         JsonNode sido = residence.path("current").path("sidoCode");
         Outcome application = residenceAtNotice(residence, sido, date);
+
+        RuleSetCatalog.NoticeRules notice = RuleSetCatalog.noticeRules(source, rules);
+        if (notice == null) {
+            CommonAccountEvaluation commonAccount = evaluateCommonAccount(
+                    source.model(), law, input.path("subscriptionAccount"), application, sido);
+            List<ConditionCheck> commonChecks = List.of(
+                    adult,
+                    check("APPLICATION_RESIDENCE", "신청 대상 지역", "APPLICATION", application, url),
+                    check("SUBSCRIPTION_ACCOUNT_TYPE", "청약통장 종류", "SUBSCRIPTION_ACCOUNT",
+                            commonAccount.type(), url),
+                    check("SUBSCRIPTION_ACCOUNT_AMOUNT", "청약통장 예치금", "SUBSCRIPTION_ACCOUNT",
+                            commonAccount.amount(), url));
+            return new Evaluation(commonChecks, reason(missingModelArea, commonChecks), "UNKNOWN");
+        }
+
         Outcome priority = application;
         String priorityGroup = "UNKNOWN";
         if (application == Outcome.MET && "11".equals(sido.asString())) {
@@ -167,6 +177,46 @@ public class EligibilityEvaluator {
         }
         return Outcome.from(amount.longValue() >= notice.seoulDeposit());
     }
+
+    private static CommonAccountEvaluation evaluateCommonAccount(EligibilitySource.Model model,
+                                                                 RuleSetCatalog.LawRules law,
+                                                                 JsonNode account, Outcome residence, JsonNode sido) {
+        if (model == null) {
+            return new CommonAccountEvaluation(Outcome.NOT_ANSWERED, Outcome.NOT_ANSWERED);
+        }
+        JsonNode type = account.path("type");
+        Outcome accountType = accountInput(account, type);
+        if (accountType == null) {
+            accountType = law.accountType().equals(type.asString()) ? Outcome.MET : Outcome.UNVERIFIED;
+        }
+        return new CommonAccountEvaluation(accountType,
+                commonDeposit(model, law, account, residence, sido, accountType));
+    }
+
+    private static Outcome commonDeposit(EligibilitySource.Model model, RuleSetCatalog.LawRules law,
+                                         JsonNode account, Outcome residence, JsonNode sido, Outcome accountType) {
+        if (model.exclusiveAreaM2() == null) {
+            return Outcome.SOURCE_MISSING;
+        }
+        JsonNode amount = account.path("recognizedAmountWon");
+        Outcome missing = accountInput(account, amount);
+        if (missing != null) {
+            return missing;
+        }
+        if (accountType != Outcome.MET) {
+            return accountType;
+        }
+        if (residence != Outcome.MET) {
+            return residence;
+        }
+        Long required = law.requiredDeposit(sido.asString(), model.exclusiveAreaM2());
+        if (required == null) {
+            return Outcome.UNVERIFIED;
+        }
+        return Outcome.from(amount.longValue() >= required);
+    }
+
+    private record CommonAccountEvaluation(Outcome type, Outcome amount) { }
 
     private record AccountEvaluation(Outcome type, Outcome period, Outcome amount) { }
 

@@ -195,9 +195,70 @@ class EligibilityEvaluatorTest {
         var result = evaluator.evaluate(revised, answers, revisedRules);
         assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
         assertThat(result.priorityGroup()).isEqualTo("UNKNOWN");
-        assertThat(result.checks()).extracting(ConditionCheck::conditionCode).containsExactly("MINIMUM_ADULT_AGE");
+        assertThat(result.checks()).extracting(ConditionCheck::conditionCode)
+                .containsExactly("MINIMUM_ADULT_AGE", "APPLICATION_RESIDENCE",
+                        "SUBSCRIPTION_ACCOUNT_TYPE", "SUBSCRIPTION_ACCOUNT_AMOUNT");
         assertThat(check(result, "MINIMUM_ADULT_AGE").status()).isEqualTo("MET");
+        assertThat(check(result, "APPLICATION_RESIDENCE").status()).isEqualTo("MET");
+        assertThat(check(result, "SUBSCRIPTION_ACCOUNT_TYPE").status()).isEqualTo("MET");
+        assertThat(check(result, "SUBSCRIPTION_ACCOUNT_AMOUNT").status()).isEqualTo("MET");
         assertThat(evaluator.evaluate(revised, answers, originalRules)).isEqualTo(result);
+    }
+
+    @Test
+    void evaluatesCommonLawRulesForRealCollectedNoticesAcrossDatesAndAreaTiers() {
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var largeSeoulModel = new EligibilitySource.Model(4101L, new java.math.BigDecimal("102.01"), 10, "CONFIRMED");
+        var realNotice = new EligibilitySource(5001L, 1L, "sha256:real-notice",
+                LocalDate.of(2025, 5, 1), OFFICIAL_URL, "GYEONGGI", "ACTIVE",
+                "PRIVATE", null, 6001L, "GENERAL", largeSeoulModel, List.of());
+
+        var rules = catalog.select(realNotice);
+        assertThat(rules.lawRuleSetKey()).isEqualTo("LAW:HSR:MOLIT-268:PRIVATE_GENERAL");
+        assertThat(rules.noticeRuleSetKey()).isNull();
+
+        var result = evaluator.evaluate(realNotice, answers, rules);
+        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.priorityGroup()).isEqualTo("UNKNOWN");
+        assertThat(check(result, "MINIMUM_ADULT_AGE").status()).isEqualTo("MET");
+        assertThat(check(result, "APPLICATION_RESIDENCE").status()).isEqualTo("MET");
+        assertThat(check(result, "SUBSCRIPTION_ACCOUNT_TYPE").status()).isEqualTo("MET");
+        // 서울 102㎡ 초과~135㎡ 이하는 1,000만 원 기준이므로 300만 원 답변은 NOT_MET
+        assertThat(check(result, ACCOUNT_AMOUNT).status()).isEqualTo("NOT_MET");
+    }
+
+    @Test
+    void evaluatesGyeonggiTable2DepositsForRealCollectedNotice() {
+        var gyeonggiAnswers = validator.validate(scenario("conditionBoundaryScenarios", "gyeonggiAtNotice")
+                .path("answers"));
+        var model84 = new EligibilitySource.Model(4201L, new java.math.BigDecimal("84.99"), 20, "CONFIRMED");
+        var model102 = new EligibilitySource.Model(4202L, new java.math.BigDecimal("102.00"), 20, "CONFIRMED");
+        var notice84 = new EligibilitySource(5002L, 1L, "sha256:gyeonggi-84",
+                LocalDate.of(2026, 7, 1), OFFICIAL_URL, "GYEONGGI", "ACTIVE",
+                "PRIVATE", null, 6002L, "GENERAL", model84, List.of());
+        var notice102 = new EligibilitySource(5002L, 1L, "sha256:gyeonggi-102",
+                LocalDate.of(2026, 7, 1), OFFICIAL_URL, "GYEONGGI", "ACTIVE",
+                "PRIVATE", null, 6002L, "GENERAL", model102, List.of());
+
+        assertThat(catalog.select(notice84).lawRuleSetKey()).isEqualTo("LAW:HSR:MOLIT-1592:PRIVATE_GENERAL");
+        // 경기 85㎡ 이하 200만 원(300만 원 → MET), 102㎡ 이하 400만 원(300만 원 → NOT_MET)
+        assertThat(check(evaluator.evaluate(notice84, gyeonggiAnswers, catalog.select(notice84)), ACCOUNT_AMOUNT)
+                .status()).isEqualTo("MET");
+        assertThat(check(evaluator.evaluate(notice102, gyeonggiAnswers, catalog.select(notice102)), ACCOUNT_AMOUNT)
+                .status()).isEqualTo("NOT_MET");
+    }
+
+    @Test
+    void holdsPre2015NoticeAsRuleNotVerified() {
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var oldNotice = new EligibilitySource(5003L, 1L, "sha256:old-notice",
+                LocalDate.of(2015, 12, 28), OFFICIAL_URL, "SEOUL", "ACTIVE",
+                "PRIVATE", null, 6003L, "GENERAL", model, List.of());
+
+        var rules = catalog.select(oldNotice);
+        assertThat(rules.lawRuleSetKey()).isNull();
+        assertThat(rules.noticeRuleSetKey()).isNull();
+        assertHeld(evaluator.evaluate(oldNotice, answers, rules), "RULE_NOT_VERIFIED");
     }
 
     private EligibilitySource source(String classification, EligibilitySource.Model selectedModel, String officialUrl) {
