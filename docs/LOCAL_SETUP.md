@@ -57,7 +57,7 @@ Started MyCheongyakApplication
 curl.exe http://localhost:8080/api/v1/announcements/1024
 ```
 
-`"title":"해링턴 플레이스 문래"`가 포함된 JSON이 나오면 끝입니다. 브라우저에서는 [API 검증 화면](http://localhost:8080/dev/verify)과 [Swagger](http://localhost:8080/swagger-ui.html)를 열 수 있습니다.
+`"title":"해링턴 플레이스 문래"`가 포함된 JSON이 나오면 끝입니다. 브라우저에서는 [서비스 화면](http://localhost:8080/), [API 검증 화면](http://localhost:8080/dev/verify), [Swagger](http://localhost:8080/swagger-ui.html)를 열 수 있습니다.
 
 IntelliJ의 HTTP Client를 사용할 수 있다면 [로컬 요청 예제](../requests/local.http)에서 각 요청 옆 실행 버튼을 눌러 상세 조회의 200·400·404 응답도 확인할 수 있습니다. 이 파일은 `localhost`만 호출합니다.
 
@@ -183,7 +183,7 @@ IntelliJ에서는 실행 구성 **`서버 실행 - 공용 개발 환경`**을 �
 
 같은 값이 여러 곳에 있으면 **실행 인자 → OS 환경변수 → `.env.shared-dev` → `application.yml`** 순으로 앞의 것이 이깁니다. `.env.shared-dev`를 고쳐도 반영되지 않으면 예전에 등록한 환경변수가 있는지 확인합니다(PowerShell: `Get-ChildItem Env:DATABASE*, Env:SPRING*`).
 
-청약홈 수집을 직접 실행할 때만 `DATA_GO_SERVICE_KEY`(공공데이터포털 서비스 키)가 필요합니다. 비워 두어도 앱과 테스트는 실행됩니다. `local`에서는 OS 환경변수나 개인 실행 구성에 넣고 파일·커밋·로그에 남기지 않습니다.
+청약홈 수집을 직접 실행할 때만 `DATA_GO_SERVICE_KEY`(공공데이터포털 서비스 키)가 필요하며, 정기 실행은 기본으로 꺼져 있습니다(`--my-cheongyak.cheongyakhome.sync-enabled=true`로 활성화하면 시작 시 최근 60일 수집과 날짜 제한 없는 전체 수집이 함께 실행되어 API 호출량과 시간이 늘 수 있습니다). 비워 두어도 앱과 테스트는 실행됩니다. `local`에서는 OS 환경변수나 개인 실행 구성에 넣고 파일·커밋·로그에 남기지 않습니다.
 
 ## 6. 실행이 안 될 때
 

@@ -196,8 +196,8 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 | Repository · Service Layer · DTO(record) · DI | 적용 완료 | 계층 책임 분리, 불변 응답(`AnnouncementDetail`, `GuestAnswers`), 단위 테스트 격리 |
 | Static Factory Method | 적용 완료 | `ApiException.invalidRequest()` 등으로 계약 오류 코드·상태 일관성 보장 |
 | Chain of Responsibility | 적용 완료 | Spring Security Filter Chain + `PersonalRequestFilter`(no-store, 메서드·Origin 검증, CSRF 제어) |
-| 외부 API 경계 | 스켈레톤 | Client는 HTTP, Mapper는 원천 값의 변환, SyncJob은 페이지와 수집 증거를 맡습니다. |
-| 명시적 상태 전이 | 스켈레톤 | 수집 구현 시 `AnnouncementImportService`에서 ERD의 상태 전이와 개정 조건을 검증합니다. |
+| 외부 API 경계 | 적용 완료 | Client는 HTTP, Mapper는 원천 값의 변환, SyncJob은 페이지와 수집 증거를 맡습니다. |
+| 명시적 상태 전이 | 적용 완료 | `AnnouncementImportService`가 ERD의 상태 전이와 개정 조건을 처리하고 `AnnouncementSyncTest`가 검증합니다. |
 
 공급 유형이나 검색 조건을 추가할 때는 실제로 달라지는 규칙과 중복을 보고 추상화를 결정합니다. 중간 발표 이후에는 [코드 안전장치 개선 계획](POST_MIDTERM_CODE_SAFETY.md)에 따라 팀원이 실수하기 쉬운 부분과 기존 검증의 빈틈을 점검합니다. 현재 발표 범위와 회원·JWT 우선순위는 유지합니다.
 
