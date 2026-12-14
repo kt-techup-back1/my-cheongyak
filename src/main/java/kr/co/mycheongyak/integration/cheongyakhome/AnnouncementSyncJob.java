@@ -144,6 +144,7 @@ public class AnnouncementSyncJob {
         boolean countDrifted = false;
         boolean hasDuplicateKey = false;
         boolean hasOutOfScopeRow = false;
+        boolean hasMappingFailure = false;
         boolean allRegionCountsMatched = true;
 
         for (String region : regions) {
@@ -179,7 +180,14 @@ public class AnnouncementSyncJob {
                         allModelPagesSucceeded = false;
                     }
 
-                    Notice notice = mapper.toNotice(row, modelResult.rows());
+                    Notice notice;
+                    try {
+                        notice = mapper.toNotice(row, modelResult.rows());
+                    } catch (RuntimeException ex) {
+                        // 수량 객체·범위 밖 숫자 등 한 공고 변환 실패가 배치 전체를 막지 않게 함.
+                        hasMappingFailure = true;
+                        continue;
+                    }
                     if (!isInScope(notice, scope, region)) {
                         // 범위 밖 행은 PARTIAL 판정에만 쓰고, DB CHECK 실패를 피하기 위해 저장 목록에는 넣지 않음.
                         hasOutOfScopeRow = true;
@@ -211,7 +219,7 @@ public class AnnouncementSyncJob {
         Integer expectedRows = expectedCountKnown ? totalExpectedRows : null;
         Outcome outcome = determineOutcome(
                 allPagesSucceeded && allRegionCountsMatched, allModelPagesSucceeded, expectedCountKnown,
-                countDrifted, hasDuplicateKey, hasOutOfScopeRow,
+                countDrifted, hasDuplicateKey, hasOutOfScopeRow, hasMappingFailure,
                 expectedRows, totalReceivedRows, seenKeys.size());
 
         Evidence evidence = new Evidence(
@@ -326,6 +334,7 @@ public class AnnouncementSyncJob {
     private Outcome determineOutcome(boolean allPagesSucceeded, boolean allModelPagesSucceeded,
                                      boolean expectedCountKnown, boolean countDrifted,
                                      boolean hasDuplicateKey, boolean hasOutOfScopeRow,
+                                     boolean hasMappingFailure,
                                      Integer expectedRows, int receivedRows, int distinctKeys) {
         boolean complete = allPagesSucceeded
                 && allModelPagesSucceeded
@@ -333,6 +342,7 @@ public class AnnouncementSyncJob {
                 && !countDrifted
                 && !hasDuplicateKey
                 && !hasOutOfScopeRow
+                && !hasMappingFailure
                 && expectedRows != null
                 && receivedRows == expectedRows
                 && distinctKeys == expectedRows;

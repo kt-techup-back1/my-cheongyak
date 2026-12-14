@@ -33,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -178,16 +179,14 @@ public class AnnouncementImportService {
             throw ApiException.notImplemented();
         }
 
-        // 이번 수집 실행 1회의 범위·완전성 증거를 announcement_import_batch에 남김(ERD 2·4절).
-        // 나중에 #65 markMissing이 "같은 scopeKey로 COMPLETE였는지"를 이 기록으로 판단함.
-        saveExecutionEvidence(batch);
-
         // 공고마다 별도 트랜잭션으로 upsert. 한 건 실패는 롤백만 하고 다음 공고는 계속 저장함.
+        // 동일 키는 배치 안에서 한 번만 적용(마지막 값). 충돌·동일 중복 모두 반복 개정을 막음.
         int inserted = 0;
         int revised = 0;
         int unchanged = 0;
+        int failures = 0;
         Outcome outcome = batch.evidence().outcome();
-        for (Notice notice : batch.announcements()) {
+        for (Notice notice : collapseDuplicateKeys(batch.announcements())) {
             try {
                 Change change = transaction.execute(status ->
                     upsert(batch.source(), notice, batch.observedAt(), outcome));
@@ -200,6 +199,7 @@ public class AnnouncementImportService {
                 }
             } catch (RuntimeException ex) {
                 // 지역 CHECK·모델 UQ 등 한 공고 오류가 배치 전체를 막지 않게 함.
+                failures++;
                 SourceKey key = notice.key();
                 LOG.warn("Skipping failed announcement upsert houseManageNo={} noticeNo={}: {}",
                     key == null ? null : key.houseManageNo(),
@@ -209,9 +209,47 @@ public class AnnouncementImportService {
             }
         }
 
+        // 원천 수신 완전성과 실제 저장 성공을 구분함. 저장 실패가 있으면 COMPLETE를 PARTIAL로 내려 #65 오인을 막음.
+        Evidence recordedEvidence = batch.evidence();
+        if (failures > 0 && recordedEvidence.outcome() == Outcome.COMPLETE) {
+            recordedEvidence = new Evidence(
+                Outcome.PARTIAL,
+                recordedEvidence.receivedRows(),
+                recordedEvidence.distinctKeys(),
+                recordedEvidence.expectedRows(),
+                recordedEvidence.countBasis(),
+                recordedEvidence.pages());
+        }
+        saveExecutionEvidence(new AnnouncementBatch(
+            batch.source(),
+            batch.scope(),
+            batch.observedAt(),
+            recordedEvidence,
+            batch.announcements(),
+            batch.cancellations()));
+
         // TODO(강영훈, #65): [수집 3] markMissing·applyCancellation 호출을 연결하고 SyncResult의 missing·canceled를 채운다.
         // [수집 2/#64] 단계에서는 누락·취소를 처리하지 않으므로 missing·canceled는 0으로 고정함.
         return new SyncResult(inserted, revised, unchanged, 0, 0);
+    }
+
+    /**
+     * 배치 안 동일 원천 키는 마지막 공고만 남김. 내용이 같아도·충돌해도 키당 1회만 upsert함.
+     */
+    private static List<Notice> collapseDuplicateKeys(List<Notice> notices) {
+        Map<SourceKey, Notice> lastByKey = new LinkedHashMap<>();
+        List<Notice> withoutKey = new ArrayList<>();
+        for (Notice notice : notices) {
+            SourceKey key = notice.key();
+            if (key == null || key.houseManageNo() == null || key.noticeNo() == null) {
+                withoutKey.add(notice);
+                continue;
+            }
+            lastByKey.put(key, notice);
+        }
+        List<Notice> collapsed = new ArrayList<>(lastByKey.values());
+        collapsed.addAll(withoutKey);
+        return collapsed;
     }
 
     /**
@@ -285,12 +323,19 @@ public class AnnouncementImportService {
     Change upsert(String source, Notice notice, Instant observedAt, Outcome outcome) {
         // 지문·DB 저장 전에 지역·일정 type을 저장 계약에 맞춤. event_key는 유지함.
         notice = normalizeForStorage(notice);
+        notice = enrichNewbornMissingFields(notice);
         OffsetDateTime seenAt = OffsetDateTime.ofInstant(observedAt, ZoneOffset.UTC);
         SourceKey key = notice.key();
 
         // 원천 키(UQ)로 같은 공고를 찾음. 없으면 신규 저장.
         Optional<Announcement> existing = announcements.findBySourceAndHouseManageNoAndNoticeNo(
             source, key.houseManageNo(), key.noticeNo());
+        // 더 최신 관측이 이미 있으면 오래된 배치가 내용을 덮지 않음(다중 인스턴스).
+        if (existing.isPresent()
+                && existing.get().lastSeenAt() != null
+                && seenAt.isBefore(existing.get().lastSeenAt())) {
+            return Change.UNCHANGED;
+        }
         // PARTIAL·FAILED는 실제 보존되는 일정·주택형까지 지문에 넣어, 이후 COMPLETE 삭제가 unchanged에 막히지 않게 함.
         Notice fingerprintNotice = notice;
         if (outcome != Outcome.COMPLETE && existing.isPresent()) {
@@ -337,6 +382,61 @@ public class AnnouncementImportService {
     }
 
     /**
+     * 신생아 검산에 필요한 원천 필드가 빠져 있으면 공고 missingFields에 보류 사유를 남김.
+     */
+    private Notice enrichNewbornMissingFields(Notice notice) {
+        if (!isNewbornAnnouncementEligible(notice)) {
+            return notice;
+        }
+        List<MissingField> missing = new ArrayList<>(notice.missingFields());
+        boolean added = false;
+        for (Model model : notice.models()) {
+            if (model.modelNo() == null || model.modelNo().isBlank()) {
+                continue;
+            }
+            Integer newbornCount = model.sourceSupplyCounts().get("NWBB_HSHLDCO");
+            if (newbornCount == null) {
+                continue;
+            }
+            String path = "models[" + model.modelNo() + "]";
+            for (String field : NEWBORN_AUDIT_FIELDS) {
+                if (model.sourceSupplyCounts().containsKey(field)) {
+                    continue;
+                }
+                String fieldPath = path + "." + field;
+                boolean already = missing.stream().anyMatch(m -> fieldPath.equals(m.field()));
+                if (!already) {
+                    missing.add(new MissingField(fieldPath, "신생아 검산 필드가 없어 공급 수량을 확정하지 못함"));
+                    added = true;
+                }
+            }
+            if (model.specialHouseholdTotal() == null) {
+                String fieldPath = path + ".SPSPLY_HSHLDCO";
+                boolean already = missing.stream().anyMatch(m -> fieldPath.equals(m.field()));
+                if (!already) {
+                    missing.add(new MissingField(fieldPath, "신생아 검산용 특별공급 총세대가 없어 확정하지 못함"));
+                    added = true;
+                }
+            }
+        }
+        if (!added) {
+            return notice;
+        }
+        return new Notice(
+            notice.key(),
+            notice.title(),
+            notice.region(),
+            notice.noticeDate(),
+            notice.officialUrl(),
+            notice.sourceAddress(),
+            notice.housingClassification(),
+            notice.housingAreaCodes(),
+            notice.models(),
+            notice.schedules(),
+            missing);
+    }
+
+    /**
      * Notice 필드를 Announcement.Content로 옮김. missingFields도 엔티티 JSON 형태로 변환함.
      */
     private Announcement.Content toAnnouncementContent(Notice notice, String fingerprint) {
@@ -366,6 +466,7 @@ public class AnnouncementImportService {
         Map<String, Long> supplyIdsByType = syncSupplies(announcementId, notice);
         syncModelsAndQuantities(announcementId, complexId, notice, supplyIdsByType, outcome);
         syncSchedules(announcementId, notice, supplyIdsByType, outcome);
+        cleanupEmptyAutoComplexes(announcementId, outcome);
     }
 
     /**
@@ -389,6 +490,30 @@ public class AnnouncementImportService {
         // 자동 수집은 NOTICE_GROUP. VERIFIED는 공식 단일 단지 근거가 확인된 뒤에만 씀.
         complex.apply(notice.title(), address, "NOTICE_GROUP");
         return complexes.save(complex).id();
+    }
+
+    /**
+     * COMPLETE에서 주소가 사라져 비게 된 자동 생성(NOTICE_GROUP) 단지만 제거함. VERIFIED는 보존함.
+     */
+    private void cleanupEmptyAutoComplexes(Long announcementId, Outcome outcome) {
+        if (outcome != Outcome.COMPLETE) {
+            return;
+        }
+        Set<Long> usedComplexIds = new LinkedHashSet<>();
+        for (NoticeHousingModel model : models.findByAnnouncementId(announcementId)) {
+            if (model.noticeComplexId() != null) {
+                usedComplexIds.add(model.noticeComplexId());
+            }
+        }
+        for (NoticeComplex complex : complexes.findByAnnouncementId(announcementId)) {
+            if (!"NOTICE_GROUP".equals(complex.associationStatus())) {
+                continue;
+            }
+            if (usedComplexIds.contains(complex.id())) {
+                continue;
+            }
+            complexes.delete(complex);
+        }
     }
 
     /**
@@ -679,6 +804,24 @@ public class AnnouncementImportService {
         }
 
         if (!schedulesAuthoritative) {
+            // 빠진 슬롯은 보존하되, 새로 등록된 공급 유형과는 연결을 갱신함(자격 분석 입력용).
+            for (Map.Entry<String, NoticeSchedule> entry : existingByKey.entrySet()) {
+                if (incomingKeys.contains(entry.getKey())) {
+                    continue;
+                }
+                NoticeSchedule schedule = entry.getValue();
+                Long supplyId = resolveSupplyIdForPreservedSchedule(schedule, supplyIdsByType);
+                if (Objects.equals(supplyId, schedule.supplyId())) {
+                    continue;
+                }
+                schedule.apply(new NoticeSchedule.Content(
+                    supplyId,
+                    schedule.type(),
+                    schedule.startsOn(),
+                    schedule.endsOn(),
+                    schedule.area()));
+                schedules.save(schedule);
+            }
             return;
         }
         for (Map.Entry<String, NoticeSchedule> entry : existingByKey.entrySet()) {
@@ -691,6 +834,21 @@ public class AnnouncementImportService {
             }
             schedules.delete(entry.getValue());
         }
+    }
+
+    /**
+     * 보존 일정의 공급 연결. event_key 관례로 유형을 추론해 등록된 공급 ID를 연결함.
+     */
+    private Long resolveSupplyIdForPreservedSchedule(NoticeSchedule schedule,
+                                                     Map<String, Long> supplyIdsByType) {
+        String inferred = inferredSupplyTypeFromEventKey(schedule.eventKey());
+        if (inferred != null) {
+            Long linked = supplyIdsByType.get(inferred);
+            if (linked != null) {
+                return linked;
+            }
+        }
+        return schedule.supplyId();
     }
 
     /**
