@@ -1,0 +1,1029 @@
+{
+  "info": {
+    "_postman_id": "b6c2a0c0-78a1-4b2c-9a10-000000000078",
+    "name": "마이청약 첫 통합 7개 API E2E (1차)",
+    "description": "서울·경기 APT 공고 조회 → 비회원 임시 입력(쿠키) → 민영 일반공급 자격 분석까지 첫 통합 7개 API의 정상·경계·예외 흐름을 검증하는 Postman 컬렉션입니다. 계정·비밀값·실제 개인정보를 포함하지 않으며, 승인된 문래 공용 표본(1024)과 로컬 샘플(9005, 9009) 및 가상 입력(fixtures/s03.json)을 사용합니다.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "origin",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "munraeAnnouncementId",
+      "value": "1024"
+    },
+    {
+      "key": "munraeGeneralSupplyId",
+      "value": "2050"
+    },
+    {
+      "key": "munraeNewlywedSupplyId",
+      "value": "2053"
+    },
+    {
+      "key": "munraeModel84AId",
+      "value": "3101"
+    },
+    {
+      "key": "incompleteAnnouncementId",
+      "value": "9005"
+    },
+    {
+      "key": "canceledAnnouncementId",
+      "value": "9009"
+    },
+    {
+      "key": "canceledSupplyId",
+      "value": ""
+    },
+    {
+      "key": "draftExpiresAt",
+      "value": ""
+    },
+    {
+      "key": "draftCookie",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00. 문서화 확인 (OpenAPI & Swagger UI)",
+      "item": [
+        {
+          "name": "00-1. OpenAPI 계약 문서 조회 (/dev/openapi)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('OpenAPI 3.0.3 계약 포함', function () { pm.expect(pm.response.json().openapi).to.eql('3.0.3'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/dev/openapi"
+          }
+        },
+        {
+          "name": "00-2. Swagger UI 화면 조회 (/swagger-ui/index.html)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Swagger UI HTML 반환', function () { pm.expect(pm.response.text()).to.include('Swagger UI'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/swagger-ui/index.html"
+          }
+        }
+      ]
+    },
+    {
+      "name": "01. 공고 목록·상세 조회 (listAnnouncements, getAnnouncement)",
+      "item": [
+        {
+          "name": "01-1. 서울 공고 목록 조회 (문래 1024 포함 확인)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('페이징 메타 일치', function () {",
+                  "  pm.expect(body.page).to.eql(0);",
+                  "  pm.expect(body.size).to.eql(50);",
+                  "  pm.expect(body.totalElements).to.be.above(0);",
+                  "});",
+                  "pm.test('모든 항목이 SEOUL이며 취소 공고 제외', function () {",
+                  "  body.items.forEach(item => {",
+                  "    pm.expect(item.region).to.eql('SEOUL');",
+                  "    pm.expect(item.sourceStatus).to.not.eql('CANCELED_CONFIRMED');",
+                  "  });",
+                  "});",
+                  "pm.test('문래 표본(1024) 포함', function () {",
+                  "  const munrae = body.items.find(item => item.id === pm.collectionVariables.get('munraeAnnouncementId'));",
+                  "  pm.expect(munrae).to.be.an('object');",
+                  "  pm.expect(munrae.title).to.eql('해링턴 플레이스 문래');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements?region=SEOUL&page=0&size=50"
+          }
+        },
+        {
+          "name": "01-2. 경기 공고 목록 조회 (공식 취소 9009 제외 확인)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('모든 항목이 GYEONGGI이며 취소 9009 미포함', function () {",
+                  "  body.items.forEach(item => {",
+                  "    pm.expect(item.region).to.eql('GYEONGGI');",
+                  "    pm.expect(item.id).to.not.eql(pm.collectionVariables.get('canceledAnnouncementId'));",
+                  "    pm.expect(item.sourceStatus).to.not.eql('CANCELED_CONFIRMED');",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements?region=GYEONGGI&page=0&size=50"
+          }
+        },
+        {
+          "name": "01-3. [예외] 공고 목록 미등록 쿼리 파라미터 거부 (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 400', function () { pm.response.to.have.status(400); });",
+                  "pm.test('오류 코드 INVALID_REQUEST', function () { pm.expect(pm.response.json().code).to.eql('INVALID_REQUEST'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements?unknown=1"
+          }
+        },
+        {
+          "name": "01-4. 문래 표본 공고 상세 조회 (1024)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('문래 핵심 필드·공급·주택형·일정 일치', function () {",
+                  "  pm.expect(body.id).to.eql('1024');",
+                  "  pm.expect(body.title).to.eql('해링턴 플레이스 문래');",
+                  "  pm.expect(body.noticeDate).to.eql('2026-11-13');",
+                  "  pm.expect(body.supplies.length).to.eql(7);",
+                  "  pm.expect(body.complexes.length).to.eql(1);",
+                  "  pm.expect(body.complexes[0].housingModels.length).to.eql(3);",
+                  "  pm.expect(body.schedules.length).to.eql(8);",
+                  "  pm.expect(body.missingFields).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}"
+          }
+        },
+        {
+          "name": "01-5. 누락 필드 샘플 공고 상세 조회 (9005)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('미연결 주택형과 missingFields 반환', function () {",
+                  "  pm.expect(body.unassignedHousingModels.length).to.be.above(0);",
+                  "  pm.expect(body.missingFields.length).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/{{incompleteAnnouncementId}}"
+          }
+        },
+        {
+          "name": "01-6. 공식 취소 샘플 공고 상세 조회 (9009)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('CANCELED_CONFIRMED 상태 및 취소 근거 URL 존재', function () {",
+                  "  pm.expect(body.sourceStatus).to.eql('CANCELED_CONFIRMED');",
+                  "  pm.expect(body.cancellationNoticeUrl).to.be.a('string').and.not.be.empty;",
+                  "});",
+                  "if (body.supplies && body.supplies.length > 0) {",
+                  "  pm.collectionVariables.set('canceledSupplyId', body.supplies[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/{{canceledAnnouncementId}}"
+          }
+        },
+        {
+          "name": "01-7. [예외] 잘못된 공고 ID 형식 (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 400', function () { pm.response.to.have.status(400); });",
+                  "pm.test('오류 코드 INVALID_REQUEST', function () { pm.expect(pm.response.json().code).to.eql('INVALID_REQUEST'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/not-a-number"
+          }
+        },
+        {
+          "name": "01-8. [예외] 존재하지 않는 공고 ID (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 404', function () { pm.response.to.have.status(404); });",
+                  "pm.test('오류 코드 RESOURCE_NOT_FOUND', function () { pm.expect(pm.response.json().code).to.eql('RESOURCE_NOT_FOUND'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/999999"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. 비회원 임시 입력 사전 가드 검증 (쿠키 없음 · 잘못된 Origin · 잘못된 입력)",
+      "item": [
+        {
+          "name": "02-1. [예외] 쿠키 없이 임시 입력 복원 (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 404', function () { pm.response.to.have.status(404); });",
+                  "pm.test('오류 코드 GUEST_DRAFT_NOT_FOUND', function () { pm.expect(pm.response.json().code).to.eql('GUEST_DRAFT_NOT_FOUND'); });",
+                  "pm.test('Cache-Control: no-store', function () { pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/guest/draft"
+          }
+        },
+        {
+          "name": "02-2. [예외] 쿠키 없이 자격 분석 호출 (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 404', function () { pm.response.to.have.status(404); });",
+                  "pm.test('오류 코드 GUEST_DRAFT_NOT_FOUND', function () { pm.expect(pm.response.json().code).to.eql('GUEST_DRAFT_NOT_FOUND'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/{{munraeGeneralSupplyId}}/eligibility?housingModelId={{munraeModel84AId}}"
+          }
+        },
+        {
+          "name": "02-3. [예외] 허용되지 않은 Origin으로 임시 입력 생성 (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 403', function () { pm.response.to.have.status(403); });",
+                  "pm.test('오류 코드 REQUEST_ORIGIN_REJECTED', function () { pm.expect(pm.response.json().code).to.eql('REQUEST_ORIGIN_REJECTED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "https://evil.example"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"birthDate\":\"1990-01-01\"}"
+            },
+            "url": "{{baseUrl}}/api/v1/guest/draft"
+          }
+        },
+        {
+          "name": "02-4. [예외] 잘못된 입력 형식으로 임시 입력 생성 (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 400', function () { pm.response.to.have.status(400); });",
+                  "pm.test('오류 코드 INVALID_REQUEST', function () { pm.expect(pm.response.json().code).to.eql('INVALID_REQUEST'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"birthDate\":\"not-a-date\"}"
+            },
+            "url": "{{baseUrl}}/api/v1/guest/draft"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. 비회원 임시 입력 생성·복원 (createGuestDraft, getGuestDraft)",
+      "item": [
+        {
+          "name": "03-1. 비회원 임시 입력 최초 저장 (S03 seoulAtBoundary, 201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('mycheongyak_draft 쿠키 발급', function () {",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.include('mycheongyak_draft=');",
+                  "});",
+                  "pm.test('Cache-Control: no-store', function () {",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('저장된 답변·만료시각 반환', function () {",
+                  "  pm.expect(body.answers.birthDate).to.eql('1990-01-01');",
+                  "  pm.expect(body.expiresAt).to.be.a('string').and.not.be.empty;",
+                  "});",
+                  "pm.collectionVariables.set('draftExpiresAt', body.expiresAt);",
+                  "const setCookie = pm.response.headers.get('Set-Cookie') || '';",
+                  "const match = setCookie.match(/mycheongyak_draft=([^;]+)/);",
+                  "if (match) { pm.collectionVariables.set('draftCookie', match[1]); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"birthDate\": \"1990-01-01\",\n  \"residence\": {\n    \"current\": { \"sidoCode\": \"11\", \"sigunguCode\": \"11560\" },\n    \"overseasStayExceeded\": \"NO\",\n    \"continuousSince\": [{ \"level\": \"SIDO\", \"regionCode\": \"11\", \"since\": \"2024-11-13\" }]\n  },\n  \"subscriptionAccount\": {\n    \"type\": \"HOUSING_SUBSCRIPTION_SAVINGS\",\n    \"qualifyingJoinedOn\": \"2020-01-01\",\n    \"recognizedAmountWon\": 3000000\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/guest/draft"
+          }
+        },
+        {
+          "name": "03-2. [예외] 유효 쿠키로 중복 최초 저장 요청 (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 409', function () { pm.response.to.have.status(409); });",
+                  "pm.test('오류 코드 GUEST_DRAFT_EXISTS', function () { pm.expect(pm.response.json().code).to.eql('GUEST_DRAFT_EXISTS'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"birthDate\":\"1990-01-01\"}"
+            },
+            "url": "{{baseUrl}}/api/v1/guest/draft"
+          }
+        },
+        {
+          "name": "03-3. 같은 브라우저에서 임시 입력 복원 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('저장된 답변과 만료 시각 일치', function () {",
+                  "  pm.expect(body.answers.birthDate).to.eql('1990-01-01');",
+                  "  pm.expect(body.answers.subscriptionAccount.recognizedAmountWon).to.eql(3000000);",
+                  "  pm.expect(body.expiresAt).to.eql(pm.collectionVariables.get('draftExpiresAt'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/guest/draft"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. 자격 분석 (analyzeGuestEligibility)",
+      "item": [
+        {
+          "name": "04-1. 문래 일반공급 + 84A 자격 분석 (seoulAtBoundary → 전 항목 MET)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('종합 상태 NEEDS_REVIEW, priorityGroup LOCAL, rankGroup UNKNOWN', function () {",
+                  "  pm.expect(body.status).to.eql('NEEDS_REVIEW');",
+                  "  pm.expect(body.priorityGroup).to.eql('LOCAL');",
+                  "  pm.expect(body.rankGroup).to.eql('UNKNOWN');",
+                  "  pm.expect(body.receiptRouteScheduleIds).to.eql([]);",
+                  "  pm.expect(body.housingModelId).to.eql('3101');",
+                  "});",
+                  "pm.test('6개 조건 모두 MET', function () {",
+                  "  pm.expect(body.checks.length).to.eql(6);",
+                  "  body.checks.forEach(c => pm.expect(c.status).to.eql('MET'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/{{munraeGeneralSupplyId}}/eligibility?housingModelId={{munraeModel84AId}}"
+          }
+        },
+        {
+          "name": "04-2. 문래 일반공급 자격 분석 (주택형 생략 → 통장 3항목 NOT_ANSWERED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('주택형 null 및 MORE_INPUT_REQUIRED', function () {",
+                  "  pm.expect(body.housingModelId).to.eql(null);",
+                  "  pm.expect(body.status).to.eql('NEEDS_REVIEW');",
+                  "  pm.expect(body.reason).to.eql('MORE_INPUT_REQUIRED');",
+                  "});",
+                  "pm.test('청약통장 3개 조건 NOT_ANSWERED', function () {",
+                  "  const acct = body.checks.filter(c => c.scope === 'SUBSCRIPTION_ACCOUNT');",
+                  "  pm.expect(acct.length).to.eql(3);",
+                  "  acct.forEach(c => pm.expect(c.status).to.eql('NOT_ANSWERED'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/{{munraeGeneralSupplyId}}/eligibility"
+          }
+        },
+        {
+          "name": "04-3. 문래 미지원 공급유형(신혼부부 2053) 자격 분석 (AC-04)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('UNSUPPORTED_SUPPLY 및 빈 checks', function () {",
+                  "  pm.expect(body.status).to.eql('NEEDS_REVIEW');",
+                  "  pm.expect(body.reason).to.eql('UNSUPPORTED_SUPPLY');",
+                  "  pm.expect(body.checks).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/{{munraeNewlywedSupplyId}}/eligibility?housingModelId={{munraeModel84AId}}"
+          }
+        },
+        {
+          "name": "04-4. 공식 취소 샘플 공고(9009) 자격 분석 (NOTICE_CANCELED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('NOTICE_CANCELED 및 빈 checks', function () {",
+                  "  pm.expect(body.status).to.eql('NEEDS_REVIEW');",
+                  "  pm.expect(body.reason).to.eql('NOTICE_CANCELED');",
+                  "  pm.expect(body.checks).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{canceledAnnouncementId}}/supplies/{{canceledSupplyId}}/eligibility"
+          }
+        },
+        {
+          "name": "04-5. [예외] 존재하지 않는 supplyId 자격 분석 (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 404', function () { pm.response.to.have.status(404); });",
+                  "pm.test('오류 코드 RESOURCE_NOT_FOUND', function () { pm.expect(pm.response.json().code).to.eql('RESOURCE_NOT_FOUND'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/999999/eligibility"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. 임시 입력 교체 및 경계값 재분석 (replaceGuestDraft, AC-02·AC-03)",
+      "item": [
+        {
+          "name": "05-1. 임시 입력 교체 (거주 1일 부족 + 예치금 1원 부족, 만료 시각 유지)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('최초 만료 시각 유지', function () {",
+                  "  pm.expect(body.expiresAt).to.eql(pm.collectionVariables.get('draftExpiresAt'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"birthDate\": \"1990-01-01\",\n  \"residence\": {\n    \"current\": { \"sidoCode\": \"11\", \"sigunguCode\": \"11560\" },\n    \"overseasStayExceeded\": \"NO\",\n    \"continuousSince\": [{ \"level\": \"SIDO\", \"regionCode\": \"11\", \"since\": \"2024-11-14\" }]\n  },\n  \"subscriptionAccount\": {\n    \"type\": \"HOUSING_SUBSCRIPTION_SAVINGS\",\n    \"qualifyingJoinedOn\": \"2020-01-01\",\n    \"recognizedAmountWon\": 2999999\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/guest/draft"
+          }
+        },
+        {
+          "name": "05-2. 문래 재분석 (해당지역 우선 NOT_MET, 예치금 NOT_MET)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "const byCode = Object.fromEntries(body.checks.map(c => [c.conditionCode, c.status]));",
+                  "pm.test('경계 불충족 반영', function () {",
+                  "  pm.expect(body.priorityGroup).to.eql('METROPOLITAN_OTHER');",
+                  "  pm.expect(byCode.REGIONAL_RESIDENCE_PRIORITY).to.eql('NOT_MET');",
+                  "  pm.expect(byCode.SUBSCRIPTION_ACCOUNT_AMOUNT).to.eql('NOT_MET');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/{{munraeGeneralSupplyId}}/eligibility?housingModelId={{munraeModel84AId}}"
+          }
+        },
+        {
+          "name": "05-3. 임시 입력 교체 (overseasStayExceeded: null — 모름)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('null 값 보존', function () { pm.expect(pm.response.json().answers.residence.overseasStayExceeded).to.eql(null); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"birthDate\": \"1990-01-01\",\n  \"residence\": {\n    \"current\": { \"sidoCode\": \"11\", \"sigunguCode\": \"11560\" },\n    \"overseasStayExceeded\": null,\n    \"continuousSince\": [{ \"level\": \"SIDO\", \"regionCode\": \"11\", \"since\": \"2024-11-13\" }]\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/guest/draft"
+          }
+        },
+        {
+          "name": "05-4. 문래 재분석 (overseasStayExceeded null → 해당지역 우선 UNKNOWN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const byCode = Object.fromEntries(pm.response.json().checks.map(c => [c.conditionCode, c.status]));",
+                  "pm.test('REGIONAL_RESIDENCE_PRIORITY === UNKNOWN', function () {",
+                  "  pm.expect(byCode.REGIONAL_RESIDENCE_PRIORITY).to.eql('UNKNOWN');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/{{munraeGeneralSupplyId}}/eligibility?housingModelId={{munraeModel84AId}}"
+          }
+        },
+        {
+          "name": "05-5. 임시 입력 교체 (overseasStayExceeded 키 생략 — 미입력)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('생략 키 미포함 보존', function () { pm.expect(pm.response.json().answers.residence).to.not.have.property('overseasStayExceeded'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"birthDate\": \"1990-01-01\",\n  \"residence\": {\n    \"current\": { \"sidoCode\": \"11\", \"sigunguCode\": \"11560\" },\n    \"continuousSince\": [{ \"level\": \"SIDO\", \"regionCode\": \"11\", \"since\": \"2024-11-13\" }]\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/guest/draft"
+          }
+        },
+        {
+          "name": "05-6. 문래 재분석 (overseasStayExceeded 생략 → 해당지역 우선 NOT_ANSWERED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
+                  "const byCode = Object.fromEntries(pm.response.json().checks.map(c => [c.conditionCode, c.status]));",
+                  "pm.test('REGIONAL_RESIDENCE_PRIORITY === NOT_ANSWERED', function () {",
+                  "  pm.expect(byCode.REGIONAL_RESIDENCE_PRIORITY).to.eql('NOT_ANSWERED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/{{munraeGeneralSupplyId}}/eligibility?housingModelId={{munraeModel84AId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06. 비회원 임시 입력 삭제 및 삭제 후 검증 (deleteGuestDraft, AC-05)",
+      "item": [
+        {
+          "name": "06-1. 비회원 임시 입력 삭제 (204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 204', function () { pm.response.to.have.status(204); });",
+                  "pm.test('쿠키 만료 Set-Cookie 헤더 포함', function () { pm.expect(pm.response.headers.get('Set-Cookie')).to.include('mycheongyak_draft='); });",
+                  "pm.test('Cache-Control: no-store', function () { pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/guest/draft"
+          }
+        },
+        {
+          "name": "06-2. 삭제 후 임시 입력 복원 시도 (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 404', function () { pm.response.to.have.status(404); });",
+                  "pm.test('오류 코드 GUEST_DRAFT_NOT_FOUND', function () { pm.expect(pm.response.json().code).to.eql('GUEST_DRAFT_NOT_FOUND'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/guest/draft"
+          }
+        },
+        {
+          "name": "06-3. 삭제 재호출 멱등성 확인 (204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('상태 코드 204', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/guest/draft"
+          }
+        }
+      ]
+    }
+  ]
+}

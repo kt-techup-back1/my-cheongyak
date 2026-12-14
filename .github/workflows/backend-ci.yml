@@ -1,0 +1,106 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# 백엔드 검증(repository-checks.yml에서 호출되는 재사용 워크플로).
+# 로컬의 ./gradlew check 와 같은 검사(단위·통합 테스트, Checkstyle, 커버리지 70%)를 깨끗한 리눅스에서 다시 실행하고,
+# verify-backend-reports.py로 "테스트가 실제로 실행되었는지"까지 확인한 뒤 SonarCloud 분석을 보냅니다.
+# 로컬에서 통과했는데 여기서 실패하면: 대소문자 다른 파일명, 잠금 파일 미갱신, Docker 의존 테스트를 먼저 의심하세요.
+# 변경 권한: CODEOWNERS 관리자 리뷰 필요.
+# ─────────────────────────────────────────────────────────────────────────────
+name: 백엔드 빌드 및 테스트
+on:
+  workflow_call:
+    secrets:
+      SONAR_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build, test and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+          dependency-graph: disabled
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test frontend
+        run: npm --prefix frontend test
+      - name: Check Docker availability
+        run: docker info
+      - name: Build, style checks and tests
+        id: build
+        run: |
+          set -euo pipefail
+          bash ./gradlew --no-daemon --no-build-cache clean check assemble
+      - name: Build single-service Docker image
+        run: docker build --tag my-cheongyak:ci .
+      - name: Verify actual test counts and line coverage
+        id: reports
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/verify-backend-reports.py 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Require SonarQube Cloud Quality Gate after analysis
+        id: sonar
+        if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || (github.event.pull_request.user.login != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository))
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SONAR_TOKEN" ]]; then
+            echo "::error::SONAR_TOKEN is missing"
+            exit 1
+          fi
+          bash ./gradlew --no-daemon sonar \
+            -Dsonar.host.url=https://sonarcloud.io \
+            -Dsonar.organization=kt-techup-back1 \
+            -Dsonar.projectKey=kt-techup-back1_my-cheongyak \
+            -Dsonar.qualitygate.wait=true \
+            -Dsonar.qualitygate.timeout=300 \
+            -Dsonar.coverage.jacoco.xmlReportPaths=build/reports/jacoco/test/jacocoTestReport.xml \
+            -Dsonar.junit.reportPaths=build/test-results/test,build/test-results/integrationTest
+      - name: Explain unavailable Sonar credentials
+        if: steps.sonar.outcome == 'skipped'
+        run: echo 'Sonar credentials unavailable for fork/Dependabot; build and local quality checks still run.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Summarize backend verification
+        if: always()
+        env:
+          BUILD_RESULT: ${{ steps.build.outcome }}
+          REPORT_RESULT: ${{ steps.reports.outcome }}
+          SONAR_RESULT: ${{ steps.sonar.outcome }}
+        run: |
+          {
+            echo '## Backend CI'
+            echo "| Build and tests | $BUILD_RESULT |"
+            echo "| Test report verification | $REPORT_RESULT |"
+            echo "| Sonar analysis and Quality Gate | $SONAR_RESULT |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain test and coverage evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-verification
+          path: |
+            build/test-results/test/TEST-*.xml
+            build/test-results/integrationTest/TEST-*.xml
+            build/reports/jacoco/
+            build/reports/checkstyle/
+          if-no-files-found: warn
+          retention-days: 60

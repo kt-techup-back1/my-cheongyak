@@ -1,0 +1,11 @@
+{
+  "name": "my-cheongyak-frontend",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js --inspection",
+    "test": "node --test test/*.test.js"
+  }
+}

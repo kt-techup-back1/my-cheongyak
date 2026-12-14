@@ -1,0 +1,204 @@
+package kr.co.mycheongyak.housing.application;
+
+import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.housing.persistence.Announcement;
+import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
+import kr.co.mycheongyak.housing.persistence.NoticeHousingModel;
+import kr.co.mycheongyak.housing.persistence.NoticeSupply;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * 공고 데이터를 읽어 다른 계층·도메인이 쓸 수 있는 형태로 만들어 주는 조회 서비스입니다.
+ *
+ * <h2>이 클래스가 하는 일</h2>
+ * <ul>
+ *   <li>{@link #getAnnouncement(long)}: 공고 상세 API의 실제 처리(완성된 대표 예제).</li>
+ *   <li>{@link #requireEligibilitySource(long, long, Long)}: 자격 분석에 필요한 공고와 공급 정보 조회.</li>
+ *   <li>{@link #listAnnouncements(String, int, int)}: 지역별 공고 목록 조회.</li>
+ * </ul>
+ *
+ * <h2>왜 Entity를 그대로 응답하지 않고 {@code AnnouncementDetail}로 바꾸나요? (Entity와 DTO)</h2>
+ * Entity({@code Announcement})는 DB 테이블과 1:1로 연결된 객체입니다. 그대로 JSON으로 내보내면
+ * (1) DB 열을 바꿀 때마다 API 계약이 함께 바뀌고, (2) 공개하면 안 되는 내부 열이 새고, (3) 지연 로딩된 연관 데이터를
+ * 트랜잭션 밖에서 읽다가 오류가 날 수 있습니다. 그래서 응답 전용 객체(DTO, 여기서는 record)로 옮겨 담습니다.
+ *
+ * <h2>{@code @Service}와 다른 도메인과의 관계</h2>
+ * {@code @Service}는 비즈니스 로직을 담은 Bean이라는 표시입니다. 자격 분석({@code eligibility})이나 수집
+ * ({@code integration}) 도메인은 공고의 Repository·Entity에 직접 접근하지 않고 반드시 이 서비스의 공개 메서드만
+ * 호출합니다. 그래야 공고 저장 구조가 바뀌어도 다른 팀원의 코드가 깨지지 않습니다({@code ArchitectureTest}가 강제).
+ */
+@Service
+public class AnnouncementQueryService {
+    /** 응답의 시각은 한국 시간대(+09:00)로 표시합니다. DB에는 시간대가 있는 timestamptz로 저장돼 있습니다. */
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    private static final Set<String> RECEIPT_TYPES =
+            Set.of("RECEIPT", "SPECIAL_RECEIPT", "PRIORITY_1_RECEIPT", "PRIORITY_2_RECEIPT");
+    private final AnnouncementRepository repository;
+
+    /**
+     * Service가 Repository 객체를 직접 생성하지 않고 Spring으로부터 전달받습니다(의존성 주입).
+     * 그래서 단위 테스트({@code AnnouncementQueryServiceTest})에서는 실제 DB 대신 Mockito로 만든 가짜 Repository를
+     * 넣어, DB 없이 "공고가 없으면 404" 같은 서비스 로직만 빠르게 검증할 수 있습니다.
+     */
+    public AnnouncementQueryService(AnnouncementRepository repository) {
+        this.repository = repository;
+    }
+
+    /**
+     * 공고 하나와 그에 딸린 단지·주택형·공급·일정·누락 필드를 읽어 상세 응답을 만듭니다.
+     *
+     * <h2>트랜잭션 설정을 이렇게 한 이유</h2>
+     * <ul>
+     *   <li>{@code @Transactional}: 메서드 시작부터 끝까지 DB 작업을 하나의 묶음(트랜잭션)으로 처리합니다.
+     *       {@code application.yml}에서 {@code open-in-view: false}로 두었기 때문에, 트랜잭션이 없으면 아래에서
+     *       {@code notice.supplies()} 같은 지연 로딩 목록을 읽는 순간 DB 연결이 없어 실패합니다
+     *       (Mutation 실험 M7: 이 어노테이션을 지우자 200 대신 500이 나와 통합 테스트가 잡아냄).</li>
+     *   <li>{@code readOnly = true}: 조회 작업임을 Spring과 JPA에 알려 주는 힌트입니다.</li>
+     *   <li>{@code isolation = REPEATABLE_READ}: 상세를 만들 때 공고, 공급, 일정, 수량을 여러 번의 SELECT로 나눠 읽습니다.
+     *       그 사이 수집 작업이 공고를 갱신하면, 앞쪽은 옛 버전·뒤쪽은 새 버전을 읽어 "공고 정보와 공급 수량이 서로
+     *       맞지 않는" 응답이 만들어질 수 있습니다. PostgreSQL의 REPEATABLE READ는 트랜잭션이 처음 읽은 시점의
+     *       스냅샷을 끝까지 보여 주므로, 한 응답 안의 모든 데이터가 같은 시점(같은 revision)을 가리킵니다.</li>
+     * </ul>
+     *
+     * <h2>처리 단계</h2>
+     * <ol>
+     *   <li>공고를 ID로 찾고, 없으면 {@code 404 RESOURCE_NOT_FOUND}.</li>
+     *   <li>공급·단지(+단지별 주택형)·일정·누락 필드를 응답 record로 옮깁니다(Stream의 map → toList).</li>
+     *   <li>공식 취소가 확정된 공고에만 취소 공고 링크를 붙입니다.</li>
+     *   <li>링크는 안전한 http/https 주소일 때만 공개합니다({@code NoticeLinks}).</li>
+     * </ol>
+     *
+     * @param id 검증된 공고 ID
+     * @return 공고 상세 응답
+     * @throws ApiException 공고가 없으면 404
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AnnouncementDetail getAnnouncement(long id) {
+        var notice = repository.findById(id).orElseThrow(ApiException::resourceNotFound);
+        // bigint ID는 JavaScript에서 정밀도를 잃을 수 있어 계약의 문자열 형태로 반환합니다.
+        var supplies = notice.supplies().stream()
+                .map(supply -> new AnnouncementDetail.Supply(supply.id().toString(), supply.type())).toList();
+        var housingModels = notice.models();
+        var complexes = notice.complexes().stream()
+                .map(complex -> new AnnouncementDetail.Complex(complex.id().toString(), complex.name(), complex.address(),
+                        complex.associationStatus(), modelsForComplex(housingModels, complex.id()))).toList();
+        var schedules = notice.schedules().stream()
+                .map(schedule -> new AnnouncementDetail.Schedule(schedule.id().toString(),
+                        Objects.toString(schedule.supplyId(), null), schedule.type(),
+                        schedule.startsOn(), schedule.endsOn(), schedule.area())).toList();
+        var missingFields = notice.missingFields().stream()
+                .map(missing -> new AnnouncementDetail.MissingField(missing.field(), missing.cause())).toList();
+        // 전체 취소가 확정된 공고에만 공식 취소 링크를 공개합니다.
+        var evidence = notice.cancellationEvidence();
+        String cancellationUrl = null;
+        if ("CANCELED_CONFIRMED".equals(notice.sourceStatus()) && evidence != null) {
+            cancellationUrl = NoticeLinks.publicLink(evidence.get("officialUrl"));
+        }
+        var unassignedHousingModels = modelsForComplex(housingModels, null);
+        return new AnnouncementDetail(notice.id().toString(), notice.title(), notice.region(), notice.noticeDate(),
+                NoticeLinks.publicLink(notice.officialUrl()), notice.sourceStatus(),
+                supplies.stream().map(AnnouncementDetail.Supply::type).toList(),
+                notice.updatedAt().atZoneSameInstant(SEOUL).toOffsetDateTime(), notice.revision(),
+                notice.lastSeenAt().atZoneSameInstant(SEOUL).toOffsetDateTime(), notice.sourceAddress(), cancellationUrl,
+                complexes, unassignedHousingModels, supplies, schedules, missingFields);
+    }
+
+    /**
+     * 공고의 주택형 중 특정 단지에 속한 것만 골라 응답 형태로 바꿉니다.
+     *
+     * @param models 공고의 전체 주택형
+     * @param complexId 단지 ID. {@code null}이면 "단지에 연결되지 않은 주택형"을 고릅니다
+     *                  ({@code Objects.equals}는 양쪽이 모두 null이어도 안전하게 비교합니다)
+     * @return 해당 단지의 주택형과 공급별 세대 수
+     */
+    private static List<AnnouncementDetail.HousingModel> modelsForComplex(List<NoticeHousingModel> models,
+                                                                         Long complexId) {
+        return models.stream().filter(model -> Objects.equals(model.noticeComplexId(), complexId))
+                .map(model -> new AnnouncementDetail.HousingModel(model.id().toString(), model.name(),
+                        model.exclusiveAreaM2(), model.topPriceWon(), model.specialHouseholdTotal(),
+                        model.quantities().stream().map(quantity -> new AnnouncementDetail.Quantity(
+                                quantity.supplyId().toString(), quantity.householdCount(), quantity.status()))
+                                .toList())).toList();
+    }
+
+    /**
+     * 취소 확정 공고를 제외한 목록과 총건수를 같은 DB 스냅샷에서 조회합니다.
+     *
+     * @param region SEOUL 또는 GYEONGGI. null이면 전체 지역(Controller에서 검증됨)
+     * @param page 0부터 시작하는 페이지 번호
+     * @param size 페이지 크기(1~50)
+     * @return 목록 한 페이지와 전체 건수
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AnnouncementPage listAnnouncements(String region, int page, int size) {
+        long totalElements = repository.countVisible(region);
+        long offset = (long) page * size;
+        if (offset >= totalElements) {
+            return new AnnouncementPage(List.of(), page, size, totalElements);
+        }
+
+        var notices = repository.findVisiblePage(region, size, offset);
+        var noticeIds = notices.stream().map(Announcement::id).toList();
+        var supplyTypes = repository.findSuppliesForNotices(noticeIds).stream()
+                .collect(Collectors.groupingBy(NoticeSupply::announcementId,
+                        Collectors.mapping(NoticeSupply::type, Collectors.toList())));
+        var items = notices.stream()
+                .map(notice -> new AnnouncementPage.Summary(notice.id().toString(), notice.title(), notice.region(),
+                        notice.noticeDate(), NoticeLinks.publicLink(notice.officialUrl()), notice.sourceStatus(),
+                        supplyTypes.getOrDefault(notice.id(), List.of())))
+                .toList();
+        return new AnnouncementPage(items, page, size, totalElements);
+    }
+
+    /**
+     * 자격 분석에 필요한 공고·공급·주택형·접수 일정을 같은 DB 스냅샷에서 읽습니다.
+     * 주택형을 생략한 요청은 {@code model}이 null이며 공고와 공급 정보는 그대로 제공합니다.
+     *
+     * @param announcementId 공고 ID
+     * @param supplyId 공급 ID(같은 공고 소속이어야 함)
+     * @param housingModelId 선택한 주택형 ID. 선택하지 않았으면 {@code null}
+     * @return 같은 revision으로 묶인 공고·공급·주택형·일정 정보
+     * @throws ApiException 공고·공급·주택형이 없거나 같은 공고와 공급에 속하는지 확인되지 않으면 404
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public EligibilitySource requireEligibilitySource(long announcementId, long supplyId, Long housingModelId) {
+        var notice = repository.findById(announcementId).orElseThrow(ApiException::resourceNotFound);
+        var supply = notice.supplies().stream()
+                .filter(candidate -> candidate.id() == supplyId)
+                .findFirst()
+                .orElseThrow(ApiException::resourceNotFound);
+        var model = housingModelId == null ? null : requireEligibilityModel(notice, supply.id(), housingModelId);
+        var schedules = notice.schedules().stream()
+                .filter(schedule -> Objects.equals(schedule.supplyId(), supply.id()))
+                .filter(schedule -> RECEIPT_TYPES.contains(schedule.type()))
+                .map(schedule -> new EligibilitySource.Schedule(schedule.id(), schedule.type(),
+                        schedule.startsOn(), schedule.endsOn(), schedule.area()))
+                .toList();
+        return new EligibilitySource(notice.id(), notice.revision(), notice.noticeFingerprint(), notice.noticeDate(),
+                NoticeLinks.publicLink(notice.officialUrl()), notice.region(), notice.sourceStatus(),
+                notice.housingClassification(), notice.housingAreaCodes(), supply.id(), supply.type(), model, schedules);
+    }
+
+    private static EligibilitySource.Model requireEligibilityModel(Announcement notice, Long supplyId, Long modelId) {
+        var model = notice.models().stream()
+                .filter(candidate -> candidate.id().equals(modelId))
+                .findFirst()
+                .orElseThrow(ApiException::resourceNotFound);
+        var quantity = model.quantities().stream()
+                .filter(candidate -> candidate.supplyId().equals(supplyId))
+                // SOURCE_EMPTY는 공급 연결이 확인됐고 수량만 비어 있는 경우입니다.
+                .filter(candidate -> !"UNVERIFIED_MAPPING".equals(candidate.status()))
+                .findFirst()
+                .orElseThrow(ApiException::resourceNotFound);
+        return new EligibilitySource.Model(model.id(), model.exclusiveAreaM2(), quantity.householdCount(),
+                quantity.status());
+    }
+}

@@ -12,7 +12,8 @@ hs_err_pid*
 replay_pid*
 
 # IntelliJ
-.idea/
+.idea/*
+!.idea/scopes/
 *.iml
 *.ipr
 *.iws
@@ -42,8 +43,16 @@ Thumbs.db
 # Secrets / local config
 .env
 .env.*
+!.env.example
 application-local.yml
 application-local.properties
 application-secret.yml
 *.pem
 *.key
+
+# Local personal AI reviews, research, scratch & local agent overrides
+/.local/
+CLAUDE.local.md
+AGENTS.override.md
+.claude/settings.local.json
+/.agents/rules/local-*.md

@@ -1,0 +1,11 @@
+### 로컬 표본 공고 상세: 200, 제목은 해링턴 플레이스 문래
+GET http://localhost:8080/api/v1/announcements/1024
+Accept: application/json
+
+### 유효하지 않은 공고 ID: 400
+GET http://localhost:8080/api/v1/announcements/0
+Accept: application/json
+
+### 존재하지 않는 공고: 404
+GET http://localhost:8080/api/v1/announcements/9223372036854775807
+Accept: application/json

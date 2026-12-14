@@ -1,0 +1,6 @@
+{
+  "name": "my-cheongyak-openapi-ci",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {"@redocly/cli": "2.87.0"}
+}

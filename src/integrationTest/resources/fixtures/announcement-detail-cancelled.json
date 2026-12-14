@@ -1,0 +1,33 @@
+{
+  "id": "1025",
+  "title": "공고 상세 분기 검증",
+  "region": "SEOUL",
+  "noticeDate": "2026-11-15",
+  "officialUrl": null,
+  "sourceStatus": "CANCELED_CONFIRMED",
+  "supplyTypes": ["GENERAL", "NEWBORN"],
+  "updatedAt": "2026-12-08T00:00:00+09:00",
+  "announcementRevision": 3,
+  "lastSeenAt": "2026-12-07T00:00:00+09:00",
+  "noticeAddress": null,
+  "cancellationNoticeUrl": "https://example.org/fixtures/cancellation",
+  "complexes": [],
+  "unassignedHousingModels": [
+    {
+      "id": "3109",
+      "name": "84A",
+      "exclusiveAreaM2": null,
+      "topPriceWon": null,
+      "specialHouseholdTotal": null,
+      "supplyQuantities": [
+        {"supplyId": "2059", "householdCount": null, "status": "SOURCE_EMPTY"},
+        {"supplyId": "2060", "householdCount": null, "status": "UNVERIFIED_MAPPING"}
+      ]
+    }
+  ],
+  "supplies": [{"id": "2059", "type": "GENERAL"}, {"id": "2060", "type": "NEWBORN"}],
+  "schedules": [
+    {"id": "4110", "supplyId": "2059", "type": "PRIORITY_1_RECEIPT", "startsOn": "2026-11-24", "endsOn": null, "area": "LOCAL"}
+  ],
+  "missingFields": [{"field": "noticeAddress", "cause": "SOURCE_EMPTY"}]
+}

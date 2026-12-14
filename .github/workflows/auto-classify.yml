@@ -1,0 +1,22 @@
+name: 이슈 및 PR 자동 분류
+on:
+  issues:
+    types: [opened, edited, reopened]
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+  workflow_dispatch:
+    inputs:
+      backfill:
+        description: 기존 이슈 및 PR 전체 재분류
+        type: boolean
+        default: true
+permissions:
+  issues: write
+  pull-requests: write
+jobs:
+  classify:
+    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_dispatch' || inputs.backfill)
+    uses: 1wxxk/reusable-workflows/.github/workflows/classify-issues.yml@ac6c9c5ab0b4679882a12b244d51b3f8c2de4893
+    with:
+      issue-types: '{"task":"일반 작업","bug":"버그 수정","feature":"기능 개발"}'
+      backfill: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill }}

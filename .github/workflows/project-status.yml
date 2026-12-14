@@ -1,0 +1,105 @@
+name: 개발 보드 상태 자동화
+on:
+  create:
+permissions: {}
+jobs:
+  start-issue:
+    if: github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      GH_TOKEN: ${{ secrets.PROJECT_STATUS_TOKEN }}
+    steps:
+      - name: Move planned issue to in progress
+        shell: python
+        run: |
+          import json
+          import os
+          import re
+          import subprocess
+          import unicodedata
+
+          PROJECT_ID = "PVT_kwDOFbAyx84BuX_D"
+          FIELD_ID = "PVTSSF_lADOFbAyx84BuX_DzhscyxQ"
+          TODO = "f75ad846"
+          IN_PROGRESS = "47fc9ee4"
+          RULE = r"(feature|fix|docs|chore|test|refactor)/(\uacf5\uace0|\ud68c\uc6d0|\ub9e4\uce6d|\uc0dd\ud65c\ud658\uacbd|\uacf5\ud1b5|notice|member|matching|location|common)/([1-9][0-9]*)-[A-Za-z0-9\uac00-\ud7a3]+(?:-[A-Za-z0-9\uac00-\ud7a3]+)*"
+
+          def issue_number(branch):
+              match = re.fullmatch(RULE, branch)
+              if not match or branch != unicodedata.normalize("NFC", branch):
+                  return None
+              number = int(match.group(3))
+              return number if number <= 2147483647 else None
+
+          def eligible_item(issue):
+              if not issue or issue["state"] != "OPEN":
+                  return None
+              for item in issue["projectItems"]["nodes"]:
+                  if item and not item["isArchived"] and item["project"]["id"] == PROJECT_ID:
+                      value = item.get("fieldValueByName") or {}
+                      return item["id"] if value.get("optionId") == TODO else None
+              return None
+
+          def graphql(query, variables):
+              result = subprocess.run(
+                  ["gh", "api", "graphql", "--input", "-"],
+                  input=json.dumps({"query": query, "variables": variables}),
+                  text=True, capture_output=True, check=True, timeout=25,
+              )
+              response = json.loads(result.stdout)
+              if response.get("errors"):
+                  raise RuntimeError("GitHub GraphQL returned errors.")
+              return response["data"]
+
+          def main():
+              with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
+                  event = json.load(file)
+              number = issue_number(event.get("ref", "")) if event.get("ref_type") == "branch" else None
+              if number is None:
+                  print("Not a valid work branch; skipped.")
+                  return
+              if not os.environ.get("GH_TOKEN"):
+                  print("::warning::PROJECT_STATUS_TOKEN is not configured. Project update skipped.")
+                  return
+              owner, repo = os.environ["GITHUB_REPOSITORY"].split("/", 1)
+              query = """
+              query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  issue(number: $number) {
+                    state
+                    projectItems(first: 100) {
+                      nodes {
+                        id isArchived project { id }
+                        fieldValueByName(name: "Status") {
+                          ... on ProjectV2ItemFieldSingleSelectValue { optionId }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              """
+              data = graphql(query, {"owner": owner, "repo": repo, "number": number})
+              item = eligible_item(data["repository"]["issue"])
+              if not item:
+                  print(f"Issue #{number} is not an open planned item on this board; skipped.")
+                  return
+              mutation = """
+              mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
+                updateProjectV2ItemFieldValue(input: {
+                  projectId: $project, itemId: $item, fieldId: $field,
+                  value: {singleSelectOptionId: $option}
+                }) { projectV2Item { id } }
+              }
+              """
+              result = graphql(mutation, {
+                  "project": PROJECT_ID, "item": item, "field": FIELD_ID,
+                  "option": IN_PROGRESS,
+              })
+              if result["updateProjectV2ItemFieldValue"]["projectV2Item"]["id"] != item:
+                  raise RuntimeError("Unexpected project item response.")
+              print(f"Issue #{number}: planned -> in progress.")
+
+          if __name__ == "__main__":
+              main()
