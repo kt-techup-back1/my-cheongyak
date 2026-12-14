@@ -17,8 +17,10 @@
 
 ## 2. 아키텍처·구현·협업 원칙
 
-- **아키텍처**: Java·Spring Boot·PostgreSQL·Flyway·JPA 기반 모듈형 모놀리스(`kr.co.mycheongyak`: `common`, `housing`, `member.guest`, `eligibility`, `integration.cheongyakhome`).
-- **계층 규칙**: `web → application → persistence` 단방향만 허용하며, 다른 도메인은 `application`(Service)으로만 호출합니다(`ArchitectureTest` 강제).
+- **아키텍처**: Java·Spring Boot·PostgreSQL·Flyway·JPA 기반 모듈형 모놀리스(`kr.co.mycheongyak`: `common`, `housing`, `member`(`guest`·`answer`·`account`·`profile`·`interest`·`notification`), `eligibility`, `location`, `personalization`, `integration`(`cheongyakhome`·`myhome`·`sync`·`kakao`·`mail`)). 패키지 책임과 허용 의존 방향은 [아키텍처 2절](산출물/02_설계문서/05_시스템아키텍처_기술스택.md)이 기준입니다(2026-12-15 결정, 아직 만들지 않은 패키지는 #178에서 생성).
+- **계층 규칙**: `web → application → persistence` 단방향만 허용하며, 다른 도메인은 `application`(Service)으로만 호출합니다(`ArchitectureTest` 강제). 모든 Service에 interface를 기계적으로 만들지 않습니다.
+- **인증 정보 수신**: 회원은 Controller에서 `@AuthenticationPrincipal AuthenticatedMember`로만 받습니다. 커스텀 인증 어노테이션·ArgumentResolver를 만들지 않고, 요청 본문·쿼리·경로의 회원 ID를 신뢰하지 않습니다([보안 요구사항](산출물/02_설계문서/03_보안요구사항.md) "인증 정보 수신").
+- **DB·영속성 전담**: ERD·Flyway·Entity·Repository·쿼리·인덱스·제약은 김한욱이 전담합니다. 다른 작업자(AI 에이전트 포함)는 `db/migration/`·`**/persistence/**`를 직접 바꾸지 않고 [변경 요청 절차](docs/GUIDE.md#db와-영속성-변경-요청)를 따릅니다. 김한욱의 요청으로 하는 작업은 예외입니다.
 - **코드 품질**: 정확성·보안·데이터 정합성을 전제로 가독성과 단순성을 우선합니다. 같은 업무 규칙은 한 곳에서 관리하고, 실제 문제를 해결하는 데 필요한 추상화만 사용합니다. 구현체가 하나여도 다른 도메인에 필요한 메서드만 공개할 목적이라면 인터페이스를 검토합니다. 잘못된 호출과 데이터는 접근 제한자·타입·검증·DB 제약·자동 테스트로 가능한 한 일찍 차단합니다. 성능 변경은 측정 근거를 남깁니다.
 - **후속 개선**: 12/16 중간 발표 이후 [코드 안전장치 개선 계획](docs/POST_MIDTERM_CODE_SAFETY.md)에 따라 실제 코드와 테스트에서 문제를 찾고, 위험도와 수정 비용을 비교한 뒤 필요한 변경만 이슈 단위로 적용합니다. 현재 기능 개발을 중단하거나 일괄 리팩터링하지 않습니다.
 - **외부 데이터·도메인 규칙**: 외부 API 실패·타임아웃·누락 데이터를 전제로 방어적으로 처리하며, 공식 문서나 원천 데이터로 확인되지 않은 청약 비즈니스 규칙·데이터를 임의로 생성하지 않습니다.
@@ -40,8 +42,8 @@
 
 - 기본 통합 브랜치는 `develop`, 발표용은 `main`입니다. 보호 브랜치 직접 push, 강제 푸시(`--force`), PR 임의 승인·병합을 금지합니다.
 - 브랜치 형식(`타입/도메인/이슈번호-작업명`), 한국어 `타입: 요약` 커밋·PR 제목, PR 본문 `Closes #이슈번호` 연결을 준수합니다.
-- CODEOWNERS 대상(`.github/**`, 빌드 파일, `**/security/**`, `**/db/migration/**`)은 요청 없이 수정하지 않습니다. 의존성 변경 시 `./gradlew dependencies --write-locks`로 `gradle.lockfile`을 함께 갱신합니다.
-- 이미 적용된 Flyway 마이그레이션은 주석 포함 수정하지 않으며, 새 버전은 순차 정수로 사전 합의합니다. 새 API는 `common/security/ApiSecurity.java` 등록과 허용·거부 통합 테스트를 함께 작성합니다.
+- CODEOWNERS 대상(`.github/**`, 빌드 파일, `**/security/**`, `**/db/migration/**`, `**/persistence/**`)은 요청 없이 수정하지 않습니다. 의존성 변경 시 `./gradlew dependencies --write-locks`로 `gradle.lockfile`을 함께 갱신합니다.
+- 이미 적용된 Flyway 마이그레이션은 주석 포함 수정하지 않으며, 새 버전은 순차 정수로 사전 합의합니다(V3은 #178 전체 MVP 스키마에 할당). 새 API는 `common/security/ApiSecurity.java` 등록과 허용·거부 통합 테스트를 함께 작성합니다.
 - 공용 Supabase(`shared-dev`)·운영 환경을 임의로 변경하지 않으며, 비밀값·개인정보를 코드·로그·주석·테스트·문서에 넣지 않습니다.
 
 ## 5. 공식 산출물·개인 자료·개인 지침

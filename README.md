@@ -105,7 +105,7 @@ flowchart LR
 | 테스트 | JUnit 5, Mockito, Testcontainers, ArchUnit | DB 동작은 실제 PostgreSQL로, 계층 규칙은 코드로 검증 |
 | 품질·CI | Checkstyle, JaCoCo, SonarQube Cloud, GitHub Actions | 병합 전에 같은 기준을 자동 적용 |
 
-PostGIS(위치 검색)와 Docker 배포는 이후 단계에서 도입합니다. 전체 선정 기준은 [아키텍처·기술 스택](산출물/02_설계문서/05_시스템아키텍처_기술스택.md)에 있습니다.
+Docker 배포는 이후 단계에서 도입합니다. 위치 검색은 MVP에서 PostGIS 없이 위·경도 열로 처리합니다. 전체 선정 기준은 [아키텍처·기술 스택](산출물/02_설계문서/05_시스템아키텍처_기술스택.md)에 있습니다.
 
 ## 빠른 시작
 

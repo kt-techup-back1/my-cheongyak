@@ -1806,7 +1806,7 @@ components:
         spouse:
           type: object
           nullable: true
-          description: 배우자 또는 예비 배우자 답변입니다. 개인 항목(birthDate·residence·isHouseholder·subscriptionAccount·firstTimeBuyer)은 배우자 명의 신청 분석(analyzeGuestEligibility의 applicant=SPOUSE)과 가점의 배우자 통장 가산에만 사용합니다. applyingWith가 ALONE이면 저장하지 않습니다.
+          description: 배우자 또는 예비 배우자 답변입니다. 개인 항목(birthDate·residence·isHouseholder·subscriptionAccount·paidIncomeTaxForFiveYears)은 배우자 명의 신청 분석(analyzeGuestEligibility의 applicant=SPOUSE)과 가점의 배우자 통장 가산에만 사용합니다. applyingWith가 ALONE이면 저장하지 않습니다.
           properties:
             marriedOn: {type: string, format: date, nullable: true}
             ownsHome: {type: boolean, nullable: true}
@@ -1814,19 +1814,16 @@ components:
             residence: {$ref: '#/components/schemas/Residence'}
             isHouseholder: {type: boolean, nullable: true}
             subscriptionAccount: {$ref: '#/components/schemas/SubscriptionAnswer'}
-            firstTimeBuyer:
-              type: object
+            paidIncomeTaxForFiveYears:
+              type: boolean
               nullable: true
-              additionalProperties: false
-              properties:
-                qualifyingIncomeTaxPaymentYears:
-                  type: integer
-                  minimum: 0
-                  nullable: true
-                  description: 배우자 본인의 소득세 납부 인정 통산 연수 자기신고 값입니다. 키 생략은 미입력이며 null은 미확인입니다.
+              description: 배우자 본인의 소득세 납부 요건 자기신고입니다. 의미는 본인의 paidIncomeTaxForFiveYears와 같습니다.
           additionalProperties: false
         marriagePlannedOn: {type: string, nullable: true, format: date}
-        paidIncomeTaxForFiveYears: {type: boolean, nullable: true}
+        paidIncomeTaxForFiveYears:
+          type: boolean
+          nullable: true
+          description: 입주자모집공고일 현재 근로자 또는 자영업자(과거 1년 내 소득세 납부자 포함)로서 5년 이상 소득세를 납부했는지에 대한 자기신고입니다(「주택공급에 관한 규칙」 제43조제1항제3호, 공제·감면으로 납부의무액이 없는 경우 포함). true는 충족, false는 미충족, null은 잘 모르겠어요입니다.
         monthlyHouseholdIncomeWon: {type: integer, nullable: true, format: int64, minimum: 0}
         householdAssetsWon: {type: integer, nullable: true, format: int64, minimum: 0}
         realEstateAssetsWon: {type: integer, nullable: true, format: int64, minimum: 0}
@@ -1850,13 +1847,15 @@ components:
         firstTimeBuyer:
           type: object
           nullable: true
+          deprecated: true
           additionalProperties: false
+          description: 첫 통합 v1 호환용입니다. 기존 요청이 400이 되지 않도록 받기만 하고 자격 분석에는 쓰지 않습니다. 소득세 납부 요건은 paidIncomeTaxForFiveYears로 묻습니다.
           properties:
             qualifyingIncomeTaxPaymentYears:
               type: integer
               minimum: 0
               nullable: true
-              description: 공식 근거가 정한 소득세 납부 인정 기준에 해당하는 통산 연수의 자기신고 값입니다. 키 생략은 미입력이며 null은 미확인입니다.
+              deprecated: true
       description: 후속 MVP 입력입니다. 키 생략은 미입력, 명시적 null은 미확인입니다.
     GuestDraft:
       type: object
@@ -2123,7 +2122,7 @@ components:
         spouse:
           type: object
           nullable: true
-          description: 배우자 또는 예비 배우자 답변입니다. 개인 항목(birthDate·residence·isHouseholder·subscriptionAccount·firstTimeBuyer)은 배우자 명의 신청 분석(analyzeGuestEligibility의 applicant=SPOUSE)과 가점의 배우자 통장 가산에만 사용합니다. applyingWith가 ALONE이면 저장하지 않습니다.
+          description: 배우자 또는 예비 배우자 답변입니다. 개인 항목(birthDate·residence·isHouseholder·subscriptionAccount·paidIncomeTaxForFiveYears)은 배우자 명의 신청 분석(analyzeGuestEligibility의 applicant=SPOUSE)과 가점의 배우자 통장 가산에만 사용합니다. applyingWith가 ALONE이면 저장하지 않습니다.
           properties:
             marriedOn: {type: string, format: date, nullable: true}
             ownsHome: {type: boolean, nullable: true}
@@ -2131,19 +2130,16 @@ components:
             residence: {$ref: '#/components/schemas/Residence'}
             isHouseholder: {type: boolean, nullable: true}
             subscriptionAccount: {$ref: '#/components/schemas/SubscriptionAnswer'}
-            firstTimeBuyer:
-              type: object
+            paidIncomeTaxForFiveYears:
+              type: boolean
               nullable: true
-              additionalProperties: false
-              properties:
-                qualifyingIncomeTaxPaymentYears:
-                  type: integer
-                  minimum: 0
-                  nullable: true
-                  description: 배우자 본인의 소득세 납부 인정 통산 연수 자기신고 값입니다. 키 생략은 미입력이며 null은 미확인입니다.
+              description: 배우자 본인의 소득세 납부 요건 자기신고입니다. 의미는 본인의 paidIncomeTaxForFiveYears와 같습니다.
           additionalProperties: false
         marriagePlannedOn: {type: string, nullable: true, format: date}
-        paidIncomeTaxForFiveYears: {type: boolean, nullable: true}
+        paidIncomeTaxForFiveYears:
+          type: boolean
+          nullable: true
+          description: 입주자모집공고일 현재 근로자 또는 자영업자(과거 1년 내 소득세 납부자 포함)로서 5년 이상 소득세를 납부했는지에 대한 자기신고입니다(「주택공급에 관한 규칙」 제43조제1항제3호, 공제·감면으로 납부의무액이 없는 경우 포함). true는 충족, false는 미충족, null은 잘 모르겠어요입니다.
         monthlyHouseholdIncomeWon: {type: integer, nullable: true, format: int64, minimum: 0}
         householdAssetsWon: {type: integer, nullable: true, format: int64, minimum: 0}
         realEstateAssetsWon: {type: integer, nullable: true, format: int64, minimum: 0}
@@ -2163,17 +2159,7 @@ components:
         parentAssetsWon: {type: integer, nullable: true, format: int64, minimum: 0}
         supportStatus: {type: string, nullable: true, maxLength: 40}
         residence: {$ref: '#/components/schemas/Residence'}
-        firstTimeBuyer:
-          type: object
-          nullable: true
-          additionalProperties: false
-          properties:
-            qualifyingIncomeTaxPaymentYears:
-              type: integer
-              minimum: 0
-              nullable: true
-              description: 공식 근거가 정한 소득세 납부 인정 기준에 해당하는 통산 연수의 자기신고 값입니다. 키 생략은 미입력이며 null은 미확인입니다.
-      description: 후속 MVP 프로필 초안입니다. 필수 입력은 공급 규칙별로 결정하고, 비활성 질문의 답변은 지웁니다. 키 생략과 null은 구분합니다.
+      description: 후속 MVP 프로필 초안입니다. 필수 입력은 공급 규칙별로 결정하고, 비활성 질문의 답변은 지웁니다. 회원 프로필은 질문별 열로 저장하므로 키 생략과 null을 모두 미응답으로 저장하고, 조회 응답에서는 null로 돌려줍니다(비회원 임시 입력은 생략과 null을 구분합니다).
     DraftImport:
       type: object
       required:

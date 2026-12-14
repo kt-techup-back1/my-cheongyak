@@ -42,7 +42,7 @@ GHCR 게시, 환경별 승인, 배포 후 Health Check와 롤백은 서버 및 �
 
 ## 공통 설정 소유권 및 Actions 보안 감사
 
-- .github, 빌드/Wrapper, Checkstyle, 컨테이너, security 패키지, DB 마이그레이션 및 CI 운영 문서는 저장소 관리자 두 명을 CODEOWNERS로 지정한다. 도메인별 소유권은 담당자 확정 후 추가한다.
+- .github, 빌드/Wrapper, Checkstyle, 컨테이너, security 패키지, DB 마이그레이션, 영속성(`persistence`) 패키지, ERD 및 CI 운영 문서는 저장소 관리자 두 명을 CODEOWNERS로 지정한다. `develop` 규칙이 코드 소유자 승인을 요구하므로 한 관리자가 작성한 PR은 다른 관리자가 승인한다. 도메인별 소유권은 담당자 확정 후 추가한다.
 - CODEOWNERS는 `develop`에서 소유자 승인 필수로 적용 중이며, `main` 반영은 아래 "저장소 보호 정책"을 따른다.
 - zizmor는 GitHub Actions의 위험한 표현식, 권한, 캐시 및 공급망 구성을 검사한다. 공식 Action과 검사 도구 버전을 고정하고 오프라인 검사 및 중간 이상 심각도 정책을 적용한다. 결과는 PR 검사에 표시한다. 코드 스캔 쓰기 권한을 추가하지 않는다.
 - `Actions security audit`는 `develop` 필수 검사로 등록돼 있다(아래 "저장소 보호 정책"). Scorecard는 전체 공급망 성숙도 진단용으로 별도 운영하며 중복 검사 게이트로 추가하지 않는다.
