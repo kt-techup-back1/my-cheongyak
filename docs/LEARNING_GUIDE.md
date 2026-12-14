@@ -4,7 +4,7 @@ Java·Spring 기초는 배웠지만 실제 프로젝트 경험이 적은 팀원�
 
 - 실행 방법과 실행 오류 해결은 [개발 환경 설정](LOCAL_SETUP.md), 담당 작업·계약·표본 기대값은 [팀 준비 문서](TEAM_PREPARATION.md), 브랜치·커밋·PR 규칙은 [협업 가이드](GUIDE.md), CI 정책은 [CI/CD 운영 기준](CI_CD.md)에 있습니다. 이 문서는 그 내용을 반복하지 않고 **왜 그렇게 되어 있는지와 코드가 실제로 어떻게 움직이는지**를 설명합니다.
 - 규칙의 근거는 `산출물/02_설계문서/`의 승인 문서(ERD, 03 보안 요구사항, 06 청약 규칙, OpenAPI)입니다. 이 문서와 승인 문서가 다르면 승인 문서가 우선이며, 차이를 발견하면 Issue로 알려 주세요.
-- 첫 통합 API 7개(공고 목록·상세, 비회원 임시 답변, 자격 분석)는 실제로 동작합니다. 청약홈 수집 결과의 DB 저장은 아직 501입니다. API의 미구현 목록은 첫 통합 OpenAPI의 `x-scaffolding-contract.notImplemented.operationIds`가 기준이며, API가 아닌 수집은 여기에 포함되지 않습니다.
+- 첫 통합 API 7개(공고 목록·상세, 비회원 임시 답변, 자격 분석)는 실제로 동작합니다. 청약홈 수집 결과의 저장·개정·누락·공식 취소 처리도 구현됐지만 정기 실행은 기본으로 꺼져 있습니다. API의 미구현 목록은 첫 통합 OpenAPI의 `x-scaffolding-contract.notImplemented.operationIds`가 기준이며, API가 아닌 수집은 여기에 포함되지 않습니다.
 
 ## 목차
 
@@ -39,7 +39,7 @@ src/main/java/kr/co/mycheongyak/
 │  └─ persistence/                Entity, Repository (DB 매핑)
 ├─ member/guest/                  비회원 임시 입력 도메인
 ├─ eligibility/                   자격 분석 도메인
-└─ integration/cheongyakhome/     외부(청약홈) 연동 – 조회·변환
+└─ integration/cheongyakhome/     외부(청약홈) 연동 – 조회·변환·수집 실행
 src/main/resources/
 ├─ application.yml                설정
 ├─ db/migration/V1__…, V2__…      Flyway 스키마 이력 (수정 금지)
@@ -128,7 +128,7 @@ sequenceDiagram
 
 ## 4. 공고 수집 흐름
 
-> 조회(`CheongyakHomeClient`)·변환(`CheongyakHomeMapper`)·완전성 판정(`AnnouncementSyncJob`)은 구현됐습니다. DB 저장(`AnnouncementImportService.apply`)은 아직 501이라 수집한 공고가 저장되지 않으며, 정기 실행은 기본으로 꺼져 있습니다(`my-cheongyak.cheongyakhome.sync-enabled`). 저장 단계의 담당자는 코드의 [수집 2·3] TODO 표시와 GitHub Issues가 기준입니다. 아래 상태 전이는 저장 단계가 따라야 할 목표입니다.
+> 조회(`CheongyakHomeClient`)·변환(`CheongyakHomeMapper`)·완전성 판정(`AnnouncementSyncJob`)·저장(`AnnouncementImportService`)이 구현됐습니다. 정기 실행은 기본으로 꺼져 있습니다(`my-cheongyak.cheongyakhome.sync-enabled`). 정기 실행은 공식 취소 근거를 넘기지 않으므로, 취소 확정은 검토한 근거를 `AnnouncementSyncJob.sync`에 직접 전달할 때만 일어납니다(첫 통합에는 이를 호출하는 API가 없습니다).
 
 ```mermaid
 flowchart LR
@@ -148,6 +148,7 @@ stateDiagram-v2
     MISSING_UNCONFIRMED --> ACTIVE: 재등장 (revision 증가)
     ACTIVE --> ACTIVE: 날짜 정정 (revision 증가, 일정 ID 유지)
     ACTIVE --> CANCELED_CONFIRMED: 공고 전체 공식 취소 + 근거 (revision 증가)
+    MISSING_UNCONFIRMED --> CANCELED_CONFIRMED: 공고 전체 공식 취소 + 근거 (revision 증가)
     CANCELED_CONFIRMED --> CANCELED_CONFIRMED: 취소 후 단순 재등장 (상태 유지)
 ```
 
