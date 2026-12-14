@@ -1559,6 +1559,96 @@ class AnnouncementSyncTest {
     }
 
     /**
+     * 특별공급 총계만 있는 국민 공고는 보류 사유를 남기고 COMPLETE 삭제 없이 PARTIAL로 기록됨.
+     * 세부 합이 총계와 맞는 공고는 사유가 없고, 기존 공고가 총계만 있는 상태로 정정돼도 보존됨.
+     */
+    @Test
+    void recordsSpecialTotalOnlyDeferralAndKeepsPartial() {
+        clearAnnouncementTables();
+        Map<String, Integer> totalOnly = specialDetailCounts(0, 0, 0, 0, 0, 0, 0);
+        totalOnly.put("SUPLY_HSHLDCO", 0);
+        Notice nationalTotalOnly = new Notice(
+                new SourceKey("2026000560", "2026000560"),
+                "신혼희망타운 총계만",
+                "GYEONGGI",
+                LocalDate.of(2026, 3, 1),
+                "https://example.org/hope",
+                "경기도 성남시",
+                "NATIONAL",
+                null,
+                List.of(new Model("01", "059A", new BigDecimal("59.0"), 300_000_000L, 120, totalOnly)),
+                List.of(), List.of());
+        SyncResult first = importService.apply(completeBatch(nationalTotalOnly, Instant.parse("2026-12-08T21:00:00Z")));
+        assertThat(first.inserted()).isEqualTo(1);
+        Long announcementId = announcementId();
+        assertThat(jdbc.queryForObject("select outcome from announcement_import_batch", String.class))
+                .isEqualTo("PARTIAL");
+        assertThat(queryService.getAnnouncement(announcementId).missingFields())
+                .anyMatch(f -> f.field().contains("SPSPLY_HSHLDCO") && f.cause().contains("특별공급 총세대"));
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_supply where announcement_id = ?",
+                Integer.class, announcementId))
+                .isZero();
+
+        Map<String, Integer> matching = specialDetailCounts(10, 20, 30, 5, 15, 0, 40);
+        matching.put("SUPLY_HSHLDCO", 0);
+        Notice matched = new Notice(
+                new SourceKey("2026000561", "2026000561"),
+                "세부 합 일치",
+                "GYEONGGI",
+                LocalDate.of(2026, 3, 1),
+                "https://example.org/ok",
+                "경기도 수원시",
+                "NATIONAL",
+                null,
+                List.of(new Model("01", "059A", new BigDecimal("59.0"), 300_000_000L, 120, matching)),
+                List.of(), List.of());
+        importService.apply(completeBatch(matched, Instant.parse("2026-12-08T21:10:00Z")));
+        Long matchedId = jdbc.queryForObject(
+                "select id from announcement where house_manage_no = ?", Long.class, "2026000561");
+        assertThat(queryService.getAnnouncement(matchedId).missingFields())
+                .noneMatch(f -> f.cause() != null && f.cause().contains("특별공급 총세대"));
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_supply where announcement_id = ?",
+                Integer.class, matchedId))
+                .isGreaterThan(0);
+
+        Map<String, Integer> withGeneral = Map.of("SUPLY_HSHLDCO", 51);
+        Notice existing = new Notice(
+                new SourceKey("2026000562", "2026000562"),
+                "정정 전 일반공급",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/before",
+                "서울특별시 영등포구",
+                "PRIVATE",
+                null,
+                List.of(
+                        new Model("01", "084A", new BigDecimal("84.0"), 1_000_000_000L, 0, withGeneral),
+                        new Model("02", "084B", new BigDecimal("84.0"), 1_100_000_000L, 0, withGeneral)),
+                List.of(), List.of());
+        importService.apply(completeBatch(existing, Instant.parse("2026-12-08T21:20:00Z")));
+        Long revisedId = jdbc.queryForObject(
+                "select id from announcement where house_manage_no = ?", Long.class, "2026000562");
+        Notice correctedToTotalOnly = new Notice(
+                existing.key(), existing.title(), existing.region(), existing.noticeDate(),
+                existing.officialUrl(), existing.sourceAddress(), existing.housingClassification(),
+                existing.housingAreaCodes(),
+                List.of(new Model("01", "084A", new BigDecimal("84.0"), 1_000_000_000L, 80, totalOnly)),
+                List.of(), List.of());
+        importService.apply(completeBatch(correctedToTotalOnly, Instant.parse("2026-12-08T21:30:00Z")));
+        assertThat(jdbc.queryForObject(
+                "select outcome from announcement_import_batch order by id desc limit 1", String.class))
+                .isEqualTo("PARTIAL");
+        assertThat(jdbc.queryForObject(
+                "select count(*) from housing_model where announcement_id = ?",
+                Integer.class, revisedId))
+                .isEqualTo(2);
+        assertThat(queryService.getAnnouncement(revisedId).missingFields())
+                .anyMatch(f -> f.field().contains("SPSPLY_HSHLDCO"));
+    }
+
+    /**
      * 신생아 검산 필드 null·합계 불일치 시 보류 사유가 missingFields에 남음.
      */
     @Test
@@ -2062,6 +2152,20 @@ class AnnouncementSyncTest {
         counts.put("LFE_FRST_HSHLDCO", 7);
         counts.put("NWBB_HSHLDCO", 11);
         counts.put("TRANSR_INSTT_ENFSN_HSHLDCO", 0);
+        return counts;
+    }
+
+    private static Map<String, Integer> specialDetailCounts(int firstTime, int newlywed, int multiChild,
+                                                            int elderly, int institution, int relocated,
+                                                            int newborn) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("LFE_FRST_HSHLDCO", firstTime);
+        counts.put("NWWDS_HSHLDCO", newlywed);
+        counts.put("MNYCH_HSHLDCO", multiChild);
+        counts.put("OLD_PARNTS_SUPORT_HSHLDCO", elderly);
+        counts.put("INSTT_RECOMEND_HSHLDCO", institution);
+        counts.put("TRANSR_INSTT_ENFSN_HSHLDCO", relocated);
+        counts.put("NWBB_HSHLDCO", newborn);
         return counts;
     }
 

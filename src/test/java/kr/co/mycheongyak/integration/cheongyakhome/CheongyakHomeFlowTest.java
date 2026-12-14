@@ -893,6 +893,57 @@ class CheongyakHomeFlowTest {
     }
 
     @Test
+    void marksPartialWhenSpecialTotalOnlyWithRealMapper() throws Exception {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = new CheongyakHomeMapper();
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+
+        ObjectMapper json = new ObjectMapper();
+        JsonNode row = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000999",
+                  "PBLANC_NO": "2026000999",
+                  "HOUSE_NM": "신혼희망타운",
+                  "SUBSCRPT_AREA_CODE_NM": "경기",
+                  "RCRIT_PBLANC_DE": "2026-03-01",
+                  "HOUSE_DTL_SECD": "03"
+                }
+                """);
+        JsonNode model = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000999",
+                  "PBLANC_NO": "2026000999",
+                  "MODEL_NO": "01",
+                  "HOUSE_TY": "059A",
+                  "LTTOT_TOP_AMOUNT": "30000",
+                  "SUPLY_HSHLDCO": 0,
+                  "SPSPLY_HSHLDCO": 120,
+                  "LFE_FRST_HSHLDCO": 0,
+                  "NWWDS_HSHLDCO": 0,
+                  "MNYCH_HSHLDCO": 0,
+                  "OLD_PARNTS_SUPORT_HSHLDCO": 0,
+                  "INSTT_RECOMEND_HSHLDCO": 0,
+                  "TRANSR_INSTT_ENFSN_HSHLDCO": 0,
+                  "NWBB_HSHLDCO": 0
+                }
+                """);
+        when(client.fetchAnnouncements(any(), any(), anyString(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(row)));
+        when(client.fetchModels(eq("2026000999"), eq("2026000999"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(model)));
+        when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
+
+        Scope scope = new Scope("special-total", LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31), Set.of("경기"));
+        job.sync(scope, List.of());
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).apply(captor.capture());
+        assertEquals(Outcome.PARTIAL, captor.getValue().evidence().outcome());
+        assertTrue(AnnouncementImportService.hasSpecialTotalMismatch(captor.getValue().announcements().getFirst()));
+    }
+
+    @Test
     void rejectsMalformedQuantityTokensWithoutThrowing() throws Exception {
         CheongyakHomeMapper mapper = new CheongyakHomeMapper();
         ObjectMapper json = new ObjectMapper();

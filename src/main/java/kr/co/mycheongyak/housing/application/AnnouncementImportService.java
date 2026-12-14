@@ -185,11 +185,19 @@ public class AnnouncementImportService {
         int revised = 0;
         int unchanged = 0;
         int failures = 0;
+        boolean forcedPartial = false;
         Outcome outcome = batch.evidence().outcome();
         for (Notice notice : collapseDuplicateKeys(batch.announcements())) {
             try {
+                Outcome noticeOutcome = outcome;
+                if (outcome == Outcome.COMPLETE && hasSpecialTotalMismatch(notice)) {
+                    // 특별공급 총계 불일치는 COMPLETE 삭제를 막기 위해 공고 단위로 PARTIAL 적용함.
+                    noticeOutcome = Outcome.PARTIAL;
+                    forcedPartial = true;
+                }
+                Outcome effectiveOutcome = noticeOutcome;
                 Change change = transaction.execute(status ->
-                    upsert(batch.source(), notice, batch.observedAt(), outcome));
+                    upsert(batch.source(), notice, batch.observedAt(), effectiveOutcome));
                 if (change == Change.INSERTED) {
                     inserted++;
                 } else if (change == Change.REVISED) {
@@ -209,9 +217,9 @@ public class AnnouncementImportService {
             }
         }
 
-        // 원천 수신 완전성과 실제 저장 성공을 구분함. 저장 실패가 있으면 COMPLETE를 PARTIAL로 내려 #65 오인을 막음.
+        // 원천 수신 완전성과 실제 저장 성공·보류를 구분함. 실패·총계 불일치면 COMPLETE를 PARTIAL로 내림.
         Evidence recordedEvidence = batch.evidence();
-        if (failures > 0 && recordedEvidence.outcome() == Outcome.COMPLETE) {
+        if ((failures > 0 || forcedPartial) && recordedEvidence.outcome() == Outcome.COMPLETE) {
             recordedEvidence = new Evidence(
                 Outcome.PARTIAL,
                 recordedEvidence.receivedRows(),
@@ -323,7 +331,7 @@ public class AnnouncementImportService {
     Change upsert(String source, Notice notice, Instant observedAt, Outcome outcome) {
         // 지문·DB 저장 전에 지역·일정 type을 저장 계약에 맞춤. event_key는 유지함.
         notice = normalizeForStorage(notice);
-        notice = enrichNewbornMissingFields(notice);
+        notice = enrichDeferralMissingFields(notice);
         OffsetDateTime seenAt = OffsetDateTime.ofInstant(observedAt, ZoneOffset.UTC);
         SourceKey key = notice.key();
 
@@ -385,52 +393,64 @@ public class AnnouncementImportService {
     }
 
     /**
-     * 신생아 검산 필드 누락·null·합계 불일치를 공고 missingFields에 보류 사유로 남김.
+     * 특별공급 총계 불일치·신생아 검산 보류 사유를 missingFields에 남김.
+     * 총계 불일치는 민영·국민 모두, 신생아 사유는 민영 자동등록 대상만 적용함(ERD 2절).
      */
-    private Notice enrichNewbornMissingFields(Notice notice) {
-        if (!isNewbornAnnouncementEligible(notice)) {
-            return notice;
-        }
+    private Notice enrichDeferralMissingFields(Notice notice) {
         List<MissingField> missing = new ArrayList<>(notice.missingFields());
         boolean added = false;
         for (Model model : notice.models()) {
             if (model.modelNo() == null || model.modelNo().isBlank()) {
                 continue;
             }
-            if (!model.sourceSupplyCounts().containsKey("NWBB_HSHLDCO")) {
-                continue;
-            }
             String path = "models[" + model.modelNo() + "]";
-            boolean auditComplete = true;
-            for (String field : NEWBORN_AUDIT_FIELDS) {
-                String fieldPath = path + "." + field;
-                if (!model.sourceSupplyCounts().containsKey(field)) {
-                    if (addMissingIfAbsent(missing, fieldPath, "신생아 검산 필드가 없어 공급 수량을 확정하지 못함")) {
-                        added = true;
-                    }
-                    auditComplete = false;
+            if (hasSpecialTotalMismatch(model)) {
+                if (addMissingIfAbsent(missing, path + ".SPSPLY_HSHLDCO",
+                        "특별공급 총세대와 매핑된 세부 공급 합이 맞지 않아 확정하지 못함")) {
+                    added = true;
+                }
+            }
+        }
+        if (isNewbornAnnouncementEligible(notice)) {
+            for (Model model : notice.models()) {
+                if (model.modelNo() == null || model.modelNo().isBlank()) {
                     continue;
                 }
-                if (model.sourceSupplyCounts().get(field) == null) {
-                    if (addMissingIfAbsent(missing, fieldPath, "신생아 검산 필드가 비어 있어 공급 수량을 확정하지 못함")) {
+                if (!model.sourceSupplyCounts().containsKey("NWBB_HSHLDCO")) {
+                    continue;
+                }
+                String path = "models[" + model.modelNo() + "]";
+                boolean auditComplete = true;
+                for (String field : NEWBORN_AUDIT_FIELDS) {
+                    String fieldPath = path + "." + field;
+                    if (!model.sourceSupplyCounts().containsKey(field)) {
+                        if (addMissingIfAbsent(missing, fieldPath, "신생아 검산 필드가 없어 공급 수량을 확정하지 못함")) {
+                            added = true;
+                        }
+                        auditComplete = false;
+                        continue;
+                    }
+                    if (model.sourceSupplyCounts().get(field) == null) {
+                        if (addMissingIfAbsent(missing, fieldPath, "신생아 검산 필드가 비어 있어 공급 수량을 확정하지 못함")) {
+                            added = true;
+                        }
+                        auditComplete = false;
+                    }
+                }
+                if (model.specialHouseholdTotal() == null) {
+                    if (addMissingIfAbsent(missing, path + ".SPSPLY_HSHLDCO",
+                            "신생아 검산용 특별공급 총세대가 없어 확정하지 못함")) {
                         added = true;
                     }
                     auditComplete = false;
                 }
-            }
-            if (model.specialHouseholdTotal() == null) {
-                if (addMissingIfAbsent(missing, path + ".SPSPLY_HSHLDCO",
-                        "신생아 검산용 특별공급 총세대가 없어 확정하지 못함")) {
-                    added = true;
-                }
-                auditComplete = false;
-            }
-            Integer newbornCount = model.sourceSupplyCounts().get("NWBB_HSHLDCO");
-            if (auditComplete && newbornCount != null && newbornCount >= 0
-                    && !newbornSpecialSumMatches(model)) {
-                if (addMissingIfAbsent(missing, path + ".NWBB_HSHLDCO",
-                        "신생아 검산 합계가 특별공급 총세대와 맞지 않아 확정하지 못함")) {
-                    added = true;
+                Integer newbornCount = model.sourceSupplyCounts().get("NWBB_HSHLDCO");
+                if (auditComplete && newbornCount != null && newbornCount >= 0
+                        && !newbornSpecialSumMatches(model)) {
+                    if (addMissingIfAbsent(missing, path + ".NWBB_HSHLDCO",
+                            "신생아 검산 합계가 특별공급 총세대와 맞지 않아 확정하지 못함")) {
+                        added = true;
+                    }
                 }
             }
         }
@@ -449,6 +469,34 @@ public class AnnouncementImportService {
             notice.models(),
             notice.schedules(),
             missing);
+    }
+
+    /**
+     * {@code SPSPLY_HSHLDCO}가 양수인데 매핑된 특별공급 세부 필드 합과 다르면 true.
+     * 키 누락·null은 0으로 합산함(총계만 있는 신혼희망타운 등).
+     */
+    public static boolean hasSpecialTotalMismatch(Notice notice) {
+        for (Model model : notice.models()) {
+            if (hasSpecialTotalMismatch(model)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasSpecialTotalMismatch(Model model) {
+        Integer total = model.specialHouseholdTotal();
+        if (total == null || total <= 0) {
+            return false;
+        }
+        int sum = 0;
+        for (String field : NEWBORN_AUDIT_FIELDS) {
+            Integer value = model.sourceSupplyCounts().get(field);
+            if (value != null) {
+                sum += value;
+            }
+        }
+        return sum != total;
     }
 
     private static boolean addMissingIfAbsent(List<MissingField> missing, String field, String cause) {
@@ -843,7 +891,7 @@ public class AnnouncementImportService {
                 continue;
             }
             NoticeSchedule schedule = entry.getValue();
-            // 파싱 실패·형식 오류로 슬롯이 빠진 경우에는 기존 일정을 지우고 공급 연결만 갱신함.
+            // 파싱 실패·형식 오류로 슬롯이 빠진 경우에는 기존 일정을 지우지 않고 공급 연결만 갱신함.
             if (hasScheduleParseFailure(notice, entry.getKey())) {
                 refreshPreservedScheduleSupply(schedule, supplyIdsByType);
                 continue;

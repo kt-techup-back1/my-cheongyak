@@ -188,8 +188,9 @@ public class AnnouncementSyncJob {
                         }
 
                         Notice notice = mapper.toNotice(row, modelResult.rows());
-                        if (hasQuantityMappingFailure(notice)) {
-                            // missingFields로만 남는 수량 오류도 COMPLETE 삭제를 막기 위해 PARTIAL로 둠.
+                        if (hasQuantityMappingFailure(notice)
+                                || AnnouncementImportService.hasSpecialTotalMismatch(notice)) {
+                            // 수량 해석 실패·특별공급 총계 불일치는 COMPLETE 삭제를 막기 위해 PARTIAL로 둠.
                             hasMappingFailure = true;
                         }
                         if (!isInScope(notice, scope, region)) {
