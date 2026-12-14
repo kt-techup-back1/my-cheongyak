@@ -412,6 +412,93 @@ class AnnouncementSyncTest {
     }
 
     /**
+     * 지역 CHECK에 걸리는 공고가 있어도 뒤에 있는 정상 공고는 저장됨.
+     */
+    @Test
+    void continuesSavingAfterInvalidRegionNotice() {
+        clearAnnouncementTables();
+        Notice busan = new Notice(
+                new SourceKey("2026999999", "2026999999"),
+                "부산 오류 공고",
+                "부산",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/busan",
+                "부산광역시",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0,
+                        Map.of("SUPLY_HSHLDCO", 10))),
+                List.of(),
+                List.of());
+        Notice seoul = munraeNotice();
+
+        SyncResult result = importService.apply(batchWithNotices(
+                List.of(busan, seoul),
+                Instant.parse("2026-12-08T07:00:00Z"),
+                Outcome.PARTIAL));
+
+        assertThat(result.inserted()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement where house_manage_no = ?",
+                Integer.class, "2026999999"))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                "select region from announcement where house_manage_no = ?",
+                String.class, "2026000560"))
+                .isEqualTo("SEOUL");
+    }
+
+    /**
+     * 중복 MODEL_NO가 있는 공고 뒤의 정상 공고도 저장됨. 중복 모델은 첫 행만 반영됨.
+     */
+    @Test
+    void continuesSavingAfterDuplicateModelNotice() {
+        clearAnnouncementTables();
+        Model model = new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0,
+                Map.of("SUPLY_HSHLDCO", 10));
+        Notice duplicateModels = new Notice(
+                new SourceKey("2026000560", "2026000560"),
+                "중복 모델 공고",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/dup",
+                "서울특별시 영등포구",
+                "PRIVATE",
+                null,
+                List.of(model, model),
+                List.of(),
+                List.of());
+        Notice following = new Notice(
+                new SourceKey("2026000561", "2026000561"),
+                "정상 후속 공고",
+                "SEOUL",
+                LocalDate.of(2026, 11, 14),
+                "https://example.org/ok",
+                "서울특별시 영등포구",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "059.9000A", new BigDecimal("59.9"), 900_000_000L, 0,
+                        Map.of("SUPLY_HSHLDCO", 5))),
+                List.of(),
+                List.of());
+
+        SyncResult result = importService.apply(batchWithNotices(
+                List.of(duplicateModels, following),
+                Instant.parse("2026-12-08T07:10:00Z"),
+                Outcome.PARTIAL));
+
+        assertThat(result.inserted()).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from housing_model where announcement_id = (select id from announcement where house_manage_no = ?)",
+                Integer.class, "2026000560"))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement where house_manage_no = ?",
+                Integer.class, "2026000561"))
+                .isEqualTo(1);
+    }
+
+    /**
      * 매퍼를 거치지 않아도 apply 직전 정규화로 서울·RANK1이 SEOUL·PRIORITY_1로 저장됨.
      */
     @Test
@@ -585,7 +672,7 @@ class AnnouncementSyncTest {
     }
 
     /**
-     * 날짜 파싱 실패로 슬롯이 빠진 경우에는 기존 일정을 삭제하지 않음.
+     * COMPLETE에서 날짜 파싱 실패로 슬롯이 빠진 경우에는 기존 일정을 삭제하지 않음.
      */
     @Test
     void keepsScheduleWhenSourceDateParseFails() {
@@ -614,6 +701,121 @@ class AnnouncementSyncTest {
                 List.of(),
                 List.of(new MissingField("GNRL_RNK1_CRSPAREA_RCPTDE", "날짜 형식을 해석할 수 없습니다: bad")));
         importService.apply(completeBatch(parseFailed, Instant.parse("2026-12-08T08:50:00Z")));
+
+        assertThat(jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "GENERAL_RANK1_LOCAL"))
+                .isEqualTo(scheduleAId);
+    }
+
+    /**
+     * PARTIAL에서 종료일 파싱 실패·null 종료일이 와도 기존 종료일을 덮어쓰지 않음(JSON→매퍼→DB).
+     */
+    @Test
+    void preservesScheduleEndDateOnPartialUnparseableEnd() {
+        clearAnnouncementTables();
+        JsonMapper json = JsonMapper.builder().build();
+        JsonNode initialAnnouncement = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000560",
+                  "PBLANC_NO": "2026000560",
+                  "HOUSE_NM": "해링턴 플레이스 문래",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-13",
+                  "PBLANC_URL": "https://example.org/munrae",
+                  "HSSPLY_ADRES": "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                  "HOUSE_DTL_SECD": "01",
+                  "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-11-24",
+                  "GNRL_RNK1_CRSPAREA_ENDDE": "2026-11-24"
+                }
+                """);
+        JsonNode model = json.readTree("""
+                {
+                  "MODEL_NO": "01",
+                  "HOUSE_TY": "084.9409A",
+                  "LTTOT_TOP_AMOUNT": "182700",
+                  "SPSPLY_HSHLDCO": 59,
+                  "SUPLY_HSHLDCO": 51,
+                  "INSTT_RECOMEND_HSHLDCO": 11,
+                  "MNYCH_HSHLDCO": 11,
+                  "NWWDS_HSHLDCO": 16,
+                  "OLD_PARNTS_SUPORT_HSHLDCO": 3,
+                  "LFE_FRST_HSHLDCO": 7,
+                  "NWBB_HSHLDCO": 11,
+                  "TRANSR_INSTT_ENFSN_HSHLDCO": 0
+                }
+                """);
+        importService.apply(completeBatch(
+                cheongyakHomeMapper.toNotice(initialAnnouncement, List.of(model)),
+                Instant.parse("2026-12-08T08:55:00Z")));
+        Long announcementId = announcementId();
+        Long scheduleId = jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "GENERAL_RANK1_LOCAL");
+        assertThat(jdbc.queryForObject(
+                "select ends_on from announcement_schedule where id = ?", LocalDate.class, scheduleId))
+                .isEqualTo(LocalDate.of(2026, 11, 24));
+
+        JsonNode partialAnnouncement = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000560",
+                  "PBLANC_NO": "2026000560",
+                  "HOUSE_NM": "해링턴 플레이스 문래 정정",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-13",
+                  "PBLANC_URL": "https://example.org/munrae",
+                  "HSSPLY_ADRES": "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                  "HOUSE_DTL_SECD": "01",
+                  "GNRL_RNK1_CRSPAREA_RCPTDE": "2026-11-24",
+                  "GNRL_RNK1_CRSPAREA_ENDDE": "not-a-date"
+                }
+                """);
+        Notice partial = cheongyakHomeMapper.toNotice(partialAnnouncement, List.of(model));
+        assertThat(partial.schedules()).noneMatch(slot -> "GENERAL_RANK1_LOCAL".equals(slot.key()));
+        importService.apply(batchWithNotices(
+                List.of(partial), Instant.parse("2026-12-08T08:56:00Z"), Outcome.PARTIAL));
+
+        assertThat(jdbc.queryForObject(
+                "select ends_on from announcement_schedule where id = ?", LocalDate.class, scheduleId))
+                .isEqualTo(LocalDate.of(2026, 11, 24));
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_schedule where id = ?", Integer.class, scheduleId))
+                .isEqualTo(1);
+    }
+
+    /**
+     * PARTIAL에서 시작·종료 키가 모두 없어도 기존 일정을 삭제하지 않음.
+     */
+    @Test
+    void preservesScheduleWhenPartialOmitsDateKeys() {
+        clearAnnouncementTables();
+        ScheduleSlot scheduleA = new ScheduleSlot(
+                "GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24));
+        importService.apply(completeBatch(
+                munraeNotice(LocalDate.of(2026, 11, 24), munraeSourceCounts(), 59, List.of(scheduleA)),
+                Instant.parse("2026-12-08T08:57:00Z")));
+        Long announcementId = announcementId();
+        Long scheduleAId = jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "GENERAL_RANK1_LOCAL");
+
+        Notice withoutSchedule = munraeNotice(LocalDate.of(2026, 11, 24), munraeSourceCounts(), 59, List.of());
+        // 제목을 바꿔 지문이 달라지게 함(개정 경로에서 syncSchedules 실행).
+        withoutSchedule = new Notice(
+                withoutSchedule.key(),
+                withoutSchedule.title() + " PARTIAL",
+                withoutSchedule.region(),
+                withoutSchedule.noticeDate(),
+                withoutSchedule.officialUrl(),
+                withoutSchedule.sourceAddress(),
+                withoutSchedule.housingClassification(),
+                withoutSchedule.housingAreaCodes(),
+                withoutSchedule.models(),
+                List.of(),
+                List.of());
+        importService.apply(batchWithNotices(
+                List.of(withoutSchedule), Instant.parse("2026-12-08T08:58:00Z"), Outcome.PARTIAL));
 
         assertThat(jdbc.queryForObject(
                 "select id from announcement_schedule where announcement_id = ? and event_key = ?",
@@ -885,13 +1087,18 @@ class AnnouncementSyncTest {
      * COMPLETE 증거와 문래 Notice 1건을 담은 배치를 만듦. cancellations는 비워 #64 경로만 탐.
      */
     private static AnnouncementBatch completeBatch(Notice notice, Instant observedAt) {
+        return batchWithNotices(List.of(notice), observedAt, Outcome.COMPLETE);
+    }
+
+    private static AnnouncementBatch batchWithNotices(List<Notice> notices, Instant observedAt, Outcome outcome) {
+        int count = notices.size();
         return new AnnouncementBatch(
                 "CHEONGYAKHOME",
                 new Scope("청약홈-문래-s06", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of("서울")),
                 observedAt,
-                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
-                        List.of(new PageEvidence(1, 1, true))),
-                List.of(notice),
+                new Evidence(outcome, count, count, count, "matchCount",
+                        List.of(new PageEvidence(1, count, true))),
+                notices,
                 List.of());
     }
 

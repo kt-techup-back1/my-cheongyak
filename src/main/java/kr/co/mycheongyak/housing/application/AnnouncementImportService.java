@@ -16,6 +16,8 @@ import kr.co.mycheongyak.housing.persistence.NoticeSchedule;
 import kr.co.mycheongyak.housing.persistence.NoticeScheduleRepository;
 import kr.co.mycheongyak.housing.persistence.NoticeSupply;
 import kr.co.mycheongyak.housing.persistence.NoticeSupplyRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -69,6 +71,8 @@ import java.util.Set;
  */
 @Service
 public class AnnouncementImportService {
+    private static final Logger LOG = LoggerFactory.getLogger(AnnouncementImportService.class);
+
     /**
      * 신생아 특별공급 자동 등록을 허용하는 최초 모집공고일(ERD 2절).
      */
@@ -177,18 +181,30 @@ public class AnnouncementImportService {
         // 나중에 #65 markMissing이 "같은 scopeKey로 COMPLETE였는지"를 이 기록으로 판단함.
         saveExecutionEvidence(batch);
 
-        // 공고마다 별도 트랜잭션으로 upsert. 한 건 실패가 다른 공고 저장을 되돌리지 않게 함.
+        // 공고마다 별도 트랜잭션으로 upsert. 한 건 실패는 롤백만 하고 다음 공고는 계속 저장함.
         int inserted = 0;
         int revised = 0;
         int unchanged = 0;
+        Outcome outcome = batch.evidence().outcome();
         for (Notice notice : batch.announcements()) {
-            Change change = transaction.execute(status -> upsert(batch.source(), notice, batch.observedAt()));
-            if (change == Change.INSERTED) {
-                inserted++;
-            } else if (change == Change.REVISED) {
-                revised++;
-            } else {
-                unchanged++;
+            try {
+                Change change = transaction.execute(status ->
+                    upsert(batch.source(), notice, batch.observedAt(), outcome));
+                if (change == Change.INSERTED) {
+                    inserted++;
+                } else if (change == Change.REVISED) {
+                    revised++;
+                } else {
+                    unchanged++;
+                }
+            } catch (RuntimeException ex) {
+                // 지역 CHECK·모델 UQ 등 한 공고 오류가 배치 전체를 막지 않게 함.
+                SourceKey key = notice.key();
+                LOG.warn("Skipping failed announcement upsert houseManageNo={} noticeNo={}: {}",
+                    key == null ? null : key.houseManageNo(),
+                    key == null ? null : key.noticeNo(),
+                    ex.toString(),
+                    ex);
             }
         }
 
@@ -265,7 +281,7 @@ public class AnnouncementImportService {
      * @param observedAt 이번 수집 시각
      * @return 신규·개정·변경 없음 중 하나
      */
-    Change upsert(String source, Notice notice, Instant observedAt) {
+    Change upsert(String source, Notice notice, Instant observedAt, Outcome outcome) {
         // 지문·DB 저장 전에 지역·일정 type을 저장 계약에 맞춤. event_key는 유지함.
         notice = normalizeForStorage(notice);
         OffsetDateTime seenAt = OffsetDateTime.ofInstant(observedAt, ZoneOffset.UTC);
@@ -282,7 +298,7 @@ public class AnnouncementImportService {
             created.markSeen(seenAt);
             Announcement saved = announcements.save(created);
             // 단지·주택형·공급·수량·일정은 공고 ID가 생긴 뒤에 연결함.
-            syncChildren(saved, notice);
+            syncChildren(saved, notice, outcome);
             return Change.INSERTED;
         }
 
@@ -301,7 +317,7 @@ public class AnnouncementImportService {
         // 내용이 바뀌면 내용을 갱신한다
         if (contentChanged) {
             announcement.applyContent(toAnnouncementContent(notice, fingerprint));
-            syncChildren(announcement, notice);
+            syncChildren(announcement, notice, outcome);
         }
 
         // 이 부분은 상태가 바뀌었을때 실행되며, 상태를 갱신한다.
@@ -336,14 +352,14 @@ public class AnnouncementImportService {
 
     /**
      * 공고 하위 행(단지·주택형·공급·수량·일정)을 동기화함.
-     * 단지·주택형·공급은 삭제하지 않고, 일정만 확인된 정정본에서 빠진 슬롯을 제거함(ERD 2·4절).
+     * 단지·주택형·공급은 삭제하지 않고, 일정은 COMPLETE 정정본에서만 빠진 슬롯을 제거함(ERD 2·4절).
      */
-    private void syncChildren(Announcement announcement, Notice notice) {
+    private void syncChildren(Announcement announcement, Notice notice, Outcome outcome) {
         Long announcementId = announcement.id();
         Long complexId = syncComplex(announcementId, notice);
         Map<String, Long> supplyIdsByType = syncSupplies(announcementId, notice);
         syncModelsAndQuantities(announcementId, complexId, notice, supplyIdsByType);
-        syncSchedules(announcementId, notice, supplyIdsByType);
+        syncSchedules(announcementId, notice, supplyIdsByType, outcome);
     }
 
     /**
@@ -493,9 +509,14 @@ public class AnnouncementImportService {
             existingQuantities.put(new NoticeQuantity.Key(quantity.housingModelId(), quantity.supplyId()), quantity);
         }
 
+        Set<String> seenModelKeys = new LinkedHashSet<>();
         for (Model model : notice.models()) {
             if (model.modelNo() == null || model.modelNo().isBlank()) {
                 // model_key가 없으면 같은 행을 다시 찾을 수 없어 건너뜀.
+                continue;
+            }
+            // 같은 Notice 안 중복 MODEL_NO는 UQ 위반을 피하기 위해 첫 행만 반영함.
+            if (!seenModelKeys.add(model.modelNo())) {
                 continue;
             }
             NoticeHousingModel row = existingByKey.get(model.modelNo());
@@ -594,14 +615,16 @@ public class AnnouncementImportService {
 
     /**
      * 일정을 event_key로 찾아 ID를 유지한 채 날짜·공급 연결을 갱신함.
-     * 확인된 정정본에 없는 슬롯은 삭제하고, 날짜 파싱 실패로 빠진 슬롯은 유지함(ERD 2·4절).
+     * COMPLETE에서만 빠진 슬롯을 삭제하고, PARTIAL·FAILED는 기존 일정·날짜를 보존함(ERD 2·4절).
      */
-    private void syncSchedules(Long announcementId, Notice notice, Map<String, Long> supplyIdsByType) {
+    private void syncSchedules(Long announcementId, Notice notice, Map<String, Long> supplyIdsByType,
+                               Outcome outcome) {
         Map<String, NoticeSchedule> existingByKey = new HashMap<>();
         for (NoticeSchedule schedule : schedules.findByAnnouncementId(announcementId)) {
             existingByKey.put(schedule.eventKey(), schedule);
         }
 
+        boolean schedulesAuthoritative = outcome == Outcome.COMPLETE;
         Set<String> incomingKeys = new LinkedHashSet<>();
         for (ScheduleSlot slot : notice.schedules()) {
             if (slot.key() == null || slot.key().isBlank()) {
@@ -609,6 +632,7 @@ public class AnnouncementImportService {
             }
             incomingKeys.add(slot.key());
             NoticeSchedule schedule = existingByKey.get(slot.key());
+            boolean existingRow = schedule != null;
             if (schedule == null) {
                 schedule = new NoticeSchedule(announcementId, slot.key());
             }
@@ -616,15 +640,29 @@ public class AnnouncementImportService {
             if (slot.supplyType() != null && !slot.supplyType().isBlank()) {
                 supplyId = supplyIdsByType.get(slot.supplyType());
             }
+            LocalDate startsOn = slot.startsOn();
+            LocalDate endsOn = slot.endsOn();
+            // 불완전 응답의 null 날짜가 기존 확인 날짜를 덮어쓰지 않게 함.
+            if (!schedulesAuthoritative && existingRow) {
+                if (startsOn == null) {
+                    startsOn = schedule.startsOn();
+                }
+                if (endsOn == null) {
+                    endsOn = schedule.endsOn();
+                }
+            }
             schedule.apply(new NoticeSchedule.Content(
                 supplyId,
                 slot.type(),
-                slot.startsOn(),
-                slot.endsOn(),
+                startsOn,
+                endsOn,
                 slot.area()));
             schedules.save(schedule);
         }
 
+        if (!schedulesAuthoritative) {
+            return;
+        }
         for (Map.Entry<String, NoticeSchedule> entry : existingByKey.entrySet()) {
             if (incomingKeys.contains(entry.getKey())) {
                 continue;

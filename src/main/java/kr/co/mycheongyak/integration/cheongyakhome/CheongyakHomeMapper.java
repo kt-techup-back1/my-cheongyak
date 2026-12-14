@@ -231,6 +231,10 @@ public class CheongyakHomeMapper {
             return;
         }
         LocalDate end = parseDate(node, endField, missingFields);
+        // 종료일 원문이 있는데 파싱 실패면 불완전 슬롯을 만들지 않음(기존 DB 종료일을 null로 덮지 않음).
+        if (rawEnd != null && end == null) {
+            return;
+        }
         if (end != null && end.isBefore(start)) {
             missingFields.add(new MissingField(startField + "/" + endField,
                 "종료일이 시작일보다 앞서 일정을 제외했습니다."));

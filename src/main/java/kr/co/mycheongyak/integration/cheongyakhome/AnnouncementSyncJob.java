@@ -180,12 +180,14 @@ public class AnnouncementSyncJob {
                     }
 
                     Notice notice = mapper.toNotice(row, modelResult.rows());
+                    if (!isInScope(notice, scope, region)) {
+                        // 범위 밖 행은 PARTIAL 판정에만 쓰고, DB CHECK 실패를 피하기 위해 저장 목록에는 넣지 않음.
+                        hasOutOfScopeRow = true;
+                        continue;
+                    }
                     notices.add(notice);
                     if (!seenKeys.add(notice.key())) {
                         hasDuplicateKey = true;
-                    }
-                    if (!isInScope(notice, scope, region)) {
-                        hasOutOfScopeRow = true;
                     }
                 }
 
@@ -264,7 +266,9 @@ public class AnnouncementSyncJob {
                 }
                 String modelNo = textOrNull(row, "MODEL_NO");
                 if (modelNo == null || modelNo.isBlank() || !seenModelNos.add(modelNo)) {
+                    // 중복·빈 MODEL_NO는 저장 목록에 넣지 않아 housing_model UQ 위반을 막음.
                     hasInvalidRow = true;
+                    continue;
                 }
                 models.add(row);
             }
