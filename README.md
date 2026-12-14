@@ -37,7 +37,7 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 ### 화면 미리보기 (UI 프로토타입)
 
 > [!NOTE]
-> 아래는 **예시 데이터로 만든 HTML 데모**이며 이 백엔드와 연결되어 있지 않습니다. 공고, 시설, 자격 판정, 금융 계산은 모두 가상입니다. 직접 눌러 보려면 [프로토타입 HTML](산출물/00_UI_프로토타입/마이청약_프로토타입.html)을 내려받아 브라우저로 여세요.
+> 아래는 **예시 데이터로 만든 HTML 데모**이며 이 백엔드와 연결되어 있지 않습니다. 공고, 시설, 자격 판정, 금융 계산은 모두 가상입니다. 직접 눌러 보려면 [프로토타입 HTML](산출물/00_UI_프로토타입/마이청약_프로토타입.html)을 내려받아 브라우저로 여세요. Spring Boot에 통합된 실제 화면은 `frontend/`에 있으며, 로컬 실행 후 `http://localhost:8080/`에서 확인할 수 있습니다([프론트엔드 안내](frontend/README.md)).
 
 | 공고 탐색 | 자격 · 필요 자금 |
 | :---: | :---: |
@@ -149,6 +149,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 
 | 확인할 것 | 주소·값 |
 | --- | --- |
+| 서비스 화면 | <http://localhost:8080/> ([시연 순서](docs/LOCAL_SETUP.md#7-자격-분석-화면-시연)) |
 | API 검증 화면 | <http://localhost:8080/dev/verify> |
 | Swagger UI (문서 열람용, 실행 버튼 없음) | <http://localhost:8080/swagger-ui.html> |
 | 표본 ID | 공고 `1024`, 일반공급 `2050`, 주택형 84A `3101` (원천 공고번호 `2026000560`) |
@@ -182,7 +183,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 - 통합 테스트는 일회용 PostgreSQL 컨테이너를 띄우며 로컬·공용 DB를 사용하지 않습니다.
 - PR에서는 비밀값 스캔, 의존성 취약점 검토, OpenAPI 검사, SonarQube Quality Gate가 추가로 실행됩니다([CI/CD 운영 기준](docs/CI_CD.md)).
 - 의존성을 바꾸면 `.\gradlew.bat dependencies --write-locks`로 `gradle.lockfile`을 갱신합니다.
-- 미구현 기능의 테스트는 `@Disabled` 템플릿 상태입니다. 담당자가 기능과 함께 채웁니다.
+- 미구현 기능(현재 비회원 요청 제한 429)의 테스트는 `@Disabled` 상태로 남아 있습니다. 담당자가 기능과 함께 채웁니다.
 
 ## 기술적 의사결정
 
@@ -236,6 +237,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 | --- | --- | --- |
 | 시작 | 실행·설정·오류 해결 | [개발 환경 설정](docs/LOCAL_SETUP.md) |
 | 시작 | 코드 구조, 테스트, 새 API, DB 변경 (비전공자용) | [학습 가이드](docs/LEARNING_GUIDE.md) |
+| 화면 | 프론트엔드 실행·API 매핑·시연 | [프론트엔드 안내](frontend/README.md) |
 | 협업 | 담당 작업·시작점·공용 표본 | [팀 개발 준비](docs/TEAM_PREPARATION.md) |
 | 협업 | 브랜치·PR·리뷰 규칙 | [협업 가이드](docs/GUIDE.md) |
 | 운영 | 테스트·품질 게이트·CI/CD, 개발 보드 자동화 | [CI/CD 운영 기준](docs/CI_CD.md) |
