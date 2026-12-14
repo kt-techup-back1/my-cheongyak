@@ -627,13 +627,24 @@ export function mountProfileSteps(form, returnTo) {
   const main = form.closest('main');
   main.classList.add('variant-profile');
   const questions = [
-    ['birthDate', '생년월일이 언제인가요?', '생년월일은 공고일 기준 연령을 확인하는 데 사용합니다.'],
-    ['sidoCode', '현재 어디에 거주하시나요?', '공고마다 해당지역과 기타지역의 접수 조건이 다를 수 있어요.'],
-    ['sidoSince', '지금 사는 시·도에 언제부터 계속 살았나요?', '서울·경기 안에서 이사했다면 같은 시·도에 계속 산 첫날을 입력해 주세요. 모르면 비워 두세요.'],
-    ['overseasStayExceeded', '공고 기준을 넘는 국외 장기체류가 있었나요?', '체류 기준은 공고문에서 확인해 주세요. 확실하지 않으면 ‘잘 모르겠어요’를 선택하세요.'],
-    ['accountType', '어떤 청약통장을 가지고 계신가요?', '통장 종류는 은행 앱이나 통장에서 확인할 수 있어요.'],
-    ['qualifyingJoinedOn', '가입기간 산정 시작일은 언제인가요?', '공고 기준으로 확인한 가입기간 산정 시작일을 입력해 주세요.'],
-    ['recognizedAmountWon', '인정 금액은 얼마인가요?', '은행에서 확인한 인정 금액을 원 단위로 입력해 주세요.']
+    ['birthDate', '생년월일이 언제인가요?', '만 나이(성년 여부)는 입주자모집공고일을 기준으로 계산돼요.'],
+    ['sidoCode', '지금 어느 지역에 살고 계신가요?', '공고 지역과 같은 시·도에 살면 해당지역 우선공급 대상이 될 수 있어요.'],
+    ['sidoSince', '지금 사는 시·도에 언제부터 계속 살았나요?', '같은 시·도 안에서 이사했다면 처음 전입한 날짜를 입력해 주세요. 잘 모르면 비워 두고 넘어가도 돼요.'],
+    [
+      'overseasStayExceeded',
+      '해외에서 장기간 머무른 적이 있나요?',
+      '해외 체류 이력은 청약의 지역 우선공급 자격에 영향을 줄 수 있어요.',
+      {
+        lead: '다음 중 하나라도 해당하는지 확인해 주세요.',
+        items: [
+          '해외에서 연속으로 90일을 초과하여 머무른 경우',
+          '1년 동안 해외에 머무른 기간이 총 183일을 초과한 경우'
+        ]
+      }
+    ],
+    ['accountType', '어떤 청약통장을 가지고 계신가요?', '가입한 통장 종류는 은행 앱이나 청약홈에서 바로 확인할 수 있어요.'],
+    ['qualifyingJoinedOn', '청약통장에 언제 가입하셨나요?', '통장 가입일(또는 공고 기준 가입기간 산정 시작일)을 입력해 주세요. 가입 기간에 따라 1순위 자격이 달라져요.'],
+    ['recognizedAmountWon', '청약통장에 인정된 납입 금액은 얼마인가요?', '은행 앱이나 청약홈에서 확인한 인정 금액을 만원 단위로 입력해 주세요. (예: 300만원 → 300)']
   ];
   const actions = form.querySelector('.form-actions');
   const save = actions.querySelector('[type="submit"]');
@@ -669,7 +680,7 @@ export function mountProfileSteps(form, returnTo) {
 
   const panes = new Map();
   const syncInputs = [];
-  for (const [name, question, hint] of questions) {
+  for (const [name, question, hint, guide] of questions) {
     const field = form.elements[name];
     const originalLabel = field.closest('label');
     const pane = document.createElement('section');
@@ -680,6 +691,20 @@ export function mountProfileSteps(form, returnTo) {
     heading.textContent = question;
     pane.setAttribute('aria-labelledby', heading.id);
     pane.append(heading);
+    if (guide) {
+      const box = document.createElement('div');
+      box.className = 'profile-question-guide';
+      const lead = document.createElement('p');
+      lead.textContent = guide.lead;
+      const list = document.createElement('ul');
+      for (const item of guide.items) {
+        const li = document.createElement('li');
+        li.textContent = item;
+        list.append(li);
+      }
+      box.append(lead, list);
+      pane.append(box);
+    }
     const control = field.type === 'date' ? mountProfileDate(field, originalLabel.textContent.trim())
       : field instanceof HTMLSelectElement ? mountProfileChoices(field, heading.id, showStep)
       : null;
@@ -755,7 +780,7 @@ export function mountProfileSteps(form, returnTo) {
     form.elements.overseasStayExceeded.value = 'NO';
     form.elements.accountType.value = 'HOUSING_SUBSCRIPTION_SAVINGS';
     form.elements.qualifyingJoinedOn.value = '2019-03-15';
-    form.elements.recognizedAmountWon.value = '3000000';
+    form.elements.recognizedAmountWon.value = '300';
     sync();
   };
   next.onclick = advance;

@@ -35,6 +35,8 @@ let active;
 let updateMap;
 let clearHighlights;
 let noticeList;
+let noticeEligibility = { state: 'idle', byId: new Map() };
+let justSavedDraft = false;
 const won = new Intl.NumberFormat('ko-KR');
 const eok = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 8 });
 const areaFormats = {
@@ -342,7 +344,9 @@ async function loadNoticeList(page, signal) {
       throw new Error('공고 목록 응답 형식이 다릅니다.');
     }
     noticeList = { source: 'backend', region, ...data };
+    noticeEligibility = { state: 'idle', byId: new Map() };
     inspection?.result('list', '백엔드 목록 응답을 공고 탐색에 표시했습니다.');
+    if (draftEnabled) applyEligibilityToNoticeList(signal);
   } catch (error) {
     if (signal.aborted) return;
     const unimplemented = error.status === 501 && error.code === 'NOT_IMPLEMENTED';
@@ -357,12 +361,84 @@ async function loadNoticeList(page, signal) {
   renderResults();
 }
 
+async function applyEligibilityToNoticeList(signal) {
+  const fromSave = justSavedDraft;
+  justSavedDraft = false;
+  if (!draftEnabled || noticeList?.source !== 'backend' || signal.aborted) return;
+  try {
+    await request('draft', { signal });
+  } catch (error) {
+    if (signal.aborted) return;
+    noticeEligibility = { state: fromSave && error.status === 404 ? 'cookie-blocked' : 'none', byId: new Map() };
+    renderResults();
+    return;
+  }
+  if (signal.aborted) return;
+  const byId = new Map();
+  noticeEligibility = { state: 'loading', byId };
+  renderResults();
+
+  const items = [...noticeList.items];
+  let cursor = 0;
+  async function worker() {
+    while (cursor < items.length && !signal.aborted) {
+      const item = items[cursor++];
+      try {
+        const detail = await request('detail', { id: item.id, signal });
+        if (signal.aborted) return;
+        const supply = detail.supplies?.find((s) => s.type === 'GENERAL') ?? detail.supplies?.[0];
+        if (!supply) {
+          byId.set(item.id, { bucket: 'review', label: '공급 정보 없음' });
+          renderResults();
+          continue;
+        }
+        const result = await request('eligibility', { id: item.id, supplyId: supply.id, signal });
+        if (signal.aborted) return;
+        const checks = result.checks ?? [];
+        const met = checks.filter((c) => c.status === 'MET').length;
+        const notMet = checks.filter((c) => c.status === 'NOT_MET').length;
+        const bucket = notMet > 0 ? 'excluded' : met > 0 ? 'candidate' : 'review';
+        const label = notMet > 0
+          ? `미충족 ${notMet}건`
+          : met > 0
+            ? `충족 ${met}건 · 확인 필요`
+            : (result.reason === 'NOTICE_CANCELED' ? '공고 취소' : '추가 확인 필요');
+        const priority = result.priorityGroup && result.priorityGroup !== 'UNKNOWN'
+          ? priorityName[result.priorityGroup] : null;
+        byId.set(item.id, { bucket, label, priority, supplyId: supply.id, supplyType: supply.type });
+      } catch (error) {
+        if (signal.aborted) return;
+        if (error.status === 404 && error.code === 'GUEST_DRAFT_NOT_FOUND') {
+          noticeEligibility = { state: 'none', byId: new Map() };
+          renderResults();
+          return;
+        }
+        byId.set(item.id, { bucket: 'review', label: '분석 실패' });
+      }
+      renderResults();
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
+  if (signal.aborted) return;
+  if (noticeEligibility.byId === byId) {
+    noticeEligibility = { state: 'ready', byId };
+    renderResults();
+  }
+}
+
 function updateNoticeListStatus() {
   const { source, page, size, totalElements } = noticeList;
   const sourceNote = main.querySelector('#notice-source');
+  const eligibilityActive = source === 'backend' && ['loading', 'ready'].includes(noticeEligibility.state);
   const label = {
     loading: '공고 목록을 불러오고 있습니다.',
-    backend: '실제 공고 · 시·도는 서버에서 조회하고, 현재 페이지에서 공고명과 공급 방식으로 필터링합니다.',
+    backend: eligibilityActive
+      ? (noticeEligibility.state === 'loading'
+        ? '내 청약 정보를 적용해 공고별 자격을 분석하고 있습니다...'
+        : '내 청약 정보 적용 중 · 후보·제외 탭에서 조건별 분류를 확인할 수 있어요.')
+      : noticeEligibility.state === 'cookie-blocked'
+        ? '방금 저장했지만 현재 접속 주소(HTTP)에서는 보안 쿠키가 유지되지 않아 자격을 자동 적용하지 못했습니다.'
+        : '실제 공고 · 시·도는 서버에서 조회하고, 현재 페이지에서 공고명과 공급 방식으로 필터링합니다.',
     example: '예시 공고 · 공고 목록 API는 준비 중입니다.',
     error: '공고 목록을 불러오지 못했습니다.',
     restricted: '이 환경에서는 공고 목록을 열 수 없습니다.'
@@ -385,22 +461,44 @@ function updateNoticeListStatus() {
 function renderBackendResults() {
   const { items, totalElements } = noticeList;
   const query = search.query.trim();
+  const eligibilityActive = ['loading', 'ready'].includes(noticeEligibility.state);
   const filtered = items.filter((item) => {
     const region = regionName[item.region];
-    return `${item.title} ${region}`.includes(query)
-      && (!search.region.length || search.region.includes(region))
-      && (!search.supply.length || item.supplyTypes.some((type) => search.supply.includes(supplyName[type] ?? type)));
+    if (!`${item.title} ${region}`.includes(query)) return false;
+    if (search.region.length && !search.region.includes(region)) return false;
+    if (search.supply.length && !item.supplyTypes.some((type) => search.supply.includes(supplyName[type] ?? type))) return false;
+    if (eligibilityActive && ['candidate', 'excluded'].includes(search.group)) {
+      const info = noticeEligibility.byId.get(item.id);
+      if (!info || info.bucket !== search.group) return false;
+    }
+    return true;
   });
   if (search.order === 'name') filtered.sort((a, b) => a.title.localeCompare(b.title, 'ko'));
   main.querySelector('#count').textContent = `서버 공고 ${won.format(totalElements)}건 · 이 페이지 ${filtered.length}건 표시`;
-  main.querySelector('#results').innerHTML = filtered.length
-    ? `<ul class="notice-list">${filtered.map((item) => `<li><a class="notice-row" href="#notice/${item.id}" data-notice="${item.id}">
+  const banner = eligibilityActive
+    ? `<div class="eligibility-banner"><span>내 청약 정보 기준 자격 분석이 적용되어 있습니다.</span><a href="#profile">내 정보 수정</a></div>`
+    : '';
+  main.querySelector('#results').innerHTML = banner + (filtered.length
+    ? `<ul class="notice-list">${filtered.map((item) => {
+      const info = eligibilityActive ? noticeEligibility.byId.get(item.id) : null;
+      const badge = eligibilityActive
+        ? (info
+          ? `<span class="notice-eligibility-row">
+              <span class="notice-eligibility-badge" data-bucket="${info.bucket}">${escape(info.label)}</span>
+              ${info.priority ? `<span class="notice-priority-badge">${escape(info.priority)}</span>` : ''}
+            </span>`
+          : '<span class="notice-eligibility-row"><span class="notice-eligibility-badge" data-bucket="pending">자격 분석 중…</span></span>')
+        : '';
+      const href = info?.supplyId ? `#analysis/${item.id}/${info.supplyId}` : `#notice/${item.id}`;
+      return `<li><a class="notice-row" href="${href}" data-notice="${item.id}">
       <span class="notice-content"><small>${regionName[item.region]}</small><strong>${escape(item.title)}</strong>
       <small>${escape(item.supplyTypes.map((type) => supplyName[type] ?? type).join(' · '))}</small>
+      ${badge}
       <span class="notice-dates">${item.noticeDate ? `모집공고일 ${escape(item.noticeDate)}` : '모집공고일 미확인'}</span></span>
       <span class="notice-arrow" aria-hidden="true">↗</span>
-    </a></li>`).join('')}</ul>`
-    : '<p class="variant-empty">이 페이지에는 검색 조건에 맞는 공고가 없습니다.</p>';
+    </a></li>`;
+    }).join('')}</ul>`
+    : '<p class="variant-empty">이 페이지에는 검색 조건에 맞는 공고가 없습니다.</p>');
 }
 
 function renderResults() {
@@ -408,8 +506,15 @@ function renderResults() {
     updateNoticeListStatus();
     const { source } = noticeList;
     const backend = source === 'backend';
-    for (const node of main.querySelectorAll('#kind, #housing, #size-filter, label:has(#day), [data-group]:not([data-group="all"])')) {
+    const eligibilityActive = backend && ['loading', 'ready'].includes(noticeEligibility.state);
+    for (const node of main.querySelectorAll('#kind, #housing, #size-filter, label:has(#day), [data-group="closed"]')) {
       node.hidden = backend;
+    }
+    for (const node of main.querySelectorAll('[data-group="candidate"], [data-group="excluded"]')) {
+      node.hidden = backend && !eligibilityActive;
+    }
+    for (const button of main.querySelectorAll('[data-group]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.group === search.group));
     }
     for (const option of main.querySelectorAll('#region [data-filter-option]')) {
       option.closest('label').hidden = backend && option.value.includes(' ') && !search.region.includes(option.value);
@@ -735,12 +840,12 @@ function profile(signal, restore = false, { returnTo = '#home', noticeId } = {})
       ${layout ? '' : note('입력은 선택입니다. 이 브라우저에 저장한 답변은 7일 뒤 만료됩니다. 개발·시연 중에는 테스트 정보만 사용해 주세요.')}
       <form id="draft-form">
         <label>생년월일 <input type="date" name="birthDate"></label>
-        <label>현재 거주 시도 <select name="sidoCode"><option value="">미입력</option><option value="null">잘 모르겠어요</option><option value="11">서울특별시</option><option value="41">경기도</option></select></label>
+        <label>현재 거주 지역 <select name="sidoCode"><option value="">나중에 입력할게요</option><option value="11">서울특별시</option><option value="41">경기도</option><option value="null">정확히 모르겠어요.</option></select></label>
         <label>현재 시도 계속 거주 시작일 <input type="date" name="sidoSince"></label>
-        <label>국외 장기체류 여부 <select name="overseasStayExceeded"><option value="">미입력</option><option value="null">잘 모르겠어요</option><option value="NO">아니요</option><option value="YES">예</option></select></label>
-        <label>청약통장 종류 <select name="accountType"><option value="">미입력</option><option value="null">잘 모르겠어요</option><option value="HOUSING_SUBSCRIPTION_SAVINGS">주택청약종합저축</option><option value="SUBSCRIPTION_DEPOSIT">청약예금</option><option value="SUBSCRIPTION_INSTALLMENT">청약부금</option><option value="NONE">없음</option></select></label>
-        <label>가입기간 산정 시작일 <input type="date" name="qualifyingJoinedOn"></label>
-        <label>인정 금액 (원) <input type="number" name="recognizedAmountWon" min="0" max="9007199254740991" step="1"></label>
+        <label>해외 장기체류 여부 <select name="overseasStayExceeded"><option value="NO">아니요, 해당 사항이 없어요.</option><option value="YES">네, 해당 사항이 있어요.</option><option value="null">정확히 모르겠어요.</option><option value="" selected>나중에 입력할게요</option></select></label>
+        <label>청약통장 종류 <select name="accountType"><option value="">나중에 입력할게요</option><option value="HOUSING_SUBSCRIPTION_SAVINGS">주택청약종합저축</option><option value="SUBSCRIPTION_DEPOSIT">청약예금</option><option value="SUBSCRIPTION_INSTALLMENT">청약부금</option><option value="NONE">청약통장이 없어요</option><option value="null">정확히 모르겠어요.</option></select></label>
+        <label>청약통장 가입일 (가입기간 산정 시작일) <input type="date" name="qualifyingJoinedOn"></label>
+        <label>인정 금액 <span class="amount-input-row"><input type="number" name="recognizedAmountWon" min="0" max="900719925474" step="1" placeholder="예: 300"><span class="amount-unit">만원</span></span></label>
         <div class="form-actions"><button class="button" type="submit">임시 저장</button><button type="button" id="restore">저장 답변 복원</button><button type="button" id="delete-draft">저장 답변 삭제</button></div>
       </form>
       <p id="draft-status" role="status"></p>
@@ -791,7 +896,7 @@ function profile(signal, restore = false, { returnTo = '#home', noticeId } = {})
         form.elements.overseasStayExceeded.value = overseas === null ? 'null' : overseas ?? '';
         form.elements.accountType.value = account?.type === null ? 'null' : account?.type ?? '';
         form.elements.qualifyingJoinedOn.value = account?.qualifyingJoinedOn ?? '';
-        form.elements.recognizedAmountWon.value = account?.recognizedAmountWon ?? '';
+        form.elements.recognizedAmountWon.value = account?.recognizedAmountWon == null ? '' : String(Math.round(account.recognizedAmountWon / 10000));
         profileSteps?.sync();
       }
       saved = true;
@@ -799,11 +904,10 @@ function profile(signal, restore = false, { returnTo = '#home', noticeId } = {})
       message.dataset.tone = 'success';
       message.textContent = `${stored ? '저장했습니다.' : '저장한 답변을 복원했습니다. 고친 뒤 임시 저장하면 바뀝니다.'} 만료 시각 ${new Date(draft.expiresAt).toLocaleString('ko-KR')}`;
       if (stored) {
-        const back = returnTo.startsWith('#analysis/');
-        const link = document.createElement('a');
-        link.href = back ? returnTo : noticeId ? `#analysis/${encodeURIComponent(noticeId)}` : '#analysis';
-        link.textContent = back ? '자격 분석으로 돌아가기' : noticeId ? '보던 공고 자격 분석하기' : '자격 분석하러 가기';
-        message.append(' ', link);
+        justSavedDraft = true;
+        search.group = 'all';
+        location.hash = '#explore';
+        return;
       }
       inspection?.result(key, stored ? '저장 완료와 만료 시각을 표시했습니다.' : '저장된 답변을 입력 폼에 채우고 만료 시각을 표시했습니다.');
     } catch (error) {
@@ -849,7 +953,7 @@ function profile(signal, restore = false, { returnTo = '#home', noticeId } = {})
     if (accountType) account.type = accountType === 'null' ? null : accountType;
     if (!layout || layout.asksSubscriptionDetails(accountType)) {
       if (qualifyingJoinedOn) account.qualifyingJoinedOn = qualifyingJoinedOn;
-      if (recognizedAmountWon !== '') account.recognizedAmountWon = Number(recognizedAmountWon);
+      if (recognizedAmountWon !== '') account.recognizedAmountWon = Math.round(Number(recognizedAmountWon) * 10000);
     }
     if (Object.keys(account).length) answers.subscriptionAccount = account;
     if (!Object.keys(answers).length) {

@@ -24,9 +24,9 @@ export function mount() {
   const title = append(heading, 'h2', '이 화면의 API 검증');
   title.tabIndex = -1;
   button(heading, '검증 닫기', 'close', () => {
-    const docked = getComputedStyle(panel).position === 'sticky';
+    const floating = ['sticky', 'fixed'].includes(getComputedStyle(panel).position);
     setOpen(false);
-    toggle.focus({ preventScroll: docked });
+    toggle.focus({ preventScroll: floating });
   });
   const content = append(panel, 'div');
 
@@ -134,7 +134,7 @@ export function mount() {
     toggle.textContent = open ? '서비스 모드' : 'API 검증';
     if (!open) clearHighlight();
     render();
-    if (open) title.focus({ preventScroll: getComputedStyle(panel).position === 'sticky' });
+    if (open) title.focus({ preventScroll: ['sticky', 'fixed'].includes(getComputedStyle(panel).position) });
   }
 
   toggle.onclick = () => setOpen(panel.hidden);

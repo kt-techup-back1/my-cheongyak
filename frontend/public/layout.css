@@ -421,7 +421,29 @@
 .variant-profile progress::-moz-progress-bar { background: var(--primary); }
 .profile-question { min-width: 0; }
 .profile-question h2 { font-size: clamp(1.2rem, 3vw, 1.55rem); margin-bottom: .8rem; }
+.profile-question-guide { margin-bottom: .95rem; padding: .8rem .95rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface); font-size: .9rem; }
+.profile-question-guide p { font-weight: 600; color: var(--ink); margin-bottom: .4rem; }
+.profile-question-guide ul { margin: 0; padding-left: 1.2rem; color: var(--muted); display: grid; gap: .2rem; }
 .profile-question-tip { margin-top: .95rem; padding: .75rem .9rem; border-radius: .6rem; background: var(--panel-muted); font-size: .88rem; }
+.amount-input-row { display: flex; align-items: center; gap: .55rem; width: 100%; }
+.amount-input-row input { flex: 1; min-width: 0; }
+.amount-unit { font-weight: 650; color: var(--ink); white-space: nowrap; }
+.eligibility-banner {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
+  margin-bottom: .75rem; padding: .65rem .9rem; border: 1px solid var(--primary); border-radius: var(--radius-control);
+  background: var(--soft); color: var(--soft-text); font-size: .88rem;
+}
+.eligibility-banner a { font-weight: 650; white-space: nowrap; }
+.notice-eligibility-row { display: inline-flex; flex-wrap: wrap; gap: .35rem; margin-block: .25rem; }
+.notice-eligibility-badge, .notice-priority-badge {
+  display: inline-flex; align-items: center; padding: .15rem .5rem; border-radius: 999px;
+  font-size: .78rem; font-weight: 650; line-height: 1.4;
+}
+.notice-eligibility-badge[data-bucket="candidate"] { background: var(--soft); color: var(--soft-text); border: 1px solid var(--primary); }
+.notice-eligibility-badge[data-bucket="excluded"] { background: color-mix(in srgb, #dc2626 12%, var(--surface)); color: #b91c1c; border: 1px solid color-mix(in srgb, #dc2626 35%, transparent); }
+.notice-eligibility-badge[data-bucket="review"],
+.notice-eligibility-badge[data-bucket="pending"] { background: var(--panel-muted); color: var(--muted); border: 1px solid var(--line); }
+.notice-priority-badge { background: var(--panel-muted); color: var(--ink); border: 1px solid var(--line); }
 .profile-date-parts { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .variant-profile .profile-date-parts label { display: flex; align-items: center; gap: .35rem; color: var(--muted); }
 .profile-date-parts input { width: clamp(3.1rem, 10vw, 4.6rem); min-height: 3.15rem; text-align: center; font-variant-numeric: tabular-nums; }
