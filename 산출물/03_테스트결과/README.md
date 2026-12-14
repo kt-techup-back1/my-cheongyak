@@ -40,17 +40,26 @@ python3 .github/scripts/verify-backend-reports.py
 - 로컬 환경: [my-cheongyak-local.postman_environment.json](my-cheongyak-local.postman_environment.json)
 
 ```bash
+# 1) 로컬 PostgreSQL 기동 (깨끗한 기본 표본 상태가 필요하면 down -v 후 재기동)
+docker compose up -d
+
+# 2) 로컬 서버 기동 (SampleDataLoader가 문래 1024 + 가상 샘플 9001~9059 자동 적재)
+./gradlew bootRun
+
+# 3) Newman 실행
 newman run 산출물/03_테스트결과/my-cheongyak-first-integration.postman_collection.json \
   -e 산출물/03_테스트결과/my-cheongyak-local.postman_environment.json
 ```
 
-> **실행 참고**: 서버는 보안을 위해 `mycheongyak_draft` 쿠키에 `Secure; HttpOnly; SameSite=Lax` 속성을 부여합니다. 일반 브라우저는 `http://localhost:8080`에서도 `Secure` 쿠키를 전송하지만, Postman/Newman은 평문 HTTP에서 `Secure` 쿠키를 자동 첨부하지 않을 수 있습니다. 이를 보완하기 위해 컬렉션의 `03-1` 테스트 스크립트가 `Set-Cookie` 헤더에서 토큰을 추출해 컬렉션 변수 `draftCookie`에 저장하고 이후 요청(`03-2`~`06-2`)에 `Cookie: mycheongyak_draft={{draftCookie}}`로 전달하도록 구성했습니다. (계정·비밀값·고정 토큰은 저장소에 포함하지 않습니다.)
+> **실행 전제**:
+> - `01-1`(`region=SEOUL&page=0&size=50`)은 첫 50건 안에 문래 표본(`1024`)이 존재해야 통과하며, `01-2`(`region=GYEONGGI&page=0&size=50`)는 첫 50건 내 취소 공고(`9009`) 제외를 확인합니다. `SampleDataLoader` 기본 표본(60건: 서울 30건·경기 29건) 또는 최근 60일 라이브 수집(+서울 5건) 상태에서는 첫 페이지 안에 모두 포함되지만, 더 최근 서울 공고가 31건 이상 추가된 DB에서는 `1024`가 다음 페이지로 밀려 `01-1`이 실패할 수 있습니다.
+> - 서버는 보안을 위해 `mycheongyak_draft` 쿠키에 `Secure; HttpOnly; SameSite=Lax` 속성을 부여합니다. 일반 브라우저는 `http://localhost:8080`에서도 `Secure` 쿠키를 전송하지만, Postman/Newman은 평문 HTTP에서 `Secure` 쿠키를 자동 첨부하지 않을 수 있습니다. 이를 보완하기 위해 컬렉션의 `03-1` 테스트 스크립트가 `Set-Cookie` 헤더에서 토큰을 추출해 컬렉션 변수 `draftCookie`에 저장하고 이후 요청(`03-2`~`06-2`)에 `Cookie: mycheongyak_draft={{draftCookie}}`로 전달하도록 구성했습니다. (계정·비밀값·고정 토큰은 저장소에 포함하지 않습니다.)
 
 ### Newman 실행 요약 (**31 Requests · 69 Assertions · 0 Failed**)
 
-- 총 소요 시간: **676ms**, 평균 응답 시간: **11ms** (min 1ms, max 63ms) — 실제 청약홈 라이브 수집 40건 반영 후(총 100건) 재실행 기준
+- 총 소요 시간: **736ms**, 평균 응답 시간: **13ms** (min 1ms, max 99ms, s.d. 17ms), 수신 데이터: **80.01kB** — 실제 청약홈 라이브 수집 40건 반영 후(총 100건) 단일 실행 원본 기준
 
-![Newman 6.2.3 E2E 실행 결과](images/newman-e2e-result.png)
+![Newman 6.2.3 E2E 실행 원본 출력](images/newman-e2e-result.png)
 
 | 폴더 | 요청 수 | 검증한 주요 항목 | 결과 |
 | --- | ---: | --- | --- |
@@ -79,9 +88,9 @@ newman run 산출물/03_테스트결과/my-cheongyak-first-integration.postman_c
 - **발견한 후속 개선 포인트 (`#162`, `#156` 연결)**:
   - 공용 표본 SQL(`fixtures/munrae.sql`)의 `source` 값은 `'CHEONGYAKHOME'`이고, 실제 수집기(`AnnouncementSyncJob.SOURCE_NAME`)의 `source` 값은 `'청약홈'`으로 표기가 다릅니다. 이로 인해 문래 표본(`house_manage_no=2026000560`)이 로컬 DB에 `id=1024`(`CHEONGYAKHOME`)와 `id=9096`(`청약홈`) 2건으로 공존하는 현상을 확인했습니다. 후속 이슈 `#162`(연계 `#156`)에서 `source` 식별자 표기 통일을 진행합니다.
 
-### 실제 청약홈 수집 공고 반영 화면 캡처
+### 실제 청약홈 수집 공고 상세 화면 및 API 검증 캡처 (`9095` 서초 롯데캐슬 아트팰리스)
 
-![실제 청약홈 수집 공고 화면](images/live-sync-ui.png)
+![실제 청약홈 수집 공고 9095 상세 및 API 검증 화면](images/live-sync-ui.png)
 
 ## 5. 인수 기준(AC)·비기능 기준(NFR) 연결
 
@@ -93,7 +102,7 @@ newman run 산출물/03_테스트결과/my-cheongyak-first-integration.postman_c
 | AC-05 | 쿠키 없음 차단, 교체 시 만료 유지, 삭제 204 및 삭제 후 404, 만료 경계 | Newman `02-1`·`02-2`·`03-3`·`05-1`·`06-1`~`06-3`, `GuestDraftApiTest` | 통과 |
 | AC-06 | 정상 누락(`MISSING_UNCONFIRMED`)·부분 실패 보존·재등장 복귀·공식 취소 | `AnnouncementSyncTest`, `CheongyakHomeFlowTest`, Newman `01-2`·`01-6`·`04-4` | 통과 |
 | NFR-01 | 서버 로그 개인정보·쿠키 원문 미노출, `Cache-Control: no-store`, Origin 차단 | 로컬 서버 로그 점검(`1990-01-01`/`birthDate`/`mycheongyak_draft=` 0건), Newman `02-3`·`03-1` | 통과 |
-| NFR-02 | 수집 장애·DB 오류 시 기존 데이터 보존 및 안전 오류 응답 | `CheongyakHomeFlowTest`, `DatabaseUnavailableErrorIntegrationTest` | 통과 |
+| NFR-02 | 수집 장애·DB 오류 시 기존 데이터 보존 및 안전 오류 응답 | `CheongyakHomeFlowTest`, `DatabaseOutageErrorLogTest`, `DatabaseTimeoutIntegrationTest`, `DatabaseStatementTimeoutErrorLogTest` | 통과 |
 | NFR-03 | 동일 공고 버전·답변 반복 평가 일관성 | `EligibilityServiceTest`, `EligibilityApiTest` | 통과 |
 | NFR-04 | 목록·상세·분석 응답 시간 실측 | 아래 6절 표 참고 | 통과 (로컬) |
 
