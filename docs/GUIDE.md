@@ -211,7 +211,7 @@ develop 쪽 코드
 - [개발 보드](https://github.com/orgs/kt-techup-back1/projects/1/views/1): 이번 주 팀 전체의 작업 및 진행 상태.
 - [내 작업](https://github.com/orgs/kt-techup-back1/projects/1/views/3): 로그인한 팀원의 이번 주 작업. 매일 확인합니다.
 - [전체 작업](https://github.com/orgs/kt-techup-back1/projects/1/views/2): 담당자별 전체 백로그·우선순위·주차. 필요한 경우 검색창에 `iteration:@next`(다음 주), `no:iteration`(주차 미배정), `iteration:<@current`(지난 주 미완료)를 추가합니다.
-- [개발 로드맵](https://github.com/orgs/kt-techup-back1/projects/1/views/9): 개발 시작일과 목표일을 기준으로 전체 일정을 확인합니다.
+- [개발 로드맵](https://github.com/orgs/kt-techup-back1/projects/1/views/9): 개발 시작일과 목표일을 기준으로 상위 이슈가 없는 작업(단독·상위 이슈)의 일정을 표시합니다(`no:parent-issue`). 하위 이슈를 포함한 전체 목록은 전체 작업 뷰에서 확인합니다.
 - [도움이 필요한 작업](https://github.com/orgs/kt-techup-back1/projects/1/views/15): 주차와 관계없이 `도움 필요` 라벨이 붙은 열린 이슈를 확인합니다.
 
 Iteration은 12/14~20 중간 발표·개발 준비, 12/21~27 MVP 핵심 통합, 1/4~10 최종 검증·발표입니다. 휴강 기간(12/28~1/3)은 제외하고 실제 개발 목표일은 12/24, 최종 제출은 1/6, 발표는 1/7을 따릅니다. 주말·휴강은 필수 작업일이 아닙니다.
