@@ -160,6 +160,14 @@ public class RuleSetCatalog {
             return verifiedDate.equals(source.noticeDate()) && fingerprint.equals(source.noticeFingerprint())
                     && "SEOUL".equals(source.region());
         }
+
+        Long requiredDeposit(String sidoCode, BigDecimal exclusiveAreaM2) {
+            if (!"11".equals(sidoCode) || exclusiveAreaM2 == null
+                    || exclusiveAreaM2.compareTo(depositAreaLimit) > 0) {
+                return null;
+            }
+            return seoulDeposit;
+        }
     }
 
     /** 실제 적용한 집합이 없으면 해당 키는 null입니다. */

@@ -142,40 +142,16 @@ public class EligibilityEvaluator {
             return new AccountEvaluation(Outcome.NOT_ANSWERED, Outcome.NOT_ANSWERED, Outcome.NOT_ANSWERED);
         }
 
-        JsonNode type = account.path("type");
-        Outcome accountType = accountInput(account, type);
-        if (accountType == null) {
-            accountType = notice.accountType().equals(type.asString()) ? Outcome.MET : Outcome.UNVERIFIED;
-        }
+        Outcome accountType = evaluateAccountType(account, notice.accountType());
         JsonNode joined = account.path("qualifyingJoinedOn");
         Outcome period = accountInput(account, joined);
         if (period == null) {
             period = accountType == Outcome.MET
                     ? Outcome.from(onOrBefore(joined, date.minusMonths(notice.accountMonths()))) : accountType;
         }
-        return new AccountEvaluation(accountType, period, deposit(model, notice, account, residence, sido, accountType));
-    }
-
-    private static Outcome deposit(EligibilitySource.Model model, RuleSetCatalog.NoticeRules notice,
-                                   JsonNode account, Outcome residence, JsonNode sido, Outcome accountType) {
-        if (model.exclusiveAreaM2() == null) {
-            return Outcome.SOURCE_MISSING;
-        }
-        JsonNode amount = account.path("recognizedAmountWon");
-        Outcome missing = accountInput(account, amount);
-        if (missing != null) {
-            return missing;
-        }
-        if (accountType != Outcome.MET) {
-            return accountType;
-        }
-        if (residence != Outcome.MET) {
-            return residence;
-        }
-        if (!"11".equals(sido.asString()) || model.exclusiveAreaM2().compareTo(notice.depositAreaLimit()) > 0) {
-            return Outcome.UNVERIFIED;
-        }
-        return Outcome.from(amount.longValue() >= notice.seoulDeposit());
+        Long required = notice.requiredDeposit(sido.asString(), model.exclusiveAreaM2());
+        return new AccountEvaluation(accountType, period,
+                evaluateDeposit(model, required, account, residence, accountType));
     }
 
     private static CommonAccountEvaluation evaluateCommonAccount(EligibilitySource.Model model,
@@ -184,17 +160,23 @@ public class EligibilityEvaluator {
         if (model == null) {
             return new CommonAccountEvaluation(Outcome.NOT_ANSWERED, Outcome.NOT_ANSWERED);
         }
-        JsonNode type = account.path("type");
-        Outcome accountType = accountInput(account, type);
-        if (accountType == null) {
-            accountType = law.accountType().equals(type.asString()) ? Outcome.MET : Outcome.UNVERIFIED;
-        }
+        Outcome accountType = evaluateAccountType(account, law.accountType());
+        Long required = law.requiredDeposit(sido.asString(), model.exclusiveAreaM2());
         return new CommonAccountEvaluation(accountType,
-                commonDeposit(model, law, account, residence, sido, accountType));
+                evaluateDeposit(model, required, account, residence, accountType));
     }
 
-    private static Outcome commonDeposit(EligibilitySource.Model model, RuleSetCatalog.LawRules law,
-                                         JsonNode account, Outcome residence, JsonNode sido, Outcome accountType) {
+    private static Outcome evaluateAccountType(JsonNode account, String expectedType) {
+        JsonNode type = account.path("type");
+        Outcome missing = accountInput(account, type);
+        if (missing != null) {
+            return missing;
+        }
+        return expectedType.equals(type.asString()) ? Outcome.MET : Outcome.UNVERIFIED;
+    }
+
+    private static Outcome evaluateDeposit(EligibilitySource.Model model, Long requiredDeposit,
+                                           JsonNode account, Outcome residence, Outcome accountType) {
         if (model.exclusiveAreaM2() == null) {
             return Outcome.SOURCE_MISSING;
         }
@@ -209,11 +191,10 @@ public class EligibilityEvaluator {
         if (residence != Outcome.MET) {
             return residence;
         }
-        Long required = law.requiredDeposit(sido.asString(), model.exclusiveAreaM2());
-        if (required == null) {
+        if (requiredDeposit == null) {
             return Outcome.UNVERIFIED;
         }
-        return Outcome.from(amount.longValue() >= required);
+        return Outcome.from(amount.longValue() >= requiredDeposit);
     }
 
     private record CommonAccountEvaluation(Outcome type, Outcome amount) { }
