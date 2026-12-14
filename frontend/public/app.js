@@ -251,17 +251,24 @@ function explore() {
       ? (areaUnit === 'pyeong' ? value / squareMeterInPyeong : value) : null;
     renderResults();
   };
+  const listSignal = active.signal;
+  const applyFilters = () => {
+    if (layout && noticeList?.source === 'backend' && backendRegionParam() !== noticeList.region) {
+      loadNoticeList(0, listSignal);
+      return;
+    }
+    renderResults();
+  };
   for (const input of main.querySelectorAll('#notice-filters select')) {
     input.value = search[input.id][0] ?? '';
     input.onchange = () => {
       search[input.id] = input.value ? [input.value] : [];
-      renderResults();
+      applyFilters();
     };
   }
   const filterContainer = main.querySelector('#notice-filters');
-  const refreshDropdowns = layout?.mountFilterDropdowns(filterContainer, search, renderResults, active.signal);
+  const refreshDropdowns = layout?.mountFilterDropdowns(filterContainer, search, applyFilters, active.signal);
   if (layout) {
-    const listSignal = active.signal;
     for (const button of main.querySelectorAll('#notice-pages button')) {
       button.onclick = () => loadNoticeList(noticeList.page + Number(button.dataset.pageOffset), listSignal);
     }
@@ -295,7 +302,7 @@ function explore() {
     refreshAreaFilter();
     for (const input of filterContainer.querySelectorAll('select')) input.value = '';
     refreshDropdowns?.();
-    renderResults();
+    applyFilters();
   };
   for (const key of ['list', 'map']) document.getElementById(key).onclick = () => {
     search.view = key;
@@ -307,18 +314,26 @@ function explore() {
     event.preventDefault();
     location.hash = 'notice/' + new FormData(event.currentTarget).get('id');
   };
-  const listSignal = active.signal;
   inspection?.context(['detail', 'list', 'map'], layout ? { list: () => loadNoticeList(noticeList.page, listSignal) } : {});
   if (layout) loadNoticeList(0, listSignal);
   else renderResults();
 }
 
+function backendRegionParam() {
+  const regions = new Set(search.region
+    .map((label) => (label.startsWith('서울') ? 'SEOUL' : label.startsWith('경기') ? 'GYEONGGI' : null))
+    .filter(Boolean));
+  return regions.size === 1 ? [...regions][0] : undefined;
+}
+
 async function loadNoticeList(page, signal) {
   if (signal.aborted || page < 0) return;
-  noticeList = { source: 'loading', page };
+  const region = backendRegionParam();
+  noticeList = { source: 'loading', page, region };
   renderResults();
   try {
-    const data = await request('list', { query: { page, size: 20 }, signal });
+    const query = region ? { region, page, size: 20 } : { page, size: 20 };
+    const data = await request('list', { query, signal });
     if (signal.aborted) return;
     if (!Array.isArray(data.items) || data.page !== page || !Number.isInteger(data.size) || data.size < 1
       || !Number.isSafeInteger(data.totalElements) || data.totalElements < 0
@@ -326,12 +341,12 @@ async function loadNoticeList(page, signal) {
         && typeof item.title === 'string' && Object.hasOwn(regionName, item.region) && Array.isArray(item.supplyTypes))) {
       throw new Error('공고 목록 응답 형식이 다릅니다.');
     }
-    noticeList = { source: 'backend', ...data };
+    noticeList = { source: 'backend', region, ...data };
     inspection?.result('list', '백엔드 목록 응답을 공고 탐색에 표시했습니다.');
   } catch (error) {
     if (signal.aborted) return;
     const unimplemented = error.status === 501 && error.code === 'NOT_IMPLEMENTED';
-    noticeList = { source: unimplemented ? 'example' : error.status === 403 ? 'restricted' : 'error', page };
+    noticeList = { source: unimplemented ? 'example' : error.status === 403 ? 'restricted' : 'error', page, region };
     inspection?.result('list', unimplemented
       ? '백엔드 목록 API가 아직 미구현이라 예시 목록을 표시했습니다.'
       : '공고 목록을 불러오지 못해 오류 상태를 표시했습니다.');
@@ -347,7 +362,7 @@ function updateNoticeListStatus() {
   const sourceNote = main.querySelector('#notice-source');
   const label = {
     loading: '공고 목록을 불러오고 있습니다.',
-    backend: '실제 공고 · 현재 페이지의 공고명, 시·도 및 공급 방식으로 검색합니다.',
+    backend: '실제 공고 · 시·도는 서버에서 조회하고, 현재 페이지에서 공고명과 공급 방식으로 필터링합니다.',
     example: '예시 공고 · 공고 목록 API는 준비 중입니다.',
     error: '공고 목록을 불러오지 못했습니다.',
     restricted: '이 환경에서는 공고 목록을 열 수 없습니다.'
@@ -726,7 +741,7 @@ function profile(signal, restore = false, { returnTo = '#home', noticeId } = {})
         <label>청약통장 종류 <select name="accountType"><option value="">미입력</option><option value="null">잘 모르겠어요</option><option value="HOUSING_SUBSCRIPTION_SAVINGS">주택청약종합저축</option><option value="SUBSCRIPTION_DEPOSIT">청약예금</option><option value="SUBSCRIPTION_INSTALLMENT">청약부금</option><option value="NONE">없음</option></select></label>
         <label>가입기간 산정 시작일 <input type="date" name="qualifyingJoinedOn"></label>
         <label>인정 금액 (원) <input type="number" name="recognizedAmountWon" min="0" max="9007199254740991" step="1"></label>
-        <div class="form-actions"><button class="button" type="submit">임시 저장</button><button type="button" id="restore">저장 답변 복원</button></div>
+        <div class="form-actions"><button class="button" type="submit">임시 저장</button><button type="button" id="restore">저장 답변 복원</button><button type="button" id="delete-draft">저장 답변 삭제</button></div>
       </form>
       <p id="draft-status" role="status"></p>
     </section>`;
@@ -734,6 +749,7 @@ function profile(signal, restore = false, { returnTo = '#home', noticeId } = {})
   const profileSteps = layout?.mountProfileSteps(form, returnTo);
   const message = document.querySelector('#draft-status');
   const restoreButton = document.querySelector('#restore');
+  const deleteButton = document.querySelector('#delete-draft');
   let busy = false;
   let saved = false;
   // 거주 시작일은 선택한 시도의 값이라, 시도를 바꾸면 다시 입력받습니다.
@@ -746,7 +762,7 @@ function profile(signal, restore = false, { returnTo = '#home', noticeId } = {})
     if (busy || signal.aborted) return;
     busy = true;
     // 불러오는 동안의 입력이 복원 값에 덮이지 않도록 입력칸도 함께 잠급니다.
-    const controls = new Set([...form.elements, restoreButton]);
+    const controls = new Set([...form.elements, restoreButton, deleteButton]);
     for (const control of controls) control.disabled = true;
     delete message.dataset.tone;
     form.setAttribute('aria-busy', 'true');
@@ -754,7 +770,16 @@ function profile(signal, restore = false, { returnTo = '#home', noticeId } = {})
     try {
       const draft = await request(key, { body, signal });
       if (signal.aborted) return;
-      if (!draft.answers || typeof draft.expiresAt !== 'string') throw new Error('응답 형식 오류');
+      if (key === 'remove') {
+        form.reset();
+        profileSteps?.sync();
+        saved = false;
+        message.dataset.tone = 'success';
+        message.textContent = '저장한 답변을 삭제했습니다.';
+        inspection?.result('remove', '저장한 답변과 브라우저 쿠키를 삭제했습니다.');
+        return;
+      }
+      if (!draft?.answers || typeof draft.expiresAt !== 'string') throw new Error('응답 형식 오류');
       if (key === 'draft') {
         form.elements.birthDate.value = draft.answers.birthDate ?? '';
         const current = draft.answers.residence?.current;
@@ -791,7 +816,7 @@ function profile(signal, restore = false, { returnTo = '#home', noticeId } = {})
       message.dataset.tone = 'error';
       message.textContent = {
         400: '입력값을 확인해 주세요.',
-        403: '서버가 현재 출처의 저장 요청을 허용하지 않습니다.',
+        403: '서버가 현재 출처의 요청을 허용하지 않습니다.',
         404: key === 'replace' ? '저장 기간이 지났거나 답변이 삭제됐습니다. 임시 저장을 다시 눌러 주세요.' : '현재 브라우저에 복원할 답변이 없습니다.',
         409: '이미 저장된 답변이 있습니다. 복원 버튼을 사용해 주세요.'
       }[error.status] ?? '요청을 완료하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
@@ -842,7 +867,16 @@ function profile(signal, restore = false, { returnTo = '#home', noticeId } = {})
     submit(saved ? 'replace' : 'save', answers);
   };
   restoreButton.onclick = () => submit('draft');
-  inspection?.context(['draft', 'save', 'replace'], { draft: () => submit('draft') });
+  deleteButton.onclick = () => {
+    if (inspection?.isOpen()) {
+      message.textContent = '삭제 기능은 서비스 모드에 있습니다. API 검증 패널에서는 조회를 다시 실행할 수 있습니다.';
+      inspection.select('remove');
+      inspection.result('remove', '서비스 모드에서 저장 답변 삭제 버튼을 누르면 요청이 전송됩니다.', { local: true });
+      return;
+    }
+    submit('remove');
+  };
+  inspection?.context(['draft', 'save', 'replace', 'remove'], { draft: () => submit('draft') });
   submit('draft', undefined, { quiet: !restore });
 }
 

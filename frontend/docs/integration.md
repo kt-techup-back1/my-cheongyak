@@ -7,8 +7,9 @@
 | 공고 상세 | `GET /api/v1/announcements/{id}` · `title`, `noticeAddress`, `officialUrl`, `cancellationNoticeUrl`, `sourceStatus`, `schedules`, `supplies`, `complexes[].housingModels`, `unassignedHousingModels`, `missingFields` | 1024에서 200, 없는 ID에서 404 |
 | 내 청약 정보 | `POST /api/v1/guest/draft` · `birthDate`, `residence.current.sidoCode`, `residence.continuousSince`(SIDO), `residence.overseasStayExceeded`, `subscriptionAccount` | 저장 201, 교차 출처 거부 403 |
 | 내 청약 정보 복원 | `GET /api/v1/guest/draft` · `answers`, `expiresAt` | 동일 브라우저 쿠키 복원 200, 쿠키 없이 404 |
-| 임시 답변 수정 | `PUT /api/v1/guest/draft` · 화면의 답변 전체를 교체 | 저장한 답변이 있으면 200. 만료 시각은 유지. 삭제 버튼은 미제공 |
-| 공고 목록 | `GET /api/v1/announcements?page=0&size=20` · `items`, `page`, `size`, `totalElements` | 200. 빈 목록과 실패는 별도 상태로 처리 |
+| 임시 답변 수정 | `PUT /api/v1/guest/draft` · 화면의 답변 전체를 교체 | 저장한 답변이 있으면 200. 만료 시각은 유지 |
+| 임시 답변 삭제 | `DELETE /api/v1/guest/draft` · 저장한 답변과 브라우저 쿠키 삭제 | 204(이미 없어도 204). 폼 초기화 및 삭제 안내 표시 |
+| 공고 목록 | `GET /api/v1/announcements?region=&page=0&size=20` · `items`, `page`, `size`, `totalElements` | 200. 시·도(`SEOUL`/`GYEONGGI`)는 서버 쿼리로 조회하고, 빈 목록과 실패는 별도 상태로 처리 |
 | 자격 분석 | `POST /api/v1/announcements/{id}/supplies/{supplyId}/eligibility?housingModelId=` · `status`, `reason`, `referenceDate`, `priorityGroup`, `checks`, `officialUrl` | 200. 답변 없음·만료와 공급·주택형 없음은 404. 개발 프로필에서만 제공 |
 | 지도·시설 | 공고 상세의 `noticeAddress` → 네이버 Geocoder 좌표 → 공고 핀 | 상세의 주소 핀 연동. 백엔드 공고 좌표·시설 API와 도보 경로 미연동 |
 | 일정 | `GET /api/v1/announcements/calendar` | 가상 달력, 날짜 선택 및 일정 종류 필터. 후보·즐겨찾기 범위 미연동 |
@@ -22,7 +23,7 @@
 
 ## 아직 필요한 작업
 
-공고 목록은 페이지 단위로 표시하고, 각 페이지에서 공고명·시도·공급 방식으로 필터링합니다. 일정, 시설 지도, 자금 계산, 후보·제외 분류, 인증·관심 공고·알림은 기능별 API 연결이 필요합니다. 임시 답변 삭제(`DELETE`)는 백엔드에 있지만 화면 버튼이 없습니다.
+공고 목록은 시·도(`SEOUL`/`GYEONGGI`)를 서버에서 조회해 페이지 단위로 표시하고, 각 페이지에서 공고명·공급 방식으로 필터링합니다. 일정, 시설 지도, 자금 계산, 후보·제외 분류, 인증·관심 공고·알림은 기능별 API 연결이 필요합니다.
 
 ## 검증 결과
 

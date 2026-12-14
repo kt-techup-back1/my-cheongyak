@@ -57,3 +57,27 @@ test('저장한 답변 수정은 PUT으로 요청한다', async (t) => {
   await createApi()('replace', { body: {} });
   assert.equal(method, 'PUT /api/v1/guest/draft');
 });
+
+test('저장한 답변 삭제는 DELETE로 요청하고 204 빈 응답을 처리한다', async (t) => {
+  let called;
+  const events = [];
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    called = `${options.method} ${path}`;
+    return new Response(null, { status: 204 });
+  });
+  const result = await createApi((key, trace) => events.push({ key, trace }))('remove');
+  assert.equal(called, 'DELETE /api/v1/guest/draft');
+  assert.equal(result, undefined);
+  assert.equal(events.at(-1).trace.state, '성공');
+  assert.equal(events.at(-1).trace.status, 204);
+});
+
+test('공고 목록은 region, page, size 쿼리로 요청한다', async (t) => {
+  let called;
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    called = `${options.method} ${path}`;
+    return Response.json({ items: [], page: 0, size: 20, totalElements: 0 });
+  });
+  await createApi()('list', { query: { region: 'SEOUL', page: 0, size: 20 } });
+  assert.equal(called, 'GET /api/v1/announcements?region=SEOUL&page=0&size=20');
+});
