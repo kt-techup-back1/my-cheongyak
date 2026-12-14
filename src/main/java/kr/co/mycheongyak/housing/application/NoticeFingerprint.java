@@ -122,13 +122,28 @@ final class NoticeFingerprint {
         sb.append("schedules:").append(sortedSchedules.size()).append('[');
         for (ScheduleSlot slot : sortedSchedules) {
             appendValue(sb, slot.key());
-            appendValue(sb, slot.supplyType());
+            // supply_id가 없으면 DB 복원 시 supplyType이 null이 될 수 있어 event_key 관례로 동일 의미를 맞춤.
+            appendValue(sb, scheduleSupplyTypeForFingerprint(slot));
             appendValue(sb, slot.type());
             appendValue(sb, slot.area());
             appendValue(sb, slot.startsOn() == null ? null : slot.startsOn().toString());
             appendValue(sb, slot.endsOn() == null ? null : slot.endsOn().toString());
         }
         sb.append("];");
+    }
+
+    /**
+     * 일정 공급 유형. 명시값이 없고 event_key가 GENERAL_이면 GENERAL로 본다.
+     */
+    private static String scheduleSupplyTypeForFingerprint(ScheduleSlot slot) {
+        if (slot.supplyType() != null && !slot.supplyType().isBlank()) {
+            return slot.supplyType();
+        }
+        String key = slot.key();
+        if (key != null && key.startsWith("GENERAL_")) {
+            return "GENERAL";
+        }
+        return null;
     }
 
     /**

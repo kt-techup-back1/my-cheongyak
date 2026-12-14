@@ -90,6 +90,46 @@ class NoticeFingerprintTest {
         assertThat(NoticeFingerprint.of(original)).hasSize(64);
     }
 
+    @Test
+    void generalEventKeyWithNullSupplyTypeMatchesExplicitGeneral() {
+        Notice withExplicit = notice(
+                null,
+                List.of(model("01", "A")),
+                List.of(new ScheduleSlot(
+                        "GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                        LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24))),
+                List.of());
+        Notice withNullSupplyType = notice(
+                null,
+                List.of(model("01", "A")),
+                List.of(new ScheduleSlot(
+                        "GENERAL_RANK1_LOCAL", null, "PRIORITY_1_RECEIPT", "LOCAL",
+                        LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24))),
+                List.of());
+
+        assertThat(NoticeFingerprint.of(withExplicit)).isEqualTo(NoticeFingerprint.of(withNullSupplyType));
+    }
+
+    @Test
+    void nonGeneralEventKeyWithNullSupplyTypeDoesNotMatchExplicitType() {
+        Notice withExplicit = notice(
+                null,
+                List.of(model("01", "A")),
+                List.of(new ScheduleSlot(
+                        "SPECIAL_RECEIPT", "SPECIAL", "SPECIAL_RECEIPT", "LOCAL",
+                        LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24))),
+                List.of());
+        Notice withNullSupplyType = notice(
+                null,
+                List.of(model("01", "A")),
+                List.of(new ScheduleSlot(
+                        "SPECIAL_RECEIPT", null, "SPECIAL_RECEIPT", "LOCAL",
+                        LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24))),
+                List.of());
+
+        assertThat(NoticeFingerprint.of(withExplicit)).isNotEqualTo(NoticeFingerprint.of(withNullSupplyType));
+    }
+
     private static Notice notice(List<String> areaCodes, List<Model> models, List<ScheduleSlot> schedules,
                                  List<MissingField> missingFields) {
         return new Notice(

@@ -1,5 +1,6 @@
 package kr.co.mycheongyak;
 
+import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence;
@@ -12,6 +13,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.ScheduleS
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
+import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeMapper;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
@@ -68,6 +71,9 @@ class AnnouncementSyncTest {
 
     @Autowired
     AnnouncementImportService importService;
+
+    @Autowired
+    AnnouncementQueryService queryService;
 
     @Autowired
     CheongyakHomeMapper cheongyakHomeMapper;
@@ -780,6 +786,282 @@ class AnnouncementSyncTest {
                 .isEqualTo(LocalDate.of(2026, 11, 24));
         assertThat(jdbc.queryForObject(
                 "select count(*) from announcement_schedule where id = ?", Integer.class, scheduleId))
+                .isEqualTo(1);
+    }
+
+    /**
+     * COMPLETE 정정에서 빠진 주택형·수량은 삭제되고, 동일 정정 재수집에도 남지 않음.
+     */
+    @Test
+    void removesDroppedHousingModelOnCompleteCorrection() {
+        clearAnnouncementTables();
+        Map<String, Integer> countsA = Map.of("SUPLY_HSHLDCO", 10);
+        Map<String, Integer> countsB = Map.of("SUPLY_HSHLDCO", 33);
+        Notice bothModels = new Notice(
+                new SourceKey("2026000560", "2026000560"),
+                "해링턴 플레이스 문래",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/munrae",
+                "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                "PRIVATE",
+                null,
+                List.of(
+                        new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0, countsA),
+                        new Model("02", "084.9409B", new BigDecimal("84.9409"), 1_100_000_000L, 0, countsB)),
+                List.of(),
+                List.of());
+        importService.apply(completeBatch(bothModels, Instant.parse("2026-12-08T11:00:00Z")));
+        Long announcementId = announcementId();
+        Long modelAId = jdbc.queryForObject(
+                "select id from housing_model where announcement_id = ? and model_key = ?",
+                Long.class, announcementId, "01");
+        Long modelBId = jdbc.queryForObject(
+                "select id from housing_model where announcement_id = ? and model_key = ?",
+                Long.class, announcementId, "02");
+        Long generalSupplyId = supplyId(announcementId, "GENERAL");
+        assertThat(jdbc.queryForObject(
+                """
+                        select household_count from housing_model_supply
+                        where announcement_id = ? and housing_model_id = ? and supply_id = ?
+                        """,
+                Integer.class, announcementId, modelBId, generalSupplyId))
+                .isEqualTo(33);
+
+        Notice onlyA = new Notice(
+                bothModels.key(),
+                bothModels.title(),
+                bothModels.region(),
+                bothModels.noticeDate(),
+                bothModels.officialUrl(),
+                bothModels.sourceAddress(),
+                bothModels.housingClassification(),
+                bothModels.housingAreaCodes(),
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0, countsA)),
+                List.of(),
+                List.of());
+        SyncResult firstCorrection = importService.apply(completeBatch(onlyA, Instant.parse("2026-12-08T11:10:00Z")));
+        assertThat(firstCorrection.revised()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from housing_model where announcement_id = ? and model_key = ?",
+                Integer.class, announcementId, "02"))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                "select count(*) from housing_model_supply where announcement_id = ? and housing_model_id = ?",
+                Integer.class, announcementId, modelBId))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                """
+                        select household_count from housing_model_supply
+                        where announcement_id = ? and housing_model_id = ? and supply_id = ?
+                        """,
+                Integer.class, announcementId, modelAId, generalSupplyId))
+                .isEqualTo(10);
+        assertThat(jdbc.queryForObject(
+                """
+                        select status from housing_model_supply
+                        where announcement_id = ? and housing_model_id = ? and supply_id = ?
+                        """,
+                String.class, announcementId, modelAId, generalSupplyId))
+                .isEqualTo("CONFIRMED");
+        var detail = queryService.getAnnouncement(announcementId);
+        var detailModels = detail.complexes().stream()
+                .flatMap(complex -> complex.housingModels().stream())
+                .toList();
+        assertThat(detailModels).extracting(model -> model.name()).containsExactly("084.9409A");
+        assertThat(detailModels.getFirst().supplyQuantities())
+                .anySatisfy(quantity -> {
+                    assertThat(quantity.supplyId()).isEqualTo(generalSupplyId.toString());
+                    assertThat(quantity.householdCount()).isEqualTo(10);
+                    assertThat(quantity.status()).isEqualTo("CONFIRMED");
+                });
+        assertThat(queryService.requireEligibilitySource(announcementId, generalSupplyId, modelAId).model()
+                .householdCount())
+                .isEqualTo(10);
+        assertThatThrownBy(() -> queryService.requireEligibilitySource(announcementId, generalSupplyId, modelBId))
+                .isInstanceOf(ApiException.class);
+
+        SyncResult secondCorrection = importService.apply(completeBatch(onlyA, Instant.parse("2026-12-08T11:20:00Z")));
+        assertThat(secondCorrection.unchanged()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from housing_model where announcement_id = ?",
+                Integer.class, announcementId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select model_key from housing_model where announcement_id = ?",
+                String.class, announcementId))
+                .isEqualTo("01");
+    }
+
+    /**
+     * PARTIAL에서 빠진 주택형은 보존되고, 지문이 맞아 revision이 유지됨.
+     */
+    @Test
+    void preservesHousingModelWhenPartialOmitsIt() {
+        clearAnnouncementTables();
+        Map<String, Integer> countsA = Map.of("SUPLY_HSHLDCO", 10);
+        Map<String, Integer> countsB = Map.of("SUPLY_HSHLDCO", 33);
+        Notice bothModels = new Notice(
+                new SourceKey("2026000560", "2026000560"),
+                "해링턴 플레이스 문래",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/munrae",
+                "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                "PRIVATE",
+                null,
+                List.of(
+                        new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0, countsA),
+                        new Model("02", "084.9409B", new BigDecimal("84.9409"), 1_100_000_000L, 0, countsB)),
+                List.of(),
+                List.of());
+        importService.apply(completeBatch(bothModels, Instant.parse("2026-12-08T12:00:00Z")));
+        Long announcementId = announcementId();
+        Long modelBId = jdbc.queryForObject(
+                "select id from housing_model where announcement_id = ? and model_key = ?",
+                Long.class, announcementId, "02");
+
+        Notice partialOnlyA = new Notice(
+                bothModels.key(),
+                bothModels.title(),
+                bothModels.region(),
+                bothModels.noticeDate(),
+                bothModels.officialUrl(),
+                bothModels.sourceAddress(),
+                bothModels.housingClassification(),
+                bothModels.housingAreaCodes(),
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0, countsA)),
+                List.of(),
+                List.of());
+        SyncResult partial = importService.apply(batchWithNotices(
+                List.of(partialOnlyA), Instant.parse("2026-12-08T12:10:00Z"), Outcome.PARTIAL));
+
+        assertThat(partial.unchanged()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from housing_model where announcement_id = ? and model_key = ?",
+                Integer.class, announcementId, "02"))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                """
+                        select household_count from housing_model_supply
+                        where announcement_id = ? and housing_model_id = ?
+                        """,
+                Integer.class, announcementId, modelBId))
+                .isEqualTo(33);
+    }
+
+    /**
+     * COMPLETE → 주택형 없는 PARTIAL → 같은 주택형만 있는 COMPLETE면 보존됐던 형이 삭제됨.
+     */
+    @Test
+    void deletesPreservedHousingModelWhenLaterCompleteOmitsIt() {
+        clearAnnouncementTables();
+        Map<String, Integer> countsA = Map.of("SUPLY_HSHLDCO", 10);
+        Map<String, Integer> countsB = Map.of("SUPLY_HSHLDCO", 33);
+        Notice bothModels = new Notice(
+                new SourceKey("2026000560", "2026000560"),
+                "해링턴 플레이스 문래",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/munrae",
+                "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                "PRIVATE",
+                null,
+                List.of(
+                        new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0, countsA),
+                        new Model("02", "084.9409B", new BigDecimal("84.9409"), 1_100_000_000L, 0, countsB)),
+                List.of(),
+                List.of());
+        importService.apply(completeBatch(bothModels, Instant.parse("2026-12-08T12:20:00Z")));
+        Long announcementId = announcementId();
+
+        Notice partialOnlyA = new Notice(
+                bothModels.key(),
+                bothModels.title(),
+                bothModels.region(),
+                bothModels.noticeDate(),
+                bothModels.officialUrl(),
+                bothModels.sourceAddress(),
+                bothModels.housingClassification(),
+                bothModels.housingAreaCodes(),
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0, countsA)),
+                List.of(),
+                List.of());
+        assertThat(importService.apply(batchWithNotices(
+                List.of(partialOnlyA), Instant.parse("2026-12-08T12:30:00Z"), Outcome.PARTIAL)).unchanged())
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from housing_model where announcement_id = ?",
+                Integer.class, announcementId))
+                .isEqualTo(2);
+
+        SyncResult completeOnlyA = importService.apply(completeBatch(
+                partialOnlyA, Instant.parse("2026-12-08T12:40:00Z")));
+        assertThat(completeOnlyA.revised()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from housing_model where announcement_id = ?",
+                Integer.class, announcementId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select model_key from housing_model where announcement_id = ?",
+                String.class, announcementId))
+                .isEqualTo("01");
+    }
+
+    /**
+     * 일반공급 미등록(수량 0)으로 supply_id가 null인 GENERAL_ 일정은 PARTIAL 누락 보존 후에도 revision이 유지됨.
+     */
+    @Test
+    void keepsRevisionWhenPartialOmitsUnlinkedGeneralSchedule() {
+        clearAnnouncementTables();
+        Map<String, Integer> zeroCounts = new LinkedHashMap<>();
+        zeroCounts.put("SUPLY_HSHLDCO", 0);
+        Notice withUnlinkedSchedule = new Notice(
+                new SourceKey("2026000560", "2026000560"),
+                "해링턴 플레이스 문래",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/munrae",
+                "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0, zeroCounts)),
+                List.of(new ScheduleSlot(
+                        "GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                        LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24))),
+                List.of());
+        importService.apply(completeBatch(withUnlinkedSchedule, Instant.parse("2026-12-08T11:30:00Z")));
+        Long announcementId = announcementId();
+        assertThat(jdbc.queryForObject(
+                "select supply_id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "GENERAL_RANK1_LOCAL"))
+                .isNull();
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(1L);
+
+        Notice partialWithoutSchedule = new Notice(
+                withUnlinkedSchedule.key(),
+                withUnlinkedSchedule.title(),
+                withUnlinkedSchedule.region(),
+                withUnlinkedSchedule.noticeDate(),
+                withUnlinkedSchedule.officialUrl(),
+                withUnlinkedSchedule.sourceAddress(),
+                withUnlinkedSchedule.housingClassification(),
+                withUnlinkedSchedule.housingAreaCodes(),
+                withUnlinkedSchedule.models(),
+                List.of(),
+                List.of());
+        SyncResult partial = importService.apply(batchWithNotices(
+                List.of(partialWithoutSchedule), Instant.parse("2026-12-08T11:40:00Z"), Outcome.PARTIAL));
+
+        assertThat(partial.unchanged()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_schedule where announcement_id = ? and event_key = ?",
+                Integer.class, announcementId, "GENERAL_RANK1_LOCAL"))
                 .isEqualTo(1);
     }
 

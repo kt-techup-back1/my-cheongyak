@@ -291,10 +291,10 @@ public class AnnouncementImportService {
         // 원천 키(UQ)로 같은 공고를 찾음. 없으면 신규 저장.
         Optional<Announcement> existing = announcements.findBySourceAndHouseManageNoAndNoticeNo(
             source, key.houseManageNo(), key.noticeNo());
-        // PARTIAL·FAILED는 실제 보존되는 일정까지 지문에 넣어, 이후 COMPLETE 삭제가 unchanged에 막히지 않게 함.
+        // PARTIAL·FAILED는 실제 보존되는 일정·주택형까지 지문에 넣어, 이후 COMPLETE 삭제가 unchanged에 막히지 않게 함.
         Notice fingerprintNotice = notice;
         if (outcome != Outcome.COMPLETE && existing.isPresent()) {
-            fingerprintNotice = alignSchedulesWithPreserved(notice, existing.get().id());
+            fingerprintNotice = alignWithPreserved(notice, existing.get().id());
         }
         String fingerprint = NoticeFingerprint.of(fingerprintNotice);
         if (existing.isEmpty()) {
@@ -358,13 +358,13 @@ public class AnnouncementImportService {
 
     /**
      * 공고 하위 행(단지·주택형·공급·수량·일정)을 동기화함.
-     * 단지·주택형·공급은 삭제하지 않고, 일정은 COMPLETE 정정본에서만 빠진 슬롯을 제거함(ERD 2·4절).
+     * 공급은 삭제하지 않고, 주택형·일정은 COMPLETE 정정본에서만 빠진 항목을 제거함(ERD 2·4절).
      */
     private void syncChildren(Announcement announcement, Notice notice, Outcome outcome) {
         Long announcementId = announcement.id();
         Long complexId = syncComplex(announcementId, notice);
         Map<String, Long> supplyIdsByType = syncSupplies(announcementId, notice);
-        syncModelsAndQuantities(announcementId, complexId, notice, supplyIdsByType);
+        syncModelsAndQuantities(announcementId, complexId, notice, supplyIdsByType, outcome);
         syncSchedules(announcementId, notice, supplyIdsByType, outcome);
     }
 
@@ -503,9 +503,10 @@ public class AnnouncementImportService {
 
     /**
      * 주택형을 model_key(MODEL_NO)로 찾아 ID를 유지하고, 등록된 공급 유형별 수량을 갱신함.
+     * COMPLETE에서는 정정본에 없는 주택형·수량을 삭제함.
      */
     private void syncModelsAndQuantities(Long announcementId, Long complexId, Notice notice,
-                                         Map<String, Long> supplyIdsByType) {
+                                         Map<String, Long> supplyIdsByType, Outcome outcome) {
         Map<String, NoticeHousingModel> existingByKey = new HashMap<>();
         for (NoticeHousingModel model : models.findByAnnouncementId(announcementId)) {
             existingByKey.put(model.modelKey(), model);
@@ -538,6 +539,27 @@ public class AnnouncementImportService {
                 toObjectCounts(model.sourceSupplyCounts())));
             NoticeHousingModel savedModel = models.save(row);
             syncQuantitiesForModel(announcementId, savedModel, model, notice, supplyIdsByType, existingQuantities);
+        }
+
+        if (outcome != Outcome.COMPLETE) {
+            return;
+        }
+        for (Map.Entry<String, NoticeHousingModel> entry : existingByKey.entrySet()) {
+            if (seenModelKeys.contains(entry.getKey())) {
+                continue;
+            }
+            NoticeHousingModel dropped = entry.getValue();
+            List<NoticeQuantity> droppedQuantities = new ArrayList<>();
+            for (NoticeQuantity quantity : existingQuantities.values()) {
+                if (dropped.id().equals(quantity.housingModelId())) {
+                    droppedQuantities.add(quantity);
+                }
+            }
+            for (NoticeQuantity quantity : droppedQuantities) {
+                quantities.delete(quantity);
+                existingQuantities.remove(new NoticeQuantity.Key(quantity.housingModelId(), quantity.supplyId()));
+            }
+            models.delete(dropped);
         }
     }
 
@@ -672,9 +694,9 @@ public class AnnouncementImportService {
     }
 
     /**
-     * PARTIAL·FAILED에서 실제로 남는 일정(보존분 포함)을 Notice에 맞춰 지문과 DB 상태를 같게 함.
+     * PARTIAL·FAILED에서 실제로 남는 일정·주택형(보존분 포함)을 Notice에 맞춰 지문과 DB 상태를 같게 함.
      */
-    private Notice alignSchedulesWithPreserved(Notice notice, Long announcementId) {
+    private Notice alignWithPreserved(Notice notice, Long announcementId) {
         Map<String, NoticeSchedule> existingByKey = new HashMap<>();
         for (NoticeSchedule schedule : schedules.findByAnnouncementId(announcementId)) {
             existingByKey.put(schedule.eventKey(), schedule);
@@ -684,21 +706,44 @@ public class AnnouncementImportService {
             supplyTypeById.put(supply.id(), supply.type());
         }
 
-        List<ScheduleSlot> aligned = new ArrayList<>();
-        Set<String> seenKeys = new LinkedHashSet<>();
+        List<ScheduleSlot> alignedSchedules = new ArrayList<>();
+        Set<String> seenScheduleKeys = new LinkedHashSet<>();
         for (ScheduleSlot slot : notice.schedules()) {
             if (slot.key() == null || slot.key().isBlank()) {
                 continue;
             }
-            seenKeys.add(slot.key());
-            aligned.add(effectiveScheduleSlot(slot, existingByKey.get(slot.key()), false));
+            seenScheduleKeys.add(slot.key());
+            alignedSchedules.add(effectiveScheduleSlot(slot, existingByKey.get(slot.key()), false));
         }
         for (Map.Entry<String, NoticeSchedule> entry : existingByKey.entrySet()) {
-            if (seenKeys.contains(entry.getKey())) {
+            if (seenScheduleKeys.contains(entry.getKey())) {
                 continue;
             }
-            aligned.add(toScheduleSlot(entry.getValue(), supplyTypeById));
+            alignedSchedules.add(toScheduleSlot(entry.getValue(), supplyTypeById));
         }
+
+        Map<String, NoticeHousingModel> existingModels = new HashMap<>();
+        for (NoticeHousingModel model : models.findByAnnouncementId(announcementId)) {
+            existingModels.put(model.modelKey(), model);
+        }
+        List<Model> alignedModels = new ArrayList<>();
+        Set<String> seenModelKeys = new LinkedHashSet<>();
+        for (Model model : notice.models()) {
+            if (model.modelNo() == null || model.modelNo().isBlank()) {
+                continue;
+            }
+            if (!seenModelKeys.add(model.modelNo())) {
+                continue;
+            }
+            alignedModels.add(model);
+        }
+        for (Map.Entry<String, NoticeHousingModel> entry : existingModels.entrySet()) {
+            if (seenModelKeys.contains(entry.getKey())) {
+                continue;
+            }
+            alignedModels.add(toModel(entry.getValue()));
+        }
+
         return new Notice(
             notice.key(),
             notice.title(),
@@ -708,8 +753,8 @@ public class AnnouncementImportService {
             notice.sourceAddress(),
             notice.housingClassification(),
             notice.housingAreaCodes(),
-            notice.models(),
-            aligned,
+            alignedModels,
+            alignedSchedules,
             notice.missingFields());
     }
 
@@ -736,6 +781,9 @@ public class AnnouncementImportService {
 
     private static ScheduleSlot toScheduleSlot(NoticeSchedule row, Map<Long, String> supplyTypeById) {
         String supplyType = row.supplyId() == null ? null : supplyTypeById.get(row.supplyId());
+        if (supplyType == null) {
+            supplyType = inferredSupplyTypeFromEventKey(row.eventKey());
+        }
         return new ScheduleSlot(
             row.eventKey(),
             supplyType,
@@ -743,6 +791,37 @@ public class AnnouncementImportService {
             row.area(),
             row.startsOn(),
             row.endsOn());
+    }
+
+    private static String inferredSupplyTypeFromEventKey(String eventKey) {
+        if (eventKey != null && eventKey.startsWith("GENERAL_")) {
+            return "GENERAL";
+        }
+        return null;
+    }
+
+    private static Model toModel(NoticeHousingModel row) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        Map<String, Object> sourceCounts = row.sourceSupplyCounts();
+        if (sourceCounts != null) {
+            for (Map.Entry<String, Object> entry : sourceCounts.entrySet()) {
+                Object value = entry.getValue();
+                if (value == null) {
+                    counts.put(entry.getKey(), null);
+                } else if (value instanceof Number number) {
+                    counts.put(entry.getKey(), number.intValue());
+                } else {
+                    counts.put(entry.getKey(), Integer.parseInt(value.toString()));
+                }
+            }
+        }
+        return new Model(
+            row.modelNo(),
+            row.name(),
+            row.exclusiveAreaM2(),
+            row.topPriceWon(),
+            row.specialHouseholdTotal(),
+            counts);
     }
 
     /**
