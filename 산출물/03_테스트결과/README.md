@@ -57,7 +57,7 @@ newman run 산출물/03_테스트결과/my-cheongyak-first-integration.postman_c
 
 ### Newman 실행 요약 (**31 Requests · 69 Assertions · 0 Failed**)
 
-- 총 소요 시간: **736ms**, 평균 응답 시간: **13ms** (min 1ms, max 99ms, s.d. 17ms), 수신 데이터: **80.01kB** — 실제 청약홈 라이브 수집 40건 반영 후(총 100건) 단일 실행 원본 기준
+- 총 소요 시간: **756ms**, 평균 응답 시간: **14ms** (min 1ms, max 99ms, s.d. 18ms), 수신 데이터: **80.01kB** — 실제 청약홈 라이브 수집 40건 반영 후(총 100건) 단일 실행 원본(`--reporter-cli-no-assertions`) 기준
 
 ![Newman 6.2.3 E2E 실행 원본 출력](images/newman-e2e-result.png)
 
