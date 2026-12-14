@@ -370,6 +370,7 @@ async function applyEligibilityToNoticeList(signal) {
   } catch (error) {
     if (signal.aborted) return;
     noticeEligibility = { state: fromSave && error.status === 404 ? 'cookie-blocked' : 'none', byId: new Map() };
+    if (['candidate', 'excluded'].includes(search.group)) search.group = 'all';
     renderResults();
     return;
   }
@@ -498,7 +499,9 @@ function renderBackendResults() {
       <span class="notice-arrow" aria-hidden="true">↗</span>
     </a></li>`;
     }).join('')}</ul>`
-    : '<p class="variant-empty">이 페이지에는 검색 조건에 맞는 공고가 없습니다.</p>');
+    : noticeEligibility.state === 'loading' && ['candidate', 'excluded'].includes(search.group)
+      ? '<p class="variant-empty">내 청약 정보를 기준으로 후보 공고를 확인하고 있습니다...</p>'
+      : '<p class="variant-empty">이 페이지에는 검색 조건에 맞는 공고가 없습니다.</p>');
 }
 
 function renderResults() {
@@ -905,7 +908,7 @@ function profile(signal, restore = false, { returnTo = '#home', noticeId } = {})
       message.textContent = `${stored ? '저장했습니다.' : '저장한 답변을 복원했습니다. 고친 뒤 임시 저장하면 바뀝니다.'} 만료 시각 ${new Date(draft.expiresAt).toLocaleString('ko-KR')}`;
       if (stored) {
         justSavedDraft = true;
-        search.group = 'all';
+        search.group = 'candidate';
         location.hash = '#explore';
         return;
       }
