@@ -15,7 +15,14 @@ export const operations = {
     method: 'POST', path: '/api/v1/guest/draft', title: '임시 답변 저장', action: '서비스 모드에서 임시 저장',
     outputs: [['expiresAt', '저장 안내', 'draft-status']], live: true, private: true
   },
-  eligibility: { method: 'POST', path: '/api/v1/announcements/{announcementId}/supplies/{supplyId}/eligibility', title: '자격 분석', fields: 'checks → 조건별 판정', live: false },
+  replace: {
+    method: 'PUT', path: '/api/v1/guest/draft', title: '임시 답변 수정', action: '저장한 답변을 고쳐 다시 저장',
+    outputs: [['expiresAt', '저장 안내', 'draft-status']], live: true, private: true
+  },
+  eligibility: {
+    method: 'POST', path: '/api/v1/announcements/{announcementId}/supplies/{supplyId}/eligibility', title: '자격 분석',
+    action: '공급 유형·주택형 선택 후 분석', outputs: [['checks', '조건별 판정', 'eligibility-result']], live: true, private: true
+  },
   map: { method: 'GET', path: '/api/v1/announcements/map', title: '지도', fields: '공고 좌표 → 지도 표시', live: false },
   calendar: { method: 'GET', path: '/api/v1/announcements/calendar', title: '청약 일정', fields: '날짜별 집계 → 일정 목록', live: false },
   finance: { method: 'POST', path: '/api/v1/announcements/{announcementId}/housing-models/{modelId}/finance', title: '필요 자금', fields: '계산 결과 → 자금 요약', live: false },
@@ -27,12 +34,14 @@ export const operations = {
 
 export function createApi(observe) {
   const activeTraces = new Map();
-  return async function request(key, { id, query, body, signal } = {}) {
+  return async function request(key, { id, supplyId, query, body, signal } = {}) {
     const operation = operations[key];
     if (!operation.live && !operation.probe) throw new Error('아직 연결되지 않은 API입니다.');
-    if (key === 'detail' && !/^\d+$/.test(id)) throw new Error('공고 번호를 확인해 주세요.');
+    if (['detail', 'eligibility'].includes(key) && !/^\d+$/.test(id)) throw new Error('공고 번호를 확인해 주세요.');
+    if (key === 'eligibility' && !/^\d+$/.test(supplyId)) throw new Error('공급 번호를 확인해 주세요.');
     const parameters = new URLSearchParams(query).toString();
-    const path = operation.path.replace('{announcementId}', id ?? '') + (parameters ? `?${parameters}` : '');
+    const path = operation.path.replace('{announcementId}', id ?? '').replace('{supplyId}', supplyId ?? '')
+      + (parameters ? `?${parameters}` : '');
     const started = performance.now();
     const trace = Symbol(key);
     activeTraces.set(key, trace);

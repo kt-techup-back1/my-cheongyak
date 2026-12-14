@@ -220,7 +220,13 @@ class CheongyakHomeFlowTest {
         //   - 역전된 일정은 schedules에 없고 missingFields에 사유가 남는다.
         assertEquals("0026000560", privateNotice.key().houseManageNo());
         assertEquals("0026000560", privateNotice.key().noticeNo());
+        assertEquals("SEOUL", privateNotice.region());
         assertEquals("서울특별시 영등포구 문래동3가 12-3", privateNotice.sourceAddress());
+        assertNull(privateNotice.housingAreaCodes());
+
+        JsonNode gyeonggiJson = mapper.readTree(baseNoticeJson.formatted("01")
+                .replace("\"SUBSCRPT_AREA_CODE_NM\": \"서울\"", "\"SUBSCRPT_AREA_CODE_NM\": \"경기\""));
+        assertEquals("GYEONGGI", cheongyakHomeMapper.toNotice(gyeonggiJson, List.of(modelJson)).region());
 
         assertEquals(1, privateNotice.models().size());
         Model model = privateNotice.models().get(0);
@@ -463,20 +469,22 @@ class CheongyakHomeFlowTest {
         assertEquals("RECEIPT", notice.schedules().getFirst().key());
         assertTrue(notice.missingFields().stream().anyMatch(f -> "SPSPLY_RCEPT_BGNDE".equals(f.field())));
         assertTrue(notice.missingFields().stream().anyMatch(f -> "CNTRCT_CNCLS_BGNDE".equals(f.field())));
-        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[0].HOUSE_TY".equals(f.field())));
-        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[0].LTTOT_TOP_AMOUNT".equals(f.field())));
-        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[1].HOUSE_TY".equals(f.field())));
-        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[1].LTTOT_TOP_AMOUNT".equals(f.field())));
-        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[2].MODEL_NO".equals(f.field())));
-        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[2].HOUSE_TY".equals(f.field())));
-        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[2].LTTOT_TOP_AMOUNT".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[01].HOUSE_TY".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[01].LTTOT_TOP_AMOUNT".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[01].SUPLY_HSHLDCO".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[02].HOUSE_TY".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[02].LTTOT_TOP_AMOUNT".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[#2].MODEL_NO".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[#2].HOUSE_TY".equals(f.field())));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> "models[#2].LTTOT_TOP_AMOUNT".equals(f.field())));
 
         Model first = notice.models().get(0);
         assertNull(first.exclusiveAreaM2());
         assertNull(first.topPriceWon());
         assertEquals(1200, first.specialHouseholdTotal());
-        assertNull(first.sourceSupplyCounts().get("SUPLY_HSHLDCO"));
+        assertFalse(first.sourceSupplyCounts().containsKey("SUPLY_HSHLDCO"));
         assertNull(first.sourceSupplyCounts().get("MNYCH_HSHLDCO"));
+        assertTrue(first.sourceSupplyCounts().containsKey("MNYCH_HSHLDCO"));
 
         Model second = notice.models().get(1);
         assertNull(second.exclusiveAreaM2());
@@ -763,5 +771,210 @@ class CheongyakHomeFlowTest {
         ArgumentCaptor<AnnouncementBatch> captor2 = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importService2).apply(captor2.capture());
         assertNotEquals(Outcome.COMPLETE, captor2.getValue().evidence().outcome());
+    }
+
+    @Test
+    void isolatesMappingFailureAndKeepsFollowingNotice() throws Exception {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+
+        JsonNode badRow = new ObjectMapper().readTree(
+                "{\"HOUSE_MANAGE_NO\":\"BAD\",\"PBLANC_NO\":\"BAD\",\"SUBSCRPT_AREA_CODE_NM\":\"서울\"}");
+        JsonNode goodRow = new ObjectMapper().readTree(
+                "{\"HOUSE_MANAGE_NO\":\"GOOD\",\"PBLANC_NO\":\"GOOD\",\"SUBSCRPT_AREA_CODE_NM\":\"서울\"}");
+        Notice goodNotice = new Notice(new SourceKey("GOOD", "GOOD"), "정상", "SEOUL",
+                LocalDate.of(2026, 11, 13), "https://example.com/good", "서울", "PRIVATE",
+                null, List.of(), List.of(), List.of());
+
+        when(client.fetchAnnouncements(any(), any(), anyString(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 2, List.of(badRow, goodRow)));
+        when(client.fetchModels(anyString(), anyString(), anyInt()))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        when(mapper.toNotice(eq(badRow), anyList())).thenThrow(new IllegalArgumentException("bad quantity"));
+        when(mapper.toNotice(eq(goodRow), anyList())).thenReturn(goodNotice);
+        when(importService.apply(any())).thenReturn(new SyncResult(1, 0, 0, 0, 0));
+
+        Scope scope = new Scope("map-fail", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울"));
+        job.sync(scope, List.of());
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).apply(captor.capture());
+        assertEquals(Outcome.PARTIAL, captor.getValue().evidence().outcome());
+        assertEquals(1, captor.getValue().announcements().size());
+        assertEquals("GOOD", captor.getValue().announcements().getFirst().key().houseManageNo());
+    }
+
+    @Test
+    void isolatesObjectHouseManageNoAndKeepsFollowingNoticeWithRealMapper() throws Exception {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = new CheongyakHomeMapper();
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+
+        ObjectMapper json = new ObjectMapper();
+        JsonNode badRow = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": {},
+                  "PBLANC_NO": "BAD",
+                  "HOUSE_NM": "오류",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-13"
+                }
+                """);
+        JsonNode goodRow = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "GOOD",
+                  "PBLANC_NO": "GOOD",
+                  "HOUSE_NM": "정상",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-13",
+                  "HOUSE_DTL_SECD": "01"
+                }
+                """);
+        when(client.fetchAnnouncements(any(), any(), anyString(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 2, List.of(badRow, goodRow)));
+        when(client.fetchModels(anyString(), anyString(), anyInt()))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        when(importService.apply(any())).thenReturn(new SyncResult(1, 0, 0, 0, 0));
+
+        Scope scope = new Scope("object-key", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울"));
+        job.sync(scope, List.of());
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).apply(captor.capture());
+        assertEquals(Outcome.PARTIAL, captor.getValue().evidence().outcome());
+        assertEquals(1, captor.getValue().announcements().size());
+        assertEquals("GOOD", captor.getValue().announcements().getFirst().key().houseManageNo());
+    }
+
+    @Test
+    void marksPartialWhenQuantityMappingFailsWithRealMapper() throws Exception {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = new CheongyakHomeMapper();
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+
+        ObjectMapper json = new ObjectMapper();
+        JsonNode row = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000560",
+                  "PBLANC_NO": "2026000560",
+                  "HOUSE_NM": "수량오류",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-13",
+                  "HOUSE_DTL_SECD": "01"
+                }
+                """);
+        JsonNode model = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000560",
+                  "PBLANC_NO": "2026000560",
+                  "MODEL_NO": "01",
+                  "HOUSE_TY": "084.9409A",
+                  "LTTOT_TOP_AMOUNT": "100000",
+                  "SUPLY_HSHLDCO": {}
+                }
+                """);
+        when(client.fetchAnnouncements(any(), any(), anyString(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(row)));
+        when(client.fetchModels(eq("2026000560"), eq("2026000560"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(model)));
+        when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
+
+        Scope scope = new Scope("qty-fail", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울"));
+        job.sync(scope, List.of());
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).apply(captor.capture());
+        assertEquals(Outcome.PARTIAL, captor.getValue().evidence().outcome());
+        assertTrue(AnnouncementSyncJob.hasQuantityMappingFailure(captor.getValue().announcements().getFirst()));
+    }
+
+    @Test
+    void keepsBatchCompleteWhenOnlySpecialTotalMismatchesWithRealMapper() throws Exception {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = new CheongyakHomeMapper();
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+
+        ObjectMapper json = new ObjectMapper();
+        JsonNode row = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000999",
+                  "PBLANC_NO": "2026000999",
+                  "HOUSE_NM": "신혼희망타운",
+                  "SUBSCRPT_AREA_CODE_NM": "경기",
+                  "RCRIT_PBLANC_DE": "2026-03-01",
+                  "HOUSE_DTL_SECD": "03"
+                }
+                """);
+        JsonNode model = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000999",
+                  "PBLANC_NO": "2026000999",
+                  "MODEL_NO": "01",
+                  "HOUSE_TY": "059A",
+                  "LTTOT_TOP_AMOUNT": "30000",
+                  "SUPLY_HSHLDCO": 0,
+                  "SPSPLY_HSHLDCO": 120,
+                  "LFE_FRST_HSHLDCO": 0,
+                  "NWWDS_HSHLDCO": 0,
+                  "MNYCH_HSHLDCO": 0,
+                  "OLD_PARNTS_SUPORT_HSHLDCO": 0,
+                  "INSTT_RECOMEND_HSHLDCO": 0,
+                  "TRANSR_INSTT_ENFSN_HSHLDCO": 0,
+                  "NWBB_HSHLDCO": 0
+                }
+                """);
+        when(client.fetchAnnouncements(any(), any(), anyString(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(row)));
+        when(client.fetchModels(eq("2026000999"), eq("2026000999"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(model)));
+        when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
+
+        Scope scope = new Scope("special-total", LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31), Set.of("경기"));
+        job.sync(scope, List.of());
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).apply(captor.capture());
+        assertEquals(Outcome.COMPLETE, captor.getValue().evidence().outcome());
+        assertTrue(AnnouncementImportService.hasSpecialTotalMismatch(captor.getValue().announcements().getFirst()));
+    }
+
+    @Test
+    void rejectsMalformedQuantityTokensWithoutThrowing() throws Exception {
+        CheongyakHomeMapper mapper = new CheongyakHomeMapper();
+        ObjectMapper json = new ObjectMapper();
+        JsonNode announcement = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000560",
+                  "PBLANC_NO": "2026000560",
+                  "HOUSE_NM": "수량",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-13",
+                  "HOUSE_DTL_SECD": "01"
+                }
+                """);
+        JsonNode model = json.readTree("""
+                {
+                  "MODEL_NO": "01",
+                  "HOUSE_TY": "084.9409A",
+                  "LTTOT_TOP_AMOUNT": "100000",
+                  "SUPLY_HSHLDCO": {},
+                  "MNYCH_HSHLDCO": 4294967297,
+                  "NWBB_HSHLDCO": "1,2"
+                }
+                """);
+
+        Notice notice = mapper.toNotice(announcement, List.of(model));
+        assertFalse(notice.models().getFirst().sourceSupplyCounts().containsKey("SUPLY_HSHLDCO"));
+        assertFalse(notice.models().getFirst().sourceSupplyCounts().containsKey("MNYCH_HSHLDCO"));
+        assertFalse(notice.models().getFirst().sourceSupplyCounts().containsKey("NWBB_HSHLDCO"));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> f.field().endsWith("SUPLY_HSHLDCO")));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> f.field().endsWith("MNYCH_HSHLDCO")));
+        assertTrue(notice.missingFields().stream().anyMatch(f -> f.field().endsWith("NWBB_HSHLDCO")));
+        assertTrue(AnnouncementSyncJob.hasQuantityMappingFailure(notice));
     }
 }
