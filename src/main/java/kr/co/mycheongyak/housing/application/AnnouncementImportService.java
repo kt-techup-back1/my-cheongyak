@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -285,12 +286,17 @@ public class AnnouncementImportService {
         // 지문·DB 저장 전에 지역·일정 type을 저장 계약에 맞춤. event_key는 유지함.
         notice = normalizeForStorage(notice);
         OffsetDateTime seenAt = OffsetDateTime.ofInstant(observedAt, ZoneOffset.UTC);
-        String fingerprint = NoticeFingerprint.of(notice);
         SourceKey key = notice.key();
 
         // 원천 키(UQ)로 같은 공고를 찾음. 없으면 신규 저장.
         Optional<Announcement> existing = announcements.findBySourceAndHouseManageNoAndNoticeNo(
             source, key.houseManageNo(), key.noticeNo());
+        // PARTIAL·FAILED는 실제 보존되는 일정까지 지문에 넣어, 이후 COMPLETE 삭제가 unchanged에 막히지 않게 함.
+        Notice fingerprintNotice = notice;
+        if (outcome != Outcome.COMPLETE && existing.isPresent()) {
+            fingerprintNotice = alignSchedulesWithPreserved(notice, existing.get().id());
+        }
+        String fingerprint = NoticeFingerprint.of(fingerprintNotice);
         if (existing.isEmpty()) {
             Announcement created = new Announcement(source, key.houseManageNo(), key.noticeNo());
             created.applyContent(toAnnouncementContent(notice, fingerprint));
@@ -640,23 +646,13 @@ public class AnnouncementImportService {
             if (slot.supplyType() != null && !slot.supplyType().isBlank()) {
                 supplyId = supplyIdsByType.get(slot.supplyType());
             }
-            LocalDate startsOn = slot.startsOn();
-            LocalDate endsOn = slot.endsOn();
-            // 불완전 응답의 null 날짜가 기존 확인 날짜를 덮어쓰지 않게 함.
-            if (!schedulesAuthoritative && existingRow) {
-                if (startsOn == null) {
-                    startsOn = schedule.startsOn();
-                }
-                if (endsOn == null) {
-                    endsOn = schedule.endsOn();
-                }
-            }
+            ScheduleSlot effective = effectiveScheduleSlot(slot, existingRow ? schedule : null, schedulesAuthoritative);
             schedule.apply(new NoticeSchedule.Content(
                 supplyId,
-                slot.type(),
-                startsOn,
-                endsOn,
-                slot.area()));
+                effective.type(),
+                effective.startsOn(),
+                effective.endsOn(),
+                effective.area()));
             schedules.save(schedule);
         }
 
@@ -673,6 +669,80 @@ public class AnnouncementImportService {
             }
             schedules.delete(entry.getValue());
         }
+    }
+
+    /**
+     * PARTIAL·FAILED에서 실제로 남는 일정(보존분 포함)을 Notice에 맞춰 지문과 DB 상태를 같게 함.
+     */
+    private Notice alignSchedulesWithPreserved(Notice notice, Long announcementId) {
+        Map<String, NoticeSchedule> existingByKey = new HashMap<>();
+        for (NoticeSchedule schedule : schedules.findByAnnouncementId(announcementId)) {
+            existingByKey.put(schedule.eventKey(), schedule);
+        }
+        Map<Long, String> supplyTypeById = new HashMap<>();
+        for (NoticeSupply supply : supplies.findByAnnouncementId(announcementId)) {
+            supplyTypeById.put(supply.id(), supply.type());
+        }
+
+        List<ScheduleSlot> aligned = new ArrayList<>();
+        Set<String> seenKeys = new LinkedHashSet<>();
+        for (ScheduleSlot slot : notice.schedules()) {
+            if (slot.key() == null || slot.key().isBlank()) {
+                continue;
+            }
+            seenKeys.add(slot.key());
+            aligned.add(effectiveScheduleSlot(slot, existingByKey.get(slot.key()), false));
+        }
+        for (Map.Entry<String, NoticeSchedule> entry : existingByKey.entrySet()) {
+            if (seenKeys.contains(entry.getKey())) {
+                continue;
+            }
+            aligned.add(toScheduleSlot(entry.getValue(), supplyTypeById));
+        }
+        return new Notice(
+            notice.key(),
+            notice.title(),
+            notice.region(),
+            notice.noticeDate(),
+            notice.officialUrl(),
+            notice.sourceAddress(),
+            notice.housingClassification(),
+            notice.housingAreaCodes(),
+            notice.models(),
+            aligned,
+            notice.missingFields());
+    }
+
+    /**
+     * 불완전 기간(시작·종료 한쪽만 있음)은 필드 단위로 합치지 않고 기존 날짜 쌍을 통째로 유지함.
+     */
+    private static ScheduleSlot effectiveScheduleSlot(ScheduleSlot slot, NoticeSchedule existing,
+                                                      boolean schedulesAuthoritative) {
+        if (schedulesAuthoritative || existing == null) {
+            return slot;
+        }
+        boolean incompletePeriod = slot.startsOn() == null || slot.endsOn() == null;
+        if (incompletePeriod) {
+            return new ScheduleSlot(
+                slot.key(),
+                slot.supplyType(),
+                slot.type(),
+                slot.area(),
+                existing.startsOn(),
+                existing.endsOn());
+        }
+        return slot;
+    }
+
+    private static ScheduleSlot toScheduleSlot(NoticeSchedule row, Map<Long, String> supplyTypeById) {
+        String supplyType = row.supplyId() == null ? null : supplyTypeById.get(row.supplyId());
+        return new ScheduleSlot(
+            row.eventKey(),
+            supplyType,
+            row.type(),
+            row.area(),
+            row.startsOn(),
+            row.endsOn());
     }
 
     /**

@@ -784,6 +784,118 @@ class AnnouncementSyncTest {
     }
 
     /**
+     * COMPLETE → 일정 없는 PARTIAL → 일정 없는 COMPLETE 순이면 마지막에 보존됐던 일정이 삭제됨.
+     */
+    @Test
+    void deletesPreservedScheduleWhenLaterCompleteOmitsIt() {
+        clearAnnouncementTables();
+        ScheduleSlot scheduleA = new ScheduleSlot(
+                "GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24));
+        importService.apply(completeBatch(
+                munraeNotice(LocalDate.of(2026, 11, 24), munraeSourceCounts(), 59, List.of(scheduleA)),
+                Instant.parse("2026-12-08T10:00:00Z")));
+        Long announcementId = announcementId();
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_schedule where announcement_id = ?",
+                Integer.class, announcementId))
+                .isEqualTo(1);
+
+        Notice partialWithoutSchedule = new Notice(
+                new SourceKey("2026000560", "2026000560"),
+                "해링턴 플레이스 문래 PARTIAL",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/"
+                        + "%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1",
+                "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_827_000_000L, 59, munraeSourceCounts())),
+                List.of(),
+                List.of());
+        SyncResult partialResult = importService.apply(batchWithNotices(
+                List.of(partialWithoutSchedule), Instant.parse("2026-12-08T10:10:00Z"), Outcome.PARTIAL));
+        assertThat(partialResult.revised()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_schedule where announcement_id = ?",
+                Integer.class, announcementId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(2L);
+
+        Notice completeWithoutSchedule = new Notice(
+                partialWithoutSchedule.key(),
+                partialWithoutSchedule.title(),
+                partialWithoutSchedule.region(),
+                partialWithoutSchedule.noticeDate(),
+                partialWithoutSchedule.officialUrl(),
+                partialWithoutSchedule.sourceAddress(),
+                partialWithoutSchedule.housingClassification(),
+                partialWithoutSchedule.housingAreaCodes(),
+                partialWithoutSchedule.models(),
+                List.of(),
+                List.of());
+        SyncResult completeResult = importService.apply(completeBatch(
+                completeWithoutSchedule, Instant.parse("2026-12-08T10:20:00Z")));
+
+        assertThat(completeResult.revised()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_schedule where announcement_id = ?",
+                Integer.class, announcementId))
+                .isZero();
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(3L);
+    }
+
+    /**
+     * PARTIAL에서 시작만 바뀌고 종료가 null이면 날짜 쌍을 합치지 않고 기존 일정을 유지함.
+     */
+    @Test
+    void preservesExistingSchedulePairOnPartialIncompletePeriod() {
+        clearAnnouncementTables();
+        ScheduleSlot scheduleA = new ScheduleSlot(
+                "GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24));
+        importService.apply(completeBatch(
+                munraeNotice(LocalDate.of(2026, 11, 24), munraeSourceCounts(), 59, List.of(scheduleA)),
+                Instant.parse("2026-12-08T10:30:00Z")));
+        Long announcementId = announcementId();
+        Long scheduleId = jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "GENERAL_RANK1_LOCAL");
+
+        Notice partialIncomplete = new Notice(
+                new SourceKey("2026000560", "2026000560"),
+                "해링턴 플레이스 문래 기간 불완전",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/"
+                        + "%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1",
+                "서울특별시 영등포구 문래동3가 27-1번지 일원",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_827_000_000L, 59, munraeSourceCounts())),
+                List.of(new ScheduleSlot(
+                        "GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                        LocalDate.of(2026, 11, 25), null)),
+                List.of());
+        SyncResult result = importService.apply(batchWithNotices(
+                List.of(partialIncomplete), Instant.parse("2026-12-08T10:40:00Z"), Outcome.PARTIAL));
+
+        assertThat(result.revised()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select starts_on from announcement_schedule where id = ?", LocalDate.class, scheduleId))
+                .isEqualTo(LocalDate.of(2026, 11, 24));
+        assertThat(jdbc.queryForObject(
+                "select ends_on from announcement_schedule where id = ?", LocalDate.class, scheduleId))
+                .isEqualTo(LocalDate.of(2026, 11, 24));
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("ACTIVE");
+    }
+
+    /**
      * PARTIAL에서 시작·종료 키가 모두 없어도 기존 일정을 삭제하지 않음.
      */
     @Test
