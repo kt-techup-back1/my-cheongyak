@@ -378,6 +378,14 @@ paths:
         addsOverallStatuses:
         - MET
         - NOT_MET
+        addsApplicantParameter:
+          name: applicant
+          in: query
+          values:
+          - SELF
+          - SPOUSE
+          default: SELF
+          description: 신청 명의입니다. SPOUSE는 배우자가 자기 명의로 신청하는 경우를 분석하며, 개인 조건(성년·거주·거주기간·세대주·청약통장·소득세 납부)은 spouse 답변을, 세대 단위 조건(주택 소유·당첨 이력 등)은 같은 가구 답변을 사용합니다. 배우자 답변이 없으면 해당 조건은 NOT_ANSWERED입니다. 결과에는 분석한 명의를 applicant로 함께 반환합니다.
   /auth/signup:
     post:
       tags:
@@ -387,7 +395,7 @@ paths:
       x-requirements:
       - FR-01
       summary: 이메일 가입
-      description: 성공하면 바로 로그인할 수 있는 계정을 만듭니다. 이메일 소유 확인(인증 메일)은 기본 프로젝트 범위에서 제외하고 심화 프로젝트에서 검토하므로, 이미 가입된 이메일은 409 EMAIL_EXISTS로 응답합니다. 등록 여부 확인은 요청량 제한(429)으로 늦춥니다.
+      description: 성공하면 바로 로그인할 수 있는 계정을 만듭니다. 이메일 소유 확인은 가입을 막지 않고 이메일 알림을 받기 전에 따로 진행합니다(requestEmailVerification). 이미 가입된 이메일은 409 EMAIL_EXISTS로 응답하며, 등록 여부 확인은 요청량 제한(429)으로 늦춥니다.
       security: []
       parameters:
       - {$ref: '#/components/parameters/Origin'}
@@ -549,6 +557,53 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '403': {$ref: '#/components/responses/InvalidOrigin'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/email-verification/request:
+    post:
+      tags:
+      - 회원·인증
+      operationId: requestEmailVerification
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      - FR-08
+      summary: 내 가입 이메일로 소유 확인 메일 요청
+      description: 로그인한 회원의 가입 이메일로 일회성 확인 링크를 보냅니다. 받을 주소는 토큰의 회원에서만 정하며 본문으로 받지 않습니다. 다시 요청하면 이전 토큰은 무효입니다. 이미 확인된 계정은 메일을 보내지 않고 같은 202를 반환합니다. 이메일 알림은 확인된 주소에만 보냅니다.
+      security:
+      - bearerAuth: []
+      responses:
+        '202':
+          description: 요청을 받았습니다. 발송 성공 여부는 응답으로 알려 주지 않습니다.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/email-verification/confirm:
+    post:
+      tags:
+      - 회원·인증
+      operationId: confirmEmailVerification
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-01
+      - FR-08
+      summary: 일회성 토큰으로 이메일 소유 확인
+      description: 메일의 링크는 로그인하지 않은 브라우저에서도 열릴 수 있으므로 토큰만으로 확인합니다. 없는·만료된·이미 쓴 토큰은 구분하지 않고 같은 400입니다. 확인되면 그 회원의 이메일 확인 시각을 기록합니다.
+      security: []
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TokenRequest'}
+      responses:
+        '204':
+          description: 확인했습니다.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/InvalidOrigin'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
   /auth/kakao:
     get:
       tags:
@@ -666,6 +721,7 @@ paths:
       x-requirements:
       - FR-02
       summary: 내 청약 프로필 교체
+      description: revision으로 동시 수정을 막습니다. 다른 화면에서 먼저 저장해 버전이 바뀌었으면 409 STATE_CONFLICT이고, 다시 조회한 뒤 저장합니다.
       security:
       - bearerAuth: []
       requestBody:
@@ -683,6 +739,7 @@ paths:
               schema: {$ref: '#/components/schemas/Profile'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
   /members/me/profile/import-draft:
     post:
       tags:
@@ -1012,7 +1069,7 @@ paths:
       - FR-05
       - FR-11
       summary: 입력에 따른 공고별 자격 분류 건수
-      description: 공고 내 여러 공급 방식의 집계 규칙은 검토 중입니다. 미검증 결과를 충족으로 포함하지 않습니다.
+      description: 공고 내 여러 공급 방식의 집계 규칙은 검토 중입니다. 미검증 결과를 충족으로 포함하지 않습니다. 배우자 답변이 있으면 본인 명의와 배우자 명의 중 하나라도 후보인 공고를 한 건으로 집계하며, 명의별 내역 표시 방식은 검토 중입니다.
       security:
       - bearerAuth: []
       - guestDraft: []
@@ -1396,7 +1453,7 @@ paths:
       x-requirements:
       - FR-08
       summary: 종류와 채널별 내 알림 설정 수정
-      description: 같은 종류·채널의 중복 설정을 거절합니다. 이메일 채널의 동의와 수신 거부 정책은 검토 중입니다.
+      description: 같은 종류·채널의 중복 설정은 400입니다. 이메일 소유 확인 전에 EMAIL 채널을 켜면 409 EMAIL_NOT_VERIFIED입니다. 수신 거부는 이 설정의 enabled false로 처리합니다.
       security:
       - bearerAuth: []
       requestBody:
@@ -1414,7 +1471,14 @@ paths:
               schema: {$ref: '#/components/schemas/NotificationSettings'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
-        '409': {$ref: '#/components/responses/Conflict'}
+        '409':
+          description: 이메일 소유 확인 전에 EMAIL 채널을 켰습니다. 오류 코드 EMAIL_NOT_VERIFIED.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: EMAIL_NOT_VERIFIED, message: 이메일 확인 후 이메일 알림을 켤 수 있습니다.}
 components:
   securitySchemes:
     guestDraft:
@@ -1426,7 +1490,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Access JWT(15분, 제안). 요청마다 서명·만료와 세션 폐기 여부를 확인합니다. 로그아웃·재설정·탈퇴로 종료된 세션의 Access는 만료 전에도 401입니다.
+      description: Access JWT(15분, 제안). 요청마다 서명·만료·발급자(iss)·대상(aud)과 세션 폐기 여부를 확인합니다. 로그아웃·재설정·탈퇴로 종료된 세션의 Access는 만료 전에도 401입니다.
     refreshToken:
       type: apiKey
       in: cookie
@@ -1730,14 +1794,36 @@ components:
           maxItems: 30
         householdSize: {type: integer, nullable: true, minimum: 0}
         childCount: {type: integer, nullable: true, minimum: 0}
+        applyingWith:
+          type: string
+          nullable: true
+          enum:
+          - ALONE
+          - SPOUSE
+          - FIANCE
+          - null
+          description: 함께 신청하는 사람입니다. ALONE이면 spouse·dualIncome 질문을 숨기고 저장하지 않습니다. FIANCE는 예비 배우자이며 marriagePlannedOn과 함께 씁니다.
         spouse:
           type: object
           nullable: true
+          description: 배우자 또는 예비 배우자 답변입니다. 개인 항목(birthDate·residence·isHouseholder·subscriptionAccount·firstTimeBuyer)은 배우자 명의 신청 분석(analyzeGuestEligibility의 applicant=SPOUSE)과 가점의 배우자 통장 가산에만 사용합니다. applyingWith가 ALONE이면 저장하지 않습니다.
           properties:
             marriedOn: {type: string, format: date, nullable: true}
             ownsHome: {type: boolean, nullable: true}
             birthDate: {type: string, nullable: true, format: date}
+            residence: {$ref: '#/components/schemas/Residence'}
+            isHouseholder: {type: boolean, nullable: true}
             subscriptionAccount: {$ref: '#/components/schemas/SubscriptionAnswer'}
+            firstTimeBuyer:
+              type: object
+              nullable: true
+              additionalProperties: false
+              properties:
+                qualifyingIncomeTaxPaymentYears:
+                  type: integer
+                  minimum: 0
+                  nullable: true
+                  description: 배우자 본인의 소득세 납부 인정 통산 연수 자기신고 값입니다. 키 생략은 미입력이며 null은 미확인입니다.
           additionalProperties: false
         marriagePlannedOn: {type: string, nullable: true, format: date}
         paidIncomeTaxForFiveYears: {type: boolean, nullable: true}
@@ -1916,6 +2002,7 @@ components:
           - DEPENDENCY_UNAVAILABLE
           - PROFILE_EXISTS
           - EMAIL_EXISTS
+          - EMAIL_NOT_VERIFIED
         message: {type: string}
     Credentials:
       type: object
@@ -1932,6 +2019,13 @@ components:
       - email
       properties:
         email: {type: string, format: email, maxLength: 254}
+      additionalProperties: false
+    TokenRequest:
+      type: object
+      required:
+      - token
+      properties:
+        token: {type: string, minLength: 1, maxLength: 512, writeOnly: true}
       additionalProperties: false
     PasswordReset:
       type: object
@@ -1970,7 +2064,14 @@ components:
       required:
       - relationship
       properties:
-        relationship: {type: string, description: 팀 검토 시 허용 관계 목록 확정}
+        relationship:
+          type: string
+          enum:
+          - LINEAL_ASCENDANT
+          - SPOUSE_LINEAL_ASCENDANT
+          - LINEAL_DESCENDANT
+          - OTHER
+          description: 신청자 기준 관계입니다. 직계존속(LINEAL_ASCENDANT), 배우자의 직계존속(SPOUSE_LINEAL_ASCENDANT), 직계비속(LINEAL_DESCENDANT), 그 밖의 세대원(OTHER)입니다. 노부모 부양 여부와 부양가족 인정은 관계·birthDate·joinedHouseholdOn으로 검증된 규칙에 따라 계산하며 별도 입력으로 받지 않습니다.
         birthDate: {type: string, format: date, nullable: true}
         ownsHome: {type: boolean, nullable: true}
         joinedHouseholdOn: {type: string, format: date, nullable: true}
@@ -1986,6 +2087,11 @@ components:
       type: object
       additionalProperties: false
       properties:
+        revision:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: 프로필 버전입니다. 저장(교체·이관)할 때마다 1씩 오릅니다. 응답은 현재 버전입니다. 교체 요청에는 마지막으로 받은 값을 보내며, 프로필이 있는데 생략하거나 현재 값과 다르면 409 STATE_CONFLICT입니다. 프로필이 아직 없으면 생략하거나 null로 보냅니다.
         birthDate: {type: string, format: date, nullable: true}
         isHouseholder: {type: boolean, nullable: true}
         ownsHome: {type: boolean, nullable: true}
@@ -2005,14 +2111,36 @@ components:
           maxItems: 30
         householdSize: {type: integer, nullable: true, minimum: 0}
         childCount: {type: integer, nullable: true, minimum: 0}
+        applyingWith:
+          type: string
+          nullable: true
+          enum:
+          - ALONE
+          - SPOUSE
+          - FIANCE
+          - null
+          description: 함께 신청하는 사람입니다. ALONE이면 spouse·dualIncome 질문을 숨기고 저장하지 않습니다. FIANCE는 예비 배우자이며 marriagePlannedOn과 함께 씁니다.
         spouse:
           type: object
           nullable: true
+          description: 배우자 또는 예비 배우자 답변입니다. 개인 항목(birthDate·residence·isHouseholder·subscriptionAccount·firstTimeBuyer)은 배우자 명의 신청 분석(analyzeGuestEligibility의 applicant=SPOUSE)과 가점의 배우자 통장 가산에만 사용합니다. applyingWith가 ALONE이면 저장하지 않습니다.
           properties:
             marriedOn: {type: string, format: date, nullable: true}
             ownsHome: {type: boolean, nullable: true}
             birthDate: {type: string, nullable: true, format: date}
+            residence: {$ref: '#/components/schemas/Residence'}
+            isHouseholder: {type: boolean, nullable: true}
             subscriptionAccount: {$ref: '#/components/schemas/SubscriptionAnswer'}
+            firstTimeBuyer:
+              type: object
+              nullable: true
+              additionalProperties: false
+              properties:
+                qualifyingIncomeTaxPaymentYears:
+                  type: integer
+                  minimum: 0
+                  nullable: true
+                  description: 배우자 본인의 소득세 납부 인정 통산 연수 자기신고 값입니다. 키 생략은 미입력이며 null은 미확인입니다.
           additionalProperties: false
         marriagePlannedOn: {type: string, nullable: true, format: date}
         paidIncomeTaxForFiveYears: {type: boolean, nullable: true}
@@ -2616,11 +2744,14 @@ components:
         totalElements: {type: integer, minimum: 0}
     NotificationType:
       type: string
+      description: CORRECTED는 즐겨찾기한 공고의 정정공고(공고 내용 지문 변경)가 수집에서 확인됐을 때, CANCELED는 공식 근거로 공고 전체 취소가 확인됐을 때 만듭니다. 원천 응답에서 사라진 것만으로는 CANCELED를 만들지 않습니다.
       enum:
       - NEW_MATCH
       - RECEIPT_START
       - RECEIPT_DEADLINE
       - WINNER
+      - CORRECTED
+      - CANCELED
     Notification:
       type: object
       required:
@@ -2656,6 +2787,10 @@ components:
       required:
       - items
       properties:
+        emailVerified:
+          type: boolean
+          readOnly: true
+          description: 가입 이메일의 소유가 확인됐는지입니다. 응답에만 있고 요청에서는 무시합니다.
         items:
           type: array
           items:
@@ -2673,7 +2808,7 @@ components:
                 - EMAIL
               enabled: {type: boolean}
             additionalProperties: false
-          maxItems: 8
+          maxItems: 12
       additionalProperties: false
     SubscriptionAnswer:
       type: object
