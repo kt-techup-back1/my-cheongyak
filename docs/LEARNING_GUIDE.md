@@ -417,6 +417,7 @@ flowchart LR
 | `.run/*.run.xml` | IntelliJ 공유 실행 구성 | 개인 설정은 별도 구성을 만들어 사용 |
 | `db/migration/*.sql`, `**/persistence/**` | 스키마 이력, Entity·Repository·쿼리 | 김한욱 전담. 팀원은 변경 요청 이슈로 요청, CODEOWNERS 승인 |
 | `common/security/**` | 보안 정책 | 새 경로 등록만, 정책 변경 금지, CODEOWNERS 승인 |
+| `member/account/**`, `common/ratelimit/**`, `integration/kakao/**` | 인증·요청량 제한·카카오 연동 | 기능 구현은 PR로 가능, CODEOWNERS 승인 필요 |
 | `config/checkstyle/checkstyle.xml` | 코드 모양 규칙 | CODEOWNERS 승인 필요 |
 | `.github/**` | CI, Dependabot, CODEOWNERS | 수정하지 말고 Issue로 요청 |
 | 자기 도메인의 `web`·`application`, 테스트 | 기능 구현 | 자유롭게(리뷰 1명 승인) |

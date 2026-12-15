@@ -23,6 +23,7 @@
 - **요약 게이트(`Repository CI summary`)**: `.github/scripts/ci-summary.py`가 `changes`, `workflow-lint`, `secret-scan`, `dependency-review`, `openapi-lint`, `backend`, `gradle-dependency-submission` 결과를 전수 검증한다. 실패·취소·누락·비정상 생략을 모두 실패로 처리하며, 문서 전용 변경의 정당한 `backend` 생략만 통과로 인정한다.
 - **빌드·캐시·잠금**: Java 21, 저장소의 Gradle Wrapper(버전은 `gradle/wrapper/gradle-wrapper.properties`가 기준), Checkstyle, `dependencyLocking` (`lockAllConfigurations()`, `LockMode.STRICT`, `gradle.lockfile`, CODEOWNERS 보호)을 적용한다. 의존성을 변경한 경우 `./gradlew dependencies --write-locks`로 lockfile을 갱신해 리뷰를 받는다. `gradle/actions/setup-gradle`의 `cache-provider: basic`을 사용하며 PR에서는 `cache-read-only: true`로 캐시 오염을 차단하고 기본 브랜치 push에서만 캐시를 기록한다. 빌드 명령은 `--no-build-cache clean check assemble`로 매번 전체 테스트와 커버리지를 새로 계산한다.
 - **테스트·아키텍처·커버리지**: 단위 테스트(`test`, JUnit5/Mockito + ArchUnit 계층 규칙)와 DB 통합 테스트(`integrationTest`, Testcontainers `postgres:17.12-alpine` + 적용된 Flyway 마이그레이션 전체)를 실행한다. 운영/공용 Supabase 연결 금지, 컨테이너 기동 실패·테스트 0건·전부 skip·JaCoCo 실행 파일 누락 시 실패한다. 두 테스트 실행 데이터를 합산해 전체 프로덕션 LINE 70% 이상을 강제하며(`jacocoTestReport`, `jacocoTestCoverageVerification`) `.github/scripts/verify-backend-reports.py`가 JUnit XML과 합산 JaCoCo XML을 독립 재검증한다. 합산 리포트와 별도로 단위(`jacocoUnitTestReport`)·통합(`jacocoIntegrationTestReport`) 리포트를 `build/reports/jacoco/{unit,integration}/`에 생성하며 합격 판정에는 쓰지 않는다.
+- **비활성 테스트 표시 (2026-12-15 결정, #178에서 구현 예정)**: 스켈레톤 단계의 `@Disabled` 테스트는 미구현 기능에만 쓰고 사유와 이슈 번호를 적는다. CI 요약은 통과 수와 별도로 비활성 테스트 개수와 목록(클래스·메서드·사유)을 표시하고, 비활성 테스트를 통과 실적으로 세지 않는다. 기존에 활성이던 테스트가 비활성으로 바뀌면 실패로 처리한다. 상세 기준은 [코드 안전장치 개선 계획 8절](POST_MIDTERM_CODE_SAFETY.md#8-전체-mvp-스켈레톤의-안전장치와-테스트-2026-12-15-결정-같은-날-추가-결정-반영)을 따른다.
 - **SonarQube Cloud 및 시크릿 정책**: 동일 저장소 PR 및 push에서 `org.sonarqube` 7.6.0.18749로 분석하며 `-Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300`으로 분석 성공과 Quality Gate 통과를 모두 검증한다. fork PR 및 Dependabot PR에서는 `SONAR_TOKEN`이 없으므로 Sonar 단계만 생략하고 빌드·테스트·Checkstyle·JaCoCo·ArchUnit은 그대로 실행한다. 신뢰되지 않은 코드를 높은 권한으로 실행하는 `pull_request_target`은 사용하지 않는다.
 - **의존성 제출 및 Dependabot**: 기본 브랜치 `develop` push에서 백엔드 영향 변경이 있으면 `gradle/actions/dependency-submission`이 resolved dependency graph를 제출한다(`contents: write`는 해당 작업에만 부여). Dependabot Gradle은 주간 확인·7일 cooldown(새로 배포된 버전을 곧바로 도입하지 않기 위한 대기이며, 보안 업데이트에는 적용하지 않는다)을 적용하며, Spring Boot 4.1 BOM과 충돌하는 `org.springdoc:*` minor/major 갱신은 Boot 업그레이드와 함께 검토하도록 ignore 규칙을 둔다.
 
@@ -42,7 +43,7 @@ GHCR 게시, 환경별 승인, 배포 후 Health Check와 롤백은 서버 및 �
 
 ## 공통 설정 소유권 및 Actions 보안 감사
 
-- .github, 빌드/Wrapper, Checkstyle, 컨테이너, security 패키지, DB 마이그레이션, 영속성(`persistence`) 패키지, ERD 및 CI 운영 문서는 저장소 관리자 두 명을 CODEOWNERS로 지정한다. `develop` 규칙이 코드 소유자 승인을 요구하므로 한 관리자가 작성한 PR은 다른 관리자가 승인한다. 도메인별 소유권은 담당자 확정 후 추가한다.
+- .github, 빌드/Wrapper, Checkstyle, 컨테이너, security 패키지, DB 마이그레이션, 영속성(`persistence`) 패키지, 인증(`member/account`)·요청량 제한(`common/ratelimit`)·카카오 연동(`integration/kakao`) 패키지, ERD·보안 요구사항 및 CI 운영 문서는 저장소 관리자 두 명을 CODEOWNERS로 지정한다. `develop` 규칙이 코드 소유자 승인을 요구하므로 한 관리자가 작성한 PR은 다른 관리자가 승인한다. 도메인별 소유권은 담당자 확정 후 추가한다.
 - CODEOWNERS는 `develop`에서 소유자 승인 필수로 적용 중이며, `main` 반영은 아래 "저장소 보호 정책"을 따른다.
 - zizmor는 GitHub Actions의 위험한 표현식, 권한, 캐시 및 공급망 구성을 검사한다. 공식 Action과 검사 도구 버전을 고정하고 오프라인 검사 및 중간 이상 심각도 정책을 적용한다. 결과는 PR 검사에 표시한다. 코드 스캔 쓰기 권한을 추가하지 않는다.
 - `Actions security audit`는 `develop` 필수 검사로 등록돼 있다(아래 "저장소 보호 정책"). Scorecard는 전체 공급망 성숙도 진단용으로 별도 운영하며 중복 검사 게이트로 추가하지 않는다.

@@ -251,5 +251,5 @@ DB·영속성 계층은 김한욱님이 #178에서 먼저 만들고 실제 Postg
 | 첫 흐름 통합과 Postman E2E | 12/14 통합 검증에서 첫 통합 7개 API의 Postman 컬렉션·실행 결과 1차를 확보하고, 12/24~01/04 전체 흐름으로 확장(전원 공동, 결과는 `산출물/03_테스트결과/`) | [#78](https://github.com/kt-techup-back1/my-cheongyak/issues/78) |
 | 전체 MVP 착수 전 (회원·JWT) | 실제 JWT 인증·인가는 중간 발표 직후 최우선으로 착수해 12/24 전 완료(김한욱, 카카오 로그인 포함). F-07 Access/Refresh 폐기·만료·재발급·카카오 연결 만료를 확정 | [#80](https://github.com/kt-techup-back1/my-cheongyak/issues/80), [#81](https://github.com/kt-techup-back1/my-cheongyak/issues/81), [#82](https://github.com/kt-techup-back1/my-cheongyak/issues/82) |
 | 전체 MVP 착수 전 (외부 API) | API 이용 권한·데이터 원천 확정. 조사 이슈 #33·#39는 종료됐고 팀 앱 권한, 시설 운영 상태·출입구, 메일 수신, 공고 정정·취소 등 운영 인수가 남음 | [외부 API 검증 및 연동 권장안](MVP_EXTERNAL_API_RESEARCH.md) |
-| 전체 MVP 목표 | 42개 API와 KT 필수·선택 과업 6개의 완료 증거·담당 연결. F-10 응답 enum 확장은 소비자 호환 테스트로 확인 | [산출물 안내의 체크리스트](../산출물/README.md), [#87](https://github.com/kt-techup-back1/my-cheongyak/issues/87) |
+| 전체 MVP 목표 | 43개 API(2026-12-15 카카오 연결 완료 추가)와 KT 필수·선택 과업 6개의 완료 증거·담당 연결. F-10 응답 enum 확장은 소비자 호환 테스트로 확인 | [산출물 안내의 체크리스트](../산출물/README.md), [#87](https://github.com/kt-techup-back1/my-cheongyak/issues/87) |
 | 팀 확인 | 서버 출처·쿠키·요청 제한·정기 파기 주기 / 경기 공고의 원문·정정본과 특례 대조 범위, 후속 MVP 착수 조건 | [보안 요구사항](../산출물/02_설계문서/03_보안요구사항.md), [청약 규칙](../산출물/02_설계문서/06_청약규칙.md) |
