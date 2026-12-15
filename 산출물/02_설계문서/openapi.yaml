@@ -2029,7 +2029,7 @@ components:
           type: array
           uniqueItems: true
           items: {$ref: '#/components/schemas/ResourceId'}
-          description: 상세 schedules의 검증된 개인별 후보 일정 ID입니다. 순위 미확인·주택형 미선택·물량 0 또는 미확인·일정 근거 부족·미지원 유형이면 빈 배열입니다.
+          description: 상세 schedules의 검증된 개인별 후보 일정 ID입니다. 순위 미확인·주택형 미선택·물량 0 또는 미확인·일정 근거 부족·미지원 유형이거나 미래 기준일 예상 분석(evaluationBasis=PROJECTED_FUTURE)이면 빈 배열입니다.
         referenceDate: {type: string, format: date, nullable: true}
         officialUrl: {type: string, format: uri, nullable: true}
         status:
@@ -2058,12 +2058,21 @@ components:
           - REQUIRED_CONDITION_NOT_MET
           - MORE_INPUT_REQUIRED
           - NOTICE_CANCELED
+          - FUTURE_REFERENCE_DATE
           description: >
-            ACTIVE 공고에서 필수 신청 자격을 전부 확인해 충족하면 MET과 ALL_REQUIRED_CONDITIONS_MET,
+            ACTIVE 공고의 확정 분석(evaluationBasis=CONFIRMED)에서 필수 신청 자격을 전부 확인해 충족하면 MET과 ALL_REQUIRED_CONDITIONS_MET,
             적용이 확인된 필수 신청 자격이 명백히 미충족이면 NOT_MET과 REQUIRED_CONDITION_NOT_MET입니다.
-            그 외에는 NEEDS_REVIEW와 취소 확인, 미지원 공급, 공고 근거 누락, 규칙 미검증,
-            필수 입력 부족, 부분 검증 순의 사유를 사용합니다. 취소·출처 미확인·미지원·공고 근거 부족을 먼저 확인합니다.
-            평가 가능한 검증 규칙이 없으면 RULE_NOT_VERIFIED, 검증된 규칙의 필수 입력이 부족하면 MORE_INPUT_REQUIRED입니다. PARTIAL_RULES는 검증된 조건 일부를 평가했지만 나머지 조건 검증이 남은 경우입니다.
+            미래 기준일(referenceDate > today, evaluationBasis=PROJECTED_FUTURE)은 확정 MET/ALL_REQUIRED_CONDITIONS_MET을 반환하지 않고 NEEDS_REVIEW를 유지합니다.
+            NEEDS_REVIEW 사유 우선순위는 NOTICE_CANCELED > UNSUPPORTED_SUPPLY > MISSING_NOTICE_EVIDENCE > RULE_NOT_VERIFIED > MORE_INPUT_REQUIRED > PARTIAL_RULES > FUTURE_REFERENCE_DATE이며,
+            미래 기준일과 다른 보류 원인이 함께 발생하면 우선순위 사유를 reason에 두고 모든 원인을 deferralCauses에 보존합니다.
+        deferralCauses:
+          type: array
+          nullable: true
+          uniqueItems: true
+          items:
+            type: string
+            enum: [USER_INPUT_MISSING, NOTICE_DATA_MISSING, RULE_UNVERIFIED, UNSUPPORTED_SUPPLY, FUTURE_REFERENCE_DATE]
+          description: 판단 보류(NEEDS_REVIEW)의 복수 원인 목록입니다(MatchItem.deferralCauses와 동일 코드). 미래 기준일(FUTURE_REFERENCE_DATE)과 다른 보류 원인이 동시에 발생하면 모든 원인을 함께 반환합니다.
         checks:
           type: array
           items: {$ref: '#/components/schemas/ConditionCheck'}
@@ -3236,6 +3245,11 @@ components:
       required:
       - ownerRole
       properties:
+        homeKey:
+          type: string
+          maxLength: 36
+          nullable: true
+          description: 보유 주택 안정 식별자(UUID 등, 선택 입력·최초 저장 시 서버 발급). ownershipNeedsReconfirmation=true로 보존된 주택의 명시적 재확인 처리 대상 식별에 사용합니다.
         ownerRole:
           type: string
           enum:
@@ -3309,7 +3323,17 @@ components:
         builtYear: {type: integer, nullable: true, minimum: 1900, maximum: 2100, description: '사용승인·건축연도(useApprovedOn이 없을 때 보조 입력; 공고연도와 정확히 20년 차이이면 보류).'}
         acquiredOn: {type: string, nullable: true, format: date, description: '취득일(제53조 12호 2024년 취득기간 등 판정용).'}
         hasDifferingCoOwnerTerms: {type: boolean, nullable: true, description: '공동 소유자 간 지분율·취득 사유·연령(제6호)이 다르거나 3인 이상 복합 공동 소유인 경우 true(자동 예외 판정 보류).'}
-        ownershipNeedsReconfirmation: {type: boolean, nullable: true, readOnly: true, description: '이혼·사별·배우자 변경 또는 공동 소유 세대원 삭제 등으로 소유 관계 재확인이 필요한 상태(true인 동안 주택 삭제 없이 보존하며 무주택 자동 판정은 보류).'}
+        ownershipNeedsReconfirmation: {type: boolean, nullable: true, readOnly: true, description: '이혼·사별·배우자 변경 또는 공동 소유 세대원 삭제 등으로 소유 관계 재확인이 필요한 상태(서버 관리 전용, 클라이언트 임의 해제·삭제 금지).'}
+        reconfirmationResolution:
+          type: string
+          nullable: true
+          writeOnly: true
+          enum: [KEEP_AS_SOLE_APPLICANT, KEEP_AS_JOINT, DISPOSED, STILL_UNCERTAIN, null]
+          description: >
+            ownershipNeedsReconfirmation=true로 보존된 주택의 명시적 재확인 처리 지시(일반 수정·생략·구버전 요청으로는 해제 불가).
+            KEEP_AS_SOLE_APPLICANT(본인 단독 계속 보유로 갱신·해제), KEEP_AS_JOINT(확인된 공동 소유관계로 갱신·해제),
+            DISPOSED(실제 처분 반영, reconfirmedDisposedOn 필수), STILL_UNCERTAIN(보존 및 보류 유지).
+        reconfirmedDisposedOn: {type: string, format: date, nullable: true, writeOnly: true, description: 'reconfirmationResolution=DISPOSED일 때 필수인 실제 주택 처분일(미래 날짜 불가, profile.ownedHomePreviously/disposedHomeOn 반영).'}
     WinningRecord:
       type: object
       additionalProperties: false
