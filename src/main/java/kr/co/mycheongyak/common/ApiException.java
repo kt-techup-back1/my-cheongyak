@@ -67,6 +67,10 @@ public final class ApiException extends RuntimeException {
         return new ApiException(404, "RESOURCE_NOT_FOUND", "요청한 공고 또는 공급 방식을 찾을 수 없습니다.");
     }
 
+    public static ApiException notificationNotFound() {
+        return new ApiException(404, "RESOURCE_NOT_FOUND", "요청한 알림을 찾을 수 없습니다.");
+    }
+
     /**
      * 501 · 스캐폴딩 단계에서 아직 팀원이 구현하지 않은 API가 반환합니다.
      * 기능을 완성하는 PR에서 이 호출을 실제 구현으로 바꾸고 관련 501 테스트 기대값도 함께 갱신합니다.

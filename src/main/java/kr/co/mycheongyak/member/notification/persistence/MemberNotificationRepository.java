@@ -13,6 +13,8 @@ import java.util.List;
 public interface MemberNotificationRepository extends Repository<MemberNotification, Long> {
     List<MemberNotification> findByMemberIdOrderByCreatedAtDescIdDesc(long memberId, Pageable page);
 
+    boolean existsByIdAndMemberId(long notificationId, long memberId);
+
     /** 이전에 읽은 시각을 보존합니다. 회원의 알림이 없으면 0행을 반환합니다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""

@@ -200,6 +200,31 @@ class FirstIntegrationTest {
         return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
+    @Test
+    void notificationReadDoesNotRevealAnotherMembersNotification() throws Exception {
+        String owner = newAccessToken("USER");
+        String other = newAccessToken("USER");
+        long notification = seedNotification(owner);
+        String endpoint = "/api/v1/notifications/" + notification + "/read";
+
+        var forbidden = interestRequest("PUT", endpoint, other, null);
+        verifyError(forbidden, 404, "RESOURCE_NOT_FOUND");
+        var missing = interestRequest("PUT", "/api/v1/notifications/" + Long.MAX_VALUE + "/read", other, null);
+        assertThat(missing.statusCode()).isEqualTo(forbidden.statusCode());
+        assertThat(JSON.readTree(missing.body())).isEqualTo(JSON.readTree(forbidden.body()));
+        verifyError(interestRequest("PUT", endpoint, owner, null), 501, "NOT_IMPLEMENTED");
+        assertThat(jdbc.queryForObject("select read_at is null from notification where id = ?", Boolean.class,
+                notification)).isTrue();
+    }
+
+    private long seedNotification(String token) throws Exception {
+        long member = Long.parseLong(SignedJWT.parse(token).getJWTClaimsSet().getSubject());
+        return jdbc.queryForObject("""
+                insert into notification (member_id, announcement_id, type, event_key, created_at)
+                values (?, 1024, 'NEW_MATCH', 'fixture', now()) returning id
+                """, Long.class, member);
+    }
+
     private HttpResponse<String> interestRequest(String method, String path, String token, String origin)
             throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
@@ -559,6 +584,9 @@ class FirstIntegrationTest {
     private HttpResponse<String> callOperation(String verb, String template, String operation, String token) throws Exception {
         String path = template.replace("{date}", "2026-11-20").replace("{complexId}", "1101")
                 .replace("{supplyId}", "2050").replace("{modelId}", "3101").replaceAll("\\{[^}]+}", "1024");
+        if ("markMyNotificationRead".equals(operation)) {
+            path = "/notifications/" + seedNotification(token) + "/read";
+        }
         path += switch (operation) {
             case "listAnnouncementMapPins" -> "?bbox=126.9&bbox=37.4&bbox=127.0&bbox=37.6";
             case "getCalendarSummary" -> "?from=2026-11-01&to=2026-11-30";
