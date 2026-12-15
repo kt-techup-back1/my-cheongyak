@@ -161,7 +161,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 ### 스켈레톤 기준 시작점
 
-후속 #178의 42개 operation별 담당 시작점, 검증 사례와 운영 확인 항목은 [MVP 구현·인수 기준](../산출물/02_설계문서/07_MVP_D단계_구현과_인수.md)을 사용합니다.
+후속 #178의 42개 operation별 담당 시작점, 검증 사례와 운영 확인 항목은 [MVP 구현·인수 기준](../산출물/02_설계문서/07_MVP_구현명세_및_인수기준.md)을 사용합니다.
 
 대표 구현은 `AnnouncementController → AnnouncementQueryService → AnnouncementRepository`입니다. API 공개 ID를 문자열로 검증하고, 상세를 읽는 동안 PostgreSQL의 같은 스냅샷을 사용합니다. 공급 유형은 공급 행에서 파생하며, DB의 복합 FK가 공고 경계를 지킵니다.
 
