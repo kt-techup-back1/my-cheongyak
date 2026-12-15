@@ -3174,7 +3174,7 @@ components:
         totalElements: {type: integer, minimum: 0}
     NotificationType:
       type: string
-      description: CORRECTED는 즐겨찾기한 공고의 정정공고(공고 내용 지문 변경)가 수집에서 확인됐을 때, CANCELED는 공식 근거로 공고 전체 취소가 확인됐을 때 만듭니다. 원천 응답에서 사라진 것만으로는 CANCELED를 만들지 않습니다.
+      description: CORRECTED는 즐겨찾기한 공고의 정정 계보 연결 또는 동일 공고의 개정이 확인됐을 때 생성합니다. 같은 사건에서 둘 다 발생하면 계보 연결 기준으로 한 번만 알립니다. CANCELED는 공식 근거로 공고 전체 취소가 확인됐을 때 만듭니다. 원천 응답에서 사라진 것만으로는 CANCELED를 만들지 않습니다.
       enum:
       - NEW_MATCH
       - RECEIPT_START

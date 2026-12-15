@@ -49,7 +49,7 @@ class AnnouncementMigrationTest {
         var jdbc = new JdbcTemplate(dataSource);
         insertExample(jdbc);
 
-        var after = Flyway.configure().dataSource(dataSource).defaultSchema("valid_upgrade").load();
+        var after = Flyway.configure().dataSource(dataSource).defaultSchema("valid_upgrade").target("2").load();
         after.migrate();
         after.validate();
         assertThat(jdbc.queryForList("select version from flyway_schema_history where version is not null order by installed_rank",
@@ -92,7 +92,7 @@ class AnnouncementMigrationTest {
         insertExample(jdbc);
         confirmCancellation(jdbc, null);
 
-        var after = Flyway.configure().dataSource(dataSource).defaultSchema("invalid_upgrade").load();
+        var after = Flyway.configure().dataSource(dataSource).defaultSchema("invalid_upgrade").target("2").load();
         assertThatThrownBy(after::migrate).isInstanceOf(FlywayException.class)
                 .hasMessageContaining("announcement_confirmed_cancellation_evidence");
         assertThat(jdbc.queryForList("select version from flyway_schema_history where version is not null", String.class))

@@ -5,6 +5,10 @@ import kr.co.mycheongyak.housing.persistence.Announcement;
 import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatch;
 import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatchRepository;
 import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
+import kr.co.mycheongyak.housing.persistence.AnnouncementLineageRepository;
+import kr.co.mycheongyak.housing.persistence.AnnouncementLineageRepository.LineageConflictException;
+import kr.co.mycheongyak.housing.persistence.HousingModelPaymentSchedule;
+import kr.co.mycheongyak.housing.persistence.HousingModelPaymentScheduleRepository;
 import kr.co.mycheongyak.housing.persistence.NoticeComplex;
 import kr.co.mycheongyak.housing.persistence.NoticeComplexRepository;
 import kr.co.mycheongyak.housing.persistence.NoticeHousingModel;
@@ -15,6 +19,10 @@ import kr.co.mycheongyak.housing.persistence.NoticeSchedule;
 import kr.co.mycheongyak.housing.persistence.NoticeScheduleRepository;
 import kr.co.mycheongyak.housing.persistence.NoticeSupply;
 import kr.co.mycheongyak.housing.persistence.NoticeSupplyRepository;
+import kr.co.mycheongyak.member.account.persistence.MemberAccount;
+import kr.co.mycheongyak.member.account.persistence.MemberAccountRepository;
+import kr.co.mycheongyak.member.account.persistence.MemberSession;
+import kr.co.mycheongyak.member.account.persistence.MemberSessionRepository;
 import kr.co.mycheongyak.member.guest.persistence.GuestDraft;
 import kr.co.mycheongyak.member.guest.persistence.GuestDraftRepository;
 import org.junit.jupiter.api.Test;
@@ -35,8 +43,12 @@ import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 수집·임시 입력 담당자가 사용할 쓰기 매핑이 실제 PostgreSQL의 제약(CHECK·FK·jsonb·배열)을 통과하는지 확인합니다.
@@ -68,6 +80,10 @@ class SkeletonPersistenceMappingTest {
     @Autowired AnnouncementQueryService queries;
     @Autowired TransactionTemplate transaction;
     @Autowired JdbcTemplate jdbc;
+    @Autowired AnnouncementLineageRepository lineage;
+    @Autowired MemberAccountRepository members;
+    @Autowired MemberSessionRepository sessions;
+    @Autowired HousingModelPaymentScheduleRepository paymentSchedules;
 
     @Test
     void announcementGraphCanBeWrittenAndReadBack() {
@@ -115,6 +131,106 @@ class SkeletonPersistenceMappingTest {
         assertThat(supplies.findByAnnouncementId(id)).hasSize(1);
         assertThat(quantities.findByAnnouncementId(id)).hasSize(1);
         assertThat(schedules.findByAnnouncementId(id)).hasSize(1);
+    }
+
+    @Test
+    void concurrentLineageWritesCannotCreateCycle() throws Exception {
+        // Given: 같은 원천·지역의 두 공고가 있고, 같은 원천 키의 경기 공고는 별도 행입니다.
+        long first = insertNotice("MYHOME", "fixture-first", "SEOUL");
+        long second = insertNotice("MYHOME", "fixture-second", "SEOUL");
+        long otherRegion = insertNotice("MYHOME", "fixture-first", "GYEONGGI");
+        assertThat(announcements.findBySourceAndHouseManageNoAndNoticeNoAndRegion(
+                "MYHOME", "fixture-first", "fixture-first", "GYEONGGI")).get()
+                .extracting(Announcement::id).isEqualTo(otherRegion);
+        assertThatThrownBy(() -> lineage.link("MYHOME", "SEOUL", first, otherRegion))
+                .isInstanceOf(LineageConflictException.class);
+
+        // When: 각 트랜잭션이 반대 방향의 정정 계보를 기록합니다.
+        var start = new CyclicBarrier(2);
+        try (var writers = Executors.newFixedThreadPool(2)) {
+            var forward = writers.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return tryLink(first, second);
+            });
+            var backward = writers.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return tryLink(second, first);
+            });
+
+            // Then: 정확히 한 트랜잭션만 연결하고, 같은 연결의 재시도는 변경이 없습니다.
+            boolean firstSuperseded = forward.get(10, TimeUnit.SECONDS);
+            assertThat(backward.get(10, TimeUnit.SECONDS)).isNotEqualTo(firstSuperseded);
+            long previousId = firstSuperseded ? first : second;
+            long latestId = firstSuperseded ? second : first;
+            assertThat(lineage.link("MYHOME", "SEOUL", previousId, latestId)).isFalse();
+            assertThat(announcements.findVisiblePage("SEOUL", 100, 0))
+                    .extracting(Announcement::id).contains(latestId).doesNotContain(previousId);
+        }
+    }
+
+    @Test
+    void currentPaymentScheduleDoesNotReturnPreviousRevision() {
+        // Given: 현재 공고와 그 주택형에 납부 일정 한 건을 저장합니다.
+        long notice = insertNotice("PAYMENT_TEST", "payment", "SEOUL");
+        var model = new NoticeHousingModel(notice, "01", "01");
+        model.apply(new NoticeHousingModel.Content(null, null, null, null, null, Map.of()));
+        long modelId = models.save(model).id();
+        var due = LocalDate.of(2026, 12, 26);
+        var terms = new HousingModelPaymentSchedule.Terms(HousingModelPaymentSchedule.Stage.CONTRACT, null,
+                null, 3_000_000L, HousingModelPaymentSchedule.Confirmation.CONFIRMED, due, null,
+                HousingModelPaymentSchedule.Confirmation.CONFIRMED, HousingModelPaymentSchedule.DataOrigin.API_CONFIRMED,
+                null);
+        paymentSchedules.save(new HousingModelPaymentSchedule(notice, modelId, 1, (short) 1, terms));
+
+        // When/Then: 현재 리비전에서만 금액·납부일이 복원되고 정정 이후에는 구 회차가 조회되지 않습니다.
+        assertThat(paymentSchedules.findForCurrentRevision(notice, modelId)).singleElement()
+                .extracting(HousingModelPaymentSchedule::terms).isEqualTo(terms);
+        jdbc.update("update announcement set revision = 2 where id = ?", notice);
+        assertThat(paymentSchedules.findForCurrentRevision(notice, modelId)).isEmpty();
+    }
+
+    @Test
+    void memberSessionLookupRejectsWrongOwnerAndLogoutRevokesRotatedSession() {
+        // Given: 유효한 회원 세션과 현재·교체할 해시를 준비합니다.
+        var now = sessions.databaseTime();
+        var account = members.save(new MemberAccount("session-fixture@example.test", null, now));
+        byte[] current = new byte[32];
+        byte[] next = new byte[32];
+        next[0] = 1;
+        var session = sessions.save(new MemberSession(account.id(), MemberSession.AuthMethod.PASSWORD,
+                current, now, now.plusDays(14)));
+
+        // When/Then: 회원 소속이 다른 세션은 거부하고, 기존 해시로는 교체를 한 번만 수행합니다.
+        assertThat(sessions.findActiveMemberRole(session.id(), account.id(), now)).contains(MemberAccount.Role.USER);
+        assertThat(sessions.findActiveMemberRole(session.id(), account.id() + 1, now)).isEmpty();
+        assertThat(sessions.findActiveMemberRole(session.id(), account.id(), now.plusDays(14))).isEmpty();
+        transaction.executeWithoutResult(status -> {
+            var locked = sessions.findByRefreshHashForUpdate(current);
+            assertThat(locked).singleElement().satisfies(row -> assertThat(row.matchesCurrentRefreshHash(current)).isTrue());
+            assertThat(sessions.rotate(session.id(), current, next, sessions.databaseTime())).isEqualTo(1);
+            assertThat(sessions.rotate(session.id(), current, next, sessions.databaseTime())).isZero();
+        });
+
+        // When/Then: 브라우저가 교체 직전 해시로 로그아웃해도 해당 세션의 Access 확인은 실패합니다.
+        transaction.executeWithoutResult(status -> assertThat(sessions.logout(current, sessions.databaseTime())).isEqualTo(1));
+        assertThat(sessions.findActiveMemberRole(session.id(), account.id(), now)).isEmpty();
+    }
+
+    private boolean tryLink(long previous, long next) {
+        try {
+            return lineage.link("MYHOME", "SEOUL", previous, next);
+        } catch (LineageConflictException e) {
+            assertThat(e).hasMessageContaining("순환");
+            return false;
+        }
+    }
+
+    private long insertNotice(String source, String key, String region) {
+        return jdbc.queryForObject("""
+                insert into announcement (source, house_manage_no, notice_no, title, region, source_status,
+                    revision, notice_fingerprint, updated_at, last_seen_at)
+                values (?, ?, ?, '계보 표본', ?, 'ACTIVE', 1, 'fixture', now(), now()) returning id
+                """, Long.class, source, key, key, region);
     }
 
     @Test

@@ -24,6 +24,7 @@ public interface AnnouncementRepository extends Repository<Announcement, Long> {
     String VISIBLE_NOTICES = """
             FROM announcement
             WHERE source_status <> 'CANCELED_CONFIRMED'
+              AND superseded_by_announcement_id IS NULL
               AND (CAST(:region AS text) IS NULL OR region = :region)
             """;
 
@@ -33,6 +34,10 @@ public interface AnnouncementRepository extends Repository<Announcement, Long> {
     /** 재수집에서 같은 원천 공고를 찾습니다(DB UNIQUE 키와 같은 조합). */
     Optional<Announcement> findBySourceAndHouseManageNoAndNoticeNo(String source, String houseManageNo,
                                                                    String noticeNo);
+
+    /** 지역별로 저장하는 마이홈·LH의 원천 공고를 찾습니다. */
+    Optional<Announcement> findBySourceAndHouseManageNoAndNoticeNoAndRegion(String source, String houseManageNo,
+                                                                            String noticeNo, String region);
 
     /** 누락 판정 후보. 조회 범위에 속하는지는 AnnouncementImportService가 확인합니다. */
     List<Announcement> findBySource(String source);

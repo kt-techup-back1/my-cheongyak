@@ -217,7 +217,7 @@ stateDiagram-v2
 | `notification` | `id`, `member_id` FK, `announcement_id` FK, `type` CHECK(6종), `event_key` text(≤ 120), `schedule_changed` boolean 기본 false, **`change_categories`** text[] NULL(정정 알림에서 변경 전후 비교가 확인된 영역 `SCHEDULE`/`PRICE`/`SUPPLY_VOLUME`/`ELIGIBILITY`/`OTHER`, 추정 금지), **`change_summary`** text(≤ 300) NULL, `created_at`, `read_at` NULL. UQ(member_id, announcement_id, type, event_key)로 중복 생성을 막습니다. INDEX(member_id, created_at DESC, id DESC) |
 | `notification_email_delivery` | `id`, `notification_id` FK UQ, `status` CHECK(PENDING, SENT, FAILED, CANCELED), `attempt_count` ≥ 0, `next_attempt_at` NULL, `last_attempt_at` NULL, `sent_at` NULL, `last_error_code` text NULL(≤ 50). 부분 INDEX(next_attempt_at) WHERE status = 'PENDING'. 받는 주소는 저장하지 않고 발송 시점의 확인된 가입 주소를 읽습니다 |
 
-정정 알림의 `event_key`는 `revision:{공고 revision}`, 취소 알림은 `canceled`, 일정 알림은 일정 ID와 종류로 만듭니다. 메일 발송은 알림 저장 트랜잭션이 커밋된 뒤 별도 처리합니다.
+정정 알림 타입은 `CORRECTED`입니다. 정정 계보 연결은 최신 공고를 대상으로 `superseded:{최신 공고 ID}`, 동일 공고 개정은 `revision:{공고 revision}`을 사용합니다. 한 정정 사건에서 둘 다 발생하면 계보 키 하나로 후보를 합쳐 저장합니다. 이 키는 재수집·동시 처리에서도 같아야 하며, `UQ(member_id, announcement_id, type, event_key)` 충돌은 이미 처리된 이벤트로 취급합니다. 계보 키의 공고 ID는 알림의 `announcement_id`와 같아야 합니다. 취소 알림은 `canceled`, 일정 알림은 일정 ID와 종류로 만듭니다. 메일 발송은 알림 저장 트랜잭션이 커밋된 뒤 별도 처리합니다.
 
 ### 공고 확장·지도·시설·자금·수집
 
