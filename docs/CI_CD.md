@@ -68,7 +68,7 @@ GHCR 게시, 환경별 승인, 배포 후 Health Check와 롤백은 서버 및 �
 - [x] **Java CodeQL**: 기본 설정 언어에 `java-kotlin`이 포함된 것을 확인했다(2026-12-09, 저장소 설정 API). 분석 결과 알림은 GitHub Security 탭에서 확인한다.
 - [ ] **Gradle Dependency Verification (보류)**: 미검증 체크섬 일괄 승인 금지 원칙에 따라 자동 생성하지 않았다. PGP 신뢰 키 감사와 Dependabot 공존 절차를 마련한 뒤 후속 도입한다.
 - [ ] **OSV-Scanner (보류)**: PR Dependency Review와 기본 브랜치 Dependency Submission(GHSA/CVE/OSV 연동)과 탐지 범위가 중복된다. 병합 후 Dependency Graph 기반 취약점 탐지에 공백이 확인될 때 추가한다.
-- [ ] **Postman E2E 및 OWASP ZAP (향후 도입)**: 첫 통합 7개 API 구현 완료 시 부트캠프 필수 과업인 Postman E2E 컬렉션과 실행 결과를 연결한다(12/14 통합 검증·12/24 핵심 통합 기준). OWASP ZAP은 격리 테스트 서버 준비 후 검토하며 운영 서버 자동 공격은 금지한다.
+- [ ] **Postman E2E**: 첫 통합 7개 API의 컬렉션과 12/14 실행 결과는 [테스트 결과](../산출물/03_테스트결과/README.md)에 있다. 회원 기능 등 후속 범위는 별도 검증 결과를 남긴다.
 - [x] **Docker 이미지 빌드**: 백엔드 CI에서 Spring Boot 단일 서비스 이미지를 빌드한다.
 - [ ] **컨테이너 보안 검사·게시·CD (향후 도입)**: Hadolint, Trivy, GHCR, SBOM, 이미지 서명, Health Check, 롤백을 단계적으로 도입한다.
 
@@ -87,8 +87,8 @@ GHCR 게시, 환경별 승인, 배포 후 Health Check와 롤백은 서버 및 �
 
 - 일반 CI는 workflow/ref별 Concurrency로 오래된 실행을 취소한다. 자동 분류는 이벤트 유실 방지를 위해 제외하고, backend-ci 재사용 워크플로의 Concurrency는 호출부에서만 설정한다.
 - PR은 base SHA와 merge commit, push는 before SHA와 HEAD의 변경 경로를 비교한다. 변경 경로에 따라 백엔드 작업(문서 전용이면 생략)과 Actionlint·zizmor(CI 설정 변경이 없으면 생략)의 불필요한 단계를 건너뛴다. 수동 실행, 비교 실패 또는 불명확한 이벤트는 전체 검사한다. 필수 체크 이름은 유지하며 Secret scan과 Dependency review는 기존대로 실행한다.
-- Redocly CLI는 .github/tools/openapi에 정확한 버전과 npm lockfile을 두고, npm ci --ignore-scripts로 설치한다. 두 OpenAPI 명세를 minimal 규칙으로 검증하며 오류는 실패, 경고는 리뷰 참고로 처리한다. 신규 명세 검사는 실제 PR 성공 후 병합 조건 등록을 검토한다.
-- 2026-12-15 기준 openapi.yaml의 경고는 12건(태그 설명 9, 모호한 경로 1, 2xx 응답 없는 카카오 리다이렉트 2)이고, 첫 통합 명세 4건을 합친 저장소 검사 결과는 16건이다. 같은 날 신청 안내 API를 제거해 모호한 경로 경고 1건이 없어졌다(11 + 4 = 15건).
+- Redocly CLI는 .github/tools/openapi에 정확한 버전과 npm lockfile을 두고, npm ci --ignore-scripts로 설치한다. 두 OpenAPI 명세를 minimal 규칙으로 검증하며 오류는 실패, 경고는 리뷰 참고로 처리한다. 필수 병합 검사는 위 저장소 보호 정책을 따른다.
+- 2026-12-15 PR #196의 `33df1ed` 기준 경고는 15건이다. 전체 계약은 태그 설명 9건·카카오 302 응답 2건, 첫 통합 계약은 태그 설명 3건·미사용 응답 정의 1건이다.
 - CI 요약은 GitHub Actions Job Summary에서 확인한다. 주요 백엔드 JUnit XML, JaCoCo 및 Checkstyle 결과는 60일 보존한다. Scorecard 보존 기간은 기존 14일을 유지한다.
 
 ## 프론트엔드 검사 (2026-12-15 추가 결정, 설계안)

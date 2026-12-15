@@ -17,7 +17,7 @@
 
 ## 2. 아키텍처·구현·협업 원칙
 
-- **아키텍처**: Java·Spring Boot·PostgreSQL·Flyway·JPA 기반 모듈형 모놀리스(`kr.co.mycheongyak`: `common`, `housing`, `member`(`guest`·`answer`·`account`·`profile`·`interest`·`notification`), `eligibility`, `location`, `personalization`, `integration`(`cheongyakhome`·`myhome`·`sync`·`kakao`·`mail`)). 패키지 책임과 허용 의존 방향은 [아키텍처 2절](산출물/02_설계문서/05_시스템아키텍처_기술스택.md)이 기준입니다(2026-12-15 결정, 아직 만들지 않은 패키지는 #178에서 생성).
+- **아키텍처**: Java·Spring Boot·PostgreSQL·Flyway·JPA 기반 모듈형 모놀리스(`kr.co.mycheongyak`: `common`, `housing`, `member`(`guest`·`answer`·`account`·`profile`·`interest`·`notification`), `eligibility`, `location`, `personalization`, `integration`(`cheongyakhome`·`myhome`·`sync`·`kakao`·`mail`)). 패키지 책임과 허용 의존 방향은 [아키텍처 2절](산출물/02_설계문서/05_시스템아키텍처_기술스택.md)이 기준입니다.
 - **계층 규칙**: `web → application → persistence` 단방향만 허용하며, 다른 도메인은 `application`(Service)으로만 호출합니다(`ArchitectureTest` 강제). 모든 Service에 interface를 기계적으로 만들지 않습니다.
 - **인증 정보 수신**: 회원은 Controller에서 `@AuthenticationPrincipal AuthenticatedMember`로만 받습니다. 커스텀 인증 어노테이션·ArgumentResolver를 만들지 않고, 요청 본문·쿼리·경로의 회원 ID를 신뢰하지 않습니다([보안 요구사항](산출물/02_설계문서/03_보안요구사항.md) "인증 정보 수신").
 - **DB·영속성 전담**: ERD·Flyway·Entity·Repository·쿼리·인덱스·제약은 김한욱이 전담합니다. 다른 작업자(AI 에이전트 포함)는 `db/migration/`·`**/persistence/**`를 직접 바꾸지 않고 [변경 요청 절차](docs/GUIDE.md#db와-영속성-변경-요청)를 따릅니다. 김한욱의 요청으로 하는 작업은 예외입니다.
@@ -44,7 +44,7 @@
 - 기본 통합 브랜치는 `develop`, 발표용은 `main`입니다. 보호 브랜치 직접 push, 강제 푸시(`--force`), PR 임의 승인·병합을 금지합니다.
 - 브랜치 형식(`타입/도메인/이슈번호-작업명`), 한국어 `타입: 요약` 커밋·PR 제목, PR 본문 `Closes #이슈번호` 연결을 준수합니다.
 - CODEOWNERS 대상(`.github/**`, 빌드 파일, `**/security/**`, `**/db/migration/**`, `**/persistence/**`, 인증 `**/member/account/**`·`**/common/ratelimit/**`·`**/integration/kakao/**`, 화면 `frontend/**`)은 요청 없이 수정하지 않습니다. 의존성 변경 시 `./gradlew dependencies --write-locks`로 `gradle.lockfile`을 함께 갱신합니다.
-- 이미 적용된 Flyway 마이그레이션은 주석 포함 수정하지 않으며, 새 버전은 순차 정수로 사전 합의합니다(V3은 #178 전체 MVP 스키마에 할당). 새 API는 `common/security/ApiSecurity.java` 등록과 허용·거부 통합 테스트를 함께 작성합니다.
+- 이미 적용된 Flyway 마이그레이션은 주석 포함 수정하지 않으며, 새 버전은 순차 정수로 사전 합의합니다. 새 API는 `common/security/ApiSecurity.java` 등록과 허용·거부 통합 테스트를 함께 작성합니다.
 - 공용 Supabase(`shared-dev`)·운영 환경을 임의로 변경하지 않으며, 비밀값·개인정보를 코드·로그·주석·테스트·문서에 넣지 않습니다.
 - **AI 에이전트 권한** (2026-12-15 결정)
 
