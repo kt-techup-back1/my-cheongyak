@@ -60,7 +60,7 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 | 청약홈 공고 수집 | (API 아님, 배치) | ✅ 저장·개정·누락 처리 구현(정기 실행 기본 꺼짐), 공식 취소 근거 자동 수집은 없음 | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58) |
 | 회원·JWT 인증 | 전체 MVP 계약 | ⬜ 예정 | [#74](https://github.com/kt-techup-back1/my-cheongyak/issues/74) |
 
-회원, 순위·가점, 자금, 생활환경·지도, 알림을 포함한 전체 MVP는 [42개 API 초안](산출물/02_설계문서/openapi.yaml)과 [MVP 기능 정의서](산출물/02_설계문서/04_MVP_기능정의서.md)에서 관리합니다.
+회원, 순위·가점, 자금, 생활환경·지도, 알림을 포함한 전체 MVP는 [전체 MVP 42개 API 계약](산출물/02_설계문서/openapi.yaml)(기존 구현 7개 + 후속 스켈레톤 35개)과 [MVP 기능 정의서](산출물/02_설계문서/04_MVP_기능정의서.md), [MVP 구현 명세 및 인수 기준](산출물/02_설계문서/07_MVP_구현명세_및_인수기준.md)에서 관리합니다.
 
 ## 아키텍처
 
@@ -242,7 +242,8 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 | 협업 | 브랜치·PR·리뷰 규칙 | [협업 가이드](docs/GUIDE.md) |
 | 운영 | 테스트·품질 게이트·CI/CD, 개발 보드 자동화 | [CI/CD 운영 기준](docs/CI_CD.md) |
 | 설계 | 기획·요구사항·ERD·보안·청약 규칙, 제출 일정 | [산출물 안내](산출물/README.md) |
-| 설계 | API 계약 | [첫 통합 7개](산출물/02_설계문서/openapi-first-integration.yaml), [전체 MVP 초안](산출물/02_설계문서/openapi.yaml) |
+| 설계 | 전체 MVP 42개 API 구현 명세·인수 기준 및 후속 로드맵 | [MVP 구현·인수 기준](산출물/02_설계문서/07_MVP_구현명세_및_인수기준.md), [후속 로드맵·품질 검증](산출물/02_설계문서/08_후속_개선_로드맵_및_품질_검증_체계.md) |
+| 설계 | API 계약 | [첫 통합 7개](산출물/02_설계문서/openapi-first-integration.yaml), [전체 MVP 42개](산출물/02_설계문서/openapi.yaml) |
 | 설계 | 설계 문서를 웹에서 탐색 | [개발자 포털](https://1wxxk.pages.dev/my-cheongyak/) (특정 시점의 사본이며 원본은 이 저장소) |
 | 조사 | 외부 API 최신 검증과 연동 권장안 | [MVP 외부 API 검증](docs/MVP_EXTERNAL_API_RESEARCH.md) |
 | 조사(보관) | 외부 데이터 사전 조사(11/25) | [데이터 API PoC](research/data-api-poc/README.md) |
