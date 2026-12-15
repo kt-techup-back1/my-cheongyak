@@ -37,13 +37,13 @@
 
 ## CD
 
-백엔드 CI에서 Node.js 24로 프론트엔드 단위 테스트를 실행하고, Gradle 검증 후 단일 서비스 Docker 이미지를 빌드한다. 이미지에는 정적 프론트엔드 자산을 담은 Spring Boot JAR과 Java 런타임이 들어간다. [실행 방법](../frontend/README.md#빌드와-배포)을 참고한다.
+백엔드 CI에서 Node.js 24로 프론트엔드 단위 테스트를 실행하고, Gradle 검증 후 단일 서비스 Docker 이미지를 빌드한다. 이미지에는 정적 프론트엔드 자산을 담은 Spring Boot JAR과 Java 런타임이 들어간다. [실행 방법](../frontend/README.md#빌드와-배포)을 참고한다. React 전환 뒤에는 Gradle이 화면 빌드까지 맡고 Docker는 그 Gradle 빌드를 그대로 실행한다([아키텍처 4절 "화면 빌드·실행 통합"](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md#화면-빌드실행-통합-2026-12-15-추가-결정-설계안)).
 
 GHCR 게시, 환경별 승인, 배포 후 Health Check와 롤백은 서버 및 레지스트리 선정 후 연결한다. PR에서 실제 배포하지 않는다.
 
 ## 공통 설정 소유권 및 Actions 보안 감사
 
-- .github, 빌드/Wrapper, Checkstyle, 컨테이너, security 패키지, DB 마이그레이션, 영속성(`persistence`) 패키지, 인증(`member/account`)·요청량 제한(`common/ratelimit`)·카카오 연동(`integration/kakao`) 패키지, ERD·보안 요구사항 및 CI 운영 문서는 저장소 관리자 두 명을 CODEOWNERS로 지정한다. `develop` 규칙이 코드 소유자 승인을 요구하므로 한 관리자가 작성한 PR은 다른 관리자가 승인한다. 도메인별 소유권은 담당자 확정 후 추가한다.
+- .github, 빌드/Wrapper, Checkstyle, 컨테이너, security 패키지, DB 마이그레이션, 영속성(`persistence`) 패키지, 인증(`member/account`)·요청량 제한(`common/ratelimit`)·카카오 연동(`integration/kakao`) 패키지, 화면(`frontend`), ERD·보안 요구사항 및 CI 운영 문서는 저장소 관리자 두 명을 CODEOWNERS로 지정한다. `develop` 규칙이 코드 소유자 승인을 요구하므로 한 관리자가 작성한 PR은 다른 관리자가 승인한다. 도메인별 소유권은 담당자 확정 후 추가한다.
 - CODEOWNERS는 `develop`에서 소유자 승인 필수로 적용 중이며, `main` 반영은 아래 "저장소 보호 정책"을 따른다.
 - zizmor는 GitHub Actions의 위험한 표현식, 권한, 캐시 및 공급망 구성을 검사한다. 공식 Action과 검사 도구 버전을 고정하고 오프라인 검사 및 중간 이상 심각도 정책을 적용한다. 결과는 PR 검사에 표시한다. 코드 스캔 쓰기 권한을 추가하지 않는다.
 - `Actions security audit`는 `develop` 필수 검사로 등록돼 있다(아래 "저장소 보호 정책"). Scorecard는 전체 공급망 성숙도 진단용으로 별도 운영하며 중복 검사 게이트로 추가하지 않는다.
@@ -88,7 +88,19 @@ GHCR 게시, 환경별 승인, 배포 후 Health Check와 롤백은 서버 및 �
 - 일반 CI는 workflow/ref별 Concurrency로 오래된 실행을 취소한다. 자동 분류는 이벤트 유실 방지를 위해 제외하고, backend-ci 재사용 워크플로의 Concurrency는 호출부에서만 설정한다.
 - PR은 base SHA와 merge commit, push는 before SHA와 HEAD의 변경 경로를 비교한다. 변경 경로에 따라 백엔드 작업(문서 전용이면 생략)과 Actionlint·zizmor(CI 설정 변경이 없으면 생략)의 불필요한 단계를 건너뛴다. 수동 실행, 비교 실패 또는 불명확한 이벤트는 전체 검사한다. 필수 체크 이름은 유지하며 Secret scan과 Dependency review는 기존대로 실행한다.
 - Redocly CLI는 .github/tools/openapi에 정확한 버전과 npm lockfile을 두고, npm ci --ignore-scripts로 설치한다. 두 OpenAPI 명세를 minimal 규칙으로 검증하며 오류는 실패, 경고는 리뷰 참고로 처리한다. 신규 명세 검사는 실제 PR 성공 후 병합 조건 등록을 검토한다.
+- 2026-12-15 기준 openapi.yaml의 경고는 12건(태그 설명 9, 모호한 경로 1, 2xx 응답 없는 카카오 리다이렉트 2)이고, 첫 통합 명세 4건을 합친 저장소 검사 결과는 16건이다. 같은 날 신청 안내 API를 제거해 모호한 경로 경고 1건이 없어졌다(11 + 4 = 15건).
 - CI 요약은 GitHub Actions Job Summary에서 확인한다. 주요 백엔드 JUnit XML, JaCoCo 및 Checkstyle 결과는 60일 보존한다. Scorecard 보존 기간은 기존 14일을 유지한다.
+
+## 프론트엔드 검사 (2026-12-15 추가 결정, 설계안)
+
+React 전환과 빌드 통합 PR에서 아래를 구현하고, 실제 실행 시간을 전후로 측정해 이 절을 확정한다. 기준은 [코드 안전장치 계획 9절](POST_MIDTERM_CODE_SAFETY.md#9-프론트엔드-안전장치와-감사-2026-12-15-추가-결정)이다.
+
+- **변경 분류** · `ci-changes.py`에 `frontend` 분류를 추가한다. 백엔드 코드만 바뀌면 화면 검사를 생략하고, `frontend/**`가 바뀌면 타입 검사·ESLint·Vitest·React Testing Library·프로덕션 빌드·Playwright·axe-core를, `openapi.yaml`·인증·보안·`FrontendController`·빌드 설정이 바뀌면 타입 재생성·타입 검사와 실제 Spring Boot 연동 시나리오를 실행한다. 분류가 불명확하면 전체를 실행한다.
+- **필수 체크** · 경로 필터로 체크 자체가 사라지면 병합 조건이 멈추므로, 새 화면 작업은 기존 `Repository CI summary`가 결과를 모아 판정한다. 필수 체크 이름과 기준은 낮추지 않는다.
+- **백엔드 CI 영향** · `assemble`의 `bootJar`가 화면 빌드를 포함하게 되어 백엔드 작업 시간이 늘 수 있다(미측정). Gradle 작업 캐시와 npm 잠금 파일 기준 캐시로 화면 소스가 그대로면 다시 빌드하지 않게 하고, 늘어난 시간을 측정해 기록한다. `test`·`integrationTest`에는 화면 빌드를 연결하지 않는다.
+- **중복 빌드** · CI의 Gradle 검사와 Docker 이미지 빌드가 각각 `bootJar`를 실행하는 현재 구조는 화면에도 그대로 적용된다. 별도 npm 단계는 두지 않으며, 중복 시간이 크면 Docker 빌드 캐시 활용을 검토한다.
+- **Lighthouse·시각 회귀** · 주요 화면 기준선을 저장하고 PR에서 비교한다. 측정 환경 차이로 흔들리는 수치는 기준과 허용 범위를 측정 후 정한다.
+- **의존성** · Node 버전과 `package-lock.json`을 고정하고 Dependabot npm 생태계를 추가한다. 화면 결과물과 생성 타입은 커밋하지 않는다.
 
 ## KT 선택 과업 완료 기준
 

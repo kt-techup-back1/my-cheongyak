@@ -1067,30 +1067,6 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
-  /announcements/{announcementId}/application-guide:
-    get:
-      tags:
-      - 공고·일정
-      operationId: getApplicationGuide
-      x-stage: mvp-draft
-      x-requirements:
-      - FR-13
-      summary: 공고 신청 절차와 기본 서류 안내
-      security: []
-      parameters:
-      - name: announcementId
-        in: path
-        required: true
-        schema: {$ref: '#/components/schemas/ResourceId'}
-      responses:
-        '200':
-          description: 요청 성공
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Guide'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '429': {$ref: '#/components/responses/TooManyRequests'}
   /admin/announcements/sync:
     post:
       tags:
@@ -2416,31 +2392,6 @@ components:
               announcementId: {$ref: '#/components/schemas/ResourceId'}
               title: {type: string}
               schedule: {$ref: '#/components/schemas/Schedule'}
-    Guide:
-      type: object
-      required:
-      - terms
-      - steps
-      - documents
-      - sourceUrl
-      properties:
-        terms:
-          type: array
-          items:
-            type: object
-            required:
-            - term
-            - definition
-            properties:
-              term: {type: string}
-              definition: {type: string}
-        steps:
-          type: array
-          items: {type: string}
-        documents:
-          type: array
-          items: {type: string}
-        sourceUrl: {type: string, format: uri, nullable: true}
     SyncRequest:
       type: object
       required:

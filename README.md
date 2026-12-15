@@ -60,7 +60,7 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 | 청약홈 공고 수집 | (API 아님, 배치) | ✅ 저장·개정·누락 처리 구현(정기 실행 기본 꺼짐), 공식 취소 근거 자동 수집은 없음 | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58) |
 | 회원·JWT 인증 | 전체 MVP 계약 | ⬜ 예정 | [#74](https://github.com/kt-techup-back1/my-cheongyak/issues/74) |
 
-회원, 순위·가점, 자금, 생활환경·지도, 알림을 포함한 전체 MVP는 [43개 API 초안](산출물/02_설계문서/openapi.yaml)과 [MVP 기능 정의서](산출물/02_설계문서/04_MVP_기능정의서.md)에서 관리합니다.
+회원, 순위·가점, 자금, 생활환경·지도, 알림을 포함한 전체 MVP는 [42개 API 초안](산출물/02_설계문서/openapi.yaml)과 [MVP 기능 정의서](산출물/02_설계문서/04_MVP_기능정의서.md)에서 관리합니다.
 
 ## 아키텍처
 

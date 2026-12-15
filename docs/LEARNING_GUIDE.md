@@ -420,6 +420,7 @@ flowchart LR
 | `member/account/**`, `common/ratelimit/**`, `integration/kakao/**` | 인증·요청량 제한·카카오 연동 | 기능 구현은 PR로 가능, CODEOWNERS 승인 필요 |
 | `config/checkstyle/checkstyle.xml` | 코드 모양 규칙 | CODEOWNERS 승인 필요 |
 | `.github/**` | CI, Dependabot, CODEOWNERS | 수정하지 말고 Issue로 요청 |
+| `frontend/**` | 화면(React 전환 예정) | 김한욱 전담. 수정하지 말고 Issue로 요청([협업 가이드 "화면 요청"](GUIDE.md#화면프론트엔드-요청)) |
 | 자기 도메인의 `web`·`application`, 테스트 | 기능 구현 | 자유롭게(리뷰 1명 승인) |
 | `fixtures/` | 공용 표본 | 기대값 변경은 관련 담당자 합의 후 |
 
