@@ -22,6 +22,10 @@ import kr.co.mycheongyak.housing.persistence.NoticeSchedule;
 import kr.co.mycheongyak.housing.persistence.NoticeScheduleRepository;
 import kr.co.mycheongyak.housing.persistence.NoticeSupply;
 import kr.co.mycheongyak.housing.persistence.NoticeSupplyRepository;
+import kr.co.mycheongyak.location.persistence.Facility;
+import kr.co.mycheongyak.location.persistence.FacilityRepository;
+import kr.co.mycheongyak.member.account.persistence.KakaoLoginTransaction;
+import kr.co.mycheongyak.member.account.persistence.KakaoLoginTransactionRepository;
 import kr.co.mycheongyak.member.account.persistence.MemberAccount;
 import kr.co.mycheongyak.member.account.persistence.MemberAccountRepository;
 import kr.co.mycheongyak.member.account.persistence.MemberExternalAccount;
@@ -36,12 +40,20 @@ import kr.co.mycheongyak.member.profile.application.OwnedHomeReconfirmationStore
 import kr.co.mycheongyak.member.profile.application.ProfileDraftMapper;
 import kr.co.mycheongyak.member.profile.application.ProfileDraftStorage;
 import kr.co.mycheongyak.member.profile.application.MemberProfileService;
+import kr.co.mycheongyak.member.interest.persistence.MemberInterest;
+import kr.co.mycheongyak.member.interest.persistence.MemberInterestRepository;
+import kr.co.mycheongyak.member.notification.persistence.MemberNotification;
+import kr.co.mycheongyak.member.notification.persistence.MemberNotificationRepository;
+import kr.co.mycheongyak.member.notification.persistence.NotificationSetting;
+import kr.co.mycheongyak.member.notification.persistence.NotificationSettingRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberHouseholdMemberRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberWinningRecord;
 import kr.co.mycheongyak.member.profile.persistence.MemberWinningRecordRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHome;
 import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHomeRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberProfile;
+import kr.co.mycheongyak.member.profile.persistence.MemberPreference;
+import kr.co.mycheongyak.member.profile.persistence.MemberPreferenceRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberProfileRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberProfileSpouse;
 import kr.co.mycheongyak.member.profile.persistence.MemberProfileSpouseRepository;
@@ -51,6 +63,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -67,6 +80,7 @@ import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -119,6 +133,12 @@ class SkeletonPersistenceMappingTest {
     @Autowired ProfileDraftMapper draftMapper;
     @Autowired MemberProfileService profileApi;
     @Autowired JsonMapper json;
+    @Autowired MemberPreferenceRepository preferences;
+    @Autowired FacilityRepository facilities;
+    @Autowired MemberInterestRepository interests;
+    @Autowired MemberNotificationRepository notifications;
+    @Autowired NotificationSettingRepository settings;
+    @Autowired KakaoLoginTransactionRepository kakao;
     @Autowired MemberHouseholdMemberRepository householdMembers;
     @Autowired MemberWinningRecordRepository winningRecords;
 
@@ -483,6 +503,118 @@ class SkeletonPersistenceMappingTest {
         assertThat(spouses.findById(single)).isEmpty();
         assertThat(winningRecords.findByMemberIdOrderById(single)).isEmpty();
         assertThat(profiles.findById(single).orElseThrow().confirmationDates()).isNull();
+    }
+
+    @Test
+    void preferenceAndFacilityQueriesReturnOnlyStoredSelectionsAndCandidates() {
+        // Given: 세 종류의 회원 선호와 범위 안팎의 시설을 준비합니다.
+        var now = sessions.databaseTime();
+        long owner = members.save(new MemberAccount(null, null, now)).id();
+        preferences.save(new MemberPreference(owner, now));
+        transaction.executeWithoutResult(status -> {
+            var current = preferences.findById(owner).orElseThrow();
+            current.replace(Set.of(MemberPreference.Region.SEOUL), Set.of(MemberPreference.Facility.PARK),
+                    Set.of(MemberPreference.HousingType.PUBLIC_SALE), now.plusSeconds(1));
+        });
+        var in = facilities.save(new Facility("TEST", "in-bound", Facility.Category.PARK, "범위 내",
+                new BigDecimal("37.510001"), new BigDecimal("126.900001"), now));
+        facilities.save(new Facility("TEST", "out-of-bound", Facility.Category.PARK, "범위 밖",
+                new BigDecimal("37.610001"), new BigDecimal("126.900001"), now));
+
+        // When/Then: 저장된 선택 세 집합과 요청한 경계에 포함된 시설만 조회합니다.
+        transaction.executeWithoutResult(status -> {
+            var current = preferences.findById(owner).orElseThrow();
+            assertThat(current.regions()).containsExactly(MemberPreference.Region.SEOUL);
+            assertThat(current.facilities()).containsExactly(MemberPreference.Facility.PARK);
+            assertThat(current.housingTypes()).containsExactly(MemberPreference.HousingType.PUBLIC_SALE);
+        });
+        assertThat(facilities.findCandidates(Facility.Category.PARK, new BigDecimal("37.50"), new BigDecimal("37.52"),
+                new BigDecimal("126.90"), new BigDecimal("126.91"))).singleElement().satisfies(found -> {
+                    assertThat(found.id()).isEqualTo(in.id());
+                    assertThat(found.name()).isEqualTo("범위 내");
+                    assertThat(found.latitude()).isEqualByComparingTo("37.510001");
+                    assertThat(found.longitude()).isEqualByComparingTo("126.900001");
+                });
+    }
+
+    @Test
+    void interestAndNotificationQueriesKeepMemberOwnershipAndAreIdempotent() {
+        // Given: 회원과 공고, 인앱 정정 수신 설정이 있습니다.
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        long notice = insertNotice("FEED_TEST", "feed", "SEOUL");
+        var key = new NotificationSetting.Key(member, MemberNotification.Type.CORRECTED, NotificationSetting.Channel.IN_APP);
+        settings.saveAll(List.of(new NotificationSetting(key, true)));
+
+        // When: 신청 상태를 저장하고 즐겨찾기를 두 번 해제하며, 동일 알림을 반복 등록합니다.
+        transaction.executeWithoutResult(status -> {
+            assertThat(interests.upsert(member, notice, MemberInterest.Status.APPLIED, true, now)).isEqualTo(1);
+            assertThat(interests.findBookmarkedMemberIds(List.of(notice))).containsExactly(member);
+            assertThat(interests.clearBookmark(member, notice, now.plusSeconds(1))).isEqualTo(1);
+            assertThat(interests.clearBookmark(member, notice, now.plusSeconds(2))).isZero();
+            var type = MemberNotification.Type.CORRECTED;
+            assertThat(notifications.insertIfAbsent(member, notice, type, "revision:1", true,
+                    new String[]{"SCHEDULE"}, "일정 변경", now)).isEqualTo(1);
+            assertThat(notifications.insertIfAbsent(member, notice, type, "revision:1", false, null, null, now)).isZero();
+        });
+
+        // Then: 사용자 신청 상태·알림 원문은 유지되며 읽음 시각은 최초 처리 값만 저장합니다.
+        assertThat(settings.findById(key)).get().satisfies(saved -> {
+            assertThat(saved.enabled()).isTrue();
+            assertThat(saved.key()).isEqualTo(key);
+        });
+        assertThat(interests.findByMemberIdOrderByUpdatedAtDescIdDesc(member, PageRequest.of(0, 10)))
+                .singleElement().satisfies(interest -> {
+                    assertThat(interest.announcementId()).isEqualTo(notice);
+                    assertThat(interest.bookmarked()).isFalse();
+                    assertThat(interest.status()).isEqualTo(MemberInterest.Status.APPLIED);
+                    assertThat(interest.updatedAt()).isEqualTo(now.plusSeconds(1));
+                });
+        var before = notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.of(0, 10)).getFirst();
+        assertThat(before.announcementId()).isEqualTo(notice);
+        assertThat(before.type()).isEqualTo(MemberNotification.Type.CORRECTED);
+        assertThat(before.scheduleChanged()).isTrue();
+        assertThat(before.changeCategories()).containsExactly("SCHEDULE");
+        assertThat(before.changeSummary()).isEqualTo("일정 변경");
+        assertThat(before.createdAt()).isEqualTo(now);
+        assertThat(before.readAt()).isNull();
+        transaction.executeWithoutResult(status -> {
+            assertThat(notifications.markRead(member + 10_000, before.id(), now)).isZero();
+            assertThat(notifications.markRead(member, before.id(), now)).isEqualTo(1);
+            assertThat(notifications.markRead(member, before.id(), now.plusSeconds(1))).isEqualTo(1);
+        });
+        assertThat(notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.of(0, 10)))
+                .singleElement().extracting(MemberNotification::readAt).isEqualTo(now);
+    }
+
+    @Test
+    void kakaoCallbackCanOnlyBeConsumedWithTheIssuedBinding() {
+        // Given: 가입 화면에서 채널 선택과 결속 해시를 기록한 거래입니다.
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        byte[] state = new byte[32];
+        var binding = new byte[32];
+        binding[0] = 1;
+        var created = kakao.save(new KakaoLoginTransaction(state, binding, KakaoLoginTransaction.Mode.SIGNUP,
+                true, false, now, now.plusMinutes(10)));
+
+        // When/Then: 비결속 요청은 거래를 바꾸지 않고, 유효한 콜백만 한 번 소비해 연결 대기로 전환합니다.
+        transaction.executeWithoutResult(status -> {
+            assertThat(kakao.consumeCallback(state, new byte[32])).isEmpty();
+            var callback = kakao.consumeCallback(state, binding).orElseThrow();
+            assertThat(callback.id()).isEqualTo(created.id());
+            assertThat(callback.mode()).isEqualTo(KakaoLoginTransaction.Mode.SIGNUP);
+            assertThat(callback.notifyInApp()).isTrue();
+            assertThat(callback.notifyEmail()).isFalse();
+            assertThat(kakao.consumeCallback(state, binding)).isEmpty();
+            assertThat(kakao.markLinkPending(created.id(), "fixture-bound-subject", member, now.plusMinutes(10))).isEqualTo(1);
+            assertThat(kakao.lockBoundLink(created.id(), member + 10_000, binding)).isEmpty();
+            var link = kakao.lockBoundLink(created.id(), member, binding).orElseThrow();
+            assertThat(link.kakaoSubject()).isEqualTo("fixture-bound-subject");
+            assertThat(link.expiresAt()).isEqualTo(now.plusMinutes(10));
+            assertThat(kakao.finishLink(created.id(), false)).isEqualTo(1);
+            assertThat(kakao.lockBoundLink(created.id(), member, binding)).isEmpty();
+        });
     }
 
     private boolean tryLink(long previous, long next) {
