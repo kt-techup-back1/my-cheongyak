@@ -66,6 +66,7 @@ paths:
                 size: 1
                 totalElements: 3
         '400': {$ref: '#/components/responses/FirstBadRequest'}
+        '429': {$ref: '#/components/responses/FirstTooManyRequests'}
       x-unknown-query-parameters: reject
   /announcements/{announcementId}:
     get:
@@ -162,6 +163,7 @@ paths:
                 - {"id": "4108", "supplyId": null, "type": "CONTRACT", "startsOn": "2026-12-14", "endsOn": "2026-12-16", "area": null}
                 missingFields: []
         '400': {$ref: '#/components/responses/FirstBadRequest'}
+        '429': {$ref: '#/components/responses/FirstTooManyRequests'}
         '404': {$ref: '#/components/responses/FirstNotFound'}
     parameters:
     - {$ref: '#/components/parameters/AnnouncementId'}

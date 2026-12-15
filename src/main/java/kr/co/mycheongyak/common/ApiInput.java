@@ -1,7 +1,9 @@
 package kr.co.mycheongyak.common;
 
 import jakarta.servlet.http.HttpServletRequest;
+import tools.jackson.databind.JsonNode;
 
+import java.math.BigDecimal;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -89,5 +91,44 @@ public final class ApiInput {
                 throw ApiException.invalidRequest();
             }
         });
+    }
+    public static void page(int page, int size) {
+        if (page < 0 || size < 1 || size > 50) {
+            throw ApiException.invalidRequest();
+        }
+    }
+
+    public static void allowedKeys(JsonNode input, String... keys) {
+        if (!input.isObject() || !Set.of(keys).containsAll(input.propertyNames())) {
+            throw ApiException.invalidRequest();
+        }
+    }
+
+    public static <E extends Enum<E>> E requiredEnum(JsonNode value, Class<E> type) {
+        if (!value.isString()) {
+            throw ApiException.invalidRequest();
+        }
+        try {
+            return Enum.valueOf(type, value.asString());
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.invalidRequest();
+        }
+    }
+
+    public static boolean queryBoolean(String value) {
+        return switch (value) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw ApiException.invalidRequest();
+        };
+    }
+
+    public static void bounds(BigDecimal west, BigDecimal south, BigDecimal east, BigDecimal north) {
+        if (west == null || south == null || east == null || north == null
+                || west.compareTo(BigDecimal.valueOf(-180)) < 0 || east.compareTo(BigDecimal.valueOf(180)) > 0
+                || south.compareTo(BigDecimal.valueOf(-90)) < 0 || north.compareTo(BigDecimal.valueOf(90)) > 0
+                || west.compareTo(east) >= 0 || south.compareTo(north) >= 0) {
+            throw ApiException.invalidRequest();
+        }
     }
 }

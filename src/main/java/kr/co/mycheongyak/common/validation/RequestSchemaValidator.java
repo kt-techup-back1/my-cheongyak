@@ -1,0 +1,166 @@
+package kr.co.mycheongyak.common.validation;
+
+import kr.co.mycheongyak.common.ApiException;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.dataformat.yaml.YAMLMapper;
+
+import java.io.IOException;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.YearMonth;
+import java.util.HashSet;
+
+/** 문서와 실제 입력이 같은 구조 제약을 사용하도록 MVP 요청 스키마를 검사합니다. */
+@Component
+public class RequestSchemaValidator {
+    private static final String COMPONENT_PREFIX = "#/components/schemas/";
+    private final JsonNode schemas;
+
+    public RequestSchemaValidator() throws IOException {
+        try (var stream = new ClassPathResource("contracts/openapi.yaml").getInputStream()) {
+            schemas = new YAMLMapper().readTree(stream).path("components").path("schemas");
+        }
+    }
+
+    /** 요청 스키마의 JSON 형식·범위를 확인합니다. 소유권과 교차 필드 검증은 호출자에서 처리합니다. */
+    public void validate(String schemaName, JsonNode value) {
+        validate(schema(schemaName), value);
+    }
+
+    private JsonNode schema(String name) {
+        JsonNode schema = schemas.path(name);
+        if (schema.isMissingNode()) {
+            throw new IllegalStateException("MVP 요청 스키마를 찾을 수 없습니다: " + name);
+        }
+        return schema;
+    }
+
+    private void validate(JsonNode schema, JsonNode value) {
+        if (schema.has("$ref")) {
+            String ref = schema.path("$ref").asString();
+            if (!ref.startsWith(COMPONENT_PREFIX)) {
+                throw new IllegalStateException("지원하지 않는 요청 스키마 참조입니다.");
+            }
+            validate(schema(ref.substring(COMPONENT_PREFIX.length())), value);
+            return;
+        }
+        if (value.isNull() && schema.path("nullable").asBoolean(false)) {
+            return;
+        }
+        if (schema.has("enum") && !matchesEnum(schema.path("enum"), value)) {
+            throw ApiException.invalidRequest();
+        }
+        switch (schema.path("type").asString()) {
+            case "object" -> object(schema, value);
+            case "array" -> array(schema, value);
+            case "boolean" -> {
+                if (!value.isBoolean()) {
+                    throw ApiException.invalidRequest();
+                }
+            }
+            case "string" -> string(schema, value);
+            case "integer", "number" -> number(schema, value);
+            default -> throw new IllegalStateException("지원하지 않는 MVP 요청 스키마 타입입니다.");
+        }
+    }
+
+    private void object(JsonNode schema, JsonNode value) {
+        if (!value.isObject()) {
+            throw ApiException.invalidRequest();
+        }
+        for (var required : schema.path("required")) {
+            if (!value.has(required.asString())) {
+                throw ApiException.invalidRequest();
+            }
+        }
+        for (var property : value.properties()) {
+            JsonNode definition = schema.path("properties").path(property.getKey());
+            if (definition.isMissingNode()) {
+                if (!schema.path("additionalProperties").asBoolean(true)) {
+                    throw ApiException.invalidRequest();
+                }
+            } else {
+                validate(definition, property.getValue());
+            }
+        }
+    }
+
+    private void array(JsonNode schema, JsonNode value) {
+        if (!value.isArray() || value.size() < schema.path("minItems").asInt(0)
+                || value.size() > schema.path("maxItems").asInt(Integer.MAX_VALUE)) {
+            throw ApiException.invalidRequest();
+        }
+        if (schema.path("uniqueItems").asBoolean(false)) {
+            var seen = new HashSet<JsonNode>();
+            for (JsonNode item : value) {
+                if (!seen.add(item)) {
+                    throw ApiException.invalidRequest();
+                }
+            }
+        }
+        for (JsonNode item : value) {
+            validate(schema.path("items"), item);
+        }
+    }
+
+    private static boolean matchesEnum(JsonNode values, JsonNode value) {
+        for (var option : values) {
+            if (option.equals(value) || (option.isIntegralNumber() && value.isIntegralNumber()
+                    && option.bigIntegerValue().equals(value.bigIntegerValue()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void number(JsonNode schema, JsonNode value) {
+        if (!value.isNumber() || ("integer".equals(schema.path("type").asString())
+                && (!value.isIntegralNumber() || !value.canConvertToLong()))) {
+            throw ApiException.invalidRequest();
+        }
+        var numeric = value.decimalValue();
+        if (schema.has("minimum")) {
+            int comparison = numeric.compareTo(schema.path("minimum").decimalValue());
+            if (comparison < 0 || (comparison == 0 && schema.path("exclusiveMinimum").asBoolean(false))) {
+                throw ApiException.invalidRequest();
+            }
+        }
+        if (schema.has("maximum")) {
+            int comparison = numeric.compareTo(schema.path("maximum").decimalValue());
+            if (comparison > 0 || (comparison == 0 && schema.path("exclusiveMaximum").asBoolean(false))) {
+                throw ApiException.invalidRequest();
+            }
+        }
+    }
+
+    private static void string(JsonNode schema, JsonNode value) {
+        if (!value.isString()) {
+            throw ApiException.invalidRequest();
+        }
+        String text = value.asString();
+        int length = text.codePointCount(0, text.length());
+        if (length < schema.path("minLength").asInt(0) || length > schema.path("maxLength").asInt(Integer.MAX_VALUE)
+                || (schema.has("pattern") && !text.matches(schema.path("pattern").asString()))) {
+            throw ApiException.invalidRequest();
+        }
+        try {
+            switch (schema.path("format").asString()) {
+                case "date" -> LocalDate.parse(text);
+                case "date-time" -> OffsetDateTime.parse(text);
+                case "year-month" -> YearMonth.parse(text);
+                case "email" -> {
+                    if (!text.strip().matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) {
+                        throw ApiException.invalidRequest();
+                    }
+                }
+                default -> {
+                    // 문자열과 패턴 제약을 이미 적용했습니다.
+                }
+            }
+        } catch (java.time.DateTimeException ex) {
+            throw ApiException.invalidRequest();
+        }
+    }
+}

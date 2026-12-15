@@ -63,9 +63,40 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
+mycheongyak:
+  rate-limit:
+    maximum-buckets: 10000
+    bucket-expiry: 2h
+    policies:
+      global: {requests: 300, period: 1m}
+      read: {requests: 120, period: 1m}
+      write: {requests: 30, period: 1m}
+      auth: {requests: 10, period: 1m}
+      reissue: {requests: 30, period: 1m}
+      account: {requests: 5, period: 15m}
+      signup: {requests: 5, period: 10m}
+      email: {requests: 10, period: 1h}
+      email-target: {requests: 3, period: 1h}
+      token: {requests: 10, period: 10m}
+      compute: {requests: 60, period: 1m}
+      external: {requests: 20, period: 1m}
+      walking-service: {requests: 1000, period: 1d}
+      kakao-service: {requests: 120, period: 1m}
+      admin-service: {requests: 1, period: 5m}
+    overrides:
+      # 재발급은 로그인보다 자주 호출되므로 보안 요구사항의 별도 IP 한도를 적용합니다.
+      "[reissue]": reissue
+
 my-cheongyak:
   # 개인 API(POST·PUT·DELETE)를 허용할 브라우저 Origin 하나. 비어 있으면 개인 쓰기 요청은 모두 403입니다.
   origin: ${SERVICE_ORIGIN:}
+  # 환경별 Access 검증 설정. 셋 다 비어 있으면 회원 토큰을 받아들이지 않습니다.
+  jwt:
+    issuer: ${ACCESS_JWT_ISSUER:}
+    audience: ${ACCESS_JWT_AUDIENCE:}
+    secret-base64: ${ACCESS_JWT_SECRET_BASE64:}
+  # 실제 사용자 환경에서는 두 수집 게이트의 기본값을 꺼 둡니다.
+  # 아래 test·demo 문서는 가상 가족 자료 검증에만 사용합니다.
   # 비회원 답변 JSON 본문 상한(바이트). GuestAnswersRequest가 사용합니다.
   max-json-bytes: 16384
   # 청약홈 수집(CheongyakHomeClient). 키가 비어 있어도 앱은 시작합니다. 키는 파일에 쓰지 않습니다.
@@ -138,3 +169,12 @@ springdoc:
     disable-swagger-default-url: true
     persist-authorization: false
     supported-submit-methods: []
+
+---
+spring:
+  config:
+    activate:
+      on-profile: (test | demo) & !shared-dev
+mycheongyak:
+  privacy:
+    family-profile-collection-enabled: true

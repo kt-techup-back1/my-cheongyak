@@ -1,0 +1,92 @@
+package kr.co.mycheongyak.common.ratelimit;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import io.github.bucket4j.Bucket;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.stereotype.Component;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+
+/** 호출자별 용량 제한과 별도의 서비스 전체 버킷을 적용합니다. */
+@Component
+public class RequestRateLimiter {
+    private final RateLimitSettings settings;
+    private final MeterRegistry meters;
+    private final Cache<Key, Bucket> callers;
+    private final Map<String, Bucket> services = new ConcurrentHashMap<>();
+
+    public RequestRateLimiter(RateLimitSettings settings, MeterRegistry meters) {
+        this.settings = settings;
+        this.meters = meters;
+        settings.policies().forEach((name, limit) -> {
+            if (!name.endsWith("-service") && settings.bucketExpiry().compareTo(limit.period()) < 0) {
+                throw new IllegalArgumentException("호출자 버킷 만료는 정책 충전 주기보다 짧을 수 없습니다.");
+            }
+        });
+        callers = Caffeine.newBuilder().maximumSize(settings.maximumBuckets())
+                .expireAfterAccess(settings.bucketExpiry()).build();
+    }
+
+    public void requireIp(String operation, String policy, String ip) {
+        require(policyFor(operation, policy), "ip", ip);
+    }
+
+    public void requireIdentity(String policy, long memberId) {
+        require(policy, "member", Long.toString(memberId));
+    }
+
+    public void requireEmail(String policy, String normalizedEmail) {
+        require(policy, "email", digest(normalizedEmail));
+    }
+
+    public void requireService(String policy) {
+        check(services.computeIfAbsent(policy, this::bucket), policy, "service");
+    }
+
+    private void require(String policy, String kind, String identifier) {
+        var key = new Key(policy, kind, identifier);
+        check(callers.get(key, ignored -> bucket(policy)), policy, kind);
+    }
+
+    private String policyFor(String operation, String fallback) {
+        return settings.overrides().getOrDefault(operation, fallback);
+    }
+
+    private Bucket bucket(String name) {
+        var limit = settings.policies().get(name);
+        if (limit == null) {
+            throw new IllegalStateException("요청량 정책이 설정되지 않았습니다: " + name);
+        }
+        return Bucket.builder().addLimit(builder -> builder.capacity(limit.requests())
+                .refillGreedy(limit.requests(), limit.period())).build();
+    }
+
+    private void check(Bucket bucket, String policy, String kind) {
+        var probe = bucket.tryConsumeAndReturnRemaining(1);
+        if (!probe.isConsumed()) {
+            meters.counter("mycheongyak.rate_limit.rejected", "policy", policy, "kind", kind).increment();
+            long nanos = probe.getNanosToWaitForRefill();
+            long seconds = TimeUnit.NANOSECONDS.toSeconds(nanos);
+            throw new RateLimitExceeded(seconds + (nanos % TimeUnit.SECONDS.toNanos(1) == 0 && seconds > 0 ? 0 : 1));
+        }
+    }
+
+    private static String digest(String normalizedEmail) {
+        try {
+            var bytes = MessageDigest.getInstance("SHA-256").digest(normalizedEmail.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(bytes);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", ex);
+        }
+    }
+
+    private record Key(String policy, String kind, String identifier) {
+    }
+}

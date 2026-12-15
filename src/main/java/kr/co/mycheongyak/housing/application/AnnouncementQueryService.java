@@ -184,7 +184,10 @@ public class AnnouncementQueryService {
                 .toList();
         return new EligibilitySource(notice.id(), notice.revision(), notice.noticeFingerprint(), notice.noticeDate(),
                 NoticeLinks.publicLink(notice.officialUrl()), notice.region(), notice.sourceStatus(),
-                notice.housingClassification(), notice.housingAreaCodes(), supply.id(), supply.type(), model, schedules);
+                notice.housingClassification(), notice.housingAreaCodes(), supply.id(), supply.type(), model, schedules,
+                new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.valueOf(notice.recruitmentType()),
+                        notice.remainingSupplyKind() == null ? null
+                                : EligibilitySource.RemainingSupplyKind.valueOf(notice.remainingSupplyKind())));
     }
 
     private static EligibilitySource.Model requireEligibilityModel(Announcement notice, Long supplyId, Long modelId) {

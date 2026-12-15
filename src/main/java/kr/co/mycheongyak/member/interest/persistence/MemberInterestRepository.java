@@ -32,5 +32,12 @@ public interface MemberInterestRepository extends Repository<MemberInterest, Lon
                @Param("status") MemberInterest.Status status, @Param("bookmarked") boolean bookmarked,
                @Param("at") OffsetDateTime at);
 
-    long deleteByMemberIdAndAnnouncementId(long memberId, long announcementId);
+    /** 즐겨찾기만 해제합니다. 다른 신청 상태를 보존하고 반복 요청에서 수정 시각을 유지합니다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update MemberInterest i set i.bookmarked = false, i.updatedAt = :at
+            where i.memberId = :memberId and i.announcementId = :announcementId and i.bookmarked = true
+            """)
+    int clearBookmark(@Param("memberId") long memberId, @Param("announcementId") long announcementId,
+                      @Param("at") OffsetDateTime at);
 }

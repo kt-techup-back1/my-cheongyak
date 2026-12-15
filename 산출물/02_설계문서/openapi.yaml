@@ -6,6 +6,50 @@ info:
 servers:
 - {url: /api/v1}
 security: []
+x-scaffolding-contract:
+  profiles: [local, shared-dev, development, test]
+  notImplemented:
+    statusCode: 501
+    after: applicable-input-and-security-guards
+    response: {$ref: '#/components/responses/ScaffoldingNotImplemented'}
+    operationIds:
+    - signUp
+    - login
+    - reissue
+    - logout
+    - requestPasswordReset
+    - confirmPasswordReset
+    - requestEmailVerification
+    - confirmEmailVerification
+    - startKakaoLogin
+    - completeKakaoLogin
+    - completeKakaoLink
+    - withdrawMember
+    - getMyProfile
+    - replaceMyProfile
+    - importGuestDraft
+    - getMyPreferences
+    - replaceMyPreferences
+    - listAnnouncementMapPins
+    - getCalendarSummary
+    - getCalendarDay
+    - requestAnnouncementSync
+    - summarizeEligibility
+    - analyzeScore
+    - searchRecommendations
+    - getDashboard
+    - estimateFinances
+    - listNearbyFacilities
+    - getWalkingRoute
+    - listMyInterests
+    - saveMyInterest
+    - removeMyInterest
+    - listMyNotifications
+    - markMyNotificationRead
+    - getMyNotificationSettings
+    - replaceMyNotificationSettings
+  demo:
+    operationIds: [getAnnouncement]
 tags:
 - {name: 공고}
 - {name: 비회원 입력}
@@ -1623,6 +1667,14 @@ components:
               - {level: HOUSING_AREA, regionCode: '41110', since: null}
               overseasStayExceeded: 'NO'
   responses:
+    ScaffoldingNotImplemented:
+      description: 입력과 보안 검사를 통과한 뒤 반환하는 개발 프로필의 미구현 응답입니다.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {code: NOT_IMPLEMENTED, message: 아직 구현되지 않은 기능입니다.}
     BadRequest:
       description: 입력값 오류 또는 잘못된 요청 경로 값. 오류 코드 INVALID_REQUEST.
       headers:

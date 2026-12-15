@@ -2,7 +2,15 @@ package kr.co.mycheongyak;
 
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.RequestMapping;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
@@ -29,7 +37,18 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
  */
 class ArchitectureTest {
     private static final String ROOT = "kr.co.mycheongyak";
-    private static final String[] DOMAINS = {"housing", "member", "eligibility", "integration"};
+    private static final Map<String, List<String>> DOMAIN_DEPENDENCIES = Map.of(
+            "common", List.of(),
+            "housing", List.of(),
+            "member", List.of(),
+            "eligibility", List.of("member", "housing"),
+            "location", List.of("housing"),
+            "personalization", List.of("eligibility", "member", "housing", "location"),
+            "integration", List.of("housing", "member")
+    );
+    private static final List<String> MEMBER_MODULES = List.of(
+            "account", "answer", "guest", "interest", "notification", "profile"
+    );
     private static final com.tngtech.archunit.core.domain.JavaClasses CLASSES = new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages(ROOT);
 
@@ -48,7 +67,10 @@ class ArchitectureTest {
 
     @Test
     void otherDomainsDoNotReachIntoInternalLayers() {
-        for (String owner : DOMAINS) {
+        for (String owner : DOMAIN_DEPENDENCIES.keySet()) {
+            if ("common".equals(owner)) {
+                continue;
+            }
             String ownerPackage = ROOT + "." + owner;
             noClasses().that().resideOutsideOfPackage(ownerPackage + "..").should().dependOnClassesThat()
                     .resideInAnyPackage(ownerPackage + "..web..", ownerPackage + "..domain..",
@@ -62,6 +84,51 @@ class ArchitectureTest {
     void persistenceDoesNotDependOnHigherLayers() {
         noClasses().that().resideInAPackage("..persistence..").should().dependOnClassesThat()
                 .resideInAnyPackage("..application..", "..web..").check(CLASSES);
+    }
+
+    @Test
+    void topLevelDependenciesFollowArchitecture() {
+        for (var entry : DOMAIN_DEPENDENCIES.entrySet()) {
+            String origin = ROOT + "." + entry.getKey() + "..";
+            String[] forbidden = DOMAIN_DEPENDENCIES.keySet().stream()
+                    .filter(domain -> !"common".equals(domain))
+                    .filter(domain -> !entry.getKey().equals(domain) && !entry.getValue().contains(domain))
+                    .map(domain -> ROOT + "." + domain + "..")
+                    .toArray(String[]::new);
+            noClasses().that().resideInAPackage(origin).should().dependOnClassesThat()
+                    .resideInAnyPackage(forbidden).allowEmptyShould(true).check(CLASSES);
+        }
+    }
+
+    @Test
+    void memberModulesExposeOnlyApplication() {
+        for (String module : MEMBER_MODULES) {
+            String owner = ROOT + ".member." + module;
+            noClasses().that().resideInAPackage(ROOT + ".member..").and().resideOutsideOfPackage(owner + "..")
+                    .should().dependOnClassesThat()
+                    .resideInAnyPackage(owner + "..web..", owner + "..domain..", owner + "..persistence..")
+                    .allowEmptyShould(true).check(CLASSES);
+        }
+    }
+
+    @Test
+    void controllerUsesSpringSecurityPrincipal() {
+        for (var controller : CLASSES) {
+            if (!controller.getPackageName().contains(".web")) {
+                continue;
+            }
+            for (var method : controller.getMethods()) {
+                if (!method.isAnnotatedWith(RequestMapping.class) && !method.isMetaAnnotatedWith(RequestMapping.class)) {
+                    continue;
+                }
+                for (var parameter : method.getParameters()) {
+                    boolean memberPrincipal = parameter.getRawType().isEquivalentTo(AuthenticatedMember.class);
+                    assertThat(parameter.isAnnotatedWith(AuthenticationPrincipal.class))
+                            .as("인증된 회원 인자 형식: %s", method.getFullName())
+                            .isEqualTo(memberPrincipal);
+                }
+            }
+        }
     }
 
     @Test
