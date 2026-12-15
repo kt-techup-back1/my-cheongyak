@@ -14,10 +14,12 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** 프로필 교체 전에 버전, 키 소속, 구버전 데이터 손실과 재확인 유실 여부를 검사합니다. */
 @Component
@@ -54,7 +56,7 @@ class ProfileWritePreflight {
         for (var item : answers.path("household")) {
             checkExistingKey(item.path("memberKey"), householdKeys);
         }
-        var requestedHomeKeys = new java.util.HashSet<String>();
+        var requestedHomeKeys = new HashSet<String>();
         for (var home : answers.path("ownedHomes")) {
             var key = home.path("homeKey");
             checkExistingKey(key, homeKeys);
@@ -91,18 +93,17 @@ class ProfileWritePreflight {
 
     private static boolean hasExtendedFacts(MemberHouseholdMember member) {
         var facts = member.facts();
-        return facts != null && (facts.ownedHomePreviously() != null || facts.disposedHomeOn() != null
-                || facts.sameResidentRegister() != null || facts.registeredWith() != null
-                || facts.actuallyResidingTogether() != null || facts.isUnmarried() != null
-                || facts.overseasStayExceeded() != null || facts.spouseOwnsHome() != null
-                || facts.isAdopted() != null || facts.adoptedOn() != null);
+        return facts != null && Stream.of(facts.ownedHomePreviously(), facts.disposedHomeOn(),
+                facts.sameResidentRegister(), facts.registeredWith(), facts.actuallyResidingTogether(),
+                facts.isUnmarried(), facts.overseasStayExceeded(), facts.spouseOwnsHome(),
+                facts.isAdopted(), facts.adoptedOn()).anyMatch(Objects::nonNull);
     }
 
     private static boolean hasExtendedWin(MemberWinningRecord win) {
         var facts = win.facts();
         return win.ownerRole() != MemberWinningRecord.OwnerRole.APPLICANT || (facts != null
-                && (facts.supplyCategory() != null || facts.specialSupplyExemptionType() != null
-                || facts.rewinningRestrictionUntil() != null));
+                && Stream.of(facts.supplyCategory(), facts.specialSupplyExemptionType(), facts.rewinningRestrictionUntil())
+                .anyMatch(Objects::nonNull));
     }
 
     private static void checkExistingKey(JsonNode value, Set<String> existing) {

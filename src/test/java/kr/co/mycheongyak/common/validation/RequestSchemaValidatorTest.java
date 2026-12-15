@@ -34,6 +34,11 @@ class RequestSchemaValidatorTest {
     static Stream<Arguments> invalidRequests() {
         return Stream.of(
                 Arguments.of("Credentials", "{\"email\":\"fixture\",\"password\":\"valid\"}"),
+                Arguments.of("Credentials", "{\"email\":\"@example.test\",\"password\":\"valid\"}"),
+                Arguments.of("Credentials", "{\"email\":\"fixture@@example.test\",\"password\":\"valid\"}"),
+                Arguments.of("Credentials", "{\"email\":\"fixture@.test\",\"password\":\"valid\"}"),
+                Arguments.of("Credentials", "{\"email\":\"fixture@example.\",\"password\":\"valid\"}"),
+                Arguments.of("Credentials", "{\"email\":\"fixture@exam ple.test\",\"password\":\"valid\"}"),
                 Arguments.of("Credentials", "{\"email\":\"fixture@example.test\",\"password\":42}"),
                 Arguments.of("Credentials", "{\"email\":\"fixture@example.test\",\"password\":\"\"}"),
                 Arguments.of("Credentials", "{\"email\":\"fixture@example.test\",\"password\":\"p\",\"memberId\":1}"),

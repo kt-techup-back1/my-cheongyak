@@ -85,7 +85,8 @@ public class RequestRateLimiter {
             meters.counter("mycheongyak.rate_limit.rejected", "policy", policy, "kind", kind).increment();
             long nanos = probe.getNanosToWaitForRefill();
             long seconds = TimeUnit.NANOSECONDS.toSeconds(nanos);
-            throw new RateLimitExceeded(seconds + (nanos % TimeUnit.SECONDS.toNanos(1) == 0 && seconds > 0 ? 0 : 1));
+            long roundedSeconds = nanos > TimeUnit.SECONDS.toNanos(seconds) ? seconds + 1 : seconds;
+            throw new RateLimitExceeded(Math.max(1, roundedSeconds));
         }
     }
 

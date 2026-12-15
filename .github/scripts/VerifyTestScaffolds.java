@@ -20,7 +20,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Git 기준의 활성 테스트가 @Disabled가 되는 변경과 불완전한 테스트 골격을 거부합니다. */
+/** Git 기준의 활성 테스트 누락과 불완전한 테스트 골격을 거부합니다. */
 class VerifyTestScaffolds {
     private static final List<String> ROOTS = List.of("src/test/java", "src/integrationTest/java");
     private static final Set<String> TEST_ANNOTATIONS = Set.of("Test", "ParameterizedTest", "RepeatedTest",
@@ -32,8 +32,8 @@ class VerifyTestScaffolds {
         }
         var baseline = inspect(args[0], false);
         var current = inspect("HEAD", true);
-        current.disabled().stream().filter(baseline.active()::contains).sorted().forEach(test ->
-                current.errors().add("기존 활성 테스트를 비활성화할 수 없습니다: " + test));
+        baseline.active().stream().filter(test -> !current.active().contains(test)).sorted().forEach(test ->
+                current.errors().add("기존 활성 테스트를 계속 실행해야 합니다: " + test));
         if (!current.errors().isEmpty()) {
             current.errors().forEach(System.err::println);
             System.exit(1);
@@ -65,6 +65,9 @@ class VerifyTestScaffolds {
                         if (inspectContent && disabled(tree.getModifiers().getAnnotations()) != null) {
                             report.errors().add("클래스 전체를 비활성화할 수 없습니다: " + name);
                         }
+                        if (inspectContent && conditionallyDisabled(tree.getModifiers().getAnnotations())) {
+                            report.errors().add("클래스에 조건부 실행을 적용할 수 없습니다: " + name);
+                        }
                         return super.visitClass(tree, name);
                     }
 
@@ -77,6 +80,9 @@ class VerifyTestScaffolds {
                         var id = owner + "#" + tree.getName() + "("
                                 + String.join(",", tree.getParameters().stream().map(p -> p.getType().toString()).toList())
                                 + ")";
+                        if (inspectContent && conditionallyDisabled(annotations)) {
+                            report.errors().add("테스트에 조건부 실행을 적용할 수 없습니다: " + id);
+                        }
                         AnnotationTree disabled = disabled(annotations);
                         if (disabled == null) {
                             report.active().add(id);
@@ -101,6 +107,12 @@ class VerifyTestScaffolds {
     private static AnnotationTree disabled(List<? extends AnnotationTree> annotations) {
         return annotations.stream().filter(annotation -> "Disabled".equals(simpleName(annotation)))
                 .findFirst().orElse(null);
+    }
+
+    private static boolean conditionallyDisabled(List<? extends AnnotationTree> annotations) {
+        return annotations.stream().map(VerifyTestScaffolds::simpleName)
+                .anyMatch(name -> name.startsWith("Disabled") && !name.equals("Disabled")
+                        || name.startsWith("Enabled"));
     }
 
     private static String simpleName(AnnotationTree annotation) {

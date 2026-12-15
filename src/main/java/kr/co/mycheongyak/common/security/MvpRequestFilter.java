@@ -18,15 +18,17 @@ import java.util.List;
 /** 개발 API의 노출 프로필, 개인 응답 캐시 금지와 쓰기 Origin을 인증 전에 확인합니다. */
 final class MvpRequestFilter extends OncePerRequestFilter {
     private final RequestMatcher endpoints;
-    private final RequestMatcher writes;
+    private final RequestMatcher originRequired;
+    private final RequestMatcher cookieFreeWrites;
     private final boolean development;
     private final String origin;
     private final ApiErrorResponse errors;
 
-    MvpRequestFilter(RequestMatcher endpoints, RequestMatcher writes, boolean development,
-                     String origin, ApiErrorResponse errors) {
+    MvpRequestFilter(RequestMatcher endpoints, RequestMatcher originRequired, RequestMatcher cookieFreeWrites,
+                     boolean development, String origin, ApiErrorResponse errors) {
         this.endpoints = endpoints;
-        this.writes = writes;
+        this.originRequired = originRequired;
+        this.cookieFreeWrites = cookieFreeWrites;
         this.development = development;
         this.origin = origin;
         this.errors = errors;
@@ -45,12 +47,15 @@ final class MvpRequestFilter extends OncePerRequestFilter {
             writeError(response, ApiException.accessDenied());
             return;
         }
-        if (writes.matches(request)) {
+        if (originRequired.matches(request)) {
             if (origin.isBlank() || "null".equals(origin)
                     || !Collections.list(request.getHeaders(HttpHeaders.ORIGIN)).equals(List.of(origin))) {
                 writeError(response, ApiException.invalidOrigin());
                 return;
             }
+            CsrfFilter.skipRequest(request);
+        } else if (cookieFreeWrites.matches(request)) {
+            // Only public calculation or Authorization-header routes may bypass the token check without Origin.
             CsrfFilter.skipRequest(request);
         }
         chain.doFilter(request, response);

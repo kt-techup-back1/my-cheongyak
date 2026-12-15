@@ -151,7 +151,7 @@ public class RequestSchemaValidator {
                 case "date-time" -> OffsetDateTime.parse(text);
                 case "year-month" -> YearMonth.parse(text);
                 case "email" -> {
-                    if (!text.strip().matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) {
+                    if (!validEmailFormat(text.strip())) {
                         throw ApiException.invalidRequest();
                     }
                 }
@@ -162,5 +162,13 @@ public class RequestSchemaValidator {
         } catch (java.time.DateTimeException ex) {
             throw ApiException.invalidRequest();
         }
+    }
+
+    private static boolean validEmailFormat(String text) {
+        int separator = text.indexOf('@');
+        int suffix = text.lastIndexOf('.');
+        return separator > 0 && separator == text.lastIndexOf('@')
+                && suffix > separator + 1 && suffix < text.length() - 1
+                && text.chars().noneMatch(character -> " \t\n\u000B\f\r".indexOf(character) >= 0);
     }
 }

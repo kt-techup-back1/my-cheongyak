@@ -3,9 +3,15 @@ package kr.co.mycheongyak;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import kr.co.mycheongyak.common.security.AuthenticatedMember;
+import jakarta.persistence.Entity;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.repository.Repository;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
 import java.util.Map;
@@ -112,6 +118,19 @@ class ArchitectureTest {
     }
 
     @Test
+    void persistenceTypesStayInPersistence() {
+        noClasses().that().resideOutsideOfPackage("..persistence..").should()
+                .beAnnotatedWith(Entity.class).orShould().beAnnotatedWith(org.springframework.stereotype.Repository.class)
+                .orShould().beAssignableTo(Repository.class).check(CLASSES);
+    }
+
+    @Test
+    void onlySecurityReadsTheSecurityContext() {
+        noClasses().that().resideOutsideOfPackage(ROOT + ".common.security..").should().dependOnClassesThat()
+                .areAssignableTo(SecurityContextHolder.class).check(CLASSES);
+    }
+
+    @Test
     void controllerUsesSpringSecurityPrincipal() {
         for (var controller : CLASSES) {
             if (!controller.getPackageName().contains(".web")) {
@@ -127,6 +146,21 @@ class ArchitectureTest {
                             .as("인증된 회원 인자 형식: %s", method.getFullName())
                             .isEqualTo(memberPrincipal);
                 }
+                for (var parameter : method.reflect().getParameters()) {
+                    var query = parameter.getAnnotation(RequestParam.class);
+                    var path = parameter.getAnnotation(PathVariable.class);
+                    assertThat(parameter.getName()).as("요청 인자: %s", method.getFullName()).isNotEqualTo("memberId");
+                    if (query != null) {
+                        assertThat(List.of(query.name(), query.value())).doesNotContain("memberId");
+                    }
+                    if (path != null) {
+                        assertThat(List.of(path.name(), path.value())).doesNotContain("memberId");
+                    }
+                    if (parameter.isAnnotationPresent(RequestBody.class)) {
+                        assertThat(java.util.Arrays.stream(parameter.getType().getDeclaredFields())
+                                .map(java.lang.reflect.Field::getName)).doesNotContain("memberId");
+                    }
+                }
             }
         }
     }
@@ -134,5 +168,12 @@ class ArchitectureTest {
     @Test
     void topLevelPackagesDoNotFormCycles() {
         slices().matching(ROOT + ".(*)..").should().beFreeOfCycles().check(CLASSES);
+    }
+
+    @Test
+    void memberAndIntegrationModulesDoNotFormCycles() {
+        for (String domain : List.of("member", "integration")) {
+            slices().matching(ROOT + "." + domain + ".(*)..").should().beFreeOfCycles().check(CLASSES);
+        }
     }
 }

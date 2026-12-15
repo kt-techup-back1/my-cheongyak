@@ -86,8 +86,14 @@ public final class ApiInput {
      * @throws ApiException 위 조건을 하나라도 어기면 400
      */
     public static void queryKeys(HttpServletRequest request, Set<String> allowed) {
+        queryKeys(request, allowed, Set.of());
+    }
+
+    /** OpenAPI 배열 쿼리만 같은 키를 여러 번 받을 수 있습니다. */
+    public static void queryKeys(HttpServletRequest request, Set<String> allowed, Set<String> arrayKeys) {
         request.getParameterMap().forEach((key, values) -> {
-            if (!allowed.contains(key) || values.length != 1 || values[0].isBlank()) {
+            if (!allowed.contains(key) || (!arrayKeys.contains(key) && values.length != 1)
+                    || java.util.Arrays.stream(values).anyMatch(String::isBlank)) {
                 throw ApiException.invalidRequest();
             }
         });

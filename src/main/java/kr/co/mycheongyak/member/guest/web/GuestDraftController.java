@@ -113,11 +113,6 @@ public class GuestDraftController {
             .header(HttpHeaders.SET_COOKIE, cookie.toString())
             .build();
     }
-
-
-    // TODO(심민승, #68): [임시 5] 요청 제한(429 RATE_LIMITED와 Retry-After)을 적용한다.
-    //   제한값과 적용 위치(필터 또는 서비스)가 미정이므로 공통 담당과 정한 뒤 시작한다(03 보안 요구사항 2절).
-
     /** 초안 응답. answers는 생략/null을 보존한 JSON, expiresAt은 최초 저장 시각 + 168시간입니다. */
     public record Draft(JsonNode answers, OffsetDateTime expiresAt) { }
 }

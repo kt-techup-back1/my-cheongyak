@@ -130,8 +130,8 @@ class ApiSecurity {
                 paths.matcher(HttpMethod.GET, "/api/v1/auth/kakao"),
                 paths.matcher(HttpMethod.GET, "/api/v1/auth/kakao/callback"));
         RequestMatcher rateMetric = paths.matcher(HttpMethod.GET, "/actuator/metrics/mycheongyak.rate_limit.rejected");
-        RequestMatcher adminApi = new OrRequestMatcher(rateMetric,
-                paths.matcher(HttpMethod.POST, "/api/v1/admin/announcements/sync"));
+        RequestMatcher adminSync = paths.matcher(HttpMethod.POST, "/api/v1/admin/announcements/sync");
+        RequestMatcher adminApi = new OrRequestMatcher(rateMetric, adminSync);
         RequestMatcher finance = paths.matcher(HttpMethod.POST,
                 "/api/v1/announcements/{announcementId}/housing-models/{modelId}/finance");
         RequestMatcher analysisWrites = new OrRequestMatcher(
@@ -150,6 +150,7 @@ class ApiSecurity {
         RequestMatcher originRequired = new OrRequestMatcher(authWrites, analysisWrites,
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/kakao/link"),
                 paths.matcher(HttpMethod.POST, "/api/v1/members/me/profile/import-draft"));
+        RequestMatcher cookieFreeWrites = new OrRequestMatcher(memberWrites, adminSync, finance);
         var restricted = new OrRequestMatcher(personal, list, error, documentation, mvpApi);
         // 브라우저가 보내는 Origin과 비교할 서비스 주소(예: http://localhost:8080). application.yml 참고.
         var origin = environment.getProperty("my-cheongyak.origin", "");
@@ -159,7 +160,6 @@ class ApiSecurity {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // 로그인 후 원래 요청으로 돌려보내는 "요청 저장" 기능은 로그인 화면이 없으므로 끕니다.
                 .requestCache(cache -> cache.disable())
-                .csrf(csrf -> csrf.ignoringRequestMatchers(memberWrites, adminApi, finance))
                 // [3] 거절 응답 정하기 ---------------------------------------------------------
                 .exceptionHandling(exceptions -> exceptions
                         // 로그인하지 않은(익명) 사용자가 denyAll 규칙에 막히면 이 진입점이 호출됩니다.
@@ -187,7 +187,7 @@ class ApiSecurity {
                 //     순서가 중요합니다: Origin을 먼저 확인해야 CSRF 토큰 검사를 건너뛸지 결정할 수 있습니다.
                 .addFilterBefore(new PersonalRequestFilter(personal, guest, development, origin, errors),
                         CsrfFilter.class)
-                .addFilterBefore(new MvpRequestFilter(mvpApi, originRequired, development, origin, errors),
+                .addFilterBefore(new MvpRequestFilter(mvpApi, originRequired, cookieFreeWrites, development, origin, errors),
                         PersonalRequestFilter.class)
                 .addFilterAfter(new MemberAccessTokenFilter(new OrRequestMatcher(paths.matcher("/api/v1/**"), rateMetric),
                         verifier, errors),

@@ -42,7 +42,7 @@ class HousingMvpController {
 
     @GetMapping("/map")
     MapPins listAnnouncementMapPins(HttpServletRequest request) {
-        ApiInput.queryKeys(request, MAP_PARAMETERS);
+        ApiInput.queryKeys(request, MAP_PARAMETERS, Set.of("bbox"));
         String region = request.getParameter("region");
         String code = request.getParameter("districtCode");
         String keyword = request.getParameter("keyword");
@@ -61,9 +61,8 @@ class HousingMvpController {
                 || (min != null && max != null && min.compareTo(max) > 0)) {
             throw ApiException.invalidRequest();
         }
-        String rawBounds = request.getParameter("bbox");
-        String[] bounds = rawBounds == null ? new String[0] : rawBounds.split(",", -1);
-        if (bounds.length != 4) {
+        String[] bounds = request.getParameterValues("bbox");
+        if (bounds == null || bounds.length != 4) {
             throw ApiException.invalidRequest();
         }
         BigDecimal west = number(bounds[0]);

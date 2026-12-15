@@ -148,8 +148,8 @@ class ScaffoldingProfileIntegrationTest {
     }
 
     @Test
-    void guestWriteLimitUsesRemoteIpAndReturnsRetryAfter() throws Exception {
-        // Given: 격리 앱의 같은 호출자에게 임시 입력 쓰기를 두 건 허용합니다.
+    void guestOperationsUseRemoteIpAndReturnRetryAfter() throws Exception {
+        // Given: 같은 호출자에게 쓰기 두 건, 복원과 분석은 각각 한 건을 허용합니다.
         try (var app = new SpringApplicationBuilder(MyCheongyakApplication.class).run(
                 "--spring.profiles.active=test", "--server.port=0",
                 "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
@@ -157,7 +157,11 @@ class ScaffoldingProfileIntegrationTest {
                 "--spring.datasource.password=" + POSTGRES.getPassword(),
                 "--spring.flyway.enabled=true", "--my-cheongyak.origin=http://localhost:8080",
                 "--mycheongyak.rate-limit.policies.write.requests=2",
-                "--mycheongyak.rate-limit.policies.write.period=10m");
+                "--mycheongyak.rate-limit.policies.write.period=10m",
+                "--mycheongyak.rate-limit.policies.read.requests=1",
+                "--mycheongyak.rate-limit.policies.read.period=10m",
+                "--mycheongyak.rate-limit.policies.compute.requests=1",
+                "--mycheongyak.rate-limit.policies.compute.period=10m");
              var client = HttpClient.newHttpClient()) {
             int port = ((WebServerApplicationContext) app).getWebServer().getPort();
             var url = URI.create("http://localhost:" + port + "/api/v1/guest/draft");
@@ -165,16 +169,31 @@ class ScaffoldingProfileIntegrationTest {
             // When: 잘못된 Origin 뒤 서로 다른 전달 헤더를 붙여 유효한 요청을 보냅니다.
             assertThat(guestCreate(client, url, "http://untrusted.example.test", "192.0.2.1").statusCode())
                     .isEqualTo(403);
-            assertThat(guestCreate(client, url, "http://localhost:8080", "192.0.2.2").statusCode()).isEqualTo(201);
+            var created = guestCreate(client, url, "http://localhost:8080", "192.0.2.2");
+            assertThat(created.statusCode()).isEqualTo(201);
             assertThat(guestCreate(client, url, "http://localhost:8080", "192.0.2.3").statusCode()).isEqualTo(201);
-            var limited = guestCreate(client, url, "http://localhost:8080", "192.0.2.4");
-
             // Then: Origin 실패는 버킷을 쓰지 않고 전달 헤더를 바꿔도 같은 IP 제한을 적용합니다.
-            assertThat(limited.statusCode()).isEqualTo(429);
-            assertThat(limited.headers().firstValue("Retry-After")).get().asString().matches("[1-9][0-9]*");
-            assertThat(limited.headers().firstValue("Cache-Control")).hasValue("no-store");
-            assertThat(new JsonMapper().readTree(limited.body()).path("code").asString()).isEqualTo("RATE_LIMITED");
+            assertRateLimited(guestCreate(client, url, "http://localhost:8080", "192.0.2.4"));
+
+            var cookie = created.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+            var restore = HttpRequest.newBuilder(url).header("Cookie", cookie).GET().build();
+            assertThat(client.send(restore, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+            assertRateLimited(client.send(restore, HttpResponse.BodyHandlers.ofString()));
+
+            var analysis = HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                            + "/api/v1/announcements/1024/supplies/2050/eligibility"))
+                    .header("Origin", "http://localhost:8080")
+                    .POST(HttpRequest.BodyPublishers.noBody()).build();
+            assertThat(client.send(analysis, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(404);
+            assertRateLimited(client.send(analysis, HttpResponse.BodyHandlers.ofString()));
         }
+    }
+
+    private static void assertRateLimited(HttpResponse<String> response) {
+        assertThat(response.statusCode()).isEqualTo(429);
+        assertThat(response.headers().firstValue("Retry-After")).get().asString().matches("[1-9][0-9]*");
+        assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(new JsonMapper().readTree(response.body()).path("code").asString()).isEqualTo("RATE_LIMITED");
     }
 
     private static HttpResponse<String> guestCreate(HttpClient client, URI url, String origin, String forwarded)
@@ -203,7 +222,7 @@ class ScaffoldingProfileIntegrationTest {
                     verified++;
                 }
             }
-            assertThat(verified).isEqualTo(35);
+            assertThat(verified).isEqualTo(pending.size());
         }
     }
 

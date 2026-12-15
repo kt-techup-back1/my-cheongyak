@@ -11,10 +11,11 @@ import kr.co.mycheongyak.member.profile.application.MemberProfileService;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.introspect.BeanPropertyDefinition;
+import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -26,6 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** MVP의 정형 DTO와 OpenAPI의 JSON 필드·하위 타입·enum이 함께 변경되는지 검사합니다. */
 class MvpDtoContractTest {
+    private static final JsonMapper JSON = new JsonMapper();
+
     @Test
     void typedDtosFollowOpenApiPropertyNamesAndEnums() throws Exception {
         try (var input = getClass().getResourceAsStream("/contracts/openapi.yaml")) {
@@ -67,12 +70,26 @@ class MvpDtoContractTest {
             assertThat(javaType).as(path).isInstanceOf(Class.class);
             var type = (Class<?>) javaType;
             assertThat(type.isRecord()).as(path).isTrue();
-            var fields = Arrays.stream(type.getRecordComponents()).collect(
-                    Collectors.toMap(RecordComponent::getName, RecordComponent::getGenericType));
             var properties = new LinkedHashMap<String, JsonNode>();
             collectProperties(root, schema, properties);
-            assertThat(fields.keySet()).as(path).containsExactlyInAnyOrderElementsOf(properties.keySet());
-            properties.forEach((name, property) -> checkType(root, property, fields.get(name), path + "." + name));
+            var wireType = JSON.constructType(type);
+            var writer = JSON.serializationConfig().classIntrospectorInstance().forOperation(JSON.serializationConfig());
+            var reader = JSON.deserializationConfig().classIntrospectorInstance().forOperation(JSON.deserializationConfig());
+            var serialized = writer.introspectForSerialization(wireType, writer.introspectClassAnnotations(wireType))
+                    .findProperties().stream()
+                    .filter(BeanPropertyDefinition::couldSerialize)
+                    .map(BeanPropertyDefinition::getName).toList();
+            var deserialized = reader.introspectForDeserialization(wireType, reader.introspectClassAnnotations(wireType))
+                    .findProperties().stream()
+                    .filter(BeanPropertyDefinition::couldDeserialize).map(BeanPropertyDefinition::getName).toList();
+            assertThat(serialized).as("JSON 응답: %s", path)
+                    .containsExactlyInAnyOrderElementsOf(properties.keySet());
+            assertThat(deserialized).as("JSON 입력: %s", path)
+                    .containsExactlyInAnyOrderElementsOf(properties.keySet());
+            var fieldsByName = Arrays.stream(type.getRecordComponents()).collect(
+                    Collectors.toMap(java.lang.reflect.RecordComponent::getName,
+                            java.lang.reflect.RecordComponent::getGenericType));
+            properties.forEach((name, property) -> checkType(root, property, fieldsByName.get(name), path + "." + name));
         } else if ("array".equals(schema.path("type").asString())) {
             assertThat(javaType).as(path).isInstanceOf(ParameterizedType.class);
             checkType(root, schema.path("items"), ((ParameterizedType) javaType).getActualTypeArguments()[0], path + "[]");
@@ -83,7 +100,7 @@ class MvpDtoContractTest {
                     expected.add(item.asString());
                 }
             });
-            var names = Arrays.stream(type.getEnumConstants()).map(value -> ((Enum<?>) value).name()).toList();
+            var names = Arrays.stream(type.getEnumConstants()).map(value -> JSON.valueToTree(value).asString()).toList();
             assertThat(names).as(path).containsExactlyInAnyOrderElementsOf(expected);
         } else {
             checkScalar(schema, javaType, path);

@@ -46,6 +46,7 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -397,7 +398,7 @@ class FirstIntegrationTest {
         contract.path("x-scaffolding-contract").path("notImplemented").path("operationIds")
                 .forEach(id -> listed.add(id.asString()));
 
-        // When: 개발 계약의 스켈레톤을 유효한 타입·Origin·인증으로 실제 호출합니다.
+        // When: 개발 계약의 모든 operation을 유효한 입력·Origin·인증으로 호출합니다.
         for (var path : contract.path("paths").properties()) {
             for (var method : path.getValue().properties()) {
                 String verb = method.getKey().toUpperCase(Locale.ROOT);
@@ -406,21 +407,82 @@ class FirstIntegrationTest {
                 }
                 documented.add(verb + " " + path.getKey());
                 var definition = method.getValue();
-                if (!definition.path("responses").has("501")) {
-                    continue;
-                }
                 String operation = definition.path("operationId").asString();
-                skeletons.add(operation);
-                var response = callSkeleton(verb, path.getKey(), operation, "requestAnnouncementSync".equals(operation)
+                if (definition.path("responses").has("501")) {
+                    skeletons.add(operation);
+                }
+                var response = callOperation(verb, path.getKey(), operation, "requestAnnouncementSync".equals(operation)
                         ? admin : user);
-                assertThat(response.statusCode()).as("%s response: %s", operation, response.body()).isEqualTo(501);
-                verifyError(response, 501, "NOT_IMPLEMENTED");
+                if (listed.contains(operation)) {
+                    verifyError(response, 501, "NOT_IMPLEMENTED");
+                } else {
+                    assertThat(response.statusCode()).as("%s response: %s", operation, response.body()).isBetween(200, 399);
+                }
             }
         }
 
         // Then: 개발 문서·핸들러·501 목록이 일치하고 기존 7개는 구현된 상태입니다.
         assertThat(documented).hasSize(42).isEqualTo(mapped);
-        assertThat(skeletons).hasSize(35).isEqualTo(listed);
+        assertThat(skeletons).isEqualTo(listed);
+    }
+
+    @Test
+    void mapRejectsInvalidBoundsFiltersAndRepeatedParameters() throws Exception {
+        // Given/When: 지도 요청에 계약과 다른 쿼리 또는 범위를 넣습니다.
+        for (String query : List.of("", "?bbox=1&bbox=2&bbox=3", "?bbox=x&bbox=37&bbox=127&bbox=38", "?bbox=127&bbox=38&bbox=126&bbox=37",
+                "?bbox=-181&bbox=37&bbox=127&bbox=38", "?bbox=126&bbox=37&bbox=181&bbox=38", "?bbox=126&bbox=-91&bbox=127&bbox=38",
+                "?bbox=126&bbox=37&bbox=127&bbox=91", "?bbox=126&bbox=37&bbox=127&bbox=38&region=OTHER",
+                "?bbox=126&bbox=37&bbox=127&bbox=38&districtCode=111", "?bbox=126&bbox=37&bbox=127&bbox=38&housingType=OTHER",
+                "?bbox=126&bbox=37&bbox=127&bbox=38&minExclusiveAreaM2=-1", "?bbox=126&bbox=37&bbox=127&bbox=38&maxExclusiveAreaM2=-1",
+                "?bbox=126&bbox=37&bbox=127&bbox=38&minExclusiveAreaM2=80&maxExclusiveAreaM2=40",
+                "?bbox=126&bbox=37&bbox=127&bbox=38&region=SEOUL&region=GYEONGGI",
+                "?bbox=126&bbox=37&bbox=127&bbox=38&keyword=" + "a".repeat(81))) {
+            // Then: 조회 서비스의 501 전에 입력 오류를 반환합니다.
+            verifyError(request("GET", "/api/v1/announcements/map" + query, null, null), 400, "INVALID_REQUEST");
+        }
+        verifyError(request("GET", "/api/v1/announcements/map?bbox=126&bbox=37&bbox=127&bbox=38&region=SEOUL"
+                + "&housingType=PRIVATE_APT&minExclusiveAreaM2=40&maxExclusiveAreaM2=80", null, null),
+                501, "NOT_IMPLEMENTED");
+    }
+
+    @Test
+    void kakaoAndInterestValidateInputBeforeUnimplementedBusinessFlow() throws Exception {
+        // Given: 실제 테스트 세션과 가상 카카오 브라우저 결속 쿠키를 사용합니다.
+        String token = newAccessToken("USER");
+        String callback = "/api/v1/auth/kakao/callback";
+        String bound = "mycheongyak_kakao_tx=fixture";
+
+        // When/Then: 콜백 상태·결속이 없으면 403, 승인 코드와 취소 코드가 함께 있으면 400입니다.
+        verifyError(request("GET", callback + "?state=fixture&code=ok", null, null), 403, "ACCESS_DENIED");
+        verifyError(kakaoRequest(callback + "?code=ok", bound), 403, "ACCESS_DENIED");
+        verifyError(kakaoRequest(callback + "?state=fixture&code=ok&error=denied", bound), 400, "INVALID_REQUEST");
+        verifyError(kakaoRequest(callback + "?state=fixture&error=denied", bound), 501, "NOT_IMPLEMENTED");
+        verifyError(request("GET", "/api/v1/auth/kakao?mode=SIGNUP", null, null), 400, "INVALID_REQUEST");
+        verifyError(request("GET", "/api/v1/auth/kakao?mode=LOGIN&notifyInApp=false", null, null), 400, "INVALID_REQUEST");
+        verifyError(request("GET", "/api/v1/auth/kakao?mode=SIGNUP&notifyInApp=false&notifyEmail=true", null, null),
+                501, "NOT_IMPLEMENTED");
+
+        // When/Then: 회원 쓰기는 요청의 필수 값·중복을 먼저 검사합니다.
+        verifyError(memberJson("/api/v1/interests/1024", token, "{\"status\":\"UNKNOWN\"}"), 400, "INVALID_REQUEST");
+        verifyError(memberJson("/api/v1/interests/1024", token, "{\"status\":\"APPLIED\",\"bookmarked\":null}"),
+                400, "INVALID_REQUEST");
+        String item = "{\"type\":\"CORRECTED\",\"channel\":\"EMAIL\",\"enabled\":true}";
+        verifyError(memberJson("/api/v1/notifications/settings", token, "{\"items\":[" + item + "," + item + "]}"),
+                400, "INVALID_REQUEST");
+        verifyError(memberJson("/api/v1/notifications/settings", token, "{\"items\":[" + item + "]}"),
+                501, "NOT_IMPLEMENTED");
+    }
+
+    private HttpResponse<String> kakaoRequest(String path, String cookie) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("Cookie", cookie).GET();
+        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> memberJson(String path, String token, String payload) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(payload));
+        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     @Test
@@ -494,16 +556,18 @@ class FirstIntegrationTest {
                 ACCESS_TEST_KEY);
     }
 
-    private HttpResponse<String> callSkeleton(String verb, String template, String operation, String token) throws Exception {
+    private HttpResponse<String> callOperation(String verb, String template, String operation, String token) throws Exception {
         String path = template.replace("{date}", "2026-11-20").replace("{complexId}", "1101")
                 .replace("{supplyId}", "2050").replace("{modelId}", "3101").replaceAll("\\{[^}]+}", "1024");
         path += switch (operation) {
-            case "listAnnouncementMapPins" -> "?bbox=126.9,37.4,127.0,37.6";
+            case "listAnnouncementMapPins" -> "?bbox=126.9&bbox=37.4&bbox=127.0&bbox=37.6";
             case "getCalendarSummary" -> "?from=2026-11-01&to=2026-11-30";
             case "completeKakaoLogin" -> "?code=fixture&state=fixture";
             default -> "";
         };
         var exampleBodies = Map.ofEntries(
+                Map.entry("createGuestDraft", "{}"),
+                Map.entry("replaceGuestDraft", "{}"),
                 Map.entry("signUp", "{\"email\":\"fixture@example.test\",\"password\":\"fixture\",\"notificationChoice\":{\"inApp\":false,\"email\":false}}"),
                 Map.entry("login", "{\"email\":\"fixture@example.test\",\"password\":\"fixture\"}"),
                 Map.entry("requestPasswordReset", "{\"email\":\"fixture@example.test\"}"),
@@ -521,7 +585,11 @@ class FirstIntegrationTest {
                 Map.entry("replaceMyNotificationSettings", "{\"items\":[]}")
         );
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1" + path))
-                .header("Origin", ORIGIN).header("Authorization", "Bearer " + token);
+                .header("Origin", ORIGIN);
+        if (!Set.of("listAnnouncements", "getAnnouncement", "createGuestDraft", "getGuestDraft", "replaceGuestDraft",
+                "deleteGuestDraft", "analyzeGuestEligibility").contains(operation)) {
+            request.header("Authorization", "Bearer " + token);
+        }
         if ("reissue".equals(operation)) {
             String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(new SecureRandom().generateSeed(32));
             long member = jdbc.queryForObject(
@@ -536,11 +604,15 @@ class FirstIntegrationTest {
         if (Set.of("completeKakaoLogin", "completeKakaoLink").contains(operation)) {
             request.header("Cookie", "mycheongyak_kakao_tx=fixture");
         }
-        if ("importGuestDraft".equals(operation)) {
+        if (Set.of("importGuestDraft", "getGuestDraft", "replaceGuestDraft", "deleteGuestDraft",
+                "analyzeGuestEligibility").contains(operation)) {
             var draft = request("POST", GUEST, ORIGIN, "{}");
             assertThat(draft.statusCode()).isEqualTo(201);
             String cookie = draft.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
-            request.header("Idempotency-Key", UUID.randomUUID().toString()).header("Cookie", cookie);
+            request.header("Cookie", cookie);
+            if ("importGuestDraft".equals(operation)) {
+                request.header("Idempotency-Key", UUID.randomUUID().toString());
+            }
         }
         String body = exampleBodies.get(operation);
         if (body != null) {
