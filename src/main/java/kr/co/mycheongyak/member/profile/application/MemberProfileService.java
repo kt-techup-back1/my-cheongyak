@@ -41,7 +41,7 @@ public class MemberProfileService {
         throw ApiException.notImplemented();
     }
 
-    public JsonNode importDraft(long memberId, UUID key, DraftImport input, String guestCookie) {
+    public ImportResult importDraft(long memberId, UUID key, DraftImport input, String guestCookie) {
         var completed = imports.findByMemberIdAndIdempotencyKey(memberId, key.toString());
         if (completed.isPresent()) {
             if (!completed.get().matchesRequestHash(input.requestHash())) {
@@ -88,6 +88,10 @@ public class MemberProfileService {
                 throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", ex);
             }
         }
+    }
+
+    /** 이미 완료된 이관의 재응답에서는 초안 쿠키를 유지합니다. */
+    public record ImportResult(JsonNode profile, boolean expireGuestCookie) {
     }
 
     public record Preferences(List<String> preferredRegions, List<String> facilityCategories,

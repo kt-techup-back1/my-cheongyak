@@ -44,11 +44,23 @@ def line_coverage(path):
     return covered, total
 
 
-def main():
+def require_allowed_skips(path, skipped):
+    allowed = set(path.read_text(encoding="utf-8").splitlines())
+    unexpected = sorted(
+        f"{classname}#{name}" for classname, name in skipped
+        if f"{classname.replace('$', '.')}#{name.split('(', 1)[0]}" not in allowed
+    )
+    if unexpected:
+        raise ValueError("Unexpected skipped tests: " + ", ".join(unexpected))
+
+
+def main(allowed_skips=None):
     try:
         skipped = []
         unit = executed_tests(Path("build/test-results/test"), skipped)
         integration = executed_tests(Path("build/test-results/integrationTest"), skipped)
+        if allowed_skips is not None:
+            require_allowed_skips(Path(allowed_skips), skipped)
         covered, total = line_coverage(
             Path("build/reports/jacoco/test/jacocoTestReport.xml")
         )
@@ -63,4 +75,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(*sys.argv[1:]))

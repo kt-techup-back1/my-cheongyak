@@ -5,6 +5,7 @@ import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
 import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import kr.co.mycheongyak.common.validation.RequestSchemaValidator;
+import kr.co.mycheongyak.common.web.SecureCookie;
 import kr.co.mycheongyak.common.web.StrictJsonRequest;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswerValidator;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
@@ -13,6 +14,8 @@ import kr.co.mycheongyak.member.profile.application.MemberProfileService.DraftIm
 import kr.co.mycheongyak.member.profile.application.MemberProfileService.Preferences;
 import kr.co.mycheongyak.member.profile.application.MemberProfileService.ProfileUpdate;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.StreamSupport;
@@ -63,7 +67,7 @@ class MemberProfileController {
     }
 
     @PostMapping("/profile/import-draft")
-    JsonNode importGuestDraft(@AuthenticationPrincipal AuthenticatedMember member,
+    ResponseEntity<JsonNode> importGuestDraft(@AuthenticationPrincipal AuthenticatedMember member,
                               @RequestHeader("Idempotency-Key") String key,
                               @CookieValue(name = GuestDraftService.COOKIE_NAME, required = false) String cookie,
                               HttpServletRequest request) {
@@ -78,9 +82,14 @@ class MemberProfileController {
         }
         var input = json.readObject(request);
         schemas.validate("DraftImport", input);
-        var profile = profiles.importDraft(member.memberId(), id,
+        var result = profiles.importDraft(member.memberId(), id,
                 new DraftImport(input.path("overwriteExisting").asBoolean(), revision(input)), cookie);
-        return schemas.validateResponse("Profile", profile);
+        var response = ResponseEntity.ok();
+        if (result.expireGuestCookie()) {
+            response.header(HttpHeaders.SET_COOKIE, SecureCookie.header(GuestDraftService.COOKIE_NAME, "",
+                    GuestDraftService.COOKIE_PATH, Duration.ZERO));
+        }
+        return response.body(schemas.validateResponse("Profile", result.profile()));
     }
 
     @GetMapping("/preferences")

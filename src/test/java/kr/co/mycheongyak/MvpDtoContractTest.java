@@ -18,6 +18,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,32 @@ class MvpDtoContractTest {
     private static final JsonMapper JSON = new JsonMapper();
     private static final Set<String> SCHEMA_VALIDATED_STRINGS = Set.of(
             "Preferences.preferredRegions[]", "Preferences.facilityCategories[]", "Preferences.preferredHousingTypes[]");
+
+    @Test
+    void openApiRequestsDoNotAcceptMemberIds() throws Exception {
+        try (var input = getClass().getResourceAsStream("/contracts/openapi.yaml")) {
+            var contract = new YAMLMapper().readTree(input);
+            var seenReferences = new HashSet<String>();
+            for (var path : contract.path("paths").properties()) {
+                verifyRequestFields(contract, path.getValue().path("parameters"), seenReferences);
+                for (var verb : List.of("get", "post", "put", "delete")) {
+                    var operation = path.getValue().path(verb);
+                    verifyRequestFields(contract, operation.path("parameters"), seenReferences);
+                    verifyRequestFields(contract, operation.path("requestBody"), seenReferences);
+                }
+            }
+        }
+    }
+
+    private static void verifyRequestFields(JsonNode contract, JsonNode node, Set<String> seenReferences) {
+        var ref = node.path("$ref").asString();
+        if (ref.startsWith("#/") && seenReferences.add(ref)) {
+            verifyRequestFields(contract, contract.at(ref.substring(1)), seenReferences);
+        }
+        assertThat(node.path("name").asString()).isNotEqualTo("memberId");
+        assertThat(node.path("properties").has("memberId")).isFalse();
+        node.forEach(child -> verifyRequestFields(contract, child, seenReferences));
+    }
 
     @Test
     void typedDtosFollowOpenApiPropertyNamesAndEnums() throws Exception {

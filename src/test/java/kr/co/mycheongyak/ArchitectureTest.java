@@ -1,9 +1,9 @@
 package kr.co.mycheongyak;
 
+import jakarta.persistence.Entity;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import kr.co.mycheongyak.common.security.AuthenticatedMember;
-import jakarta.persistence.Entity;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.repository.Repository;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -12,9 +12,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -43,6 +47,7 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
  */
 class ArchitectureTest {
     private static final String ROOT = "kr.co.mycheongyak";
+    private static final JsonMapper JSON = new JsonMapper();
     private static final Map<String, List<String>> DOMAIN_DEPENDENCIES = Map.of(
             "common", List.of(),
             "housing", List.of(),
@@ -157,10 +162,32 @@ class ArchitectureTest {
                         assertThat(List.of(path.name(), path.value())).doesNotContain("memberId");
                     }
                     if (parameter.isAnnotationPresent(RequestBody.class)) {
-                        assertThat(java.util.Arrays.stream(parameter.getType().getDeclaredFields())
-                                .map(java.lang.reflect.Field::getName)).doesNotContain("memberId");
+                        assertNoMemberIdInput(JSON.constructType(parameter.getParameterizedType()), new HashSet<>());
                     }
                 }
+            }
+        }
+    }
+
+    private static void assertNoMemberIdInput(JavaType type, Set<JavaType> seen) {
+        if (type == null || !seen.add(type)) {
+            return;
+        }
+        if (type.isContainerType()) {
+            assertNoMemberIdInput(type.getContentType(), seen);
+            return;
+        }
+        if (type.isEnumType() || !type.getRawClass().getPackageName().startsWith(ROOT)) {
+            return;
+        }
+        var config = JSON.deserializationConfig();
+        var reader = config.classIntrospectorInstance().forOperation(config);
+        for (var property : reader.introspectForDeserialization(type, reader.introspectClassAnnotations(type)).findProperties()) {
+            if (property.couldDeserialize()) {
+                assertThat(property.getName()).as(type.toString()).isNotEqualTo("memberId");
+                assertThat(property.findAliases().stream().map(alias -> alias.getSimpleName()))
+                        .as(type.toString()).doesNotContain("memberId");
+                assertNoMemberIdInput(property.getPrimaryType(), seen);
             }
         }
     }

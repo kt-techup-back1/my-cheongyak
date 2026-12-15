@@ -15,6 +15,8 @@ import javax.tools.ToolProvider;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -27,7 +29,7 @@ class VerifyTestScaffolds {
             "TestFactory", "TestTemplate");
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 1 || !args[0].matches("[0-9a-f]{40}")) {
+        if (args.length < 1 || args.length > 2 || !args[0].matches("[0-9a-f]{40}")) {
             throw new IllegalArgumentException("적용 기준 커밋 SHA가 필요합니다.");
         }
         var baseline = inspect(args[0], false);
@@ -37,6 +39,10 @@ class VerifyTestScaffolds {
         if (!current.errors().isEmpty()) {
             current.errors().forEach(System.err::println);
             System.exit(1);
+        }
+        if (args.length == 2) {
+            Files.write(Path.of(args[1]), current.disabled().stream()
+                    .map(test -> test.substring(0, test.indexOf('('))).distinct().sorted().toList());
         }
         System.out.println("JUnit 테스트 골격 검증 통과 (" + current.disabled().size() + " 미구현)");
     }

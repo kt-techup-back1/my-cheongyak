@@ -45,7 +45,7 @@ class RequestSchemaValidatorTest {
     }
 
     @Test
-    void s07CasesReachTheDraftImportServiceWithTheirOriginalBodies() throws IOException {
+    void validatesOriginalS07DraftImportPayloads() throws IOException {
         try (var input = getClass().getResourceAsStream("/fixtures/s07-profile-import.json")) {
             var scenarios = json.readTree(input).path("scenarios");
             assertThat(scenarios).isNotEmpty();

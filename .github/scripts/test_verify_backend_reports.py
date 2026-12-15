@@ -53,6 +53,20 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(verify.executed_tests(self.path, skipped), 1)
         self.assertEqual(skipped, [("ProfileTest", "future")])
 
+    def test_only_source_verified_skeletons_can_skip_during_execution(self):
+        self.report(
+            '<testsuite><testcase name="active()"/>'
+            '<testcase classname="ProfileTest$Nested" name="future(String)"><skipped/></testcase>'
+            '<testcase classname="ProfileTest" name="usedToRun()"><skipped/></testcase></testsuite>'
+        )
+        skipped = []
+        verify.executed_tests(self.path, skipped)
+        allowed = self.path / "allowed.txt"
+        allowed.write_text("ProfileTest.Nested#future\n", encoding="utf-8")
+        verify.require_allowed_skips(allowed, skipped[:1])
+        with self.assertRaisesRegex(ValueError, r"ProfileTest#usedToRun"):
+            verify.require_allowed_skips(allowed, skipped)
+
     def test_coverage_threshold(self):
         p = self.path / "jacoco.xml"
         for covered, missed, passes in [(7, 3, True), (69, 31, False), (0, 0, False)]:
