@@ -382,7 +382,7 @@ class SkeletonPersistenceMappingTest {
         assertThat(reconfirmation.apply(member, 0, "reconfirm-1",
                 new OwnedHomeReconfirmationStore.KeepSole())).isEqualTo(1);
         assertThat(reconfirmation.apply(member, 1, "reconfirm-2",
-                new OwnedHomeReconfirmationStore.KeepJoint(household))).isEqualTo(2);
+                new OwnedHomeReconfirmationStore.KeepJoint(household, new BigDecimal("45.50"), true))).isEqualTo(2);
         assertThatThrownBy(() -> reconfirmation.apply(member, 1, "reconfirm-3",
                 new OwnedHomeReconfirmationStore.Disposed(LocalDate.of(2026, 8, 14)))).isInstanceOf(ApiException.class);
         assertThat(reconfirmation.apply(member, 2, "reconfirm-3",
@@ -395,6 +395,8 @@ class SkeletonPersistenceMappingTest {
                 MemberOwnedHome.OwnerRole.JOINT_WITH_HOUSEHOLD);
         assertThat(kept).extracting(MemberOwnedHome::ownershipNeedsReconfirmation).containsExactly(true, false, false);
         assertThat(kept.getLast().householdMemberId()).isEqualTo(household);
+        assertThat(kept.getLast().facts().ownershipSharePercent()).isEqualByComparingTo("45.50");
+        assertThat(kept.getLast().facts().hasDifferingCoOwnerTerms()).isTrue();
         var saved = profiles.findById(member).orElseThrow().facts();
         assertThat(saved.ownsHome()).isTrue();
         assertThat(saved.ownedHomePreviously()).isTrue();
@@ -449,6 +451,38 @@ class SkeletonPersistenceMappingTest {
         assertThat(ownedHomes.findByMemberIdAndHomeKey(member, "stable-home")).get()
                 .extracting(MemberOwnedHome::householdMemberId).isEqualTo(ownerId);
         assertThat(profiles.findById(member)).get().extracting(MemberProfile::revision).isEqualTo(0L);
+    }
+
+    @Test
+    void firstImportStoresSpouseAndLegacyConfirmationOnlyWhenApplicable() {
+        // Given: 두 입력 모두 본인 명의지만 혼인 상태와 그룹 확인일의 명시 여부가 다릅니다.
+        var now = sessions.databaseTime();
+        long married = members.save(new MemberAccount(null, null, now)).id();
+        long single = members.save(new MemberAccount(null, null, now)).id();
+        var retained = draftMapper.map(json.readTree("""
+                {"maritalStatus":"MARRIED","factAsOfDate":"2026-11-13",
+                 "spouse":{"ownsHome":false,"winningHistory":[{"wonOn":"2020-01-01"}]}}
+                """));
+        var omitted = draftMapper.map(json.readTree("""
+                {"maritalStatus":"SINGLE","factAsOfDate":"2026-11-13",
+                 "factConfirmationDates":{"housingConfirmedOn":null},
+                 "spouse":{"ownsHome":false,"winningHistory":[{"wonOn":"2020-01-01"}]}}
+                """));
+
+        // When: 원래 키와 확인 정보가 보존되는 이관 형태로 저장합니다.
+        transaction.executeWithoutResult(status -> {
+            draftStorage.insert(married, retained, now);
+            draftStorage.insert(single, omitted, now);
+        });
+
+        // Then: 기혼 본인 명의의 배우자는 남고, 미혼 배우자와 명시적 null의 구 확인일은 남지 않습니다.
+        assertThat(spouses.findById(married)).isPresent();
+        assertThat(winningRecords.findByMemberIdOrderById(married)).hasSize(1);
+        assertThat(profiles.findById(married).orElseThrow().confirmationDates().factAsOfDate())
+                .isEqualTo(LocalDate.of(2026, 11, 13));
+        assertThat(spouses.findById(single)).isEmpty();
+        assertThat(winningRecords.findByMemberIdOrderById(single)).isEmpty();
+        assertThat(profiles.findById(single).orElseThrow().confirmationDates()).isNull();
     }
 
     private boolean tryLink(long previous, long next) {

@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -45,7 +46,7 @@ public class OwnedHomeReconfirmationStore {
                 """).params(memberId, homeKey).query(Long.class).optional().orElseThrow(ApiException::stateConflict);
 
         switch (change) {
-            case KeepSole ignored -> setOwner(homeId, "APPLICANT", null);
+            case KeepSole ignored -> setOwner(homeId, "APPLICANT", null, new BigDecimal("100.00"), false);
             case KeepJoint joint -> {
                 if (joint.householdMemberId() != null) {
                     boolean valid = jdbc.sql("select exists (select 1 from member_household_member where member_id = ? and id = ?)")
@@ -55,7 +56,7 @@ public class OwnedHomeReconfirmationStore {
                     }
                 }
                 setOwner(homeId, joint.householdMemberId() == null ? "JOINT_APPLICANT_SPOUSE" : "JOINT_WITH_HOUSEHOLD",
-                        joint.householdMemberId());
+                        joint.householdMemberId(), joint.confirmedShare(), joint.differingCoOwnerTerms());
             }
             case Disposed disposed -> dispose(memberId, homeId, disposed.on());
             case StillUncertain ignored -> {
@@ -67,12 +68,15 @@ public class OwnedHomeReconfirmationStore {
         return revision + 1;
     }
 
-    private void setOwner(long homeId, String role, Long householdMemberId) {
+    private void setOwner(long homeId, String role, Long householdMemberId, BigDecimal confirmedShare,
+                          boolean differingCoOwnerTerms) {
         jdbc.sql("""
                 update member_owned_home set owner_role = :role,
-                    household_member_id = :household, ownership_needs_reconfirmation = false
+                    household_member_id = :household, ownership_share_percent = :share,
+                    has_differing_co_owner_terms = :differing, ownership_needs_reconfirmation = false
                 where id = :id
-                """).param("role", role).param("household", householdMemberId).param("id", homeId).update();
+                """).param("role", role).param("household", householdMemberId).param("share", confirmedShare)
+                .param("differing", differingCoOwnerTerms).param("id", homeId).update();
     }
 
     private void dispose(long memberId, long homeId, LocalDate on) {
@@ -100,7 +104,14 @@ public class OwnedHomeReconfirmationStore {
     }
 
     /** null이면 본인과 배우자의 공동 소유, 값이 있으면 확인된 세대원과의 공동 소유입니다. */
-    public record KeepJoint(Long householdMemberId) implements Change {
+    public record KeepJoint(Long householdMemberId, BigDecimal confirmedShare, boolean differingCoOwnerTerms)
+            implements Change {
+        public KeepJoint {
+            if (confirmedShare == null || confirmedShare.signum() <= 0 || confirmedShare.scale() > 2
+                    || confirmedShare.compareTo(BigDecimal.valueOf(100)) > 0) {
+                throw ApiException.invalidRequest();
+            }
+        }
     }
 
     public record Disposed(LocalDate on) implements Change {

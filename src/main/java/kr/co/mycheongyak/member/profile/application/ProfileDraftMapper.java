@@ -50,26 +50,30 @@ public class ProfileDraftMapper {
                     MemberOwnedHome.OwnerRole.valueOf(home.path("ownerRole").asString()), memberKey,
                     facts(home, MemberOwnedHome.Facts.class)));
         }
+        var mode = MemberProfile.ApplyingWith.valueOf(answers.path("applyingWith").asString("ALONE"));
+        String maritalStatus = text(answers.path("maritalStatus"));
+        var marital = maritalStatus == null ? null : MemberProfile.MaritalStatus.valueOf(maritalStatus);
         var partner = answers.path("spouse");
         ProfileDraftStorage.Spouse spouse = null;
-        if (partner.isObject()) {
+        if (partner.isObject() && retainsSpouse(mode, marital)) {
             spouse = new ProfileDraftStorage.Spouse(facts(partner, MemberProfileSpouse.Facts.class),
                     residence(partner.path("residence")), subscription(partner.path("subscriptionAccount")));
             readWins(winnings, partner, MemberWinningRecord.OwnerRole.SPOUSE, null);
         }
-        String maritalStatus = text(answers.path("maritalStatus"));
         var confirmation = mapper.createObjectNode();
         answers.path("factConfirmationDates").properties()
                 .forEach(field -> confirmation.set(field.getKey(), field.getValue()));
-        if (answers.has("factAsOfDate")) {
+        if (!answers.has("factConfirmationDates") && answers.has("factAsOfDate")) {
             confirmation.set("factAsOfDate", answers.path("factAsOfDate"));
         }
-        return new ProfileDraftStorage.Draft(
-                MemberProfile.ApplyingWith.valueOf(answers.path("applyingWith").asString("ALONE")),
-                maritalStatus == null ? null : MemberProfile.MaritalStatus.valueOf(maritalStatus),
-                facts(answers, MemberProfile.Facts.class), facts(confirmation, MemberProfile.ConfirmationDates.class),
+        return new ProfileDraftStorage.Draft(mode, marital, facts(answers, MemberProfile.Facts.class), facts(confirmation, MemberProfile.ConfirmationDates.class),
                 residence(answers.path("residence")), subscription(answers.path("subscriptionAccount")),
                 spouse, household, homes, winnings);
+    }
+
+    private static boolean retainsSpouse(MemberProfile.ApplyingWith mode, MemberProfile.MaritalStatus marital) {
+        return mode != MemberProfile.ApplyingWith.ALONE
+                || marital == MemberProfile.MaritalStatus.MARRIED || marital == MemberProfile.MaritalStatus.PRE_MARRIED;
     }
 
     private void readWins(List<ProfileDraftStorage.Winning> output, JsonNode node,

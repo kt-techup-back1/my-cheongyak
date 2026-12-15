@@ -106,7 +106,10 @@ public class ProfileAnswerValidator {
             }
             case "KEEP_AS_JOINT" -> {
                 if (!Set.of("JOINT_APPLICANT_SPOUSE", "JOINT_WITH_HOUSEHOLD").contains(role)
-                        || ("JOINT_WITH_HOUSEHOLD".equals(role) && !home.path("ownerMemberKey").isString())) {
+                        || ("JOINT_WITH_HOUSEHOLD".equals(role) && !home.path("ownerMemberKey").isString())
+                        || !home.path("ownershipSharePercent").isNumber()
+                        || home.path("ownershipSharePercent").decimalValue().scale() > 2
+                        || !home.path("hasDifferingCoOwnerTerms").isBoolean()) {
                     throw ApiException.invalidRequest();
                 }
             }
