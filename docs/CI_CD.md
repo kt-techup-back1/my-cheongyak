@@ -89,6 +89,7 @@ GHCR 게시, 환경별 승인, 배포 후 Health Check와 롤백은 서버 및 �
 - PR은 base SHA와 merge commit, push는 before SHA와 HEAD의 변경 경로를 비교한다. 변경 경로에 따라 백엔드 작업(문서 전용이면 생략)과 Actionlint·zizmor(CI 설정 변경이 없으면 생략)의 불필요한 단계를 건너뛴다. 수동 실행, 비교 실패 또는 불명확한 이벤트는 전체 검사한다. 필수 체크 이름은 유지하며 Secret scan과 Dependency review는 기존대로 실행한다.
 - Redocly CLI는 .github/tools/openapi에 정확한 버전과 npm lockfile을 두고, npm ci --ignore-scripts로 설치한다. 두 OpenAPI 명세를 minimal 규칙으로 검증하며 오류는 실패, 경고는 리뷰 참고로 처리한다. 필수 병합 검사는 위 저장소 보호 정책을 따른다.
 - 2026-12-15 PR #196의 `33df1ed` 기준 경고는 15건이다. 전체 계약은 태그 설명 9건·카카오 302 응답 2건, 첫 통합 계약은 태그 설명 3건·미사용 응답 정의 1건이다.
+- #178 이후 계약 검증은 [코드 안전장치 8절](POST_MIDTERM_CODE_SAFETY.md#8-전체-mvp-스켈레톤의-안전장치와-테스트-2026-12-15-결정-같은-날-추가-결정-반영)의 기능별 활성 테스트 및 대표 위반 검출 기준을 따른다. 명세 lint 자체는 Spring 매핑·응답 또는 업무 조건을 실행하지 않는다.
 - CI 요약은 GitHub Actions Job Summary에서 확인한다. 주요 백엔드 JUnit XML, JaCoCo 및 Checkstyle 결과는 60일 보존한다. Scorecard 보존 기간은 기존 14일을 유지한다.
 
 ## 프론트엔드 검사 (2026-12-15 추가 결정, 설계안)

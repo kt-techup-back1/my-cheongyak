@@ -691,7 +691,7 @@ paths:
       x-requirements:
       - FR-01
       summary: 기존 계정에 카카오 연결 완료
-      description: 콜백에서 LINK_PENDING이 된 거래를 기존 계정 소유자가 직접 완료합니다. 조건은 모두 충족해야 합니다. 최근 재인증한 회원의 Access(비밀번호 로그인 뒤 인정 시간 이내), 같은 브라우저의 카카오 거래 쿠키, 정확한 Origin, 연결 동의(consent=true), 거래가 만료·소비 전이고 거래에 기록된 대상 회원(link_member_id)이 요청 회원과 같을 것. 거래는 조건부 UPDATE로 한 번만 소비하며 실패한 시도도 거래를 소비합니다(재시도는 카카오 로그인부터 다시). 이미 다른 회원에 연결된 카카오 계정이거나 요청 회원에게 다른 카카오 계정이 이미 연결돼 있으면 409 STATE_CONFLICT입니다. 성공하면 거래 쿠키를 만료시키고, 가입 주소가 확인된 회원이면 연결 사실을 메일로 알립니다(알림 설정과 무관한 보안 안내).
+      description: 콜백에서 LINK_PENDING이 된 거래를 기존 계정 소유자가 직접 완료합니다. 조건은 모두 충족해야 합니다. 최근 재인증한 회원의 Access(비밀번호 로그인 뒤 인정 시간 이내), 같은 브라우저의 카카오 거래 쿠키, 정확한 Origin, 연결 동의(consent=true), 거래가 만료·소비 전이고 거래에 기록된 대상 회원(link_member_id)이 요청 회원과 같을 것. 검증된 거래를 한 번만 소비합니다. 검증 뒤 고유 키와 충돌한 거래도 실패로 소비하며 다시 연결하려면 카카오 로그인부터 재시도합니다. 회원 또는 브라우저 결속을 검증하지 못하면 거래를 변경하지 않습니다. 이미 다른 회원에 연결된 카카오 계정이거나 요청 회원에게 다른 카카오 계정이 이미 연결돼 있으면 409 STATE_CONFLICT입니다. 성공하면 거래 쿠키를 만료시키고, 가입 주소가 확인된 회원이면 연결 사실을 메일로 알립니다(알림 설정과 무관한 보안 안내).
       security:
       - bearerAuth: []
       parameters:
@@ -803,8 +803,10 @@ paths:
       x-requirements:
       - FR-02
       summary: 동의한 임시 답변을 프로필에 이관
-      description: 전체 저장 동의 후 프로필과 선호를 이관합니다. 성공한 요청은 같은 회원과 Idempotency-Key로 쿠키 없이 재시도할 수 있습니다. 처음 처리하는 키에는 유효한
-        임시 쿠키가 필요합니다.
+      description: >-
+        전체 저장 동의 후 프로필과 선호를 원자적으로 이관합니다.
+        최초 처리에는 유효한 임시 쿠키가 필요합니다. 성공한 같은 회원·키·정규화 본문은 쿠키 없이도 현재 프로필을 반환하며 다시 쓰지 않습니다.
+        최초 커밋에 성공한 요청만 임시 쿠키를 만료시킵니다. 충돌·검증 실패 시 기존 프로필과 임시 입력을 보존합니다.
       security:
       - bearerAuth: []
         guestDraft: []
@@ -827,7 +829,7 @@ paths:
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
             Set-Cookie:
-              description: 이관 성공 후 비회원 임시 입력 쿠키를 만료시킵니다.
+              description: 최초 이관이 커밋된 뒤 비회원 임시 입력 쿠키를 만료시킵니다. 성공 재응답에는 이 헤더가 없습니다.
               schema: {type: string}
           content:
             application/json:
@@ -837,7 +839,11 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/GuestDraftNotFound'}
         '409':
-          description: 기존 프로필을 덮어쓸지 정하지 않으면 PROFILE_EXISTS입니다. 성공한 키의 본문을 바꾸면 STATE_CONFLICT입니다.
+          description: >-
+            기존 프로필에 overwriteExisting=false이면 PROFILE_EXISTS입니다.
+            덮어쓰기를 승인했지만 revision이 생략·null이거나 현재 버전과 다르면 STATE_CONFLICT입니다.
+            프로필이 없는데 숫자 revision을 보내거나, 성공한 동일 키에 다른 본문을 보내도 STATE_CONFLICT입니다.
+            버전 충돌 후 최신 프로필을 다시 읽고 변경 내용을 재확인합니다.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2245,6 +2251,14 @@ components:
           enum:
           - true
         overwriteExisting: {type: boolean}
+        revision:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: >-
+            확인 화면을 열 때 조회한 프로필 버전입니다.
+            프로필이 없으면 생략하거나 null로 보내고, 존재하는 프로필을 덮어쓰려면 확인한 숫자 버전을 보냅니다.
+            재시도에서 생략과 null은 같은 본문으로 비교합니다.
       additionalProperties: false
     Preferences:
       type: object
