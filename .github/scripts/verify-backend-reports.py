@@ -7,7 +7,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 
-def executed_tests(directory):
+def executed_tests(directory, skipped=None):
     paths = sorted(directory.glob("TEST-*.xml"))
     if not paths:
         raise ValueError(f"No JUnit XML in {directory}")
@@ -21,6 +21,9 @@ def executed_tests(directory):
                 raise ValueError(f"Failed test in {path}")
             if case.find("skipped") is None:
                 executed += 1
+            elif skipped is not None:
+                classname = case.get("classname", suite.get("name", path.stem))
+                skipped.append((classname, case.get("name", "(unknown test)")))
     if executed == 0:
         raise ValueError(f"No executed tests in {directory}")
     return executed
@@ -43,12 +46,16 @@ def line_coverage(path):
 
 def main():
     try:
-        unit = executed_tests(Path("build/test-results/test"))
-        integration = executed_tests(Path("build/test-results/integrationTest"))
+        skipped = []
+        unit = executed_tests(Path("build/test-results/test"), skipped)
+        integration = executed_tests(Path("build/test-results/integrationTest"), skipped)
         covered, total = line_coverage(
             Path("build/reports/jacoco/test/jacocoTestReport.xml")
         )
         print(f"Unit: {unit}, integration: {integration}, line coverage: {covered / total:.2%}")
+        print(f"Skipped tests: {len(skipped)}")
+        for classname, name in sorted(skipped):
+            print(f"- {classname} — {name}")
     except (OSError, ET.ParseError, ValueError, KeyError) as exc:
         print(f"Verification failed: {exc}", file=sys.stderr)
         return 1

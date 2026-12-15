@@ -44,6 +44,15 @@ class VerificationTests(unittest.TestCase):
         self.report("<testsuite><testcase/><testcase><skipped/></testcase></testsuite>")
         self.assertEqual(verify.executed_tests(self.path), 1)
 
+    def test_skipped_tests_are_listed_separately(self):
+        self.report(
+            '<testsuite><testcase name="active"/>'
+            '<testcase classname="ProfileTest" name="future"><skipped/></testcase></testsuite>'
+        )
+        skipped = []
+        self.assertEqual(verify.executed_tests(self.path, skipped), 1)
+        self.assertEqual(skipped, [("ProfileTest", "future")])
+
     def test_coverage_threshold(self):
         p = self.path / "jacoco.xml"
         for covered, missed, passes in [(7, 3, True), (69, 31, False), (0, 0, False)]:
