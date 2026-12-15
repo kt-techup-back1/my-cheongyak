@@ -1865,7 +1865,7 @@ components:
         isHouseholder: {type: boolean, nullable: true}
         ownsHome: {type: boolean, nullable: true}
         ownedHomePreviously: {type: boolean, nullable: true}
-        disposedHomeOn: {type: string, nullable: true, format: date}
+        disposedHomeOn: {type: string, nullable: true, format: date, description: '가장 최근 주택 처분일(두 번 이상 소유했으면 마지막으로 무주택이 된 날, 제27조③2). 기준일 무주택 재구성에 사용합니다.'}
         hasWinningHistory: {type: boolean, nullable: true}
         winningHistory:
           type: array
@@ -2073,6 +2073,18 @@ components:
             type: string
             enum: [USER_INPUT_MISSING, NOTICE_DATA_MISSING, RULE_UNVERIFIED, UNSUPPORTED_SUPPLY, FUTURE_REFERENCE_DATE]
           description: 판단 보류(NEEDS_REVIEW)의 복수 원인 목록입니다(MatchItem.deferralCauses와 동일 코드). 미래 기준일(FUTURE_REFERENCE_DATE)과 다른 보류 원인이 동시에 발생하면 모든 원인을 함께 반환합니다.
+        reconfirmationGroups:
+          type: array
+          nullable: true
+          uniqueItems: true
+          items:
+            type: string
+            enum: [HOUSEHOLD, HOUSING, SUBSCRIPTION]
+          description: >
+            공고일(referenceDate) 현재 사실을 확인하지 못해 보류한 정보 묶음입니다. 화면은 묶음별로 "공고일 이후 바뀐 점 없음"을 한 번 묻고
+            replaceMyProfile로 factConfirmationDates의 해당 *ConfirmedOn·*UnchangedSince를 저장한 뒤 다시 조회합니다.
+            해당 조건은 checks에서 status=UNKNOWN, unknownCause=REFERENCE_DATE_UNCONFIRMED이며 종합 사유는 MORE_INPUT_REQUIRED, deferralCauses에는 USER_INPUT_MISSING으로 집계합니다.
+            없으면 null 또는 빈 배열이며, 첫 통합 v1 비회원 분석은 이 필드를 만들지 않습니다.
         checks:
           type: array
           items: {$ref: '#/components/schemas/ConditionCheck'}
@@ -2132,9 +2144,10 @@ components:
           - SOURCE_MISSING
           - RULE_NOT_VERIFIED
           - OUT_OF_INPUT_SCOPE
+          - REFERENCE_DATE_UNCONFIRMED
           - null
           nullable: true
-          description: 상태가 UNKNOWN일 때 확인이 필요한 이유입니다. 다른 상태에서는 null입니다. USER_UNSURE는 첫 통합 v1의 null 답변 호환용이며, '잘 모르겠어요' 선택지를 없앤 후속 입력에서는 만들지 않습니다(미입력은 NOT_ANSWERED).
+          description: 상태가 UNKNOWN일 때 확인이 필요한 이유입니다. 다른 상태에서는 null입니다. USER_UNSURE는 첫 통합 v1의 null 답변 호환용이며, '잘 모르겠어요' 선택지를 없앤 후속 입력에서는 만들지 않습니다(미입력은 NOT_ANSWERED). REFERENCE_DATE_UNCONFIRMED는 값은 입력됐지만 공고일 현재에도 같았는지 확인되지 않은 스냅샷 사실(세대주·세대원·주택 보유·예치금)이며 EligibilityResult.reconfirmationGroups와 함께 나옵니다(후속 계약 전용, 첫 통합 v1은 만들지 않음).
     Error:
       type: object
       required:
@@ -2266,7 +2279,7 @@ components:
         ownsHome: {type: boolean, nullable: true}
         joinedHouseholdOn: {type: string, format: date, nullable: true}
         ownsHomePreviously: {type: boolean, nullable: true}
-        disposedHomeOn: {type: string, nullable: true, format: date}
+        disposedHomeOn: {type: string, nullable: true, format: date, description: '가장 최근 주택 처분일(두 번 이상 소유했으면 마지막으로 무주택이 된 날, 제27조③2). 기준일 무주택 재구성에 사용합니다.'}
         sameResidentRegister: {type: boolean, nullable: true, description: 신청자 본인과 동일 주민등록표 등재 여부(규칙 제2조2의3·별표 1). 분리세대 배우자 명의 분석에는 그대로 재사용하지 않습니다.}
         registeredWith:
           type: string
@@ -2323,7 +2336,7 @@ components:
         isHouseholder: {type: boolean, nullable: true}
         ownsHome: {type: boolean, nullable: true}
         ownedHomePreviously: {type: boolean, nullable: true}
-        disposedHomeOn: {type: string, nullable: true, format: date}
+        disposedHomeOn: {type: string, nullable: true, format: date, description: '가장 최근 주택 처분일(두 번 이상 소유했으면 마지막으로 무주택이 된 날, 제27조③2). 기준일 무주택 재구성에 사용합니다.'}
         hasWinningHistory: {type: boolean, nullable: true}
         winningHistory:
           type: array
@@ -2501,6 +2514,7 @@ components:
       - UNKNOWN
     RecruitmentType:
       type: string
+      description: 모집 유형입니다. 핵심 MVP는 청약홈 APT 잔여세대 목록을 수집하지 않으므로 REMAINING은 LH 자체 잔여 공고 등 수집 원천이 제공한 경우에만 나옵니다(청약홈 잔여세대 확대는 후속 범위).
       enum:
       - MAIN
       - REMAINING
@@ -3232,6 +3246,10 @@ components:
         정보 그룹별 사실 확인 기준일과 소득·자산 기준연도(프로필 수정 시각 updatedAt 및 실제 사실 발생일과 분리).
         그룹 전체 사실을 확인한 경우에만 갱신하며 일부 항목 수정이나 선호 정보 수정으로는 갱신되지 않습니다.
         미래 날짜는 400 거부하며, 명시적으로 null로 비운 그룹에는 과거 factAsOfDate fallback을 재적용하지 않습니다.
+        *UnchangedSince는 같은 그룹의 확인일까지 해당 그룹 사실(세대주 여부·세대원 구성, 주택·분양권 보유, 예치금·납입회차)이
+        바뀌지 않았다고 사용자가 확인한 시작일입니다. unchangedSince ≤ 공고 기준일 ≤ confirmedOn이면 기준일 시점 사실로 확정 판정에 사용하고,
+        아니면 해당 스냅샷 조건만 보류합니다. confirmedOn 없이 보내거나 confirmedOn보다 늦거나 미래이면 400입니다.
+        그룹 값이 바뀌었는데 새 unchangedSince를 함께 보내지 않으면 서버가 null로 비웁니다.
       properties:
         householdConfirmedOn: {type: string, format: date, nullable: true, description: '혼인 상태·세대 구성·자녀·동거 사실 전체 확인 기준일(미래 불가).'}
         housingConfirmedOn: {type: string, format: date, nullable: true, description: '주택 소유·보유 주택 수·제53조 예외·당첨 이력 전체 확인 기준일(미래 불가).'}
@@ -3239,6 +3257,9 @@ components:
         incomeReferenceYear: {type: integer, nullable: true, minimum: 2020, maximum: 2100, description: '입력한 월평균 소득 금액의 산정 기준연도(확인일과 별개, 공고 요구 소득 기준연도 대조용).'}
         assetReferenceYear: {type: integer, nullable: true, minimum: 2020, maximum: 2100, description: '입력한 총자산·부동산·자동차 가액의 산정 기준연도(확인일과 별개).'}
         subscriptionConfirmedOn: {type: string, format: date, nullable: true, description: '청약통장 잔액·납입회차·거주지 전체 확인 기준일(미래 불가).'}
+        householdUnchangedSince: {type: string, format: date, nullable: true, description: '세대주 여부·세대원 구성(전입·전출)·혼인 상태가 이날부터 householdConfirmedOn까지 바뀌지 않았다는 사용자 확인 시작일(householdConfirmedOn 이하).'}
+        housingUnchangedSince: {type: string, format: date, nullable: true, description: '세대 전체의 주택·분양권 취득·처분이 이날부터 housingConfirmedOn까지 없었다는 사용자 확인 시작일(housingConfirmedOn 이하).'}
+        subscriptionUnchangedSince: {type: string, format: date, nullable: true, description: '예치금·납입 인정 회차·인정 금액이 이날부터 subscriptionConfirmedOn까지 바뀌지 않았다는 사용자 확인 시작일(subscriptionConfirmedOn 이하). 매월 납입 중이면 비워 둡니다.'}
     OwnedHome:
       type: object
       additionalProperties: false
