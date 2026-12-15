@@ -1,5 +1,8 @@
 package kr.co.mycheongyak;
 
+import jakarta.persistence.EntityManagerFactory;
+
+import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.persistence.Announcement;
 import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatch;
@@ -29,6 +32,13 @@ import kr.co.mycheongyak.member.account.persistence.MemberSession;
 import kr.co.mycheongyak.member.account.persistence.MemberSessionRepository;
 import kr.co.mycheongyak.member.guest.persistence.GuestDraft;
 import kr.co.mycheongyak.member.guest.persistence.GuestDraftRepository;
+import kr.co.mycheongyak.member.profile.application.OwnedHomeReconfirmationStore;
+import kr.co.mycheongyak.member.profile.application.ProfileDraftMapper;
+import kr.co.mycheongyak.member.profile.application.ProfileDraftStorage;
+import kr.co.mycheongyak.member.profile.application.MemberProfileService;
+import kr.co.mycheongyak.member.profile.persistence.MemberHouseholdMemberRepository;
+import kr.co.mycheongyak.member.profile.persistence.MemberWinningRecord;
+import kr.co.mycheongyak.member.profile.persistence.MemberWinningRecordRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHome;
 import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHomeRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberProfile;
@@ -36,6 +46,7 @@ import kr.co.mycheongyak.member.profile.persistence.MemberProfileRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberProfileSpouse;
 import kr.co.mycheongyak.member.profile.persistence.MemberProfileSpouseRepository;
 import kr.co.mycheongyak.member.profile.persistence.ProfileResidence;
+import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -48,6 +59,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -92,6 +104,7 @@ class SkeletonPersistenceMappingTest {
     @Autowired AnnouncementQueryService queries;
     @Autowired TransactionTemplate transaction;
     @Autowired JdbcTemplate jdbc;
+    @Autowired EntityManagerFactory entities;
     @Autowired AnnouncementLineageRepository lineage;
     @Autowired MemberAccountRepository members;
     @Autowired MemberSessionRepository sessions;
@@ -101,6 +114,13 @@ class SkeletonPersistenceMappingTest {
     @Autowired MemberOwnedHomeRepository ownedHomes;
     @Autowired MemberProfileRepository profiles;
     @Autowired MemberProfileSpouseRepository spouses;
+    @Autowired OwnedHomeReconfirmationStore reconfirmation;
+    @Autowired ProfileDraftStorage draftStorage;
+    @Autowired ProfileDraftMapper draftMapper;
+    @Autowired MemberProfileService profileApi;
+    @Autowired JsonMapper json;
+    @Autowired MemberHouseholdMemberRepository householdMembers;
+    @Autowired MemberWinningRecordRepository winningRecords;
 
     @Test
     void announcementGraphCanBeWrittenAndReadBack() {
@@ -151,13 +171,39 @@ class SkeletonPersistenceMappingTest {
     }
 
     @Test
+    void announcementPageDoesNotFetchSupplyForEachNotice() {
+        // Given: 경기 지역 공고 12건에 공급이 각각 하나씩 있습니다.
+        for (int index = 0; index < 12; index++) {
+            long notice = insertNotice("PAGE_QUERY_TEST", "query-" + index, "GYEONGGI");
+            supplies.save(new NoticeSupply(notice, "GENERAL"));
+        }
+        var statistics = entities.unwrap(SessionFactory.class).getStatistics();
+        boolean prior = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long start = statistics.getPrepareStatementCount();
+            // When: 같은 지역에서 한 건과 열두 건을 각각 조회합니다.
+            assertThat(queries.listAnnouncements("GYEONGGI", 0, 1).items()).hasSize(1);
+            long one = statistics.getPrepareStatementCount() - start;
+            start = statistics.getPrepareStatementCount();
+            assertThat(queries.listAnnouncements("GYEONGGI", 0, 12).items()).hasSize(12);
+
+            // Then: 건수·목록·공급 조회의 개수가 페이지 항목 수와 함께 증가하지 않습니다.
+            assertThat(statistics.getPrepareStatementCount() - start).isEqualTo(one);
+            assertThat(one).isEqualTo(3);
+        } finally {
+            statistics.setStatisticsEnabled(prior);
+        }
+    }
+
+    @Test
     void concurrentLineageWritesCannotCreateCycle() throws Exception {
-        // Given: 같은 원천·지역의 두 공고가 있고, 같은 원천 키의 경기 공고는 별도 행입니다.
+        // Given: 같은 원천·지역의 두 공고가 있고, 같은 원천 공고번호의 경기 공고는 별도 행입니다.
         long first = insertNotice("MYHOME", "fixture-first", "SEOUL");
         long second = insertNotice("MYHOME", "fixture-second", "SEOUL");
         long otherRegion = insertNotice("MYHOME", "fixture-first", "GYEONGGI");
-        assertThat(announcements.findBySourceAndHouseManageNoAndNoticeNoAndRegion(
-                "MYHOME", "fixture-first", "fixture-first", "GYEONGGI")).get()
+        assertThat(announcements.findBySourceAndHouseManageNoAndNoticeNo(
+                "MYHOME", "fixture-first", "GYEONGGI")).get()
                 .extracting(Announcement::id).isEqualTo(otherRegion);
         assertThatThrownBy(() -> lineage.link("MYHOME", "SEOUL", first, otherRegion))
                 .isInstanceOf(LineageConflictException.class);
@@ -310,6 +356,101 @@ class SkeletonPersistenceMappingTest {
                 .extracting(MemberProfileSpouse::residence).isEqualTo(residence);
     }
 
+    @Test
+    void resolvesJointHomeOwnershipWithoutDiscardingOtherHomes() {
+        // Given: 같은 회원 프로필에 네 건의 재확인 대상과 기존 처분일을 저장합니다.
+        long member = members.save(new MemberAccount(null, null, sessions.databaseTime())).id();
+        jdbc.update("""
+                insert into member_profile (member_id, revision, updated_at,
+                    owns_home, owned_homes_complete, household_owned_home_count, disposed_home_on)
+                values (?, 0, now(), true, true, 4, '2026-09-15')
+                """, member);
+        long household = jdbc.queryForObject("""
+                insert into member_household_member (member_id, member_key, sort_order)
+                values (?, 'fixture-household', 0) returning id
+                """, Long.class, member);
+        for (int i = 0; i < 4; i++) {
+            jdbc.update("""
+                    insert into member_owned_home (member_id, home_key, sort_order, owner_role, ownership_needs_reconfirmation)
+                    values (?, ?, ?, 'JOINT_APPLICANT_SPOUSE', true)
+                    """, member, "reconfirm-" + i, i);
+        }
+
+        // When: 보류, 단독 보유, 확인된 공동 보유 및 실제 처분을 각각 적용합니다.
+        assertThat(reconfirmation.apply(member, 0, "reconfirm-0",
+                new OwnedHomeReconfirmationStore.StillUncertain())).isZero();
+        assertThat(reconfirmation.apply(member, 0, "reconfirm-1",
+                new OwnedHomeReconfirmationStore.KeepSole())).isEqualTo(1);
+        assertThat(reconfirmation.apply(member, 1, "reconfirm-2",
+                new OwnedHomeReconfirmationStore.KeepJoint(household))).isEqualTo(2);
+        assertThatThrownBy(() -> reconfirmation.apply(member, 1, "reconfirm-3",
+                new OwnedHomeReconfirmationStore.Disposed(LocalDate.of(2026, 8, 14)))).isInstanceOf(ApiException.class);
+        assertThat(reconfirmation.apply(member, 2, "reconfirm-3",
+                new OwnedHomeReconfirmationStore.Disposed(LocalDate.of(2026, 8, 14)))).isEqualTo(3);
+
+        // Then: 대기 중인 주택 및 정상 보유는 남고 실제 처분만 반영됩니다.
+        var kept = ownedHomes.findByMemberIdOrderBySortOrder(member);
+        assertThat(kept).extracting(MemberOwnedHome::ownerRole).containsExactly(
+                MemberOwnedHome.OwnerRole.JOINT_APPLICANT_SPOUSE, MemberOwnedHome.OwnerRole.APPLICANT,
+                MemberOwnedHome.OwnerRole.JOINT_WITH_HOUSEHOLD);
+        assertThat(kept).extracting(MemberOwnedHome::ownershipNeedsReconfirmation).containsExactly(true, false, false);
+        assertThat(kept.getLast().householdMemberId()).isEqualTo(household);
+        var saved = profiles.findById(member).orElseThrow().facts();
+        assertThat(saved.ownsHome()).isTrue();
+        assertThat(saved.ownedHomePreviously()).isTrue();
+        assertThat(saved.householdOwnedHomeCount()).isEqualTo((short) 3);
+        assertThat(saved.disposedHomeOn()).isEqualTo(LocalDate.of(2026, 9, 15));
+    }
+
+    @Test
+    void firstImportStoragePreservesStableKeysAndOwnedReferences() {
+        // Given: 임시 답변에서 검증한 세대원·주택 키와 동일 세대원 소유 이력이 있습니다.
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        var draft = draftMapper.map(json.readTree("""
+                {
+                  "maritalStatus":"SINGLE",
+                  "paidIncomeTaxForFiveYears":false,
+                  "household":[{"memberKey":"source-member-key","relationship":"LINEAL_ASCENDANT",
+                      "registeredWith":"APPLICANT","winningHistory":[{"wonOn":"2020-01-01"}]}],
+                  "ownedHomes":[{"homeKey":"source-home-key","ownerRole":"HOUSEHOLD_MEMBER",
+                      "ownerMemberKey":"source-member-key","assetKind":"HOUSE","housingKind":"MULTI_USER"}]
+                }
+                """));
+
+        // When: 이관 형태의 첫 쓰기를 같은 트랜잭션에서 처리합니다.
+        transaction.executeWithoutResult(status -> draftStorage.insert(member, draft, now));
+
+        // Then: 외부 키를 바꾸지 않고 FK만 저장 시점의 세대원 ID에 연결합니다.
+        var savedMember = householdMembers.findByMemberIdAndMemberKey(member, "source-member-key").orElseThrow();
+        var savedHome = ownedHomes.findByMemberIdAndHomeKey(member, "source-home-key").orElseThrow();
+        assertThat(savedHome.householdMemberId()).isEqualTo(savedMember.id());
+        assertThat(winningRecords.findByMemberIdOrderById(member)).singleElement()
+                .extracting(MemberWinningRecord::householdMemberId).isEqualTo(savedMember.id());
+    }
+
+    @Test
+    void preflightRejectsLegacyReplacementAndPreservesStoredRelations() {
+        // Given: v2 세대원과 그 세대원에게 귀속된 주택이 저장됐습니다.
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        var original = draftMapper.map(json.readTree("""
+                {"household":[{"memberKey":"stable-member","relationship":"OTHER","registeredWith":"APPLICANT"}],
+                 "ownedHomes":[{"homeKey":"stable-home","ownerRole":"HOUSEHOLD_MEMBER","ownerMemberKey":"stable-member"}]}
+                """));
+        transaction.executeWithoutResult(status -> draftStorage.insert(member, original, now));
+        var replacement = new MemberProfileService.ProfileUpdate(0L, 1, false,
+                json.readTree("{\"household\":[{\"relationship\":\"OTHER\"}]}"));
+
+        // When/Then: 구버전이 키 없이 세대원을 교체하면 409이고 기존 주택과 귀속을 읽을 수 있습니다.
+        assertThatThrownBy(() -> profileApi.replaceProfile(member, replacement))
+                .isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.status()).isEqualTo(409));
+        long ownerId = householdMembers.findByMemberIdAndMemberKey(member, "stable-member").orElseThrow().id();
+        assertThat(ownedHomes.findByMemberIdAndHomeKey(member, "stable-home")).get()
+                .extracting(MemberOwnedHome::householdMemberId).isEqualTo(ownerId);
+        assertThat(profiles.findById(member)).get().extracting(MemberProfile::revision).isEqualTo(0L);
+    }
+
     private boolean tryLink(long previous, long next) {
         try {
             return lineage.link("MYHOME", "SEOUL", previous, next);
@@ -324,7 +465,7 @@ class SkeletonPersistenceMappingTest {
                 insert into announcement (source, house_manage_no, notice_no, title, region, source_status,
                     revision, notice_fingerprint, updated_at, last_seen_at)
                 values (?, ?, ?, '계보 표본', ?, 'ACTIVE', 1, 'fixture', now(), now()) returning id
-                """, Long.class, source, key, key, region);
+                """, Long.class, source, key, "MYHOME".equals(source) ? region : key, region);
     }
 
     @Test

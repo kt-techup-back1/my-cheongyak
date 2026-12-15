@@ -1,5 +1,6 @@
 package kr.co.mycheongyak;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -60,6 +61,7 @@ class ScaffoldingProfileIntegrationTest {
                     .isEqualTo(403);
             assertThat(get(client, port, "/error").statusCode()).isEqualTo(403);
             assertThat(get(client, port, "/api/v1/unknown").statusCode()).isEqualTo(404);
+            assertAllMvpScaffoldsClosed(client, port);
             var page = get(client, port, "/");
             assertThat(page.statusCode()).isEqualTo(200);
             assertThat(page.headers().firstValue("Content-Security-Policy")).isPresent();
@@ -142,6 +144,66 @@ class ScaffoldingProfileIntegrationTest {
 
             assertThat(documented).as("Swagger에 보이는 operation").isEqualTo(approved);
             assertThat(reachable).as("실제로 호출할 수 있는 operation(403이 아닌 것)").isEqualTo(approved);
+        }
+    }
+
+    @Test
+    void guestWriteLimitUsesRemoteIpAndReturnsRetryAfter() throws Exception {
+        // Given: 격리 앱의 같은 호출자에게 임시 입력 쓰기를 두 건 허용합니다.
+        try (var app = new SpringApplicationBuilder(MyCheongyakApplication.class).run(
+                "--spring.profiles.active=test", "--server.port=0",
+                "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                "--spring.datasource.username=" + POSTGRES.getUsername(),
+                "--spring.datasource.password=" + POSTGRES.getPassword(),
+                "--spring.flyway.enabled=true", "--my-cheongyak.origin=http://localhost:8080",
+                "--mycheongyak.rate-limit.policies.write.requests=2",
+                "--mycheongyak.rate-limit.policies.write.period=10m");
+             var client = HttpClient.newHttpClient()) {
+            int port = ((WebServerApplicationContext) app).getWebServer().getPort();
+            var url = URI.create("http://localhost:" + port + "/api/v1/guest/draft");
+
+            // When: 잘못된 Origin 뒤 서로 다른 전달 헤더를 붙여 유효한 요청을 보냅니다.
+            assertThat(guestCreate(client, url, "http://untrusted.example.test", "192.0.2.1").statusCode())
+                    .isEqualTo(403);
+            assertThat(guestCreate(client, url, "http://localhost:8080", "192.0.2.2").statusCode()).isEqualTo(201);
+            assertThat(guestCreate(client, url, "http://localhost:8080", "192.0.2.3").statusCode()).isEqualTo(201);
+            var limited = guestCreate(client, url, "http://localhost:8080", "192.0.2.4");
+
+            // Then: Origin 실패는 버킷을 쓰지 않고 전달 헤더를 바꿔도 같은 IP 제한을 적용합니다.
+            assertThat(limited.statusCode()).isEqualTo(429);
+            assertThat(limited.headers().firstValue("Retry-After")).get().asString().matches("[1-9][0-9]*");
+            assertThat(limited.headers().firstValue("Cache-Control")).hasValue("no-store");
+            assertThat(new JsonMapper().readTree(limited.body()).path("code").asString()).isEqualTo("RATE_LIMITED");
+        }
+    }
+
+    private static HttpResponse<String> guestCreate(HttpClient client, URI url, String origin, String forwarded)
+            throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(url).header("Origin", origin).header("X-Forwarded-For", forwarded)
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static void assertAllMvpScaffoldsClosed(HttpClient client, int port) throws IOException, InterruptedException {
+        try (var input = ScaffoldingProfileIntegrationTest.class.getResourceAsStream("/contracts/openapi.yaml")) {
+            var contract = new YAMLMapper().readTree(input);
+            var pending = new TreeSet<String>();
+            contract.at("/x-scaffolding-contract/notImplemented/operationIds").forEach(id -> pending.add(id.asString()));
+            int verified = 0;
+            for (var path : contract.path("paths").properties()) {
+                for (var operation : path.getValue().properties()) {
+                    if (!pending.contains(operation.getValue().path("operationId").asString(""))) {
+                        continue;
+                    }
+                    String endpoint = path.getKey().replace("{date}", "2026-11-13").replaceAll("\\{[^}]+}", "1024");
+                    var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1" + endpoint))
+                            .method(operation.getKey().toUpperCase(Locale.ROOT), HttpRequest.BodyPublishers.noBody()).build();
+                    var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+                    assertThat(response.statusCode()).as("%s %s", operation.getKey(), path.getKey()).isEqualTo(403);
+                    verified++;
+                }
+            }
+            assertThat(verified).isEqualTo(35);
         }
     }
 

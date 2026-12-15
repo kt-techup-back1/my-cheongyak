@@ -1,0 +1,142 @@
+package kr.co.mycheongyak.member.profile.application;
+
+import kr.co.mycheongyak.member.answer.application.ProfileAnswerValidator;
+import kr.co.mycheongyak.member.profile.persistence.MemberHouseholdMember;
+import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHome;
+import kr.co.mycheongyak.member.profile.persistence.MemberProfile;
+import kr.co.mycheongyak.member.profile.persistence.MemberProfileSpouse;
+import kr.co.mycheongyak.member.profile.persistence.MemberWinningRecord;
+import kr.co.mycheongyak.member.profile.persistence.ProfileResidence;
+import kr.co.mycheongyak.member.profile.persistence.ProfileSubscription;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/** 검증된 임시 답변의 안정 키와 명시적 사실을 유지하면서 첫 저장 형식으로 변환합니다. */
+@Component
+public class ProfileDraftMapper {
+    private final JsonMapper mapper;
+    private final ProfileAnswerValidator validator;
+
+    public ProfileDraftMapper(JsonMapper mapper, ProfileAnswerValidator validator) {
+        this.mapper = mapper;
+        this.validator = validator;
+    }
+
+    public ProfileDraftStorage.Draft map(JsonNode answers) {
+        validator.validateGuest(answers);
+        var household = new ArrayList<ProfileDraftStorage.HouseholdMember>();
+        var winnings = new ArrayList<ProfileDraftStorage.Winning>();
+        readWins(winnings, answers, MemberWinningRecord.OwnerRole.APPLICANT, null);
+        for (var member : answers.path("household")) {
+            String key = member.path("memberKey").isString()
+                    ? member.path("memberKey").asString() : UUID.randomUUID().toString();
+            household.add(new ProfileDraftStorage.HouseholdMember(key, facts(member, MemberHouseholdMember.Facts.class)));
+            readWins(winnings, member, MemberWinningRecord.OwnerRole.HOUSEHOLD_MEMBER, key);
+        }
+
+        var homes = new ArrayList<ProfileDraftStorage.Home>();
+        for (var home : answers.path("ownedHomes")) {
+            String memberKey = text(home.path("ownerMemberKey"));
+            if (memberKey == null && home.path("householdMemberIndex").isIntegralNumber()) {
+                memberKey = household.get(home.path("householdMemberIndex").intValue()).memberKey();
+            }
+            homes.add(new ProfileDraftStorage.Home(text(home.path("homeKey")),
+                    MemberOwnedHome.OwnerRole.valueOf(home.path("ownerRole").asString()), memberKey,
+                    facts(home, MemberOwnedHome.Facts.class)));
+        }
+        var partner = answers.path("spouse");
+        ProfileDraftStorage.Spouse spouse = null;
+        if (partner.isObject()) {
+            spouse = new ProfileDraftStorage.Spouse(facts(partner, MemberProfileSpouse.Facts.class),
+                    residence(partner.path("residence")), subscription(partner.path("subscriptionAccount")));
+            readWins(winnings, partner, MemberWinningRecord.OwnerRole.SPOUSE, null);
+        }
+        String maritalStatus = text(answers.path("maritalStatus"));
+        var confirmation = mapper.createObjectNode();
+        answers.path("factConfirmationDates").properties()
+                .forEach(field -> confirmation.set(field.getKey(), field.getValue()));
+        if (answers.has("factAsOfDate")) {
+            confirmation.set("factAsOfDate", answers.path("factAsOfDate"));
+        }
+        return new ProfileDraftStorage.Draft(
+                MemberProfile.ApplyingWith.valueOf(answers.path("applyingWith").asString("ALONE")),
+                maritalStatus == null ? null : MemberProfile.MaritalStatus.valueOf(maritalStatus),
+                facts(answers, MemberProfile.Facts.class), facts(confirmation, MemberProfile.ConfirmationDates.class),
+                residence(answers.path("residence")), subscription(answers.path("subscriptionAccount")),
+                spouse, household, homes, winnings);
+    }
+
+    private void readWins(List<ProfileDraftStorage.Winning> output, JsonNode node,
+                          MemberWinningRecord.OwnerRole role, String memberKey) {
+        for (var win : node.path("winningHistory")) {
+            output.add(new ProfileDraftStorage.Winning(role, memberKey, facts(win, MemberWinningRecord.Facts.class)));
+        }
+    }
+
+    private <T extends Record> T facts(JsonNode source, Class<T> type) {
+        var target = mapper.createObjectNode();
+        for (var component : type.getRecordComponents()) {
+            String column = component.getName();
+            String input = "paidIncomeTaxFiveYears".equals(column) ? "paidIncomeTaxForFiveYears" : column;
+            if (source.has(input)) {
+                target.set(column, source.path(input));
+            }
+        }
+        return target.isEmpty() ? null : mapper.treeToValue(target, type);
+    }
+
+    private static ProfileResidence residence(JsonNode data) {
+        if (!data.isObject()) {
+            return null;
+        }
+        String sidoCode = null;
+        LocalDate sidoSince = null;
+        String housingCode = null;
+        LocalDate housingSince = null;
+        for (var entry : data.path("continuousSince")) {
+            if ("SIDO".equals(entry.path("level").asString())) {
+                sidoCode = text(entry.path("regionCode"));
+                sidoSince = date(entry.path("since"));
+            } else {
+                housingCode = text(entry.path("regionCode"));
+                housingSince = date(entry.path("since"));
+            }
+        }
+        String overseas = text(data.path("overseasStayExceeded"));
+        return new ProfileResidence(text(data.path("current").path("sidoCode")),
+                text(data.path("current").path("sigunguCode")),
+                overseas == null ? null : ProfileResidence.OverseasStay.valueOf(overseas),
+                bool(data.path("overseasStayBusinessExempt")), bool(data.path("currentlyInKorea")),
+                sidoCode, sidoSince, housingCode, housingSince);
+    }
+
+    private ProfileSubscription subscription(JsonNode data) {
+        if (!data.isObject()) {
+            return null;
+        }
+        var target = mapper.createObjectNode();
+        data.properties().forEach(field -> {
+            String name = field.getKey();
+            target.set("account" + Character.toUpperCase(name.charAt(0)) + name.substring(1), field.getValue());
+        });
+        return mapper.treeToValue(target, ProfileSubscription.class);
+    }
+
+    private static String text(JsonNode node) {
+        return node.isString() ? node.asString() : null;
+    }
+
+    private static Boolean bool(JsonNode node) {
+        return node.isBoolean() ? node.asBoolean() : null;
+    }
+
+    private static LocalDate date(JsonNode node) {
+        return node.isString() ? LocalDate.parse(node.asString()) : null;
+    }
+}

@@ -178,3 +178,14 @@ spring:
 mycheongyak:
   privacy:
     family-profile-collection-enabled: true
+
+---
+spring:
+  config:
+    activate:
+      on-profile: (local | development | test) & !demo & !shared-dev
+management:
+  endpoints:
+    web:
+      exposure:
+        include: [health, metrics]

@@ -3,12 +3,19 @@ package kr.co.mycheongyak.eligibility.application;
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.AnalysisCounts;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResult;
+import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import org.springframework.stereotype.Service;
 
 /** 회원·비회원 공통 분석의 구현 시작점입니다. 기존 비회원 v1 평가 경로와 분리합니다. */
 @Service
 public class MemberEligibilityService {
+    private final AnnouncementQueryService announcements;
+
+    public MemberEligibilityService(AnnouncementQueryService announcements) {
+        this.announcements = announcements;
+    }
+
     public AnalysisCounts summarize(AnalysisIdentity identity) {
         // TODO: 프로필·공고 공개 계약으로 명의·공급별 결과를 읽고 같은 공고를 한 번만 집계합니다.
         // TODO: D1 추정·처분 보류와 D2 모집 유형, D3 가족 기본 판정의 확인 범위를 유지합니다.
@@ -16,6 +23,7 @@ public class MemberEligibilityService {
     }
 
     public ScoreResult score(AnalysisIdentity identity, long announcementId, long supplyId) {
+        announcements.requireEligibilitySource(announcementId, supplyId, null);
         // TODO: 공고·공급 소속, 기준일, 명의 및 규칙을 확인한 뒤 확정 총점과 부분 확인 점수를 분리합니다.
         // TODO: 현재 사실을 가정한 그룹과 부족 요건의 근거를 결과에 보존합니다.
         throw ApiException.notImplemented();

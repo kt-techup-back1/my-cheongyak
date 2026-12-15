@@ -18,6 +18,18 @@
 
 인수 시에는 공개 메서드를 통한 정상 호출과 반환값·실패 계약을 테스트합니다. 내부 구현은 필요한 범위에서 접근 제한자로 감추고, Entity·Repository 대신 필요한 사실만 담은 타입을 넘깁니다. 선언한 경계에 맞춰 금지된 직접 호출은 컴파일 또는 ArchUnit, 잘못된 소속 데이터는 검증·DB 제약, 계약과 보호 규칙의 회귀는 기존 테스트와 CI로 확인합니다. 같은 도메인 하위 모듈 우회, 잘못된 방향 또는 순환 호출, 다른 회원 자원 참조, 잘못된 FK·허용되지 않는 상태를 대표 위반으로 삼고 각 방어 수단의 정상 통과와 위반 실패 증거를 기록합니다.
 
+| 소비자 → 제공자 | 공개 계약과 호출 목적 | 트랜잭션·실패 경계 / 개발 이슈 |
+| --- | --- | --- |
+| 인증 필터 → 계정 | `ActiveMemberSession.findRole(sessionId, memberId, now)`로 토큰 주체와 현재 회원 역할 확인 | 만료·폐기·타 회원이면 빈 결과와 401. JWT 발급과 회전은 #81·#82 |
+| 자격 → 공고 | `AnnouncementQueryService.requireEligibilitySource(announcementId, supplyId, modelId)`로 공식 기준일·revision·모집 유형·공급·주택형·일정 조회 | 읽기 스냅샷 하나에서 같은 공고·공급 소속 확인. 선택 주택형 생략은 null, 소속 불일치 404. #191·#192·#209 |
+| 자격·개인화 → 비회원 입력 | `AnalysisIdentityResolver.required/optional(member, cookie)`로 회원·임시 입력·익명 분리 | 유효한 회원 우선. 쿠키가 제출됐으나 유효한 초안이 없으면 기존 404. 자격 분석에 둘 다 없으면 401. #186·#191·#194·#195 |
+| 프로필 → 비회원 입력 | `GuestDraftService.requireActiveAnswers(cookie)`로 최초 이관의 임시 답변 확인 | 같은 회원과 완료 키 검사가 먼저. 최초 저장·완료 기록·초안 삭제는 호출자 트랜잭션. #184 |
+| 비회원·프로필 → 공통 답변 | `ProfileAnswerValidator.validateGuest/validateMember`, `ProfileCollectionPolicy.requireAllowed` | 같은 가족·민감 수집 설정을 요청과 가져온 답변에 적용. 검증 실패는 400. #183·#184 |
+| 수집 어댑터 → 공고 | `AnnouncementImportService.apply(batch)`에 검증된 원천 배치·페이지 증거 전달 | 원천 공고 식별자는 지역별로 정규화. 마이홈은 `notice_no=region`. 배치 처리 실패와 부분 응답을 구분. #189·#209 |
+| 자금 → 공고/db | `HousingModelPaymentScheduleRepository.findForCurrentRevision`에서 현재 공식 시간표 읽기 | 같은 도메인만 직접 호출. 공고·주택형과 revision 일치 회차만 반환. #188 |
+
+개발 스켈레톤의 `...Controller`에서 API 입력을 확인하고 `...Service`의 TODO에서 기능을 구현합니다. DB 계약은 소유 도메인의 `persistence`에서 읽고, 다른 도메인으로는 application의 공개 메서드와 값 타입을 사용합니다. 먼저 [협업 가이드 10~11절](../../docs/GUIDE.md#10-주석과-문서-작성-규칙)의 테스트와 TODO 규칙을 확인합니다. 그다음 담당 이슈의 `@Disabled` 인수 테스트를 실행 가능한 테스트로 전환하고, 성공 동작을 붙인 operation만 OpenAPI의 501 목록에서 제거합니다.
+
 ## 2. 기능별 구현 및 조사 현황표
 
 | 작업·영역 | operationId | 스켈레톤 시작점과 업무 순서 | 인수 테스트 / 검증 상태 |

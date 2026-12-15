@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
@@ -188,6 +189,34 @@ public class AnnouncementQueryService {
                 new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.valueOf(notice.recruitmentType()),
                         notice.remainingSupplyKind() == null ? null
                                 : EligibilitySource.RemainingSupplyKind.valueOf(notice.remainingSupplyKind())));
+    }
+
+    /** 지정한 공고에 속한 단지의 확인된 좌표만 공개합니다. 공고 또는 단지 소속 불일치는 404입니다. */
+    @Transactional(readOnly = true)
+    public ComplexLocation requireComplexLocation(long announcementId, long complexId) {
+        var notice = repository.findById(announcementId).orElseThrow(ApiException::resourceNotFound);
+        var complex = notice.complexes().stream()
+                .filter(candidate -> candidate.id() == complexId).findFirst().orElseThrow(ApiException::resourceNotFound);
+        return complex.coordinatesVerified()
+                ? new ComplexLocation(announcementId, complexId, complex.latitude(), complex.longitude())
+                : new ComplexLocation(announcementId, complexId, null, null);
+    }
+
+    /** 외부 위치 조회 계약입니다. 좌표가 확인되지 않으면 두 값 모두 null입니다. */
+    public record ComplexLocation(long announcementId, long complexId, BigDecimal latitude, BigDecimal longitude) {
+    }
+
+    /** 해당 공고의 주택형 원천 금액·revision을 제공합니다. 다른 공고 소속은 404입니다. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ModelPrice requireModelPrice(long announcementId, long modelId) {
+        var notice = repository.findById(announcementId).orElseThrow(ApiException::resourceNotFound);
+        var model = notice.models().stream().filter(candidate -> candidate.id() == modelId)
+                .findFirst().orElseThrow(ApiException::resourceNotFound);
+        return new ModelPrice(announcementId, modelId, notice.revision(), model.topPriceWon());
+    }
+
+    /** 공고에서 가격을 확인하지 못했으면 가격은 null입니다. */
+    public record ModelPrice(long announcementId, long modelId, long revision, Long priceWon) {
     }
 
     private static EligibilitySource.Model requireEligibilityModel(Announcement notice, Long supplyId, Long modelId) {

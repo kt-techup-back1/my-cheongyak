@@ -3,9 +3,13 @@ package kr.co.mycheongyak.member.profile.application;
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.member.answer.application.ProfileCollectionPolicy;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
+import kr.co.mycheongyak.member.profile.persistence.ProfileDraftImportRepository;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.List;
 import java.util.UUID;
 
@@ -14,10 +18,15 @@ import java.util.UUID;
 public class MemberProfileService {
     private final GuestDraftService drafts;
     private final ProfileCollectionPolicy privacy;
+    private final ProfileDraftImportRepository imports;
+    private final ProfileWritePreflight preflight;
 
-    public MemberProfileService(GuestDraftService drafts, ProfileCollectionPolicy privacy) {
+    MemberProfileService(GuestDraftService drafts, ProfileCollectionPolicy privacy,
+                         ProfileDraftImportRepository imports, ProfileWritePreflight preflight) {
         this.drafts = drafts;
         this.privacy = privacy;
+        this.imports = imports;
+        this.preflight = preflight;
     }
 
     public JsonNode profile(long memberId) {
@@ -26,16 +35,23 @@ public class MemberProfileService {
     }
 
     public JsonNode replaceProfile(long memberId, ProfileUpdate input) {
+        preflight.check(memberId, input);
         // TODO: revision으로 동시 수정을 차단하고 v1 생략과 v2 명시적 null을 구분합니다.
         // TODO: 키 소속을 검사한 뒤 혼인 종료와 공동 소유 재확인 처분까지 한 트랜잭션에서 저장합니다.
         throw ApiException.notImplemented();
     }
 
     public JsonNode importDraft(long memberId, UUID key, DraftImport input, String guestCookie) {
-        if (guestCookie != null) {
-            privacy.requireAllowed(drafts.requireActiveAnswers(guestCookie).json());
+        var completed = imports.findByMemberIdAndIdempotencyKey(memberId, key.toString());
+        if (completed.isPresent()) {
+            if (!completed.get().matchesRequestHash(input.requestHash())) {
+                throw ApiException.stateConflict();
+            }
+            // TODO: 완료된 요청은 수정 없이 현재 프로필을 재응답합니다.
+            throw ApiException.notImplemented();
         }
-        // TODO: 같은 회원·키의 성공 기록을 먼저 검사합니다. 최초 요청만 초안과 revision을 확인해 원자 이관합니다.
+        privacy.requireAllowed(drafts.requireActiveAnswers(guestCookie).json());
+        // TODO: 최초 이관은 회원 잠금 뒤 완료 기록과 초안·revision을 다시 확인하고 한 트랜잭션에 저장합니다.
         throw ApiException.notImplemented();
     }
 
@@ -63,6 +79,15 @@ public class MemberProfileService {
 
     /** consent는 컨트롤러에서 true를 확인합니다. */
     public record DraftImport(boolean overwriteExisting, Long revision) {
+        /** 초안 이관 재시도는 필드 순서를 고정하고 revision이 null인 경우와 0인 경우를 구분합니다. */
+        public byte[] requestHash() {
+            String normalized = "consent=true&overwriteExisting=" + overwriteExisting + "&revision=" + revision;
+            try {
+                return MessageDigest.getInstance("SHA-256").digest(normalized.getBytes(StandardCharsets.UTF_8));
+            } catch (NoSuchAlgorithmException ex) {
+                throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", ex);
+            }
+        }
     }
 
     public record Preferences(List<String> preferredRegions, List<String> facilityCategories,

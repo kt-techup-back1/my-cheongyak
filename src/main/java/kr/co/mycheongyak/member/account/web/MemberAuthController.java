@@ -125,6 +125,13 @@ class MemberAuthController {
                                             @RequestParam(required = false) String error,
                                             @CookieValue(name = MemberAuthService.KAKAO_TRANSACTION_COOKIE,
                                                 required = false) String cookie) {
+        requireKakaoBinding(cookie);
+        if (state == null || state.isBlank()) {
+            throw ApiException.accessDenied();
+        }
+        if ((code == null || code.isBlank()) == (error == null || error.isBlank())) {
+            throw ApiException.invalidRequest();
+        }
         return redirect(accounts.completeKakaoLogin(code, state, error, cookie));
     }
 
@@ -132,6 +139,7 @@ class MemberAuthController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void completeKakaoLink(@AuthenticationPrincipal AuthenticatedMember member, HttpServletRequest request,
                            @CookieValue(name = MemberAuthService.KAKAO_TRANSACTION_COOKIE, required = false) String cookie) {
+        requireKakaoBinding(cookie);
         body("KakaoLinkConfirmation", request);
         limiter.requireIdentity("account", member.memberId());
         accounts.completeKakaoLink(member.memberId(), cookie);
@@ -141,6 +149,12 @@ class MemberAuthController {
     ResponseEntity<Void> withdrawMember(@AuthenticationPrincipal AuthenticatedMember member, HttpServletRequest request) {
         body("WithdrawalConfirmation", request);
         return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, accounts.withdraw(member.memberId())).build();
+    }
+
+    private static void requireKakaoBinding(String cookie) {
+        if (cookie == null || cookie.isBlank()) {
+            throw ApiException.accessDenied();
+        }
     }
 
     private JsonNode body(String schema, HttpServletRequest request) {

@@ -17,14 +17,6 @@ ALTER TABLE announcement
         FOREIGN KEY (region, superseded_by_announcement_id) REFERENCES announcement (region, id),
     ADD CONSTRAINT announcement_superseded_not_self_check CHECK (superseded_by_announcement_id <> id);
 
--- 마이홈·LH의 전국 공고는 동일 원천 번호를 지역별로 저장합니다.
--- 기존 원천은 V1 식별 규칙을 유지합니다.
-ALTER TABLE announcement DROP CONSTRAINT announcement_source_house_manage_no_notice_no_key;
-CREATE UNIQUE INDEX announcement_legacy_source_key ON announcement (source, house_manage_no, notice_no)
-    WHERE source NOT IN ('MYHOME', 'LH');
-CREATE UNIQUE INDEX announcement_regional_source_key ON announcement (source, house_manage_no, notice_no, region)
-    WHERE source IN ('MYHOME', 'LH');
-
 CREATE INDEX announcement_latest_region_idx ON announcement (region, notice_date DESC NULLS LAST, id DESC)
     WHERE superseded_by_announcement_id IS NULL;
 CREATE INDEX announcement_superseded_idx ON announcement (superseded_by_announcement_id)

@@ -10,6 +10,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.util.List;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -146,6 +147,117 @@ class MvpFoundationMigrationTest {
         assertThat(insertCorrection(jdbc, laterRevision)).isZero();
         assertThat(jdbc.queryForList("select event_key from notification", String.class))
                 .containsExactlyInAnyOrder("superseded:3", "revision:3");
+    }
+
+    @Test
+    void deletingMemberCascadesThroughEveryOwnedV3Table() {
+        // Given: 가입·프로필·알림·이관 및 수집 요청 데이터를 가진 가상 회원입니다.
+        var dataSource = dataSource("v3_withdrawal");
+        Flyway.configure().dataSource(dataSource).defaultSchema("v3_withdrawal").load().migrate();
+        var jdbc = new JdbcTemplate(dataSource);
+        insertNotice(jdbc, "withdrawal", "SEOUL");
+        jdbc.execute("""
+                insert into member (created_at, updated_at) values (now(), now());
+                insert into member_external_account (member_id, provider, subject, linked_at)
+                    values (1, 'KAKAO', 'fixture', now());
+                insert into member_session (member_id, auth_method, refresh_hash, created_at, expires_at)
+                    values (1, 'KAKAO', decode(repeat('00', 32), 'hex'), now(), now() + interval '1 day');
+                insert into member_one_time_token (member_id, purpose, token_hash, created_at, expires_at)
+                    values (1, 'EMAIL_VERIFICATION', decode(repeat('01', 32), 'hex'), now(), now() + interval '1 hour');
+                insert into kakao_login_transaction (state_hash, browser_binding_hash, mode, status,
+                    created_at, expires_at, kakao_subject, link_member_id)
+                    values (decode(repeat('02', 32), 'hex'), decode(repeat('03', 32), 'hex'),
+                    'LOGIN', 'LINK_PENDING', now(), now() + interval '10 minutes', 'fixture', 1);
+                insert into member_profile (member_id, revision, updated_at) values (1, 0, now());
+                insert into member_profile_spouse (member_id) values (1);
+                insert into member_household_member (member_id, member_key, sort_order) values (1, 'key', 0);
+                insert into member_owned_home (member_id, home_key, sort_order, owner_role, household_member_id)
+                    values (1, 'home', 0, 'HOUSEHOLD_MEMBER', 1);
+                insert into member_winning_record (member_id, owner_role, household_member_id)
+                    values (1, 'HOUSEHOLD_MEMBER', 1);
+                insert into member_preference (member_id, updated_at) values (1, now());
+                insert into member_preferred_region (member_id, region) values (1, 'SEOUL');
+                insert into member_preferred_facility (member_id, category) values (1, 'PARK');
+                insert into member_preferred_housing_type (member_id, housing_type) values (1, 'PRIVATE_APT');
+                insert into profile_draft_import (member_id, idempotency_key, request_hash, completed_at)
+                    values (1, 'fixture', decode(repeat('04', 32), 'hex'), now());
+                insert into member_interest (member_id, announcement_id, status, updated_at)
+                    values (1, 1, 'INTERESTED', now());
+                insert into notification_setting (member_id, type, channel, enabled)
+                    values (1, 'NEW_MATCH', 'IN_APP', true);
+                insert into notification (member_id, announcement_id, type, event_key, created_at)
+                    values (1, 1, 'CANCELED', 'canceled', now());
+                insert into notification_email_delivery (notification_id, status, attempt_count)
+                    values (1, 'PENDING', 0);
+                insert into announcement_sync_request (source, requested_by, status, requested_at)
+                    values ('MYHOME', 1, 'COMPLETED', now());
+                """);
+
+        // When: 서비스가 사용할 단일 회원 삭제를 실행합니다.
+        assertThat(jdbc.update("delete from member where id = 1")).isEqualTo(1);
+
+        // Then: 신규 회원 소유 테이블은 모두 0행이며 요청자와 분리된 공공 데이터는 유지됩니다.
+        for (String table : List.of("member_external_account", "member_session", "member_one_time_token",
+                "kakao_login_transaction", "member_profile", "member_profile_spouse", "member_household_member",
+                "member_owned_home", "member_winning_record", "member_preference", "member_preferred_region",
+                "member_preferred_facility", "member_preferred_housing_type", "profile_draft_import", "member_interest",
+                "notification_setting", "notification", "notification_email_delivery")) {
+            assertThat(jdbc.queryForObject("select count(*) from " + table, Long.class)).as(table).isZero();
+        }
+        assertThat(jdbc.queryForObject("select count(*) from announcement", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("select count(*) from announcement_sync_request where requested_by is null",
+                Long.class)).isEqualTo(1L);
+    }
+
+    @Test
+    void selectiveFeedInterestAndFacilitySearchesUseIndexes() {
+        // Given: 여러 회원·공고의 활동과 다양한 시설 좌표가 있는 실제 PostgreSQL입니다.
+        var dataSource = dataSource("v3_query_plans");
+        Flyway.configure().dataSource(dataSource).defaultSchema("v3_query_plans").load().migrate();
+        var jdbc = new JdbcTemplate(dataSource);
+        insertNotice(jdbc, "plan", "SEOUL");
+        jdbc.update("""
+                insert into member (created_at, updated_at)
+                select now(), now() from generate_series(1, 5000)
+                """);
+        jdbc.update("""
+                insert into member_interest (member_id, announcement_id, status, bookmarked, updated_at)
+                select id, 1, 'INTERESTED', true, now() from member
+                """);
+        jdbc.update("""
+                insert into notification (member_id, announcement_id, type, event_key, created_at)
+                select id, 1, 'CANCELED', 'canceled', now() from member
+                """);
+        jdbc.update("""
+                insert into facility (source, source_key, category, name, latitude, longitude, fetched_at)
+                select 'TEST', sequence::text, 'PARK', '가상 시설',
+                    33 + sequence / 1000.0, 126 + sequence / 10000.0, now()
+                from generate_series(1, 10000) as sequence
+                """);
+        jdbc.execute("analyze");
+
+        // When: 회원 단위 알림/관심과 공급 유형·좌표를 제한한 시설 조회의 쿼리 계획을 읽습니다.
+        String feedPlan = plan(jdbc, """
+                select * from notification where member_id = 100
+                order by created_at desc, id desc limit 20
+                """);
+        String interestPlan = plan(jdbc, """
+                select * from member_interest where member_id = 100
+                order by updated_at desc, id desc limit 20
+                """);
+        String facilityPlan = plan(jdbc, """
+                select * from facility where category = 'PARK'
+                and latitude between 37.500 AND 37.510 and longitude between 126.400 AND 126.500
+                """);
+
+        // Then: 순차 스캔 강제 비활성화 없이 실제 통계에서 선택도가 있는 인덱스를 사용합니다.
+        assertThat(feedPlan).contains("notification_member_feed_idx");
+        assertThat(interestPlan).contains("member_interest_member_id_announcement_id_key");
+        assertThat(facilityPlan).contains("facility_category_coordinates_idx");
+    }
+
+    private static String plan(JdbcTemplate jdbc, String query) {
+        return String.join("\n", jdbc.queryForList("explain " + query, String.class));
     }
 
     private int insertCorrection(JdbcTemplate jdbc, String eventKey) {

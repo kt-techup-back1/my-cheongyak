@@ -1,10 +1,14 @@
 package kr.co.mycheongyak.member.account.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.member.account.persistence.MemberSessionRepository;
 
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 /** 회원 인증의 후속 구현 시작점입니다. 검증된 요청과 쿠키 결속값을 받고 실제 외부 호출은 하지 않습니다. */
 @Service
@@ -12,23 +16,32 @@ public class MemberAuthService {
     public static final String REFRESH_COOKIE = "mycheongyak_refresh";
     public static final String KAKAO_TRANSACTION_COOKIE = "mycheongyak_kakao_tx";
 
+    private final MemberSessionRepository sessions;
+
+    MemberAuthService(MemberSessionRepository sessions) {
+        this.sessions = sessions;
+    }
+
     public void signUp(String normalizedEmail, String password, boolean inApp, boolean email) {
-        // TODO: 비밀번호 해시와 계정, 명시적으로 선택한 수신 설정 12행을 같은 트랜잭션에서 저장합니다.
+        // TODO(김한욱, #81): 비밀번호 해시와 계정, 명시적으로 선택한 수신 설정 12행을 같은 트랜잭션에서 저장합니다.
         throw ApiException.notImplemented();
     }
 
     public AccessSession login(String normalizedEmail, String password) {
-        // TODO: 존재하지 않는 계정과 잘못된 비밀번호를 같은 실패로 처리한 뒤 유효한 로그인에서만 세션을 발급합니다.
+        // TODO(김한욱, #81): 존재하지 않는 계정과 잘못된 비밀번호를 같은 실패로 처리한 뒤 유효한 로그인에서만 세션을 발급합니다.
         throw ApiException.notImplemented();
     }
 
     public AccessSession reissue(String refresh) {
-        // TODO: 행을 잠근 시점 이후 DB 시각을 읽고 현재 해시를 한 번 교체합니다. 경쟁·재사용·만료를 구분합니다.
+        if (!refresh.matches("[A-Za-z0-9_-]{43}") || !sessions.hasActiveRefreshHash(refreshHash(refresh))) {
+            throw ApiException.authenticationRequired();
+        }
+        // TODO(김한욱, #82): 행을 잠근 시점 이후 DB 시각을 읽고 현재 해시를 한 번 교체합니다. 경쟁·재사용·만료를 구분합니다.
         throw ApiException.notImplemented();
     }
 
     public String logout(String refresh) {
-        // TODO: 현재와 직전 Refresh 해시에 해당하는 세션을 폐기하고 쿠키를 만료합니다.
+        // TODO(김한욱, #82): 현재와 직전 Refresh 해시에 해당하는 세션을 폐기하고 쿠키를 만료합니다.
         throw ApiException.notImplemented();
     }
 
@@ -70,6 +83,14 @@ public class MemberAuthService {
     public String withdraw(long memberId) {
         // TODO: 최근 재인증 후 회원 삭제와 FK 파기를 완료하고 커밋 뒤 카카오 연결 해제를 요청합니다.
         throw ApiException.notImplemented();
+    }
+
+    private static byte[] refreshHash(String token) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", ex);
+        }
     }
 
     public enum KakaoMode {

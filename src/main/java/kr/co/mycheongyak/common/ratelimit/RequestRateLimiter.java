@@ -9,6 +9,9 @@ import org.springframework.stereotype.Component;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,14 +20,17 @@ import java.util.concurrent.TimeUnit;
 /** 호출자별 용량 제한과 별도의 서비스 전체 버킷을 적용합니다. */
 @Component
 public class RequestRateLimiter {
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final RateLimitSettings settings;
     private final MeterRegistry meters;
+    private final Clock clock;
     private final Cache<Key, Bucket> callers;
     private final Map<String, Bucket> services = new ConcurrentHashMap<>();
 
-    public RequestRateLimiter(RateLimitSettings settings, MeterRegistry meters) {
+    public RequestRateLimiter(RateLimitSettings settings, MeterRegistry meters, Clock clock) {
         this.settings = settings;
         this.meters = meters;
+        this.clock = clock;
         settings.policies().forEach((name, limit) -> {
             if (!name.endsWith("-service") && settings.bucketExpiry().compareTo(limit.period()) < 0) {
                 throw new IllegalArgumentException("호출자 버킷 만료는 정책 충전 주기보다 짧을 수 없습니다.");
@@ -63,6 +69,11 @@ public class RequestRateLimiter {
         var limit = settings.policies().get(name);
         if (limit == null) {
             throw new IllegalStateException("요청량 정책이 설정되지 않았습니다: " + name);
+        }
+        if ("walking-service".equals(name)) {
+            var firstReset = LocalDate.now(clock.withZone(SEOUL)).plusDays(1).atStartOfDay(SEOUL).toInstant();
+            return Bucket.builder().addLimit(builder -> builder.capacity(limit.requests())
+                    .refillIntervallyAligned(limit.requests(), limit.period(), firstReset)).build();
         }
         return Bucket.builder().addLimit(builder -> builder.capacity(limit.requests())
                 .refillGreedy(limit.requests(), limit.period())).build();

@@ -6,7 +6,7 @@ import org.springframework.stereotype.Service;
 import java.time.OffsetDateTime;
 import java.util.List;
 
-/** 회원 소유 관심 공고의 구현 시작점입니다. 공고 존재 확인에는 housing의 공개 조회 계약을 사용합니다. */
+/** 회원 소유 관심 공고의 구현 시작점입니다. 관심 저장소의 해당 회원과 공고 관계를 검증합니다. */
 @Service
 public class MemberInterestService {
     public InterestPage list(long memberId, View view, int page, int size) {

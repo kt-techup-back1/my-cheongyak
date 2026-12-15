@@ -129,7 +129,9 @@ class ApiSecurity {
         RequestMatcher authApi = new OrRequestMatcher(authWrites,
                 paths.matcher(HttpMethod.GET, "/api/v1/auth/kakao"),
                 paths.matcher(HttpMethod.GET, "/api/v1/auth/kakao/callback"));
-        RequestMatcher adminApi = paths.matcher(HttpMethod.POST, "/api/v1/admin/announcements/sync");
+        RequestMatcher rateMetric = paths.matcher(HttpMethod.GET, "/actuator/metrics/mycheongyak.rate_limit.rejected");
+        RequestMatcher adminApi = new OrRequestMatcher(rateMetric,
+                paths.matcher(HttpMethod.POST, "/api/v1/admin/announcements/sync"));
         RequestMatcher finance = paths.matcher(HttpMethod.POST,
                 "/api/v1/announcements/{announcementId}/housing-models/{modelId}/finance");
         RequestMatcher analysisWrites = new OrRequestMatcher(
@@ -187,7 +189,8 @@ class ApiSecurity {
                         CsrfFilter.class)
                 .addFilterBefore(new MvpRequestFilter(mvpApi, originRequired, development, origin, errors),
                         PersonalRequestFilter.class)
-                .addFilterAfter(new MemberAccessTokenFilter(paths.matcher("/api/v1/**"), verifier, errors),
+                .addFilterAfter(new MemberAccessTokenFilter(new OrRequestMatcher(paths.matcher("/api/v1/**"), rateMetric),
+                        verifier, errors),
                         CsrfFilter.class)
                 .addFilterBefore(new ApiRateLimitFilter(limitedOperations, limiter, errors, true),
                         MemberAccessTokenFilter.class)

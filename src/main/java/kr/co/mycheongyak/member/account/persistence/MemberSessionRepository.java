@@ -25,6 +25,14 @@ public interface MemberSessionRepository extends Repository<MemberSession, UUID>
     Optional<MemberAccount.Role> findActiveMemberRole(@Param("id") UUID id, @Param("memberId") long memberId,
                                                        @Param("now") OffsetDateTime now);
 
+    /** 회전 이전 요청 가드입니다. 잠금을 얻은 뒤 유효성과 해시 일치는 다시 검사해야 합니다. */
+    @Query(value = """
+            select exists (select 1 from member_session
+            where (refresh_hash = :hash or previous_refresh_hash = :hash)
+                and revoked_at is null and expires_at > clock_timestamp())
+            """, nativeQuery = true)
+    boolean hasActiveRefreshHash(@Param("hash") byte[] hash);
+
     /** 현재 또는 직전 해시가 일치하는 행을 잠급니다. 절대 만료·재사용 판정은 잠금 획득 후 수행합니다. */
     @Query(value = """
             select * from member_session where refresh_hash = :hash or previous_refresh_hash = :hash

@@ -53,10 +53,12 @@ public class ProfileAnswerValidator {
                 "incomeAssetConfirmedOn", "subscriptionConfirmedOn")) {
             rejectFuture(dates.path(group), today);
         }
-        validateHomeReferences(answers);
+        ResidenceValidator.validate(answers.path("residence"), false);
+        ResidenceValidator.validate(answers.path("spouse").path("residence"), false);
+        validateHomeReferences(answers, "Profile".equals(schema), today);
     }
 
-    private static void validateHomeReferences(JsonNode answers) {
+    private static void validateHomeReferences(JsonNode answers, boolean memberProfile, LocalDate today) {
         var household = answers.path("household");
         var memberKeys = new HashSet<String>();
         for (var member : household) {
@@ -65,6 +67,7 @@ public class ProfileAnswerValidator {
         var homeKeys = new HashSet<String>();
         for (var home : answers.path("ownedHomes")) {
             rememberKey(home.path("homeKey"), homeKeys);
+            validateReconfirmation(home, memberProfile && answers.path("clientSchemaVersion").asInt(1) == 2, today);
             String ownerRole = home.path("ownerRole").asString();
             var key = home.path("ownerMemberKey");
             var index = home.path("householdMemberIndex");
@@ -79,6 +82,45 @@ public class ProfileAnswerValidator {
                     || (hasIndex && hasKey && !key.equals(household.get(index.intValue()).path("memberKey")))) {
                 throw ApiException.invalidRequest();
             }
+        }
+    }
+
+    private static void validateReconfirmation(JsonNode home, boolean versionTwo, LocalDate today) {
+        var resolution = home.path("reconfirmationResolution");
+        var disposedOn = home.path("reconfirmedDisposedOn");
+        if (!resolution.isString()) {
+            if (disposedOn.isString()) {
+                throw ApiException.invalidRequest();
+            }
+            return;
+        }
+        if (!versionTwo || !home.path("homeKey").isString()) {
+            throw ApiException.invalidRequest();
+        }
+        String role = home.path("ownerRole").asString();
+        switch (resolution.asString()) {
+            case "KEEP_AS_SOLE_APPLICANT" -> {
+                if (!"APPLICANT".equals(role)) {
+                    throw ApiException.invalidRequest();
+                }
+            }
+            case "KEEP_AS_JOINT" -> {
+                if (!Set.of("JOINT_APPLICANT_SPOUSE", "JOINT_WITH_HOUSEHOLD").contains(role)
+                        || ("JOINT_WITH_HOUSEHOLD".equals(role) && !home.path("ownerMemberKey").isString())) {
+                    throw ApiException.invalidRequest();
+                }
+            }
+            case "DISPOSED" -> {
+                if (!disposedOn.isString()) {
+                    throw ApiException.invalidRequest();
+                }
+                rejectFuture(disposedOn, today);
+            }
+            case "STILL_UNCERTAIN" -> { }
+            default -> throw ApiException.invalidRequest();
+        }
+        if (!"DISPOSED".equals(resolution.asString()) && disposedOn.isString()) {
+            throw ApiException.invalidRequest();
         }
     }
 

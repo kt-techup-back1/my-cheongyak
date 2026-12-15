@@ -5,6 +5,8 @@ import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import kr.co.mycheongyak.common.ratelimit.RateLimitExceeded;
+import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,11 +39,13 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -98,6 +102,7 @@ class FirstIntegrationTest {
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("spring.flyway.enabled", () -> true);
         properties.add("my-cheongyak.origin", () -> ORIGIN);
+        properties.add("mycheongyak.privacy.family-profile-collection-enabled", () -> false);
         properties.add("my-cheongyak.jwt.issuer", () -> JWT_ISSUER);
         properties.add("my-cheongyak.jwt.audience", () -> JWT_AUDIENCE);
         properties.add("my-cheongyak.jwt.secret-base64", () -> Base64.getEncoder().encodeToString(ACCESS_TEST_KEY));
@@ -115,6 +120,9 @@ class FirstIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    RequestRateLimiter rateLimiter;
 
     @Autowired
     @Qualifier("requestMappingHandlerMapping")
@@ -415,6 +423,62 @@ class FirstIntegrationTest {
         assertThat(skeletons).hasSize(35).isEqualTo(listed);
     }
 
+    @Test
+    void disabledCollectionRejectsGuestMemberAndDraftImportInputs() throws Exception {
+        // Given: 두 수집 정책이 꺼져 있고, 과거에 수집된 가상 가족 데이터가 임시 DB에 있습니다.
+        String access = newAccessToken("USER");
+        String draftToken = Base64.getUrlEncoder().withoutPadding().encodeToString(new SecureRandom().generateSeed(32));
+        String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(draftToken.getBytes(StandardCharsets.UTF_8)));
+        String family = """
+                {"spouse":{"ownsHome":false}}
+                """;
+        jdbc.update("""
+                insert into guest_draft (token_hash, answers, created_at, expires_at)
+                values (?, cast(? as jsonb), now(), now() + interval '168 hours')
+                """, hash, family);
+        String cookie = "mycheongyak_draft=" + draftToken;
+
+        // When/Then: 후기 가족 정보를 직접 POST·PUT하거나 이전 초안을 이관해도 400입니다.
+        verifyError(request("POST", GUEST, ORIGIN, family), 400, "INVALID_REQUEST");
+        verifyError(request("POST", GUEST, ORIGIN, "{\"unbornChildCount\":0}"), 400, "INVALID_REQUEST");
+        verifyError(HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + GUEST))
+                .header("Origin", ORIGIN).header("Cookie", cookie).header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(family)).build(), HttpResponse.BodyHandlers.ofString()),
+                400, "INVALID_REQUEST");
+        verifyError(HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/members/me/profile"))
+                .header("Authorization", "Bearer " + access).header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(family)).build(), HttpResponse.BodyHandlers.ofString()),
+                400, "INVALID_REQUEST");
+        verifyError(HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                + "/api/v1/members/me/profile/import-draft"))
+                .header("Origin", ORIGIN).header("Authorization", "Bearer " + access).header("Cookie", cookie)
+                .header("Idempotency-Key", UUID.randomUUID().toString()).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"consent\":true,\"overwriteExisting\":false}"))
+                .build(), HttpResponse.BodyHandlers.ofString()), 400, "INVALID_REQUEST");
+        assertThat(jdbc.queryForObject("select count(*) from guest_draft where token_hash = ?", Long.class, hash))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void rateLimitMetricsAreAvailableToLocalAdministratorOnly() throws Exception {
+        // Given: 거절 지표가 있는 테스트 앱과 일반·관리자 세션을 준비합니다.
+        for (int i = 0; i < 5; i++) {
+            rateLimiter.requireIdentity("account", Long.MAX_VALUE);
+        }
+        assertThatThrownBy(() -> rateLimiter.requireIdentity("account", Long.MAX_VALUE))
+                .isInstanceOf(RateLimitExceeded.class);
+        String path = "/actuator/metrics/mycheongyak.rate_limit.rejected";
+
+        // When/Then: 익명과 일반 회원은 거절되고 ADMIN은 정책·키 종류별 지표를 읽습니다.
+        verifyError(request("GET", path, null, null), 401, "AUTHENTICATION_REQUIRED");
+        verifyError(interestRequest("GET", path, newAccessToken("USER"), null), 403, "ACCESS_DENIED");
+        var metrics = interestRequest("GET", path, newAccessToken("ADMIN"), null);
+        assertThat(metrics.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(metrics.body()).path("name").asString()).isEqualTo("mycheongyak.rate_limit.rejected");
+        assertThat(metrics.body()).contains("policy", "kind").doesNotContain(Long.toString(Long.MAX_VALUE));
+    }
+
     private String newAccessToken(String role) throws Exception {
         long memberId = jdbc.queryForObject(
                 "insert into member (role, created_at, updated_at) values (?, now(), now()) returning id",
@@ -431,7 +495,8 @@ class FirstIntegrationTest {
     }
 
     private HttpResponse<String> callSkeleton(String verb, String template, String operation, String token) throws Exception {
-        String path = template.replace("{date}", "2026-11-20").replaceAll("\\{[^}]+}", "1024");
+        String path = template.replace("{date}", "2026-11-20").replace("{complexId}", "1101")
+                .replace("{supplyId}", "2050").replace("{modelId}", "3101").replaceAll("\\{[^}]+}", "1024");
         path += switch (operation) {
             case "listAnnouncementMapPins" -> "?bbox=126.9,37.4,127.0,37.6";
             case "getCalendarSummary" -> "?from=2026-11-01&to=2026-11-30";
@@ -458,10 +523,24 @@ class FirstIntegrationTest {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1" + path))
                 .header("Origin", ORIGIN).header("Authorization", "Bearer " + token);
         if ("reissue".equals(operation)) {
-            request.header("Cookie", "mycheongyak_refresh=fixture");
+            String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(new SecureRandom().generateSeed(32));
+            long member = jdbc.queryForObject(
+                    "insert into member (created_at, updated_at) values (now(), now()) returning id", Long.class);
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(refresh.getBytes(StandardCharsets.US_ASCII));
+            jdbc.update("""
+                    insert into member_session (member_id, auth_method, refresh_hash, created_at, expires_at)
+                    values (?, 'PASSWORD', ?, now(), now() + interval '14 days')
+                    """, member, hash);
+            request.header("Cookie", "mycheongyak_refresh=" + refresh);
+        }
+        if (Set.of("completeKakaoLogin", "completeKakaoLink").contains(operation)) {
+            request.header("Cookie", "mycheongyak_kakao_tx=fixture");
         }
         if ("importGuestDraft".equals(operation)) {
-            request.header("Idempotency-Key", UUID.randomUUID().toString());
+            var draft = request("POST", GUEST, ORIGIN, "{}");
+            assertThat(draft.statusCode()).isEqualTo(201);
+            String cookie = draft.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+            request.header("Idempotency-Key", UUID.randomUUID().toString()).header("Cookie", cookie);
         }
         String body = exampleBodies.get(operation);
         if (body != null) {
