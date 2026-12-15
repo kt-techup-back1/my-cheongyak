@@ -1852,14 +1852,55 @@ components:
           - SPOUSE
           - FIANCE
           default: ALONE
-          description: 함께 신청하는 사람입니다(필수 선택형). 서버 계약은 생략하면 ALONE으로 저장하고 null은 400이며, ALONE이면 spouse·dualIncome 값이 와도 저장하지 않습니다(미입력으로 저장). 화면은 ALONE을 미리 선택해 두고 선택 해제 없이 배우자·맞벌이 질문을 숨깁니다. FIANCE는 예비 배우자이며 marriagePlannedOn과 함께 씁니다.
+          description: 함께 신청·동반 분석할 사람입니다(필수 선택형). 생략하면 ALONE으로 저장하고 null은 400입니다. 법적 혼인 여부(maritalStatus)와 구분하며, applyingWith=ALONE이면서 maritalStatus가 MARRIED·PRE_MARRIED가 아닐 때만 spouse·dualIncome을 저장하지 않습니다. maritalStatus가 MARRIED·PRE_MARRIED이면 혼자 신청하더라도 법령상 세대 판정을 위해 spouse 정보를 보존합니다. FIANCE는 예비 배우자이며 marriagePlannedOn과 함께 씁니다.
+        maritalStatus:
+          type: string
+          enum:
+          - SINGLE
+          - MARRIED
+          - PRE_MARRIED
+          - DIVORCED_OR_WIDOWED
+          - null
+          nullable: true
+          description: 법적 혼인 상태(사실형, 기본값 없음). 동반 분석 범위(applyingWith)와 구분해 혼자 신청하더라도 법적 배우자의 세대·무주택·당첨 이력을 보존하기 위해 사용합니다.
+        householdMembersComplete:
+          type: boolean
+          nullable: true
+          description: 동일 세대원 목록 입력 완료 여부(사실형). true이면서 household가 빈 배열이면 '추가 세대원 없음(0명)'으로 확정하고, null이면 미입력으로 보류합니다.
+        householdOwnedHomeCount:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 99
+          description: 본인·배우자·세대원 합산 현재 보유 주택 수(0은 무주택, 2 이상은 규제지역 1순위 제외 판정 근거).
+        ownedHomes:
+          type: array
+          nullable: true
+          items: {$ref: '#/components/schemas/OwnedHome'}
+          maxItems: 10
+          description: 제53조 무주택 인정 예외 판단을 위한 보유 주택 최소 속성 목록(주소·동호수·등기번호 미수집).
+        monthlyApplicantIncomeWon: {type: integer, nullable: true, format: int64, minimum: 0, description: '신청자 본인 월평균 소득(원). 맞벌이 1인 상한 및 청년 단독 소득 판정용.'}
+        unbornChildCount: {type: integer, nullable: true, minimum: 0, maximum: 10, description: '입주자모집공고일 기준 태아 수(0은 없음, null은 미입력).'}
+        isSingleParentHousehold: {type: boolean, nullable: true, description: '법령상 한부모가족 여부(사실형).'}
+        employmentStartedOn: {type: string, nullable: true, format: date, description: '현재 소득업무 종사 시작일(사회초년생 근속 기간 산정용).'}
+        totalEmploymentMonths: {type: integer, nullable: true, minimum: 0, maximum: 600, description: '이전 직장 포함 누적 소득업무 종사 기간(개월, 행복주택 사회초년생 5년/60개월 이내 판정용).'}
         spouse:
           type: object
           nullable: true
-          description: 배우자 또는 예비 배우자 답변입니다. 개인 항목(birthDate·residence·isHouseholder·subscriptionAccount·paidIncomeTaxForFiveYears)은 배우자 명의 신청 분석(analyzeGuestEligibility의 applicant=SPOUSE)과 가점의 배우자 통장 가산에만 사용합니다. applyingWith가 ALONE이면 저장하지 않습니다.
+          description: 배우자 또는 예비 배우자 답변입니다. 개인 항목은 배우자 명의 신청 분석, 배우자 통장 가산 및 법령상 세대 판정에 사용합니다. applyingWith가 ALONE이고 maritalStatus가 MARRIED·PRE_MARRIED가 아니면 저장하지 않습니다.
           properties:
             marriedOn: {type: string, format: date, nullable: true}
             ownsHome: {type: boolean, nullable: true}
+            ownedHomePreviously: {type: boolean, nullable: true, description: 배우자의 과거 주택 소유 여부(무주택 기간·생애최초 판정용).}
+            disposedHomeOn: {type: string, nullable: true, format: date, description: 배우자의 최근 주택 처분일(혼인 전 처분 여부는 marriedOn과 비교해 계산).}
+            hasWinningHistory: {type: boolean, nullable: true, description: 배우자의 과거 청약 당첨 이력 여부.}
+            winningHistory:
+              type: array
+              nullable: true
+              items: {$ref: '#/components/schemas/WinningRecord'}
+              maxItems: 30
+              description: 배우자의 과거 당첨 기록 목록(혼인 전 당첨 여부는 wonOn과 marriedOn 비교로 산출).
+            monthlyIncomeWon: {type: integer, nullable: true, format: int64, minimum: 0, description: '배우자 본인 월평균 소득(원, 맞벌이 1인 상한 판정용).'}
             birthDate: {type: string, nullable: true, format: date}
             residence: {$ref: '#/components/schemas/Residence'}
             isHouseholder: {type: boolean, nullable: true}
@@ -2157,6 +2198,20 @@ components:
         joinedHouseholdOn: {type: string, format: date, nullable: true}
         ownsHomePreviously: {type: boolean, nullable: true}
         disposedHomeOn: {type: string, nullable: true, format: date}
+        sameResidentRegister: {type: boolean, nullable: true, description: 신청자와 동일 주민등록표 등재 여부(규칙 제2조2의3·별표 1).}
+        actuallyResidingTogether: {type: boolean, nullable: true, description: 실제 같이 거주 여부(제1635호 별표 1·제46조).}
+        isUnmarried: {type: boolean, nullable: true, description: 직계비속의 미혼 여부(별표 1 나목3 부양가족 인정 조건).}
+        overseasStayExceeded:
+          type: string
+          enum:
+          - 'YES'
+          - 'NO'
+          - null
+          nullable: true
+          description: 세대원의 해외 체류 기준 초과 여부(제1635호 2027-11-25 시행 별표 1 나목4).
+        spouseOwnsHome: {type: boolean, nullable: true, description: 직계존속 피부양자의 분리세대 배우자 주택 소유 여부(노부모·부양가족 무주택 판정용).}
+        isAdopted: {type: boolean, nullable: true, description: 입양 자녀 여부(신생아·다자녀 특공 판정용).}
+        adoptedOn: {type: string, nullable: true, format: date, description: 입양 신고일(2세 미만·기준일 판정용).}
         winningHistory:
           type: array
           nullable: true
@@ -2198,14 +2253,55 @@ components:
           - SPOUSE
           - FIANCE
           default: ALONE
-          description: 함께 신청하는 사람입니다(필수 선택형). 서버 계약은 생략하면 ALONE으로 저장하고 null은 400이며, ALONE이면 spouse·dualIncome 값이 와도 저장하지 않습니다(미입력으로 저장). 화면은 ALONE을 미리 선택해 두고 선택 해제 없이 배우자·맞벌이 질문을 숨깁니다. FIANCE는 예비 배우자이며 marriagePlannedOn과 함께 씁니다.
+          description: 함께 신청·동반 분석할 사람입니다(필수 선택형). 생략하면 ALONE으로 저장하고 null은 400입니다. 법적 혼인 여부(maritalStatus)와 구분하며, applyingWith=ALONE이면서 maritalStatus가 MARRIED·PRE_MARRIED가 아닐 때만 spouse·dualIncome을 저장하지 않습니다. maritalStatus가 MARRIED·PRE_MARRIED이면 혼자 신청하더라도 법령상 세대 판정을 위해 spouse 정보를 보존합니다. FIANCE는 예비 배우자이며 marriagePlannedOn과 함께 씁니다.
+        maritalStatus:
+          type: string
+          enum:
+          - SINGLE
+          - MARRIED
+          - PRE_MARRIED
+          - DIVORCED_OR_WIDOWED
+          - null
+          nullable: true
+          description: 법적 혼인 상태(사실형, 기본값 없음). 동반 분석 범위(applyingWith)와 구분해 혼자 신청하더라도 법적 배우자의 세대·무주택·당첨 이력을 보존하기 위해 사용합니다.
+        householdMembersComplete:
+          type: boolean
+          nullable: true
+          description: 동일 세대원 목록 입력 완료 여부(사실형). true이면서 household가 빈 배열이면 '추가 세대원 없음(0명)'으로 확정하고, null이면 미입력으로 보류합니다.
+        householdOwnedHomeCount:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 99
+          description: 본인·배우자·세대원 합산 현재 보유 주택 수(0은 무주택, 2 이상은 규제지역 1순위 제외 판정 근거).
+        ownedHomes:
+          type: array
+          nullable: true
+          items: {$ref: '#/components/schemas/OwnedHome'}
+          maxItems: 10
+          description: 제53조 무주택 인정 예외 판단을 위한 보유 주택 최소 속성 목록(주소·동호수·등기번호 미수집).
+        monthlyApplicantIncomeWon: {type: integer, nullable: true, format: int64, minimum: 0, description: '신청자 본인 월평균 소득(원). 맞벌이 1인 상한 및 청년 단독 소득 판정용.'}
+        unbornChildCount: {type: integer, nullable: true, minimum: 0, maximum: 10, description: '입주자모집공고일 기준 태아 수(0은 없음, null은 미입력).'}
+        isSingleParentHousehold: {type: boolean, nullable: true, description: '법령상 한부모가족 여부(사실형).'}
+        employmentStartedOn: {type: string, nullable: true, format: date, description: '현재 소득업무 종사 시작일(사회초년생 근속 기간 산정용).'}
+        totalEmploymentMonths: {type: integer, nullable: true, minimum: 0, maximum: 600, description: '이전 직장 포함 누적 소득업무 종사 기간(개월, 행복주택 사회초년생 5년/60개월 이내 판정용).'}
         spouse:
           type: object
           nullable: true
-          description: 배우자 또는 예비 배우자 답변입니다. 개인 항목(birthDate·residence·isHouseholder·subscriptionAccount·paidIncomeTaxForFiveYears)은 배우자 명의 신청 분석(analyzeGuestEligibility의 applicant=SPOUSE)과 가점의 배우자 통장 가산에만 사용합니다. applyingWith가 ALONE이면 저장하지 않습니다.
+          description: 배우자 또는 예비 배우자 답변입니다. 개인 항목은 배우자 명의 신청 분석, 배우자 통장 가산 및 법령상 세대 판정에 사용합니다. applyingWith가 ALONE이고 maritalStatus가 MARRIED·PRE_MARRIED가 아니면 저장하지 않습니다.
           properties:
             marriedOn: {type: string, format: date, nullable: true}
             ownsHome: {type: boolean, nullable: true}
+            ownedHomePreviously: {type: boolean, nullable: true, description: 배우자의 과거 주택 소유 여부(무주택 기간·생애최초 판정용).}
+            disposedHomeOn: {type: string, nullable: true, format: date, description: 배우자의 최근 주택 처분일(혼인 전 처분 여부는 marriedOn과 비교해 계산).}
+            hasWinningHistory: {type: boolean, nullable: true, description: 배우자의 과거 청약 당첨 이력 여부.}
+            winningHistory:
+              type: array
+              nullable: true
+              items: {$ref: '#/components/schemas/WinningRecord'}
+              maxItems: 30
+              description: 배우자의 과거 당첨 기록 목록(혼인 전 당첨 여부는 wonOn과 marriedOn 비교로 산출).
+            monthlyIncomeWon: {type: integer, nullable: true, format: int64, minimum: 0, description: '배우자 본인 월평균 소득(원, 맞벌이 1인 상한 판정용).'}
             birthDate: {type: string, nullable: true, format: date}
             residence: {$ref: '#/components/schemas/Residence'}
             isHouseholder: {type: boolean, nullable: true}
@@ -2875,12 +2971,78 @@ components:
         recognizedPaymentCount: {type: integer, nullable: true, minimum: 0}
         recognizedPaymentWon: {type: integer, nullable: true, format: int64, minimum: 0}
         depositWon: {type: integer, nullable: true, format: int64, minimum: 0, description: 자기신고 통장 예치금이며 공고 기준 인정 금액과 구분합니다.}
+        wasUsedForWinning: {type: boolean, nullable: true, description: 해당 청약통장이 과거 당첨에 이미 사용됐는지 여부(규칙 제10조·배우자 통장 가산 제외 판정용).}
+    OwnedHome:
+      type: object
+      additionalProperties: false
+      required:
+      - ownerRole
+      properties:
+        ownerRole:
+          type: string
+          enum:
+          - APPLICANT
+          - SPOUSE
+          - HOUSEHOLD_MEMBER
+          description: 보유 주택 소유 주체(본인·배우자·세대원).
+        householdMemberIndex:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 29
+          description: ownerRole=HOUSEHOLD_MEMBER일 때 household 배열의 0-based 인덱스(그 외 null).
+        housingKind:
+          type: string
+          nullable: true
+          enum:
+          - APARTMENT
+          - DETACHED
+          - MULTI_FAMILY
+          - OFFICETEL
+          - OTHER
+          - null
+          description: 주택 유형(제53조 예외 판정용).
+        exclusiveAreaM2: {type: number, nullable: true, minimum: 0, exclusiveMinimum: true, maximum: 9999.99, description: '전용면적(㎡, 소형·저가 60㎡ 이하 또는 20㎡ 이하 예외 판정용).'}
+        officialPriceWon: {type: integer, nullable: true, format: int64, minimum: 0, description: '주택 공시가격(원, 소형·저가 수도권 1.6억/비수도권 1억 판정용).'}
+        ownershipSharePercent: {type: number, nullable: true, minimum: 0, exclusiveMinimum: true, maximum: 100, description: '보유 지분율(%, 상속 공유지분 처분 예외 판정용).'}
+        acquisitionReason:
+          type: string
+          nullable: true
+          enum:
+          - PURCHASE
+          - INHERITANCE
+          - GIFT
+          - RELOCATION
+          - OTHER
+          - null
+          description: 취득 사유(상속·이농 등 제53조 예외 판정용).
+        locatedInMetroArea: {type: boolean, nullable: true, description: '수도권 소재 여부(소형·저가 공시가격 기준 분기용, 상세 주소 미수집).'}
+        builtYear: {type: integer, nullable: true, minimum: 1900, maximum: 2100, description: '사용승인·건축연도(비도시지역 20년 이상 노후 단독주택 예외 판정용).'}
+        acquiredOn: {type: string, nullable: true, format: date, description: '취득일(상속·처분 기한 판정용).'}
     WinningRecord:
       type: object
       additionalProperties: false
       properties:
         wonOn: {type: string, nullable: true, format: date}
-        type: {type: string, nullable: true, maxLength: 40}
+        type: {type: string, nullable: true, maxLength: 40, description: 기존 호환용 당첨 유형 텍스트.}
+        supplyCategory:
+          type: string
+          nullable: true
+          enum:
+          - GENERAL_POINT
+          - GENERAL_LOTTERY
+          - SP_FIRST
+          - SP_MARRY
+          - SP_MULTI
+          - SP_ELDER
+          - SP_NEW
+          - SP_YOUTH
+          - SP_ORG
+          - PUBLIC_RENTAL
+          - OTHER
+          - null
+          description: 표준 공급 유형 코드(2년 내 가점제 당첨·생애 1회 특별공급 제한·신생아 특례 판정용).
+        rewinningRestrictionUntil: {type: string, nullable: true, format: date, description: 청약홈에서 확인한 재당첨 제한 종료일(규칙 제54조).}
     Residence:
       type: object
       additionalProperties: false
@@ -2917,6 +3079,8 @@ components:
           - 'NO'
           - null
           nullable: true
+        overseasStayBusinessExempt: {type: boolean, nullable: true, description: 국외 근무·파견 등 생업 사유 해외 체류 예외 해당 여부(규칙 제4조).}
+        currentlyInKorea: {type: boolean, nullable: true, description: 현재(공고 기준일) 국내 체류/복귀 여부.}
       nullable: true
       description: 현재 지역과 광역·주택건설지역별 계속 거주 시작일입니다. 키 생략은 미입력, null은 미확인입니다. 코드의 실제 소속과 단계는 서버에서 확인합니다.
     SourceStatus:
