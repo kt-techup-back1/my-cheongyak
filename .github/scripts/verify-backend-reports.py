@@ -2,6 +2,7 @@
 # Gradle이 "성공"이라고 해도, 테스트 결과 XML과 JaCoCo 커버리지 보고서가 실제로 있고
 #  단위·통합 테스트가 각각 1개 이상 실행되었는지 다시 확인합니다. 설정 실수로 테스트가 0개 실행된 빌드를 통과시키지 않기 위해서입니다.
 #  테스트: test_verify_backend_reports.py
+import argparse
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
@@ -54,13 +55,13 @@ def require_allowed_skips(path, skipped):
         raise ValueError("Unexpected skipped tests: " + ", ".join(unexpected))
 
 
-def main(allowed_skips=None):
+def main(check_skips=False):
     try:
         skipped = []
         unit = executed_tests(Path("build/test-results/test"), skipped)
         integration = executed_tests(Path("build/test-results/integrationTest"), skipped)
-        if allowed_skips is not None:
-            require_allowed_skips(Path(allowed_skips), skipped)
+        if check_skips:
+            require_allowed_skips(Path(".local/ci/allowed-junit-skips.txt"), skipped)
         covered, total = line_coverage(
             Path("build/reports/jacoco/test/jacocoTestReport.xml")
         )
@@ -75,4 +76,6 @@ def main(allowed_skips=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-skips", action="store_true", help="Require source-verified JUnit skips")
+    sys.exit(main(parser.parse_args().check_skips))
