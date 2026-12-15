@@ -41,7 +41,7 @@ API 요청·응답과 오류 코드는 [전체 MVP OpenAPI](../../산출물/02_�
 | 회원 탈퇴 | `withdrawMember` | #182 | 재인증 안내 → 확인 → 204 뒤 로그아웃 상태로 이동. 403이면 재인증 화면으로 이동 |
 | 프로필·선호 | `getMyProfile`·`replaceMyProfile`·`importGuestDraft`·`getMyPreferences`·`replaceMyPreferences` | #183·#184 | [프로필 질문 정책](../../산출물/02_설계문서/01_서비스기획서.md#프로필-질문-정책-2026-12-15-추가-결정)대로 표시(ALONE 기본 선택, '모르겠어요' 없음, 사실형 해제 버튼 없음, 만 원·억 입력을 원으로 변환). 교체·이관 모두 확인 화면의 revision을 전달. 이관 409로 재확인할 때 최신 프로필 조회 → 차이 다시 표시 → 사용자 확인 → 새 키로 전송. 전송 결과가 불명확하면 기존 키·원래 본문 재시도 |
 | 탐색·지도·달력·대시보드 | `searchRecommendations`·`listAnnouncementMapPins`·`getCalendarSummary`·`getCalendarDay`·`getDashboard`·`summarizeEligibility` | #186·#191·#193·#194·#195 | 예시 데이터 대신 실제 응답을 표시하고, 빈 결과·실패·미확인을 구분 |
-| 시설·자금·가점 | `listNearbyFacilities`·`getWalkingRoute`·`estimateFinances`·`analyzeScore` | #188·#190·#191 | 미확인 도보 결과를 충족처럼 보이지 않게 표시하고, 가정값과 출처를 함께 표시 |
+| 시설·자금·가점 | `listNearbyFacilities`·`getWalkingRoute`·`estimateFinances`·`analyzeScore` | #188·#190·#191 | 미확인 도보 결과(`TOO_FAR_AWAY` 포함)를 충족처럼 보이지 않게 표시하고, 가정값과 출처를 함께 표시. 로컬 지도 SDK·인증 검증은 `http://localhost:8080` 출처로 통일(`127.0.0.1` 사용 금지) |
 | 관심 공고·알림 | `/interests*`·`/notifications*` | #185·#187 | 확인 전 이메일 수신 켜기는 허용하되 "확인 후 발송" 안내. 주소 없는 회원의 409 안내 |
 | 공통 오류 | 전체 | #178(공통 오류 코드) | 429는 `Retry-After`를 읽어 다시 시도 가능한 시각을 안내하고 자동 재시도를 반복하지 않음. 401은 재발급 한 번 뒤 로그인 화면으로 이동. 501은 미구현 안내 |
 | 공통 신청 안내 | `getAnnouncement`(일정·공급 유형·`officialUrl`) | 없음 | 신청 방법·용어·기본 서류는 정적 콘텐츠, 공고별 값은 상세 응답에서 표시 |
