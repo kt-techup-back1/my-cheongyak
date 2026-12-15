@@ -1837,7 +1837,7 @@ components:
       - area
       properties:
         id: {$ref: '#/components/schemas/ResourceId'}
-        supplyId: {type: string, pattern: '^[1-9][0-9]{0,18}$', nullable: true, description: 공고 전체 일정이면 null입니다.}
+        supplyId: {type: string, pattern: '^[1-9][0-9]{0,18}$', nullable: true, description: 공고 전체 일정 또는 공통 특별공급 슬롯이면 null입니다. 잔여세대에서 RECEIPT와 일반공급 supplyId가 함께 있으면 검증된 일반 접수 슬롯입니다.}
         type:
           type: string
           enum:
@@ -2030,7 +2030,7 @@ components:
           type: array
           uniqueItems: true
           items: {$ref: '#/components/schemas/ResourceId'}
-          description: 상세 schedules의 검증된 개인별 후보 일정 ID입니다. 순위가 필요한 공급에서 순위 미확인, 또는 주택형 미선택·물량 0 또는 미확인·일정 근거 부족·미지원 유형·미래 예상 분석이면 빈 배열입니다. 자격을 충족한 지원 잔여세대 일반공급은 순위 없이 검증된 일반 접수 일정을 연결합니다.
+          description: 상세 schedules의 검증된 개인별 후보 일정 ID입니다. 순위가 필요한 공급에서 순위 미확인, 또는 주택형 미선택·물량 0 또는 미확인·일정 근거 부족·미지원 유형·미래 예상 분석이면 빈 배열입니다. 지원 잔여세대에서 자격 MET과 선택 주택형의 확인된 양수 물량이 있으면 해당 일반공급 supplyId의 검증된 RECEIPT 기간을 연결합니다. 공고 전체 요약·공통 특별공급·미래 예상은 개인 경로에서 제외합니다.
         referenceDate: {type: string, format: date, nullable: true}
         officialUrl: {type: string, format: uri, nullable: true}
         status:
@@ -2526,7 +2526,7 @@ components:
     RemainingSupplyKind:
       type: string
       nullable: true
-      description: 잔여세대 세부 구분입니다. POST_UNRANKED 무순위 사후(제19조⑤, 청약홈 HOUSE_SECD=04), OPTIONAL_SUPPLY 임의공급(제19조⑥, 청약홈 getOPT*), ILLEGAL_RESUPPLY 불법행위 계약취소 재공급(제47조의3, HOUSE_SECD=06), UNKNOWN 원천이 구분을 주지 않음. recruitmentType이 REMAINING이 아니면 null입니다.
+      description: 잔여세대 세부 구분입니다. POST_UNRANKED 무순위 사후(제19조⑤, 청약홈 HOUSE_SECD=04), OPTIONAL_SUPPLY 임의공급(제19조⑥, 청약홈 getOPT*, 자격은 공식 공고별 근거에 따름), ILLEGAL_RESUPPLY 불법행위 계약취소 재공급(제47조의3, HOUSE_SECD=06), UNKNOWN 원천이 구분을 주지 않음. recruitmentType이 REMAINING이 아니면 null입니다.
       enum: [POST_UNRANKED, OPTIONAL_SUPPLY, ILLEGAL_RESUPPLY, UNKNOWN, null]
     SupplyType:
       type: string
@@ -2689,7 +2689,7 @@ components:
           - NEEDS_REVIEW
           - NOT_APPLICABLE
         rank: {type: string, nullable: true}
-        totalPoints: {type: integer, minimum: 0, nullable: true, description: '모든 항목이 확인된 확정 가점 총점입니다. 하나라도 미입력·미확인 항목이 있으면 null입니다(미입력 항목을 0점으로 합산하지 않음).'}
+        totalPoints: {type: integer, minimum: 0, nullable: true, description: '모든 항목을 산정한 가점 총점입니다. 현재 사실을 가정한 그룹은 assumedCurrentStateGroups에 표시합니다. 미산정 항목이 있으면 null입니다(미입력 항목을 0점으로 합산하지 않음).'}
         assumedCurrentStateGroups:
           type: array
           nullable: true
@@ -2700,7 +2700,7 @@ components:
           type: string
           nullable: true
           enum: [CONFIRMED, PARTIAL, UNKNOWN, null]
-          description: 가점 산정 완료도(CONFIRMED 전체 확정, PARTIAL 일부 확인, UNKNOWN 미확인).
+          description: 가점 산정 완료도(CONFIRMED 전체 산정, PARTIAL 일부 산정, UNKNOWN 미산정). 현재 사실을 가정했는지는 assumedCurrentStateGroups로 구분합니다.
         partialConfirmedPoints: {type: integer, minimum: 0, nullable: true, description: '일부 항목만 확인된 경우 확인된 항목의 부분 합계 점수입니다(확정 총점 totalPoints와 구분).'}
         missingItemCodes:
           type: array
@@ -2799,7 +2799,7 @@ components:
             type: string
             nullable: true
             enum: [CONFIRMED, PROJECTED_FUTURE, null]
-            description: 확정 판정(CONFIRMED)과 미래 기준일 현재 정보 기준 예상 결과(PROJECTED_FUTURE) 구분.
+            description: 현재·과거 기준일 분석(CONFIRMED)과 미래 예상(PROJECTED_FUTURE) 구분. CONFIRMED도 D1 추정을 포함할 수 있으며 근거별 assumedCurrentStateGroups를 확인합니다.
           deferralCauses:
             type: array
             nullable: true
@@ -2902,7 +2902,7 @@ components:
       - interestCount
       - profileComplete
       properties:
-        candidateCount: {type: integer, minimum: 0, description: 모집 예정 또는 접수 중인 검증된 공급의 확정 판정 결과를 공고당 한 번 집계합니다(미래 기준일 예상 분석은 포함하지 않음).}
+        candidateCount: {type: integer, minimum: 0, description: 모집 예정 또는 접수 중인 검증된 공급의 현재·과거 기준일 후보(D1 추정 포함)를 공고당 한 번 집계합니다. 미래 기준일 예상 분석은 제외합니다.}
         projectedCandidateCount: {type: integer, minimum: 0, nullable: true, description: '미래 기준일 현재 정보 기준 예상 후보 공고 수(확정 candidateCount와 분리).'}
         score:
           type: object
@@ -2923,7 +2923,13 @@ components:
               - NEEDS_REVIEW
               - NOT_APPLICABLE
             rank: {type: string, nullable: true}
-            totalPoints: {type: integer, minimum: 0, nullable: true, description: '모든 항목이 확인된 확정 가점 총점입니다. 미입력 항목이 있으면 null입니다.'}
+            totalPoints: {type: integer, minimum: 0, nullable: true, description: '전체 항목을 산정한 가점 총점입니다. 추정 그룹은 assumedCurrentStateGroups에 표시합니다. 미산정 항목이 있으면 null입니다.'}
+            assumedCurrentStateGroups:
+              type: array
+              nullable: true
+              uniqueItems: true
+              items: {type: string, enum: [HOUSEHOLD, HOUSING, SUBSCRIPTION]}
+              description: 이 가점을 산정할 때 공고일 상태로 가정한 현재 사실의 그룹입니다.
             scoreCompleteness:
               type: string
               nullable: true

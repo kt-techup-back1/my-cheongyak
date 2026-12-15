@@ -103,6 +103,16 @@ erDiagram
 
 `area`의 LOCAL / PROVINCE / OTHER_AREA는 해당지역 / 원천의 별도 경기지역 / 기타지역 접수 칸을 뜻합니다. 같은 1순위라도 지역 우선공급에 따라 접수일이 다를 수 있어 따로 저장합니다.
 
+### 청약홈 잔여세대 일정 매핑
+
+| 원천 접수 슬롯 | ScheduleType / area | supplyId / eventKey |
+| --- | --- | --- |
+| `SUBSCRPT_RCEPT_BGNDE/ENDDE` | `RECEIPT` / null | null / `RECEIPT` (공고 전체 요약) |
+| `GNRL_RCEPT_BGNDE/ENDDE` | `RECEIPT` / null | 확인된 일반공급 ID / `GENERAL_RECEIPT` |
+| `SPSPLY_RCEPT_BGNDE/ENDDE` | `SPECIAL_RECEIPT` / null | 공통 슬롯은 null / `SPECIAL_RECEIPT`. 공고에서 특정 공급별 일정이 확인된 슬롯은 해당 공급 ID / `SPECIAL_RECEIPT:{안정 공급 키}` |
+
+전체와 일반 슬롯의 날짜가 같아도 각각 보존합니다. 일반공급을 식별할 수 없으면 공급 연결을 보류하고 개인 경로를 만들지 않습니다. 전체 슬롯만 받은 경우 원문에서 일반공급 접수 기간임을 확인한 때에만 같은 날짜로 일반 슬롯을 등록합니다. 키에는 날짜를 넣지 않으며 같은 공고·슬롯을 재수집하거나 날짜를 정정하면 같은 ID를 갱신합니다. 시작일 누락·역전은 기존 처리와 같고, 종료일 미검증 상태의 공식 일정은 개인 경로에 연결하지 않습니다. 개인 경로는 최신 ACTIVE 공고의 지원 잔여세대 일반공급에서 해당 `supplyId`, 선택 주택형의 확인된 양수 물량, 자격 `MET`, 검증된 일반 접수 기간을 모두 확인한 경우에만 연결합니다. 미래 예상은 항상 빈 경로입니다.
+
 ## 4. 조회·수집 경계
 
 - 목록은 공고 단위로 지역 조건 적용 후 `notice_date DESC NULLS LAST, id DESC`로 정렬합니다. 첫 계약은 0부터 시작하는 페이지와 크기 상한 50을 사용합니다. 목록의 정렬 후 상세 자식 데이터를 효율적으로 가져올 방식을 실제 쿼리로 확인합니다.
