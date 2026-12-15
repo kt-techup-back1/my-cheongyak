@@ -287,3 +287,29 @@ docker compose up -d --wait db
 거주 시작일을 `2024-11-14`로 하면 해당지역 우선만 **미충족**이 되고 그룹이 **수도권 기타지역**으로 바뀝니다. 주택형을 "선택 안 함"으로 하면 청약통장 조건 3개가 **답변 없음**입니다.
 
 결과에 **성년** 조건 하나만 나오면 로컬 DB의 `1024`가 표본이 아닌 것(직접 수집·수정한 데이터)일 수 있습니다. [초기화 전 확인](#로컬-db-초기화-전-확인)을 따라 다시 만듭니다.
+
+## 8. 첨부문서 저장소 환경변수 및 Docker 볼륨 명세 (후순위 · #203)
+
+모집공고 첨부문서 자동 분석(`#203`)은 MVP 후순위 기능입니다. 핵심 MVP 개발 시 아래 설정이나 R2 계정은 **필요하지 않습니다.** `#203` 착수 시 기존 `compose.yaml`에 `local-attachments` Named Volume만 추가해 로컬 개발을 R2 인증키 없이 수행할 수 있도록 설계했습니다(MinIO 등 별도 저장소 서버 미도입).
+
+### 환경별 저장소 매핑
+
+| 프로필 | `ATTACHMENT_STORAGE_MODE` | 저장 위치 | 비고 |
+| --- | --- | --- | --- |
+| `local` | `local` (기본) | Docker Named Volume `local-attachments` (호스트·컨테이너 마운트 경로) | R2 계정·키 불필요 |
+| `test` | `temp` | JUnit `@TempDir` 격리 임시 디렉터리 | 테스트 종료 시 자동 삭제 |
+| `prod` | `r2` | Cloudflare R2 Standard Private Bucket (AWS SDK for Java v2) | 기존 Secret 관리 체계로 키 주입 |
+
+### 환경변수 명세 (`#203` 착수 시 적용)
+
+| 환경변수 | 기본값(`local`) | 설명 |
+| --- | --- | --- |
+| `ATTACHMENT_STORAGE_MODE` | `local` | `local` / `r2` / `temp` 중 구현체 선택 |
+| `ATTACHMENT_LOCAL_PATH` | `/var/lib/mycheongyak/attachments` | 로컬 Docker Named Volume 마운트 경로(로컬 `bootRun` 시 `./.local/attachments`) |
+| `ATTACHMENT_TEMP_PATH` | `${java.io.tmpdir}/mycheongyak-parse` | 파싱 중 임시 작업 파일 경로(`finally`에서 즉시 삭제) |
+| `ATTACHMENT_QUOTA_WARNING_BYTES` | `8589934592` (8 GiB) | 관리자 경고 임계값(설정 가능) |
+| `ATTACHMENT_QUOTA_HARD_LIMIT_BYTES` | `10200547328` (9.5 GiB) | 신규 원본 저장 제한 임계값(설정 가능, 무료 10GB 보호) |
+| `R2_ACCOUNT_ID` | *(prod 전용)* | Cloudflare Account ID (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`) |
+| `R2_BUCKET` | *(prod 전용)* | Private Bucket 이름(공개 모집공고 전용, 개인정보 저장 금지) |
+| `R2_ACCESS_KEY_ID` | *(prod 전용)* | 버킷 단위 최소 권한 R2 API 토큰 Access Key (Secret 관리) |
+| `R2_SECRET_ACCESS_KEY` | *(prod 전용)* | 버킷 단위 최소 권한 R2 API 토큰 Secret Key (Secret 관리) |
