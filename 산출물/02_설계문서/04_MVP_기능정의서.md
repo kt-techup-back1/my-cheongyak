@@ -86,7 +86,7 @@ FR-14는 FR-10의 사용자 화면 통합 기준을 명시하기 위해 추가�
 
 - 첫 통합의 임시 입력은 생년월일·거주와 선택적 청약통장 자기신고이며, 서울·경기 거주 기간 질문과 보류 기준은 [청약 규칙](06_청약규칙.md)을 따릅니다. 공고 대조 후 선정한 조건에 필요한 입력은 계약과 함께 갱신합니다. 그 시점의 독립 OpenAPI 허용 목록에 없는 입력 키는 400으로 처리합니다.
 - 입력 단계·항목, 질문 방식(버튼형 선택·미확인 선택·조건부 질문·항목별 수정), 본인 명의 분석 범위는 [서비스 기획서 5-1](01_서비스기획서.md#5-1-조건부-단계별-청약-정보-입력), 입력 중 건수 표시는 [5-2](01_서비스기획서.md#5-2-입력-중-실시간-자격-분석-현황)가 기준입니다. 답변 변경 시 재계산하며 충족 건수에 미확인을 포함하지 않습니다.
-- 집계는 검증된 공급별 분석을 사용하며, 공고 단위 5상태(**자격 충족 `ELIGIBLE` / 자격 미충족 `INELIGIBLE` / 사용자 추가 정보 필요 `USER_INPUT_NEEDED` / 공고·규칙 확인 필요 `NOTICE_RULE_CHECK_NEEDED` / 분석 미지원 `UNSUPPORTED`**)로 구분합니다. 관련 신청 명의·공급·주택형 중 충족이 1개 이상 있으면 `ELIGIBLE`, 충족은 없으나 추가 확인이 필요하면 해당 원인(`USER_INPUT_NEEDED` / `NOTICE_RULE_CHECK_NEEDED` — 동시 발생 시 두 원인 모두 표기)으로 공고당 1건 집계하며, `UNSUPPORTED`도 맞춤 탐색에서 별도 상태로 확인할 수 있습니다. **모든 관련 신청 명의·공급 유형·주택형이 확정 `NOT_MET`일 때만 제외**하며, 공급 목록이 비었거나 일부 분석이 누락된 경우 제외로 확정하지 않습니다. 단 **신규 맞춤 공고 알림(`NEW_MATCH`)**은 `ELIGIBLE`(희망 지역 일치)과 검증된 추가 확인 후보(`USER_INPUT_NEEDED`)에만 발송하고, `NOTICE_RULE_CHECK_NEEDED`·`UNSUPPORTED`·`INELIGIBLE`에는 발송하지 않습니다.
+- 집계는 검증된 공급별 분석을 사용하며, 공고 단위 5상태(**자격 충족 `ELIGIBLE` / 자격 미충족 `INELIGIBLE` / 사용자 추가 정보 필요 `USER_INPUT_NEEDED` / 공고·규칙 확인 필요 `NOTICE_RULE_CHECK_NEEDED` / 분석 미지원 `UNSUPPORTED`**)와 **확정(`CONFIRMED`) vs 미래 예상(`PROJECTED_FUTURE`)**을 구분합니다. 미래 기준일의 예상 분석은 확정 자격 충족(`MET`/`ELIGIBLE`) 건수(`Dashboard.candidateCount`)와 신규 맞춤 알림(`NEW_MATCH`)에 포함하지 않습니다. 관련 신청 명의·공급·주택형 중 확정 충족이 1개 이상 있으면 `ELIGIBLE`(충족·추가확인 근거를 `candidateBases[].basisStatus`로 구분), 충족은 없고 사용자 부족과 공고·규칙 미확인이 겹치면 `USER_INPUT_NEEDED` + 복수 `deferralCauses`, 일부 미충족+일부 미지원이면 `UNSUPPORTED`, 공급 목록이 비었거나 일부 분석이 누락되면 `NOTICE_RULE_CHECK_NEEDED`로 분류하며, **모든 관련 신청 명의·공급 유형·주택형이 확정 `NOT_MET`일 때만 제외**합니다. **신규 맞춤 공고 알림(`NEW_MATCH`)**은 희망 지역·`ACTIVE`·공식 근거·확정 분석·수신 설정 조건을 만족하는 `ELIGIBLE`과 검증된 추가 확인 후보(`USER_INPUT_NEEDED`)에만 발송합니다.
 - HTML은 가상 8건의 공고 중 접수 예정/중 7건에 예시 규칙을 적용한 UI 검증용이며 실제 청약 자격이나 정책 기준을 제공하지 않습니다.
 
 ### 3-1. 공고 조회와 정밀 분석의 분리
@@ -106,7 +106,7 @@ FR-14는 FR-10의 사용자 화면 통합 기준을 명시하기 위해 추가�
 
 ### 3-4. 자금 분석
 
-공식 대출 기본값은 적용일·대상·한도를 확인한 경우에 제공합니다. 계약금(분납 포함)·중도금(다회차)·잔금 납부 일정은 V3 `housing_model_payment_schedule` 테이블에 저장된 공식 모집공고 확인 데이터를 우선 적용하고, **금액(`amountStatus`)과 날짜(`dueDateStatus`)의 확인 상태를 독립 구분**(`CONFIRMED` / `ASSUMED` / `UNKNOWN`, 조건부 일정은 `dueConditionText` 예: `입주지정기간`)하며 전체 납부 금액과 분양가의 정합성(`paymentScheduleMatchesPrice`)을 검산합니다. 현재 외부 API(청약홈·마이홈·LH)에서는 납부 회차별 일정이 제공되지 않으므로 초기에는 수동 검수 표본(`MANUAL_CURATED`)만 적재하고 `#203` 첨부문서 분석 검증 후 `ATTACHMENT_PARSED`로 확장합니다. 확인 데이터가 없으면 미확인으로 표시하고, 사용자가 직접 입력한 가정이 있는 계산만 제공합니다. 공고 확인값·가정·미확인을 구분합니다.
+공식 대출 기본값은 적용일·대상·한도를 확인한 경우에 제공합니다. 계약금(분납 포함)·중도금(다회차)·잔금 납부 일정은 V3 `housing_model_payment_schedule` 테이블에 저장된 **최신 `announcement.revision`과 일치하는 공식 모집공고 확인 데이터**만 공식 확정(`OFFICIAL_NOTICE`)으로 우선 적용하고, 구 리비전 일정은 확정으로 반환하지 않습니다. **금액(`amountStatus`)과 날짜(`dueDateStatus`)의 확인 상태를 독립 구분**(`CONFIRMED` / `ASSUMED` / `UNKNOWN`, 조건부 일정은 `dueConditionText` 예: `입주지정기간`)하며, 모든 필수 회차 금액이 `CONFIRMED`인 완전 일정일 때만 전체 납부 금액과 분양가의 정합성(`paymentScheduleMatchesPrice`)을 검산합니다(일부 회차만 확보 시 `null`). 사용자 가정 계산 결과는 공고 공통 테이블에 저장하지 않으며, `#203` 첨부문서 추출 결과도 `VERIFIED` 검수 통과 건만 적재합니다. 확인 데이터가 없으면 미확인으로 표시하고, 사용자가 직접 입력한 가정이 있는 계산만 제공합니다.
 
 - 예상 대출금 = 적용 LTV와 검증된 정책상 한도 및 사용자 설정을 반영한 가정값
 - 필요 자기자금 = 분양가 − 예상 대출금
