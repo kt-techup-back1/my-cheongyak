@@ -403,6 +403,40 @@ class FirstIntegrationTest {
     }
 
     @Test
+    void eligibilityUsesMemberTokenBeforeGuestDraft() throws Exception {
+        var draft = request("POST", GUEST, ORIGIN, "{}");
+        assertThat(draft.statusCode()).isEqualTo(201);
+        String cookie = draft.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+        String token = newAccessToken("USER");
+
+        assertThat(supplyEligibility(ELIGIBILITY, null, cookie, ORIGIN).statusCode()).isEqualTo(200);
+        var memberResponse = supplyEligibility(ELIGIBILITY, token, cookie, ORIGIN);
+        verifyError(memberResponse, 501, "NOT_IMPLEMENTED");
+        assertPersonal(memberResponse);
+        verifyError(supplyEligibility(ELIGIBILITY, token, null, ORIGIN), 501, "NOT_IMPLEMENTED");
+        verifyError(supplyEligibility(ELIGIBILITY, "invalid", cookie, ORIGIN), 401, "AUTHENTICATION_REQUIRED");
+        verifyError(supplyEligibility(ELIGIBILITY, token, cookie, null), 403, "REQUEST_ORIGIN_REJECTED");
+        verifyError(supplyEligibility(ELIGIBILITY + "?housingModelId=0", token, cookie, ORIGIN), 400, "INVALID_REQUEST");
+        verifyError(supplyEligibility(DETAIL + "/supplies/9223372036854775807/eligibility", token, null, ORIGIN),
+                404, "RESOURCE_NOT_FOUND");
+    }
+
+    private HttpResponse<String> supplyEligibility(String path, String token, String cookie, String origin) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .POST(HttpRequest.BodyPublishers.noBody());
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        if (cookie != null) {
+            request.header("Cookie", cookie);
+        }
+        if (origin != null) {
+            request.header("Origin", origin);
+        }
+        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
     void allMvpOperationsMatchMvcAndOnlyUnimplementedOperationsReturn501() throws Exception {
         // Given: 개발 Swagger와 실제 Spring MVC 매핑, 회원/관리자 테스트 세션.
         var contract = JSON.readTree(request("GET", "/dev/openapi", null, null).body());
@@ -446,8 +480,10 @@ class FirstIntegrationTest {
             }
         }
 
-        // Then: 개발 문서·핸들러·501 목록이 일치하고 기존 7개는 구현된 상태입니다.
+        // Then: 501 문서에는 미구현 operation 목록과 공급별 분석의 회원 분기가 포함됩니다.
         assertThat(documented).hasSize(42).isEqualTo(mapped);
+        assertThat(listed).doesNotContain("analyzeGuestEligibility");
+        listed.add("analyzeGuestEligibility");
         assertThat(skeletons).isEqualTo(listed);
     }
 

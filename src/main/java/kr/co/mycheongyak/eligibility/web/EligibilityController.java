@@ -3,10 +3,14 @@ package kr.co.mycheongyak.eligibility.web;
 import jakarta.servlet.http.HttpServletRequest;
 import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
 import kr.co.mycheongyak.common.ApiInput;
+import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult;
 import kr.co.mycheongyak.eligibility.application.EligibilityService;
+import kr.co.mycheongyak.eligibility.application.MemberEligibilityService;
+import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import org.springframework.context.annotation.Profile;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -33,15 +37,17 @@ import java.util.Set;
  *       MISSING_NOTICE_EVIDENCE입니다(OpenAPI reason 설명, S06 기대값).</li>
  * </ul>
  *
- * 비회원 임시 답변을 사용하는 개인 API로, 개발 프로필에서 제공됩니다.
+ * 개발 프로필에서 제공하며, 인증된 회원 요청은 회원 분석 서비스로 전달합니다.
  */
 @RestController
 @Profile(ScaffoldingProfiles.DEVELOPMENT)
 public class EligibilityController {
     private final EligibilityService service;
+    private final MemberEligibilityService members;
 
-    public EligibilityController(EligibilityService service) {
+    public EligibilityController(EligibilityService service, MemberEligibilityService members) {
         this.service = service;
+        this.members = members;
     }
 
     /**
@@ -52,6 +58,7 @@ public class EligibilityController {
      *
      * @param announcementId 경로의 공고 ID 문자열
      * @param supplyId 경로의 공급 ID 문자열
+     * @param member 인증된 회원 또는 비회원 요청에서 null
      * @param token 임시 입력 쿠키(없으면 null)
      * @param request 쿼리 문자열(housingModelId)을 읽기 위한 요청
      * @return 조건별 근거와 종합 상태를 담은 분석 결과
@@ -59,11 +66,17 @@ public class EligibilityController {
     @PostMapping("/api/v1/announcements/{announcementId}/supplies/{supplyId}/eligibility")
     public EligibilityResult analyzeGuestEligibility(@PathVariable String announcementId,
             @PathVariable String supplyId,
+            @AuthenticationPrincipal AuthenticatedMember member,
             @CookieValue(name = GuestDraftService.COOKIE_NAME, required = false) String token,
             HttpServletRequest request) {
         ApiInput.queryKeys(request, Set.of("housingModelId"));
         String model = request.getParameter("housingModelId");
-        return service.analyze(ApiInput.id(announcementId), ApiInput.id(supplyId),
-                model == null ? null : ApiInput.id(model), token);
+        long noticeId = ApiInput.id(announcementId);
+        long noticeSupplyId = ApiInput.id(supplyId);
+        Long modelId = model == null ? null : ApiInput.id(model);
+        if (member != null) {
+            return members.analyzeSupply(new AnalysisIdentity.Member(member.memberId()), noticeId, noticeSupplyId, modelId);
+        }
+        return service.analyze(noticeId, noticeSupplyId, modelId, token);
     }
 }

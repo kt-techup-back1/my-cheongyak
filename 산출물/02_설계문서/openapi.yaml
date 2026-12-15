@@ -358,9 +358,13 @@ paths:
       - AC-03
       - AC-04
       - AC-05
-      summary: 저장된 비회원 답변으로 공급 방식의 자격 확인
-      description: 저장된 최신 답변을 읽어 계산합니다. 공고에 존재하는 공급의 근거가 부족하면 200과 보류 이유를 반환합니다. 첫 통합은 임시 쿠키를 사용합니다. 후속 초안은 유효한
-        Bearer 토큰을 받으면 회원 프로필을 사용하고, 전달된 토큰이 유효하지 않으면 401입니다.
+      summary: 공급 방식의 자격 확인
+      description: >
+        Authorization 헤더 없이 유효한 임시 입력 쿠키를 제출하면 저장된 비회원 답변으로 계산합니다.
+        공고에 존재하는 공급의 근거가 부족하면 200과 보류 이유를 반환합니다.
+        유효한 회원 Bearer 토큰을 제출하면 쿠키 유무와 관계없이 회원 분기를 선택합니다.
+        회원 분기는 #192 구현 전까지 Origin, 입력 및 공고·공급·주택형 소속 검사를 통과한 요청에 501을 반환합니다.
+        전달된 Bearer 토큰이 유효하지 않으면 401입니다.
       parameters:
       - {$ref: '#/components/parameters/Origin'}
       - name: housingModelId
@@ -373,7 +377,7 @@ paths:
       - bearerAuth: []
       responses:
         '200':
-          description: 조건별 결과 또는 분석 보류
+          description: 비회원 임시 답변의 조건별 결과 또는 분석 보류
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
@@ -453,6 +457,14 @@ paths:
                   value: {code: RESOURCE_NOT_FOUND, message: 요청한 공고 또는 공급 방식을 찾을 수 없습니다.}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '501':
+          description: 유효한 회원 JWT로 보호 검사와 입력 검증을 통과한 요청에서만 반환됩니다. 임시 입력 쿠키가 함께 와도 회원 분기를 선택합니다. #192에서 회원 분석을 연결하면 제거합니다.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: NOT_IMPLEMENTED, message: 아직 구현되지 않은 기능입니다.}
       x-stage: first-integration
       x-mvp-draft:
         addsBearerAuthentication: true
@@ -2226,6 +2238,7 @@ components:
           - PROFILE_EXISTS
           - EMAIL_EXISTS
           - EMAIL_NOT_VERIFIED
+          - NOT_IMPLEMENTED
         message: {type: string}
     Credentials:
       type: object

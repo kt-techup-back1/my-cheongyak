@@ -16,6 +16,14 @@ public class MemberEligibilityService {
         this.announcements = announcements;
     }
 
+    /** #192 회원 공급별 분석의 진입점으로 공고·공급·주택형 소속을 먼저 검증합니다. */
+    public EligibilityResult analyzeSupply(AnalysisIdentity.Member member, long announcementId, long supplyId,
+                                           Long housingModelId) {
+        announcements.requireEligibilitySource(announcementId, supplyId, housingModelId);
+        // TODO: 인증된 회원의 프로필로 공급별 자격을 평가합니다.
+        throw ApiException.notImplemented();
+    }
+
     public AnalysisCounts summarize(AnalysisIdentity identity) {
         // TODO: 프로필·공고 공개 계약으로 명의·공급별 결과를 읽고 같은 공고를 한 번만 집계합니다.
         // TODO: D1 추정·처분 보류와 D2 모집 유형, D3 가족 기본 판정의 확인 범위를 유지합니다.

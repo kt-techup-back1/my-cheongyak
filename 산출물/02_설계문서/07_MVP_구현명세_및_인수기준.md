@@ -36,7 +36,7 @@
 | --- | --- | --- | --- |
 | 기존 공고 조회 · housing/application | `listAnnouncements`, `getAnnouncement` | 기존 공고·단지·공급·일정 조회. 정규화된 검색조건 → 공개 가능 공고 필터 → 안정 정렬/페이지 → 상세 소속 검사 | 동일 날짜 동률 재현, 빈 페이지 200, 없는 공고 404, 취소/누락 상세와 검색 공개 정책 분리. 기존 회귀 |
 | 기존 임시 입력 · member/guest | `createGuestDraft`, `getGuestDraft`, `replaceGuestDraft`, `deleteGuestDraft` | 기존 Controller·임시 행·opaque 쿠키 경로를 재사용. Origin → 쿠키 상태 → 만료 → 데이터 저장/삭제. 생성 시에만 새 7일 기한 | 201 생성, 기존 쿠키 접근, 만료 시 404, 삭제 반복과 쿠키 제거, v1 명시 null/생략 및 0/false 유지. 기존 회귀 |
-| 기존 공고 분석 · eligibility | `analyzeGuestEligibility` | 기존 `EligibilityService`의 공고 조회·RuleSetCatalog·평가기 경계 유지. 후속 주체·규칙은 06-1의 선택 순서 | S03 300만/299만9999원, 지역·공고 소속·기준일, 정정으로 지문 변경 시 보류. 기존 회귀 + 후속 검증 |
+| 기존 공고 분석 · eligibility | `analyzeGuestEligibility` | 기존 `EligibilityService`의 공고 조회·RuleSetCatalog·평가기 경계 유지. 유효한 회원 JWT가 있으면 임시 쿠키와 관계없이 회원 분기를 선택합니다. 이 분기는 #192에서 회원 평가를 연결할 때까지 501을 반환합니다. | S03 300만/299만9999원, 지역·공고 소속·기준일, 정정으로 지문 변경 시 보류. 기존 회귀 + 후속 검증 |
 | #81 계정 · member/account | `signUp`, `login` | 정규화 이메일·비밀번호 검증 → 가입에 계정과 12개 알림 설정 같은 트랜잭션 → 로그인 해시 확인 및 세션 발급. #178의 인증 필터를 통과시킴 | 중복 이메일 409, 실패 인증 메시지 균일, 비밀번호 평문 미저장, 설정 12행 롤백, 무효 JWT·폐기 세션 401. 설계 검증, 연동 후 검증 |
 | #82 세션 · member/account | `reissue`, `logout` | DB 세션 행의 현재/직전 해시와 만료 확인 → 원자적 회전·폐기 → 커밋 후 응답 쿠키 | 같은 토큰 20개 중 1회 회전, 경쟁 시 새 쿠키 미제거, 만료를 넘는 잠금 대기 실패, 관련 없는 세션 유지. 설계 검증, DB/JWT 연동 후 |
 | #181 이메일 · member/account | `requestPasswordReset`, `confirmPasswordReset`, `requestEmailVerification`, `confirmEmailVerification` | 요청량 제한 → 열거 방지 응답 → 해시·만료 등록 → 커밋 후 메일. 확인은 유효 토큰 잠금과 변경 원자 처리 | 유효 토큰 1회, 만료·재사용·이전 토큰 실패, 재설정 시 다른 세션 폐기, 메일 실패를 성공 발송처럼 기록하지 않음. Resend 샌드박스 발송·실제 수신 확인 완료, 운영 발신 도메인 인증 대기 |
