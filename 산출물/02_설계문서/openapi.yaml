@@ -1776,6 +1776,7 @@ components:
             items: {$ref: '#/components/schemas/Schedule'}
           housingType: {$ref: '#/components/schemas/HousingType'}
           recruitmentType: {$ref: '#/components/schemas/RecruitmentType'}
+          remainingSupplyKind: {$ref: '#/components/schemas/RemainingSupplyKind'}
           receiptStatus: {$ref: '#/components/schemas/ReceiptStatus'}
           missingFields:
             type: array
@@ -2073,7 +2074,7 @@ components:
             type: string
             enum: [USER_INPUT_MISSING, NOTICE_DATA_MISSING, RULE_UNVERIFIED, UNSUPPORTED_SUPPLY, FUTURE_REFERENCE_DATE]
           description: 판단 보류(NEEDS_REVIEW)의 복수 원인 목록입니다(MatchItem.deferralCauses와 동일 코드). 미래 기준일(FUTURE_REFERENCE_DATE)과 다른 보류 원인이 동시에 발생하면 모든 원인을 함께 반환합니다.
-        reconfirmationGroups:
+        assumedCurrentStateGroups:
           type: array
           nullable: true
           uniqueItems: true
@@ -2081,10 +2082,9 @@ components:
             type: string
             enum: [HOUSEHOLD, HOUSING, SUBSCRIPTION]
           description: >
-            공고일(referenceDate) 현재 사실을 확인하지 못해 보류한 정보 묶음입니다. 화면은 묶음별로 "공고일 이후 바뀐 점 없음"을 한 번 묻고
-            replaceMyProfile로 factConfirmationDates의 해당 *ConfirmedOn·*UnchangedSince를 저장한 뒤 다시 조회합니다.
-            해당 조건은 checks에서 status=UNKNOWN, unknownCause=REFERENCE_DATE_UNCONFIRMED이며 종합 사유는 MORE_INPUT_REQUIRED, deferralCauses에는 USER_INPUT_MISSING으로 집계합니다.
-            없으면 null 또는 빈 배열이며, 첫 통합 v1 비회원 분석은 이 필드를 만들지 않습니다.
+            공고일(referenceDate) 이후 변동 정보가 없어 현재 입력 상태를 공고일 상태로 가정해 판정한 정보 묶음입니다(세대주·세대 구성, 주택 보유, 예치금·납입 인정 회차).
+            추정은 표시 정보이며 status·reason·후보 수를 바꾸지 않습니다. 화면은 "현재 정보 기준 판정"과 공고일 이후 바뀐 점이 있으면 프로필에서 날짜와 함께 고치라는 안내를 보여 줍니다.
+            해당 조건은 checks에서 assumedCurrentState=true입니다. 없으면 null 또는 빈 배열이며, 첫 통합 v1 비회원 분석은 이 필드를 만들지 않습니다.
         checks:
           type: array
           items: {$ref: '#/components/schemas/ConditionCheck'}
@@ -2137,6 +2137,10 @@ components:
           - UNKNOWN
         reason: {type: string, minLength: 1}
         evidenceUrl: {type: string, format: uri, nullable: true}
+        assumedCurrentState:
+          type: boolean
+          nullable: true
+          description: 공고일 이후 변동 정보가 없어 현재 입력값을 공고일 사실로 가정해 판정한 조건이면 true입니다. 사건일로 공고일 상태를 확인했거나 확인일이 공고일과 같으면 false, 판정하지 않은 조건은 null입니다(후속 계약 전용, 첫 통합 v1은 만들지 않음).
         unknownCause:
           type: string
           enum:
@@ -2144,10 +2148,10 @@ components:
           - SOURCE_MISSING
           - RULE_NOT_VERIFIED
           - OUT_OF_INPUT_SCOPE
-          - REFERENCE_DATE_UNCONFIRMED
+          - CHANGED_AFTER_REFERENCE_DATE
           - null
           nullable: true
-          description: 상태가 UNKNOWN일 때 확인이 필요한 이유입니다. 다른 상태에서는 null입니다. USER_UNSURE는 첫 통합 v1의 null 답변 호환용이며, '잘 모르겠어요' 선택지를 없앤 후속 입력에서는 만들지 않습니다(미입력은 NOT_ANSWERED). REFERENCE_DATE_UNCONFIRMED는 값은 입력됐지만 공고일 현재에도 같았는지 확인되지 않은 스냅샷 사실(세대주·세대원·주택 보유·예치금)이며 EligibilityResult.reconfirmationGroups와 함께 나옵니다(후속 계약 전용, 첫 통합 v1은 만들지 않음).
+          description: 상태가 UNKNOWN일 때 확인이 필요한 이유입니다. 다른 상태에서는 null입니다. USER_UNSURE는 첫 통합 v1의 null 답변 호환용이며, '잘 모르겠어요' 선택지를 없앤 후속 입력에서는 만들지 않습니다(미입력은 NOT_ANSWERED). CHANGED_AFTER_REFERENCE_DATE는 공고일 이후 변동(예를 들어 공고일 이후 처분)이 확인됐지만 공고일 당시 상태를 되돌릴 정보가 없는 경우입니다(후속 계약 전용, 첫 통합 v1은 만들지 않음).
     Error:
       type: object
       required:
@@ -2514,11 +2518,16 @@ components:
       - UNKNOWN
     RecruitmentType:
       type: string
-      description: 모집 유형입니다. 핵심 MVP는 청약홈 APT 잔여세대 목록을 수집하지 않으므로 REMAINING은 LH 자체 잔여 공고 등 수집 원천이 제공한 경우에만 나옵니다(청약홈 잔여세대 확대는 후속 범위).
+      description: 모집 유형입니다. REMAINING은 청약홈 잔여세대(getRemndr* — 무순위 사후·불법행위 재공급)·임의공급(getOPT*)과 LH 자체 잔여 공고에서 나오며, 세부 구분은 AnnouncementDetail.remainingSupplyKind입니다.
       enum:
       - MAIN
       - REMAINING
       - UNKNOWN
+    RemainingSupplyKind:
+      type: string
+      nullable: true
+      description: 잔여세대 세부 구분입니다. POST_UNRANKED 무순위 사후(제19조⑤, 청약홈 HOUSE_SECD=04), OPTIONAL_SUPPLY 임의공급(제19조⑥, 청약홈 getOPT*), ILLEGAL_RESUPPLY 불법행위 계약취소 재공급(제47조의3, HOUSE_SECD=06), UNKNOWN 원천이 구분을 주지 않음. recruitmentType이 REMAINING이 아니면 null입니다.
+      enum: [POST_UNRANKED, OPTIONAL_SUPPLY, ILLEGAL_RESUPPLY, UNKNOWN, null]
     SupplyType:
       type: string
       enum:
@@ -3246,10 +3255,7 @@ components:
         정보 그룹별 사실 확인 기준일과 소득·자산 기준연도(프로필 수정 시각 updatedAt 및 실제 사실 발생일과 분리).
         그룹 전체 사실을 확인한 경우에만 갱신하며 일부 항목 수정이나 선호 정보 수정으로는 갱신되지 않습니다.
         미래 날짜는 400 거부하며, 명시적으로 null로 비운 그룹에는 과거 factAsOfDate fallback을 재적용하지 않습니다.
-        *UnchangedSince는 같은 그룹의 확인일까지 해당 그룹 사실(세대주 여부·세대원 구성, 주택·분양권 보유, 예치금·납입회차)이
-        바뀌지 않았다고 사용자가 확인한 시작일입니다. unchangedSince ≤ 공고 기준일 ≤ confirmedOn이면 기준일 시점 사실로 확정 판정에 사용하고,
-        아니면 해당 스냅샷 조건만 보류합니다. confirmedOn 없이 보내거나 confirmedOn보다 늦거나 미래이면 400입니다.
-        그룹 값이 바뀌었는데 새 unchangedSince를 함께 보내지 않으면 서버가 null로 비웁니다.
+        확인일은 판정을 막는 데 쓰지 않습니다. 공고일 이후 변동 정보가 없으면 현재 상태로 추정 판정하며, 확인일이 공고일과 같은 그룹만 확인 판정으로 표시합니다.
       properties:
         householdConfirmedOn: {type: string, format: date, nullable: true, description: '혼인 상태·세대 구성·자녀·동거 사실 전체 확인 기준일(미래 불가).'}
         housingConfirmedOn: {type: string, format: date, nullable: true, description: '주택 소유·보유 주택 수·제53조 예외·당첨 이력 전체 확인 기준일(미래 불가).'}
@@ -3257,9 +3263,6 @@ components:
         incomeReferenceYear: {type: integer, nullable: true, minimum: 2020, maximum: 2100, description: '입력한 월평균 소득 금액의 산정 기준연도(확인일과 별개, 공고 요구 소득 기준연도 대조용).'}
         assetReferenceYear: {type: integer, nullable: true, minimum: 2020, maximum: 2100, description: '입력한 총자산·부동산·자동차 가액의 산정 기준연도(확인일과 별개).'}
         subscriptionConfirmedOn: {type: string, format: date, nullable: true, description: '청약통장 잔액·납입회차·거주지 전체 확인 기준일(미래 불가).'}
-        householdUnchangedSince: {type: string, format: date, nullable: true, description: '세대주 여부·세대원 구성(전입·전출)·혼인 상태가 이날부터 householdConfirmedOn까지 바뀌지 않았다는 사용자 확인 시작일(householdConfirmedOn 이하).'}
-        housingUnchangedSince: {type: string, format: date, nullable: true, description: '세대 전체의 주택·분양권 취득·처분이 이날부터 housingConfirmedOn까지 없었다는 사용자 확인 시작일(housingConfirmedOn 이하).'}
-        subscriptionUnchangedSince: {type: string, format: date, nullable: true, description: '예치금·납입 인정 회차·인정 금액이 이날부터 subscriptionConfirmedOn까지 바뀌지 않았다는 사용자 확인 시작일(subscriptionConfirmedOn 이하). 매월 납입 중이면 비워 둡니다.'}
     OwnedHome:
       type: object
       additionalProperties: false
