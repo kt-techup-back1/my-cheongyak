@@ -25,6 +25,33 @@
 
 공고 목록은 시·도(`SEOUL`/`GYEONGGI`)를 서버에서 조회해 페이지 단위로 표시하고, 각 페이지에서 공고명·공급 방식으로 필터링합니다. 일정, 시설 지도, 자금 계산, 후보·제외 분류, 인증·관심 공고·알림은 기능별 API 연결이 필요합니다.
 
+## 전체 MVP 화면 연동 계획 (2026-12-15)
+
+API 요청·응답과 오류 코드는 [전체 MVP OpenAPI](../../산출물/02_설계문서/openapi.yaml)가 원본입니다. 화면과 서버가 무엇을 맡는지는 [아키텍처 "프론트엔드·백엔드 책임 경계"](../../산출물/02_설계문서/05_시스템아키텍처_기술스택.md#프론트엔드백엔드-책임-경계-2026-12-15-추가-결정)를 따릅니다. 이 절은 화면 작업의 범위·순서·완료 기준만 적습니다.
+
+**기술 스택 상태** · 현재 화면은 HTML·CSS·JavaScript 모듈이고, `./gradlew bootJar`가 `frontend/public`을 JAR의 정적 리소스로 넣어 Spring Boot가 같은 출처에서 제공합니다. 화면 이동은 해시 주소라 서버 라우팅 규칙이 없습니다. React·TypeScript·Vite 전환은 [MVP 기능 정의서](../../산출물/02_설계문서/04_MVP_기능정의서.md)에 "심화 이관(2026-12-15)"으로 기록돼 있습니다. 기본 기간 안에 전환하는 안은 아직 팀 확인 전이라, 확정되면 이 절과 기능 정의서를 함께 고칩니다. 그 전까지 아래 작업은 현재 구조를 기준으로 합니다.
+
+| 화면 작업 | 관련 operation | 선행 백엔드 이슈 | 완료 기준 |
+| --- | --- | --- | --- |
+| 이메일 가입·로그인·로그아웃 | `signUp`·`login`·`reissue`·`logout` | #81 | 가입 화면에서 인앱·이메일 알림을 각각 직접 고르고(기본 선택 없음), 401·409·429 안내가 보임 |
+| 이메일 확인·비밀번호 재설정 | `requestEmailVerification`·`confirmEmailVerification`·`requestPasswordReset`·`confirmPasswordReset` | #181 | 메일 링크의 토큰으로 확인·재설정이 끝나고, 만료·재사용 토큰 오류가 안내됨 |
+| 카카오 로그인·가입·연결 | `startKakaoLogin`·`completeKakaoLogin`·`completeKakaoLink` | #180 | 미가입이면 가입 화면으로 이동해 알림을 고른 뒤 `mode=SIGNUP`으로 다시 시작. 콜백이 돌려보낼 화면 경로와 결과 코드는 #180에서 OpenAPI `completeKakaoLogin`의 `Location`에 확정한 뒤 연결. 연결은 비밀번호로 다시 로그인한 직후에만 동의 화면을 보여 주고, 403이면 재인증으로 안내 |
+| 회원 탈퇴 | `withdrawMember` | #182 | 재인증 안내 → 확인 → 204 뒤 로그아웃 상태로 이동. 403이면 재인증 화면으로 이동 |
+| 프로필·선호 | `getMyProfile`·`replaceMyProfile`·`importGuestDraft`·`getMyPreferences`·`replaceMyPreferences` | #183·#184 | [프로필 질문 정책](../../산출물/02_설계문서/01_서비스기획서.md#프로필-질문-정책-2026-12-15-추가-결정)대로 표시(ALONE 기본 선택, '모르겠어요' 없음, 사실형 해제 버튼 없음, 만 원·억 입력을 원으로 변환). revision 충돌 409를 안내하고 다시 불러옴 |
+| 탐색·지도·달력·대시보드 | `searchRecommendations`·`listAnnouncementMapPins`·`getCalendarSummary`·`getCalendarDay`·`getDashboard`·`summarizeEligibility` | #186·#191·#193·#194·#195 | 예시 데이터 대신 실제 응답을 표시하고, 빈 결과·실패·미확인을 구분 |
+| 시설·자금·가점 | `listNearbyFacilities`·`getWalkingRoute`·`estimateFinances`·`analyzeScore` | #188·#190·#191 | 미확인 도보 결과를 충족처럼 보이지 않게 표시하고, 가정값과 출처를 함께 표시 |
+| 관심 공고·알림 | `/interests*`·`/notifications*` | #185·#187 | 확인 전 이메일 수신 켜기는 허용하되 "확인 후 발송" 안내. 주소 없는 회원의 409 안내 |
+| 공통 오류 | 전체 | #178(공통 오류 코드) | 429는 `Retry-After`를 읽어 다시 시도 가능한 시각을 안내하고 자동 재시도를 반복하지 않음. 401은 재발급 한 번 뒤 로그인 화면으로 이동 |
+
+**제외 범위** · 현재 화면은 라이트 테마만 제공합니다(`color-scheme: light`). 다크 모드는 이 계획에 넣지 않습니다. 화면 기술 전환은 위 스택 결정에 따릅니다. 화면 전용 상태(진행 단계, 마지막 탭)는 서버에 저장하지 않고 브라우저에 둡니다. 서버가 판단할 자격·집계를 화면에서 다시 계산하지 않습니다.
+
+**연동 검증 순서**
+
+1. 계약 확인 · 화면 작업 전 해당 operation이 `notImplemented` 목록에서 빠졌는지 확인하고, 실제 응답을 OpenAPI와 대조합니다(`python3 .github/scripts/lint-openapi.py`, 개발 Swagger).
+2. 단위 검사 · `npm --prefix frontend test`에 새 API 오류 처리(401·403·409·429)를 추가합니다.
+3. 시나리오 · `frontend/test/browser-smoke.mjs`를 테스트용 DB에서 실행해 가입 → 프로필 입력 → 탐색 → 관심 등록 → 알림 확인 → 탈퇴 흐름과 320·390·768·1440px 넘침, 키보드 이동을 확인합니다. 공용 DB에서는 실행하지 않습니다.
+4. 통합 빌드 · `./gradlew clean check assemble`과 `docker build`로 화면과 API가 한 JAR·이미지에 담기는지 확인합니다. 화면 작업은 Gradle·Docker·CI 설정을 바꾸지 않는 것이 기본이고, 바꿔야 하면 코드 소유자 승인을 받습니다.
+
 ## 검증 결과
 
 아래는 `001a935` 당시의 기록입니다.

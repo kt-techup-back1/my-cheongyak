@@ -671,11 +671,12 @@ paths:
           description: 요청 성공
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Location:
+              description: 서비스 출처(SERVICE_ORIGIN)의 화면 주소입니다. 결과(로그인 완료·가입 필요·연결 대기·실패)는 주소의 결과 코드로만 알리고 토큰·이메일·카카오 회원번호는 넣지 않습니다. 화면 경로와 결과 코드 값은 카카오 로그인 구현(#180)에서 화면과 함께 확정해 이 계약에 적습니다.
+              schema: {type: string, format: uri}
             Set-Cookie:
               description: 성공 시 Refresh 쿠키 발행
               schema: {type: string}
-            Location:
-              schema: {type: string, format: uri}
         '400': {$ref: '#/components/responses/BadRequest'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '409': {$ref: '#/components/responses/Conflict'}
@@ -1869,7 +1870,7 @@ components:
           - SPOUSE
           - FIANCE
           default: ALONE
-          description: 함께 신청하는 사람입니다(필수 선택형). 분석 범위를 정하는 질문이라 기본값 ALONE이 미리 선택돼 있고 선택 해제는 없습니다. 생략하면 ALONE으로 저장하고 null은 400입니다. ALONE이면 spouse·dualIncome 질문을 숨기고 저장하지 않습니다. FIANCE는 예비 배우자이며 marriagePlannedOn과 함께 씁니다.
+          description: 함께 신청하는 사람입니다(필수 선택형). 서버 계약은 생략하면 ALONE으로 저장하고 null은 400이며, ALONE이면 spouse·dualIncome 값이 와도 저장하지 않습니다(미입력으로 저장). 화면은 ALONE을 미리 선택해 두고 선택 해제 없이 배우자·맞벌이 질문을 숨깁니다. FIANCE는 예비 배우자이며 marriagePlannedOn과 함께 씁니다.
         spouse:
           type: object
           nullable: true
@@ -2215,7 +2216,7 @@ components:
           - SPOUSE
           - FIANCE
           default: ALONE
-          description: 함께 신청하는 사람입니다(필수 선택형). 분석 범위를 정하는 질문이라 기본값 ALONE이 미리 선택돼 있고 선택 해제는 없습니다. 생략하면 ALONE으로 저장하고 null은 400입니다. ALONE이면 spouse·dualIncome 질문을 숨기고 저장하지 않습니다. FIANCE는 예비 배우자이며 marriagePlannedOn과 함께 씁니다.
+          description: 함께 신청하는 사람입니다(필수 선택형). 서버 계약은 생략하면 ALONE으로 저장하고 null은 400이며, ALONE이면 spouse·dualIncome 값이 와도 저장하지 않습니다(미입력으로 저장). 화면은 ALONE을 미리 선택해 두고 선택 해제 없이 배우자·맞벌이 질문을 숨깁니다. FIANCE는 예비 배우자이며 marriagePlannedOn과 함께 씁니다.
         spouse:
           type: object
           nullable: true
