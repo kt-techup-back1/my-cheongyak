@@ -255,7 +255,12 @@ docker compose up -d --wait db
 ```
 
 - 시연 공고는 표본 `1024`(해링턴 플레이스 문래, 공급 `2050` 일반공급, 주택형 `3101`)입니다. `local`로 켜면 자동으로 들어가므로 따로 넣을 데이터가 없습니다([표본 데이터](#표본-데이터)). 판정 규칙이 검증된 공고는 이것뿐입니다.
-- 브라우저 주소는 반드시 `http://localhost:8080`을 씁니다. `127.0.0.1`로 열면 저장 요청이 출처 검사에서 403이 됩니다.
+- 브라우저 주소는 `http://localhost:8080`을 씁니다. `http://127.0.0.1:8080`으로 열면 저장 요청이 출처 검사에서 403이 되고, 카카오 JS 지도 SDK도 웹 플랫폼 도메인 화이트리스트에 의해 차단됩니다.
+- **역할별 도메인·출처 설정 기준**: 아래 4개 값은 불필요하게 하나로 통일하지 않고 각 역할에 맞게 설정합니다([07 §5](../산출물/02_설계문서/07_MVP_구현명세_및_인수기준.md#5-외부-api-실호출-결과-기반-정규화오류-처리인수-기준)).
+  1. **Spring `SERVICE_ORIGIN`**: 브라우저 웹 앱의 출처(로컬 `http://localhost:8080` 또는 Vite `http://localhost:5173`, 운영 프론트 출처).
+  2. **카카오 웹 플랫폼 도메인**: JS 지도 SDK를 로드하는 브라우저 출처 화이트리스트(로컬 `http://localhost:8080`, Vite 병행 시 `http://localhost:5173` 추가, 운영 프론트 출처).
+  3. **카카오 로그인 Redirect URI**: 인가 코드를 받는 백엔드 콜백 URL(로컬 `http://localhost:8080/api/v1/auth/kakao/callback`, 운영 API 도메인 기준).
+  4. **Resend 발신 도메인**: 이메일 `From` 주소의 SPF/DKIM 인증 도메인(웹·API와 별도 서브도메인/메일 도메인 가능).
 - 이전 연습에서 저장한 답변이 남아 있으면 시크릿(비공개) 창을 새로 열어 시작합니다.
 - 입력값은 가상 테스트 값입니다. 실제 개인정보를 넣지 않습니다.
 
@@ -282,3 +287,29 @@ docker compose up -d --wait db
 거주 시작일을 `2024-11-14`로 하면 해당지역 우선만 **미충족**이 되고 그룹이 **수도권 기타지역**으로 바뀝니다. 주택형을 "선택 안 함"으로 하면 청약통장 조건 3개가 **답변 없음**입니다.
 
 결과에 **성년** 조건 하나만 나오면 로컬 DB의 `1024`가 표본이 아닌 것(직접 수집·수정한 데이터)일 수 있습니다. [초기화 전 확인](#로컬-db-초기화-전-확인)을 따라 다시 만듭니다.
+
+## 8. 첨부문서 저장소 환경변수 및 Docker 볼륨 명세 (후순위 #203)
+
+모집공고 첨부문서 자동 분석(`#203`)은 MVP 후순위 기능입니다. 핵심 MVP 개발 시 아래 설정이나 R2 계정은 **필요하지 않습니다.** `#203` 착수 시 기존 `compose.yaml`에 `local-attachments` Named Volume만 추가해 로컬 개발을 R2 인증키 없이 수행할 수 있도록 설계했습니다(MinIO 등 별도 저장소 서버 미도입).
+
+### 환경별 저장소 매핑
+
+| 프로필 | `ATTACHMENT_STORAGE_MODE` | 저장 위치 | 비고 |
+| --- | --- | --- | --- |
+| `local` | `local` (기본) | Docker Named Volume `local-attachments` (호스트·컨테이너 마운트 경로) | R2 계정·키 불필요 |
+| `test` | `temp` | JUnit `@TempDir` 격리 임시 디렉터리 | 테스트 종료 시 자동 삭제 |
+| `prod` | `r2` | Cloudflare R2 Standard Private Bucket (AWS SDK for Java v2) | 기존 Secret 관리 체계로 키 주입 |
+
+### 환경변수 명세 (`#203` 착수 시 적용)
+
+| 환경변수 | 기본값(`local`) | 설명 |
+| --- | --- | --- |
+| `ATTACHMENT_STORAGE_MODE` | `local` | `local` / `r2` / `temp` 중 구현체 선택 |
+| `ATTACHMENT_LOCAL_PATH` | `/var/lib/mycheongyak/attachments` | 로컬 Docker Named Volume 마운트 경로(로컬 `bootRun` 시 `./.local/attachments`) |
+| `ATTACHMENT_TEMP_PATH` | `${java.io.tmpdir}/mycheongyak-parse` | 파싱 중 임시 작업 파일 경로(`finally`에서 즉시 삭제) |
+| `ATTACHMENT_QUOTA_WARNING_BYTES` | `8589934592` (8 GiB) | 관리자 경고 임계값(설정 가능) |
+| `ATTACHMENT_QUOTA_HARD_LIMIT_BYTES` | `10200547328` (9.5 GiB) | 신규 원본 저장 제한 임계값(설정 가능, 무료 10GB 보호) |
+| `R2_ACCOUNT_ID` | *(prod 전용)* | Cloudflare Account ID (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`) |
+| `R2_BUCKET` | *(prod 전용)* | Private Bucket 이름(공개 모집공고 전용, 개인정보 저장 금지) |
+| `R2_ACCESS_KEY_ID` | *(prod 전용)* | 버킷 단위 최소 권한 R2 API 토큰 Access Key (Secret 관리) |
+| `R2_SECRET_ACCESS_KEY` | *(prod 전용)* | 버킷 단위 최소 권한 R2 API 토큰 Secret Key (Secret 관리) |

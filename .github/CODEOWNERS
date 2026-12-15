@@ -17,6 +17,16 @@
 /docker-compose.yml @1wxxk @kyhdudgns113
 /docker-compose.yaml @1wxxk @kyhdudgns113
 **/db/migration/** @1wxxk @kyhdudgns113
+# DB·영속성 계층은 김한욱 전담(2026-12-15). 본인 PR은 다른 코드 소유자가 리뷰합니다.
+**/persistence/** @1wxxk @kyhdudgns113
+/산출물/02_설계문서/02_ERD_스키마정의서.md @1wxxk @kyhdudgns113
 **/security/** @1wxxk @kyhdudgns113
+# 인증·요청량 제한·카카오 연동과 보안 정책 문서(2026-12-15 추가 결정: DB·영속성·인증·보안 변경은 코드 소유자 승인)
+**/member/account/** @1wxxk @kyhdudgns113
+**/common/ratelimit/** @1wxxk @kyhdudgns113
+**/integration/kakao/** @1wxxk @kyhdudgns113
+/산출물/02_설계문서/03_보안요구사항.md @1wxxk @kyhdudgns113
 /docs/CI_CD.md @1wxxk @kyhdudgns113
 /SECURITY.md @1wxxk @kyhdudgns113
+# 화면은 김한욱 전담(2026-12-15 결정). 김한욱 본인의 PR은 다른 코드 소유자가 승인한다.
+/frontend/ @1wxxk @kyhdudgns113

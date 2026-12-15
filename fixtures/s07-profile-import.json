@@ -1,0 +1,63 @@
+{
+  "operationId": "importGuestDraft",
+  "scenarios": [
+    {
+      "id": "create-first-profile",
+      "profileRevisionBefore": null,
+      "draftExists": true,
+      "body": {"consent": true, "overwriteExisting": false},
+      "expected": {"status": 200, "writes": 1, "draftExists": false, "expireCookie": true}
+    },
+    {
+      "id": "zero-is-an-existing-revision",
+      "profileRevisionBefore": 0,
+      "draftExists": true,
+      "body": {"consent": true, "overwriteExisting": true, "revision": 0},
+      "expected": {"status": 200, "writes": 1, "profileRevisionAfter": 1, "draftExists": false, "expireCookie": true}
+    },
+    {
+      "id": "missing-revision-on-overwrite",
+      "profileRevisionBefore": 0,
+      "draftExists": true,
+      "body": {"consent": true, "overwriteExisting": true},
+      "expected": {"status": 409, "error": "STATE_CONFLICT", "writes": 0, "profileRevisionAfter": 0, "draftExists": true, "expireCookie": false}
+    },
+    {
+      "id": "stale-overwrite",
+      "profileRevisionBefore": 3,
+      "draftExists": true,
+      "body": {"consent": true, "overwriteExisting": true, "revision": 2},
+      "expected": {"status": 409, "error": "STATE_CONFLICT", "writes": 0, "profileRevisionAfter": 3, "draftExists": true, "expireCookie": false}
+    },
+    {
+      "id": "preserve-existing",
+      "profileRevisionBefore": 3,
+      "draftExists": true,
+      "body": {"consent": true, "overwriteExisting": false, "revision": 2},
+      "expected": {"status": 409, "error": "PROFILE_EXISTS", "writes": 0, "profileRevisionAfter": 3, "draftExists": true, "expireCookie": false}
+    },
+    {
+      "id": "existing-version-sent-for-absent-profile",
+      "profileRevisionBefore": null,
+      "draftExists": true,
+      "body": {"consent": true, "overwriteExisting": true, "revision": 0},
+      "expected": {"status": 409, "error": "STATE_CONFLICT", "writes": 0, "draftExists": true, "expireCookie": false}
+    },
+    {
+      "id": "same-key-replay-current-profile",
+      "profileRevisionBefore": 3,
+      "draftExists": false,
+      "completedBodyForSameKey": {"consent": true, "overwriteExisting": false},
+      "body": {"consent": true, "overwriteExisting": false, "revision": null},
+      "expected": {"status": 200, "writes": 0, "profileRevisionAfter": 3, "draftExists": false, "expireCookie": false}
+    },
+    {
+      "id": "same-key-different-body",
+      "profileRevisionBefore": 3,
+      "draftExists": true,
+      "completedBodyForSameKey": {"consent": true, "overwriteExisting": true, "revision": 0},
+      "body": {"consent": true, "overwriteExisting": true, "revision": null},
+      "expected": {"status": 409, "error": "STATE_CONFLICT", "writes": 0, "profileRevisionAfter": 3, "draftExists": true, "expireCookie": false}
+    }
+  ]
+}

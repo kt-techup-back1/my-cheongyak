@@ -15,7 +15,7 @@
 | 일정 | `GET /api/v1/announcements/calendar` | 가상 달력, 날짜 선택 및 일정 종류 필터. 후보·즐겨찾기 범위 미연동 |
 | 필요 자금 | `POST /api/v1/announcements/{id}/housing-models/{modelId}/finance` | 예시 가격·보증금·월 임대료 표시. 대출과 자금 계산 미연동 |
 | 회원·개인 화면 | `/auth/*`, `/members/me/*`, `/dashboard`, `/interests`, `/notifications` | 준비 상태 안내. 인증·개인화·상태 변경 미연동 |
-| 청약 신청 안내 | 정적 기본 절차, 공고 상세의 `officialUrl` | 기본 안내 제공. 공고별 별도 안내 API 미연동 |
+| 청약 신청 안내 | 정적 기본 절차, 공고 상세의 `officialUrl` | 기본 안내 제공. 공통 안내는 화면 정적 콘텐츠로 확정되어 별도 안내 API는 없음(2026-12-15 제거) |
 
 검증 패널의 진행률 분모는 코드에 등록한 화면별 작업입니다. 전체 OpenAPI 엔드포인트 수를 뜻하지 않습니다. 운영에서 검증 모듈이 노출되지 않는지 별도 포트에서 확인했습니다.
 
@@ -24,6 +24,41 @@
 ## 아직 필요한 작업
 
 공고 목록은 시·도(`SEOUL`/`GYEONGGI`)를 서버에서 조회해 페이지 단위로 표시하고, 각 페이지에서 공고명·공급 방식으로 필터링합니다. 일정, 시설 지도, 자금 계산, 후보·제외 분류, 인증·관심 공고·알림은 기능별 API 연결이 필요합니다.
+
+## 전체 MVP 화면 연동 계획
+
+`evaluationBasis`는 기준일 구분, `scoreCompleteness`는 점수 산정 범위, `status`는 처리 결과입니다. `CONFIRMED`나 `MET`만 보고 “확인됨” 배지를 붙이지 않습니다. 추정 그룹이 없다는 사실만으로 미확인 조건까지 확인된 것으로 표시할 수 없습니다. 추정으로 산정된 총점은 “현재 정보 기준 가점”으로 표시합니다.
+
+D3 가족 판정 화면 검증은 #199가 기본 프로필 화면과 가족 최소 질문(보안 §6-1)을 함께 구현합니다. #204는 #199 완료 뒤 정밀 판정용 질문을 추가합니다. 가상 프로필로 입력 → 재분석 → 수정·삭제 후 재분석을 확인합니다. UI 연결 전에는 API·Fixture로 백엔드를 검증하고, 입력이 빠진 가족 조건은 추가 정보 필요로 표시합니다. (2026-12-15)
+
+API 요청·응답과 오류 코드는 [전체 MVP OpenAPI](../../산출물/02_설계문서/openapi.yaml)가 원본입니다. 화면과 서버가 무엇을 맡는지는 [아키텍처 "프론트엔드·백엔드 책임 경계"](../../산출물/02_설계문서/05_시스템아키텍처_기술스택.md#프론트엔드백엔드-책임-경계-2026-12-15-추가-결정)를 따릅니다. 이 절은 화면 작업의 범위·순서·완료 기준만 적습니다.
+
+**기술 스택 상태** · 현재 화면은 HTML·CSS·JavaScript 모듈이고, `./gradlew bootJar`가 `frontend/public`을 JAR의 정적 리소스로 넣어 Spring Boot가 같은 출처에서 제공합니다. 2026-12-15 결정으로 #178 완료 직후 React·TypeScript·Vite로 옮깁니다([기능 정의서 3-6](../../산출물/02_설계문서/04_MVP_기능정의서.md#3-6-화면-제공-범위-2026-12-15-추가-결정), [아키텍처 4절](../../산출물/02_설계문서/05_시스템아키텍처_기술스택.md#프론트엔드-기술-스택-2026-12-15-추가-결정)). 화면 작업은 김한욱이 전담하고, 백엔드 기능 구현의 선행 조건이 아닙니다. 전환 전에 연결하는 화면은 현재 구조로, 전환 뒤의 신규 화면은 React로 만듭니다. 아래 표는 어느 쪽이든 같은 완료 기준입니다.
+
+**실제 API와 Mock 구분** · 화면 완료는 실제 Spring Boot 응답으로 확인한 결과만 인정합니다. Mock 화면 검증은 디자인·상태 확인용이며 API 연동 완료로 세지 않습니다. 실제 API 모드에서 501은 "미구현"으로 안내해, 팀원이 자기 API 구현 상태를 화면에서 바로 알 수 있게 합니다.
+
+| 화면 작업 | 관련 operation | 선행 백엔드 이슈 | 완료 기준 |
+| --- | --- | --- | --- |
+| 이메일 가입·로그인·로그아웃 | `signUp`·`login`·`reissue`·`logout` | #81 | 가입 화면에서 인앱·이메일 알림을 각각 직접 고르고(기본 선택 없음), 401·409·429 안내가 보임 |
+| 이메일 확인·비밀번호 재설정 | `requestEmailVerification`·`confirmEmailVerification`·`requestPasswordReset`·`confirmPasswordReset` | #181 | 메일 링크의 토큰으로 확인·재설정이 끝나고, 만료·재사용 토큰 오류가 안내됨 |
+| 카카오 로그인·가입·연결 | `startKakaoLogin`·`completeKakaoLogin`·`completeKakaoLink` | #180 | 미가입이면 가입 화면으로 이동해 알림을 고른 뒤 `mode=SIGNUP`으로 다시 시작. 콜백이 돌려보낼 화면 경로와 결과 코드는 #180에서 OpenAPI `completeKakaoLogin`의 `Location`에 확정한 뒤 연결. 연결은 비밀번호로 다시 로그인한 직후에만 동의 화면을 보여 주고, 403이면 재인증으로 안내 |
+| 회원 탈퇴 | `withdrawMember` | #182 | 재인증 안내 → 확인 → 204 뒤 로그아웃 상태로 이동. 403이면 재인증 화면으로 이동 |
+| 프로필·선호 | `getMyProfile`·`replaceMyProfile`·`importGuestDraft`·`getMyPreferences`·`replaceMyPreferences` | #183·#184 | [프로필 질문 정책](../../산출물/02_설계문서/01_서비스기획서.md#프로필-질문-정책-2026-12-15-추가-결정)대로 표시: Q1 **청약 분석 명의**(`applyingWith`)와 Q2 **혼인 상태**(`maritalStatus` 5종)를 독립 구성하고 모든 모순 조합(`SINGLE`/`DIVORCED`/`WIDOWED`+`SPOUSE`/`FIANCE`, `PRE_MARRIED`+`SPOUSE`, `MARRIED`+`FIANCE`) 400 안내. `maritalStatus`가 기혼·혼인 예정이면 `applyingWith=ALONE`이어도 법적 배우자 항목·배우자 청약통장(기혼 `ALONE` 50% 가산용)을 보존. 구버전 화면(`clientSchemaVersion` 생략/1)에서 v2 중첩 세대원·당첨 충돌 409 시 최신 화면 수정 안내; `#199`의 MVP 가족 편집은 `clientSchemaVersion: 2`와 마지막으로 읽은 `revision`으로 전체 교체합니다. 기존 세대원 `memberKey`는 보존하고 신규 세대원 키는 서버 응답을 사용합니다. 명시 삭제에만 null·빈 배열을 사용하고, #204 화면에서 관리하는 기존 확장 값과 참조 키도 재전송에서 보존합니다. 배우자 교체·종료는 해당 시 `spouseResetConfirmed`를 보내고, 확인일은 그룹 전체 확인 때만 갱신합니다. #204는 같은 v2 계약에 정밀 판정용 주택·이력 질문을 추가하며, 해당 편집에서 `homeKey`와 명시적인 `reconfirmationResolution` 및 관련 기준연도를 다룹니다. **가족 정보(`spouse`, `household[]`)는 2026-12-15 결정 D3로 MVP 판정에 쓰며, 입력 단계에서 수집 목적·항목·보유 기간과 "가족에게 입력 사실을 알려 주세요"를 안내합니다. 이름·주민등록번호·연락처 입력란은 두지 않습니다. 실제 사용자 공개 환경 노출은 `03_보안요구사항.md` §6-1 공개 전 조치 후(로컬·테스트·데모는 가상 프로필). 민감정보(`unbornChildCount`)는 별도 동의 화면이 없으므로 노출·수집하지 않음** |
+| 탐색·지도·달력·대시보드 | `searchRecommendations`·`listAnnouncementMapPins`·`getCalendarSummary`·`getCalendarDay`·`getDashboard`·`summarizeEligibility` | #186·#191·#193·#194·#195 | 실제 응답 표시. 맞춤 탐색·상세·대시보드·캘린더·알림 전반에서 **5가지 분석 상태**(`analysisState`)·`evaluationBasis`(`CONFIRMED` vs `PROJECTED_FUTURE` — 상세 `reason=FUTURE_REFERENCE_DATE` 및 복수 `deferralCauses` 일치, `receiptRouteScheduleIds=[]`, 확정 후보 건수 분리)·`candidateBases[].basisStatus`·`noticeLifecycleStatus`를 일관 구분하고 모든 관련 명의·공급·주택형이 확정 `NOT_MET`일 때만 제외. 근거가 있는 부족 요건 개선 안내(`improvementHints`, 미래 자격 미보장) 표시. 현재 정보로 공고일 상태를 가정한 조건(`checks[].assumedCurrentState=true`, 결과 `assumedCurrentStateGroups`)에는 "현재 정보 기준" 표시와 "공고일 이후 바뀐 점이 있으면 프로필에서 날짜와 함께 고쳐 주세요" 안내, 예치금이 추정이면 청약홈 순위확인서 안내를 붙임. 공고일 이후 변동으로 보류된 조건(`unknownCause=CHANGED_AFTER_REFERENCE_DATE`)은 해당 날짜 입력 단계로 안내([06-1 기준 시점](../../산출물/02_설계문서/06-1_청약판정_구현명세.md#법적-판정-기준-시점과-비소급-원칙), 2026-12-15 결정 D1). 추천 카드에서는 근거별 `candidateBases[].assumedCurrentStateGroups`, 가점에서는 `ScoreResult.assumedCurrentStateGroups`로 같은 표시를 적용. 공고별 재확인 질문은 두지 않으며 화면에서 공고일 사실을 다시 계산하지 않음. 잔여세대 공고는 상세의 `recruitmentType=REMAINING`·`remainingSupplyKind`로 무순위 사후·임의공급·불법행위 재공급을 구분해 표시하고 접수 기간이 짧음을 강조(D2) |
+| 시설·자금·가점 | `listNearbyFacilities`·`getWalkingRoute`·`estimateFinances`·`analyzeScore` | #188·#190·#191 | 생활환경 **6가지 평가 상태**(`MET`/`NOT_MET`/`LOCATION_UNCONFIRMED`/`ROUTE_FAILED`/`QUOTA_PARTIAL`/`NOT_EVALUATED`)를 구분하고 미평가·실패·읍면동 중심점을 충족/미충족처럼 표시 금지. 가점은 확정 총점(`totalPoints`)과 부분 확인 점수(`partialConfirmedPoints`)를 구분(미입력 0점 합산 금지). 자금은 계약금 분납·중도금 다회차·조건부 시점(`dueConditionText`)·금액/날짜 독립 확인 상태(`paymentSchedule`)와 확인값·가정값·미확인 및 월 단순이자·원리금 상환액 구분 표시. `SERVICE_ORIGIN`·카카오 웹 플랫폼 도메인·Redirect URI는 역할별 독립 설정 |
+| 관심 공고·알림 | `/interests*`·`/notifications*` | #185·#187 | 확인 전 이메일 수신 켜기는 허용하되 "확인 후 발송" 안내. 주소 없는 회원의 409 안내. 신규 맞춤 알림(`NEW_MATCH`)은 맞춤 목록 노출과 분리(`NOTICE_RULE_CHECK_NEEDED`/`UNSUPPORTED`/`INELIGIBLE` 미발송), 추정 근거로 발송하는 신규 맞춤 알림은 “현재 정보 기준”과 공고일 사실 확인 안내를 포함하며, 확인된 신청 가능이라고 표현하지 않음. 정정공고 알림은 확인된 변경 분류(`changeCategories` 5종)·요약(`changeSummary`)을 표시하고 미확인 변경은 추정 문구 금지 |
+| 공통 오류 | 전체 | #178(공통 오류 코드) | 429는 `Retry-After`를 읽어 다시 시도 가능한 시각을 안내하고 자동 재시도를 반복하지 않음. 401은 재발급 한 번 뒤 로그인 화면으로 이동. 501은 미구현 안내 |
+| 공통 신청 안내 | `getAnnouncement`(일정·공급 유형·`officialUrl`) | 없음 | 신청 방법·용어·기본 서류는 정적 콘텐츠, 공고별 값은 상세 응답에서 표시 |
+
+**제외 범위** · 다크 모드는 제공하지 않습니다(현재도 `color-scheme: light`만 사용). 화면 전용 상태(진행 단계, 마지막 탭)는 서버에 저장하지 않고 브라우저에 둡니다. 서버가 판단할 자격·집계를 화면에서 다시 계산하지 않습니다.
+
+**연동 검증 순서**
+
+1. 계약 확인 · 화면 작업 전 해당 operation이 `notImplemented` 목록에서 빠졌는지 확인하고, 실제 응답을 OpenAPI와 대조합니다(`python3 .github/scripts/lint-openapi.py`, 개발 Swagger).
+2. 단위·컴포넌트 · 전환 전에는 `npm --prefix frontend test`, 전환 뒤에는 Vitest·React Testing Library로 API 오류 처리(401·403·409·429·501)와 주요 상호작용을 확인합니다.
+3. 시나리오 · Playwright로 테스트용 DB의 실제 Spring Boot에 연결해 가입 → 프로필 입력 → 탐색 → 관심 등록 → 알림 확인 → 탈퇴 흐름, 320·390·768·1440px 넘침, 키보드 이동, axe-core 접근성을 확인합니다. 전환 전 `frontend/test/browser-smoke.mjs` 결과와 화면 캡처를 회귀 기준선으로 남깁니다. 공용 DB에서는 실행하지 않습니다.
+4. 통합 빌드 · `./gradlew clean check assemble`과 `docker build`로 화면과 API가 한 JAR·이미지에 담기는지, JAR의 화면이 현재 소스로 만든 것인지 확인합니다. 빌드·보안 파일 변경은 화면 전환과 다른 PR에서 코드 소유자 승인을 받습니다.
+5. 성능·PWA · Lighthouse와 실제 기기 크기 확인, PWA 설치·업데이트·캐시 무효화·로그아웃 뒤 개인 응답 미캐시를 확인합니다. 품질 기준은 [코드 안전장치 계획 9절](../../docs/POST_MIDTERM_CODE_SAFETY.md#9-프론트엔드-안전장치와-감사-2026-12-15-추가-결정)입니다.
 
 ## 검증 결과
 

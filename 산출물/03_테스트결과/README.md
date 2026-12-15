@@ -7,7 +7,7 @@
 | 항목 | 내용 |
 | --- | --- |
 | 검증 일시 | 2026-12-14 (KST) |
-| 기준 커밋 | `8d10727` (`origin/develop` 최신, 첫 통합 기능 반영본) |
+| 기준 커밋 | `8d10727` (2026-12-14 첫 통합 검증 시점의 커밋) |
 | 런타임·DB | Java 21 (Temurin 21.0.13), Spring Boot `local` 프로필, PostgreSQL 17.12 (`compose.yaml`) |
 | E2E 실행 도구 | Newman `6.2.3` (Postman Collection v2.1.0) |
 | 공용·실제 데이터 | 문래 공용 표본 `1024` (`fixtures/munrae.sql`), 로컬 가상 샘플 `9001~9059` (`fixtures/local-samples.sql`, 60건) + 실제 청약홈 최근 60일 라이브 수집 40건(총 100건) |

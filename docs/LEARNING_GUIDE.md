@@ -261,11 +261,11 @@ flowchart TD
 
 ### 새 API 체크리스트
 
-1. **계약 먼저** · OpenAPI(`산출물/02_설계문서/openapi-first-integration.yaml`)에 경로·메서드·응답이 정의되어 있는지 확인합니다. 없으면 구현 전에 계약을 먼저 합의합니다.
-2. **Controller** · 담당 도메인의 `web` 패키지에 만들고, 같은 도메인의 Service만 부릅니다.
+1. **계약 먼저** · OpenAPI(첫 통합 7개는 `openapi-first-integration.yaml`, 나머지는 `openapi.yaml`)에 경로·메서드·응답이 정의되어 있는지 확인합니다. 없으면 구현 전에 계약을 먼저 합의합니다.
+2. **Controller** · 담당 도메인의 `web` 패키지에 만들고, 같은 도메인의 Service만 부릅니다. 로그인한 회원은 `@AuthenticationPrincipal AuthenticatedMember member`로만 받고 Service에는 `member.memberId()`를 넘깁니다. 요청 본문·쿼리·경로에서 회원 ID를 받지 않습니다([보안 요구사항](../산출물/02_설계문서/03_보안요구사항.md) "인증 정보 수신").
 3. **보안 등록** · `common/security/ApiSecurity.java`의 `authorizeHttpRequests`에 새 경로(필요하면 HTTP 메서드까지)를 허용 규칙으로 추가합니다. 공개 조회인지, 개인 데이터인지(개인이면 `personal` 묶음과 같은 Origin·CSRF·no-store 처리 대상), 개발 프로필 한정인지를 PR에 적습니다. `security/` 변경은 CODEOWNERS 리뷰 대상이며, **기존 정책 자체(개인 경로의 Origin·CSRF·no-store, 미등록 경로 거부)는 바꾸지 않습니다.** POST·PUT·DELETE 같은 쓰기 API는 CSRF 처리 방식도 공통 담당과 정한 뒤 등록합니다.
 4. **통합 테스트** · 허용되어야 하는 요청(예: 200)과 거부되어야 하는 요청(잘못된 입력 400, 다른 프로필에서 403·404, 개인 경로면 잘못된 Origin 403)을 모두 씁니다. `FirstIntegrationTest`와 `ScaffoldingProfileIntegrationTest`의 방식을 따르고, 승인 예시와 실제 응답을 비교하는 테스트와 중복 저장 같은 제약 위반 처리는 [10절 공통 구현 규칙](#공통-구현-규칙)대로 포함합니다.
-5. **문서** · 501을 없앴다면 계약의 `x-scaffolding-contract.notImplemented.operationIds`에서 해당 operationId를 빼고 `DevelopmentDocsControllerTest`의 기대 목록을 함께 갱신합니다. 시연(demo)에서도 보여 줄 API라면 `x-scaffolding-contract.demo.operationIds`에 operationId를 더하고 `ApiSecurity`가 demo에서도 그 경로를 열게 합니다. 구현이 끝나도 이 목록에 넣기 전에는 시연 Swagger에 나오지 않으며, 문서와 실제 접근 범위가 다르면 `ScaffoldingProfileIntegrationTest`가 실패합니다.
+5. **문서** · 501을 없앴다면 해당 계약 파일의 `x-scaffolding-contract.notImplemented.operationIds`에서 해당 operationId를 빼고 `DevelopmentDocsControllerTest`의 기대 목록을 함께 갱신합니다. 시연(demo)에서도 보여 줄 API라면 `x-scaffolding-contract.demo.operationIds`에 operationId를 더하고 `ApiSecurity`가 demo에서도 그 경로를 열게 합니다. 구현이 끝나도 이 목록에 넣기 전에는 시연 Swagger에 나오지 않으며, 문서와 실제 접근 범위가 다르면 `ScaffoldingProfileIntegrationTest`가 실패합니다.
 6. **실행 확인** · `.\gradlew.bat check` 후 로컬 실행해 실제 응답을 한 번 확인합니다.
 
 ### 404가 날 때 확인 순서
@@ -286,6 +286,14 @@ DB 테이블 구조 변경을 `V번호__설명.sql` 파일로 기록하고, DB�
 
 - `V1__first_integration.sql` · 공고, 단지, 주택형, 공급, 주택형별 수량, 일정, 수집 배치, 비회원 초안 테이블. 수량 상태와 세대 수의 일치(CHECK), 일정 종료일 ≥ 시작일, 같은 공고 안에서만 연결되는 복합 FK를 DB가 직접 지킵니다.
 - `V2__protect_announcement_source_evidence.sql` · 원천 키의 공백 금지, 그리고 `CANCELED_CONFIRMED`이면 원천 키가 일치하는 완전한 취소 근거(JSON)를 요구하는 제약. 규칙을 어기는 기존 행이 있으면 V2 전체가 실패하고 아무것도 바뀌지 않습니다(`AnnouncementMigrationTest`).
+
+### 누가 바꾸나요? (2026-12-15 결정)
+
+ERD, Flyway 마이그레이션, JPA Entity·연관관계, Repository·쿼리(파생 쿼리·JPQL·Native), 인덱스·제약은 **김한욱이 전담**합니다. 팀원은 만들어진 Repository와 다른 도메인의 `application` 공개 메서드로 비즈니스 로직을 구현합니다. 한 사람이 맡는 이유는 테이블·제약·쿼리가 모든 기능에 걸쳐 있어 여러 사람이 동시에 바꾸면 번호 충돌, 제약 불일치, 같은 데이터를 다르게 읽는 쿼리가 생기기 때문입니다.
+
+- 전체 MVP 신규 테이블은 `V3`(#178)에서 한 번에 만듭니다. 테이블 정의는 [ERD 6절](../산출물/02_설계문서/02_ERD_스키마정의서.md)입니다.
+- 새 쿼리·Entity·컬럼·제약이 필요하면 [협업 가이드 "DB와 영속성 변경 요청"](GUIDE.md#db와-영속성-변경-요청)에 따라 요청합니다. 기다리는 동안에는 Service 단위 테스트에서 Repository를 Mock으로 대신해 로직을 먼저 만들 수 있습니다.
+- `persistence/` 패키지와 `db/migration/`은 CODEOWNERS 리뷰 대상입니다.
 
 ### 규칙
 
@@ -311,11 +319,13 @@ sequenceDiagram
 
 ### 스키마 변경 절차
 
-1. 스키마 담당과 다음 번호(예: V3)와 변경 내용을 합의합니다. ERD 문서 변경이 필요하면 함께 반영합니다.
-2. `src/main/resources/db/migration/V3__짧은_설명.sql`을 추가합니다. 기존 데이터가 있다고 가정하고, 제약 추가가 기존 행 때문에 실패할 수 있는지 생각합니다.
+아래는 스키마 담당(김한욱)이 따르는 절차입니다. 팀원은 1번의 요청까지만 합니다.
+
+1. 변경 요청 이슈에서 다음 번호(V3 다음은 V4)와 변경 내용을 확정합니다. ERD 문서 변경이 필요하면 같은 PR에 반영합니다.
+2. `src/main/resources/db/migration/V4__짧은_설명.sql`을 추가합니다. 기존 데이터가 있다고 가정하고, 제약 추가가 기존 행 때문에 실패할 수 있는지 생각합니다.
 3. Entity를 수정합니다(`ddl-auto: validate`가 테이블과 맞는지 검사).
 4. 로컬: `docker compose up -d --wait db` 후 `local` 프로필로 실행해 시작 로그에서 V3 적용을 확인합니다. 로컬 DB를 처음부터 다시 만들려면 `docker compose down -v`(내 PC 데이터만 삭제).
-5. `.\gradlew.bat integrationTest`로 Testcontainers의 새 DB에 V1→V2→V3가 적용되는지 확인합니다. 기존 데이터를 바꾸는 변경이면 `AnnouncementMigrationTest` 방식의 테스트를 추가합니다.
+5. `.\gradlew.bat integrationTest`로 Testcontainers의 새 DB에 V1부터 새 버전까지 순서대로 적용되는지 확인합니다. 기존 데이터를 바꾸는 변경이면 `AnnouncementMigrationTest` 방식의 테스트를 추가합니다.
 6. PR을 올립니다. `db/migration/` 변경은 CODEOWNERS 리뷰 대상입니다.
 7. `develop`에 병합된 뒤 **스키마 담당 1인이** 공용 `shared-dev` Supabase에 적용합니다. 팀원은 공용 DB에 직접 적용하지 않습니다(`shared-dev`는 Flyway 자동 적용이 꺼져 있음).
    - 적용은 관리자 계정(`postgres`)으로만 합니다. 접속 정보는 개발용 `.env.shared-dev`와 분리해 `.env.shared-admin`(Git 제외, 내 PC에만)에 두고 한 번만 지정합니다.
@@ -335,7 +345,7 @@ sequenceDiagram
 | --- | --- | --- |
 | 계약 확인 | OpenAPI, 06 청약 규칙, ERD, `TEAM_PREPARATION.md` 작업 표 | 입력·출력·실패 코드 |
 | 테스트 먼저 | `src/test/...`(단위), `src/integrationTest/...`(통합) | Given/When/Then 기대값 |
-| DB | `db/migration/V다음번호__….sql`, `persistence/` Entity·Repository | 9절 절차 |
+| DB | 제공된 `persistence/` Repository 사용. 새 쿼리·컬럼은 김한욱에게 요청 | 9절 "누가 바꾸나요?" |
 | 업무 로직 | `application/` Service | 다른 도메인은 Service로만 |
 | HTTP | `web/` Controller | 입력은 `ApiInput`, 오류는 `ApiException` |
 | 보안 | `common/security/ApiSecurity.java` | 8절 체크리스트 |
@@ -405,11 +415,13 @@ flowchart LR
 | `compose.yaml` | 로컬 PostgreSQL | CODEOWNERS 승인 필요 |
 | `.env.example` | `shared-dev` 접속 변수의 예시 | `application.yml`의 변수와 함께 변경(테스트가 검사). 실제 값은 `.env.shared-dev`에만 |
 | `.run/*.run.xml` | IntelliJ 공유 실행 구성 | 개인 설정은 별도 구성을 만들어 사용 |
-| `db/migration/*.sql` | 스키마 이력 | 새 파일 추가만, 번호 사전 합의, CODEOWNERS 승인 |
+| `db/migration/*.sql`, `**/persistence/**` | 스키마 이력, Entity·Repository·쿼리 | 김한욱 전담. 팀원은 변경 요청 이슈로 요청, CODEOWNERS 승인 |
 | `common/security/**` | 보안 정책 | 새 경로 등록만, 정책 변경 금지, CODEOWNERS 승인 |
+| `member/account/**`, `common/ratelimit/**`, `integration/kakao/**` | 인증·요청량 제한·카카오 연동 | 기능 구현은 PR로 가능, CODEOWNERS 승인 필요 |
 | `config/checkstyle/checkstyle.xml` | 코드 모양 규칙 | CODEOWNERS 승인 필요 |
 | `.github/**` | CI, Dependabot, CODEOWNERS | 수정하지 말고 Issue로 요청 |
-| 자기 도메인의 `web`·`application`·`persistence`, 테스트 | 기능 구현 | 자유롭게(리뷰 1명 승인) |
+| `frontend/**` | 화면(React 전환 예정) | 김한욱 전담. 수정하지 말고 Issue로 요청([협업 가이드 "화면 요청"](GUIDE.md#화면프론트엔드-요청)) |
+| 자기 도메인의 `web`·`application`, 테스트 | 기능 구현 | 자유롭게(리뷰 1명 승인) |
 | `fixtures/` | 공용 표본 | 기대값 변경은 관련 담당자 합의 후 |
 
 로컬 DB(`local`, Docker, 15432 포트)는 내 PC 전용이라 마음껏 초기화해도 됩니다. 공용 DB(`shared-dev`, Supabase)는 모두가 함께 쓰므로 스키마를 직접 바꾸거나 데이터를 지우지 않습니다.
@@ -476,7 +488,7 @@ git rev-parse --path-format=absolute --git-common-dir
 일반 말투·도구 선호는 각자의 전역 지침(`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/config/`)에서 관리하고, 이 프로젝트에만 필요한 개인 규칙은 `<메인클론>/.local/AGENTS.md`(Git 제외)에 작성합니다. 팀 공통 `AGENTS.md`와 충돌하면 항상 팀 공통 지침이 우선합니다.
 
 - **Claude Code**: 메인 클론 루트에 `CLAUDE.local.md`(Git 제외)를 만들고 `@.local/AGENTS.md`를 적으면 `CLAUDE.md`(`@AGENTS.md`)와 함께 자동 로드됩니다. 다른 경로의 워크트리에서 외부 절대 경로를 `@import`할 때는 대화형 세션의 외부 파일 승인 후 적용됩니다.
-- **Antigravity**: 각 워크트리의 `.agents/rules/local-personal.md`(Git 제외)에 `trigger: always_on` frontmatter와 `@[personal-rules](<메인클론>/.local/AGENTS.md)` include를 작성하면 `AGENTS.md`와 함께 자동 로드됩니다.
+- **Antigravity**: 각 워크트리의 `.agents/rules/local-personal.md`(Git 제외)에 `trigger: always_on` frontmatter와 ``@[personal-rules](<메인클론>/.local/AGENTS.md)`` include를 작성하면 `AGENTS.md`와 함께 자동 로드됩니다.
 - **Codex**: 디렉터리당 최대 1개 파일만 로드하며 `AGENTS.override.md`가 있으면 `AGENTS.md`를 대체하므로 개인 지침으로 `AGENTS.override.md`를 단독 생성하지 않습니다. `AGENTS.md`를 유지한 채 필요 시 작업 시작 시점에 `<메인클론>/.local/AGENTS.md`를 함께 참고하도록 지시합니다.
 
 `.local/`, `CLAUDE.local.md`, `AGENTS.override.md`, `.claude/settings.local.json`, `/.agents/rules/local-*.md`는 팀 공용 `.gitignore`에 등록되어 GitHub에 업로드되지 않습니다. 팀 공용 문서나 지침에 개인 PC의 절대 경로를 넣지 않습니다.
