@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
 import java.util.UUID;
@@ -36,18 +37,20 @@ class MemberProfileController {
     private final StrictJsonRequest json;
     private final ProfileAnswerValidator answers;
     private final RequestSchemaValidator schemas;
+    private final JsonMapper mapper;
 
     MemberProfileController(MemberProfileService profiles, StrictJsonRequest json,
-                            ProfileAnswerValidator answers, RequestSchemaValidator schemas) {
+                            ProfileAnswerValidator answers, RequestSchemaValidator schemas, JsonMapper mapper) {
         this.profiles = profiles;
         this.json = json;
         this.answers = answers;
         this.schemas = schemas;
+        this.mapper = mapper;
     }
 
     @GetMapping("/profile")
     JsonNode getMyProfile(@AuthenticationPrincipal AuthenticatedMember member) {
-        return profiles.profile(member.memberId());
+        return schemas.validateResponse("Profile", profiles.profile(member.memberId()));
     }
 
     @PutMapping("/profile")
@@ -56,7 +59,7 @@ class MemberProfileController {
         answers.validateMember(input);
         var command = new ProfileUpdate(revision(input), input.path("clientSchemaVersion").asInt(1),
                 input.path("spouseResetConfirmed").asBoolean(false), input);
-        return profiles.replaceProfile(member.memberId(), command);
+        return schemas.validateResponse("Profile", profiles.replaceProfile(member.memberId(), command));
     }
 
     @PostMapping("/profile/import-draft")
@@ -75,22 +78,28 @@ class MemberProfileController {
         }
         var input = json.readObject(request);
         schemas.validate("DraftImport", input);
-        return profiles.importDraft(member.memberId(), id,
+        var profile = profiles.importDraft(member.memberId(), id,
                 new DraftImport(input.path("overwriteExisting").asBoolean(), revision(input)), cookie);
+        return schemas.validateResponse("Profile", profile);
     }
 
     @GetMapping("/preferences")
     Preferences getMyPreferences(@AuthenticationPrincipal AuthenticatedMember member) {
-        return profiles.preferences(member.memberId());
+        return validatedPreferences(profiles.preferences(member.memberId()));
     }
 
     @PutMapping("/preferences")
     Preferences replaceMyPreferences(@AuthenticationPrincipal AuthenticatedMember member, HttpServletRequest request) {
         var input = json.readObject(request);
         schemas.validate("Preferences", input);
-        return profiles.replacePreferences(member.memberId(), new Preferences(
+        return validatedPreferences(profiles.replacePreferences(member.memberId(), new Preferences(
                 strings(input.path("preferredRegions")), strings(input.path("facilityCategories")),
-                strings(input.path("preferredHousingTypes"))));
+                strings(input.path("preferredHousingTypes")))));
+    }
+
+    private Preferences validatedPreferences(Preferences preferences) {
+        schemas.validateResponse("Preferences", mapper.valueToTree(preferences));
+        return preferences;
     }
 
     private static Long revision(JsonNode input) {

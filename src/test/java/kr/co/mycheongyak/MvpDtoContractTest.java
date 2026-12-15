@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,6 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** MVP의 정형 DTO와 OpenAPI의 JSON 필드·하위 타입·enum이 함께 변경되는지 검사합니다. */
 class MvpDtoContractTest {
     private static final JsonMapper JSON = new JsonMapper();
+    private static final Set<String> SCHEMA_VALIDATED_STRINGS = Set.of(
+            "Preferences.preferredRegions[]", "Preferences.facilityCategories[]", "Preferences.preferredHousingTypes[]");
 
     @Test
     void typedDtosFollowOpenApiPropertyNamesAndEnums() throws Exception {
@@ -118,6 +121,9 @@ class MvpDtoContractTest {
     }
 
     private static void checkScalar(JsonNode schema, Type javaType, String path) {
+        if (schema.has("enum")) {
+            assertThat(SCHEMA_VALIDATED_STRINGS).as("제한된 JSON 값은 enum이어야 합니다: %s", path).contains(path);
+        }
         List<Class<?>> valid = switch (schema.path("type").asString()) {
             case "string" -> List.of(String.class, java.net.URI.class, java.time.LocalDate.class, java.time.OffsetDateTime.class);
             case "integer" -> List.of(Integer.class, int.class, Long.class, long.class);

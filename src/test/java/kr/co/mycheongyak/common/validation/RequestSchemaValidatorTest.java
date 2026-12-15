@@ -1,9 +1,11 @@
 package kr.co.mycheongyak.common.validation;
 
 import kr.co.mycheongyak.common.ApiException;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -19,6 +21,43 @@ class RequestSchemaValidatorTest {
     private final JsonMapper json = new JsonMapper();
 
     RequestSchemaValidatorTest() throws IOException {
+    }
+
+    @Test
+    void acceptsDynamicProfileResponsesWithNullableFactsAndReadOnlyFlags() {
+        var profile = json.readTree("""
+                {"revision":1,"factAsOfDate":null,"ownedHomes":[{"ownerRole":"APPLICANT","ownershipNeedsReconfirmation":true}]}
+                """);
+        assertThat(validator.validateResponse("Profile", profile)).isSameAs(profile);
+        assertThat(validator.validateResponse("Profile", json.createObjectNode()).isEmpty()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"memberId\":42}",
+        "{\"spouseResetConfirmed\":false}",
+        "{\"ownedHomes\":[{\"ownerRole\":\"APPLICANT\",\"reconfirmationResolution\":\"KEEP_AS_JOINT\"}]}",
+        "{\"ownedHomes\":[{\"ownerRole\":\"UNKNOWN\"}]}"
+    })
+    void rejectsDynamicProfileResponsesWithUnknownOrRequestOnlyValues(String body) {
+        assertThatThrownBy(() -> validator.validateResponse("Profile", json.readTree(body)))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("Profile");
+    }
+
+    @Test
+    void s07CasesReachTheDraftImportServiceWithTheirOriginalBodies() throws IOException {
+        try (var input = getClass().getResourceAsStream("/fixtures/s07-profile-import.json")) {
+            var scenarios = json.readTree(input).path("scenarios");
+            assertThat(scenarios).isNotEmpty();
+            for (var scenario : scenarios) {
+                assertThatCode(() -> validator.validate("DraftImport", scenario.path("body")))
+                        .as(scenario.path("id").asString()).doesNotThrowAnyException();
+                if (scenario.has("completedBodyForSameKey")) {
+                    assertThatCode(() -> validator.validate("DraftImport", scenario.path("completedBodyForSameKey")))
+                            .as(scenario.path("id").asString()).doesNotThrowAnyException();
+                }
+            }
+        }
     }
 
     @ParameterizedTest

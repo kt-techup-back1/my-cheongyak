@@ -2,6 +2,14 @@ package kr.co.mycheongyak;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -85,17 +93,38 @@ class MvpFeatureAcceptanceTest {
         fail("기능 구현 후 활성화합니다.");
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("draftImportScenarios")
+    @Disabled("미구현: #184 S07 초안 이관의 요청·응답과 저장 상태 검증")
+    void draftImportMatchesS07(String scenarioId, JsonNode scenario) {
+        // TODO: S07의 revision, 초안 유무, 완료 본문으로 격리 DB를 준비합니다.
+
+        // Given: S07의 profileRevisionBefore, draftExists와 completedBodyForSameKey를 적용합니다.
+
+        // When: 회원 인증·Origin·멱등 키와 scenario.body를 이관 API에 보냅니다.
+
+        // Then: scenario.expected의 HTTP 상태·오류 코드·쿠키·초안·프로필 버전·쓰기 횟수를 비교합니다.
+        fail("S07 " + scenarioId + " 시나리오를 구현 후 활성화합니다: " + scenario.path("expected"));
+    }
+
+    static Stream<Arguments> draftImportScenarios() throws IOException {
+        try (var input = MvpFeatureAcceptanceTest.class.getResourceAsStream("/fixtures/s07-profile-import.json")) {
+            return new JsonMapper().readTree(input).path("scenarios").valueStream()
+                    .map(scenario -> Arguments.of(scenario.path("id").asString(), scenario));
+        }
+    }
+
     @Test
-    @Disabled("미구현: #184 담당 기능의 종단 동작")
-    void replaysCompletedImportWithoutCookie() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+    @Disabled("미구현: #184 초안 이관의 경합과 쓰기 중 장애")
+    void concurrentDraftImportIsAtomic() {
+        // TODO: 같은 회원·멱등 키의 경합과 프로필 저장 중 오류를 검증합니다.
 
-        // Given: 동의한 초안이 회원·멱등 키 기준으로 이미 이관됐습니다.
+        // Given: 회원에게 유효한 임시 초안이 있고 아직 같은 키로 완료한 기록이 없습니다.
 
-        // When: 개발 API에서 해당 기능을 실행합니다.
+        // When: 같은 키 요청이 동시에 오거나 초안 삭제 전에 저장 오류가 발생합니다.
 
-        // Then: 같은 키·본문은 쿠키 없이 현재 프로필을 반환하며 다시 쓰거나 쿠키를 만료시키지 않습니다.
-        fail("기능 구현 후 활성화합니다.");
+        // Then: 동시 요청은 한 번만 저장하며 실패 트랜잭션은 프로필·완료 기록·초안을 모두 복구합니다.
+        fail("동시 이관과 롤백을 구현 후 활성화합니다.");
     }
 
     @Test

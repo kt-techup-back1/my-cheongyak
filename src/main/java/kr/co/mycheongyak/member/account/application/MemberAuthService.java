@@ -105,11 +105,16 @@ public class MemberAuthService {
         }
     }
 
-    public record AccessToken(String accessToken, String tokenType, int expiresInSeconds) {
+    public record AccessToken(String accessToken, TokenType tokenType, int expiresInSeconds) {
         @Override
         public String toString() {
             return "AccessToken";
         }
+    }
+
+    public enum TokenType {
+        @com.fasterxml.jackson.annotation.JsonProperty("Bearer")
+        BEARER
     }
 
     public record KakaoRedirect(URI location, String setCookieHeader) {

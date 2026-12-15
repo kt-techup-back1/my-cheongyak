@@ -107,10 +107,10 @@ tasks.named('processResources') {
     }
 }
 
-// 공용 Fixture(루트 fixtures/)를 테스트 리소스로 복사합니다. S03·S06은 단위 테스트, 문래 SQL은 통합 테스트용입니다.
+// 공용 Fixture(루트 fixtures/)를 단위·통합 테스트 리소스로 복사합니다.
 tasks.named('processTestResources') {
     from('fixtures') {
-        include 's03.json', 's06.json'
+        include 's03.json', 's06.json', 's07-profile-import.json'
         into 'fixtures'
     }
 }

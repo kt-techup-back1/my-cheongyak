@@ -12,7 +12,7 @@ import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.util.HashSet;
 
-/** 문서와 실제 입력이 같은 구조 제약을 사용하도록 MVP 요청 스키마를 검사합니다. */
+/** 문서와 실제 JSON이 같은 구조 제약을 사용하도록 MVP 스키마를 검사합니다. */
 @Component
 public class RequestSchemaValidator {
     private static final String COMPONENT_PREFIX = "#/components/schemas/";
@@ -26,7 +26,17 @@ public class RequestSchemaValidator {
 
     /** 요청 스키마의 JSON 형식·범위를 확인합니다. 소유권과 교차 필드 검증은 호출자에서 처리합니다. */
     public void validate(String schemaName, JsonNode value) {
-        validate(schema(schemaName), value);
+        validate(schema(schemaName), value, false);
+    }
+
+    /** 동적 JSON 응답에 요청 전용 필드나 잘못된 값이 노출되지 않도록 검사합니다. */
+    public JsonNode validateResponse(String schemaName, JsonNode value) {
+        try {
+            validate(schema(schemaName), value, true);
+            return value;
+        } catch (ApiException ex) {
+            throw new IllegalStateException("MVP 응답 스키마와 JSON이 일치하지 않습니다: " + schemaName);
+        }
     }
 
     private JsonNode schema(String name) {
@@ -37,13 +47,16 @@ public class RequestSchemaValidator {
         return schema;
     }
 
-    private void validate(JsonNode schema, JsonNode value) {
+    private void validate(JsonNode schema, JsonNode value, boolean response) {
+        if (response && schema.path("writeOnly").asBoolean(false)) {
+            throw ApiException.invalidRequest();
+        }
         if (schema.has("$ref")) {
             String ref = schema.path("$ref").asString();
             if (!ref.startsWith(COMPONENT_PREFIX)) {
                 throw new IllegalStateException("지원하지 않는 요청 스키마 참조입니다.");
             }
-            validate(schema(ref.substring(COMPONENT_PREFIX.length())), value);
+            validate(schema(ref.substring(COMPONENT_PREFIX.length())), value, response);
             return;
         }
         if (value.isNull() && schema.path("nullable").asBoolean(false)) {
@@ -53,8 +66,8 @@ public class RequestSchemaValidator {
             throw ApiException.invalidRequest();
         }
         switch (schema.path("type").asString()) {
-            case "object" -> object(schema, value);
-            case "array" -> array(schema, value);
+            case "object" -> object(schema, value, response);
+            case "array" -> array(schema, value, response);
             case "boolean" -> {
                 if (!value.isBoolean()) {
                     throw ApiException.invalidRequest();
@@ -66,7 +79,7 @@ public class RequestSchemaValidator {
         }
     }
 
-    private void object(JsonNode schema, JsonNode value) {
+    private void object(JsonNode schema, JsonNode value, boolean response) {
         if (!value.isObject()) {
             throw ApiException.invalidRequest();
         }
@@ -82,12 +95,12 @@ public class RequestSchemaValidator {
                     throw ApiException.invalidRequest();
                 }
             } else {
-                validate(definition, property.getValue());
+                validate(definition, property.getValue(), response);
             }
         }
     }
 
-    private void array(JsonNode schema, JsonNode value) {
+    private void array(JsonNode schema, JsonNode value, boolean response) {
         if (!value.isArray() || value.size() < schema.path("minItems").asInt(0)
                 || value.size() > schema.path("maxItems").asInt(Integer.MAX_VALUE)) {
             throw ApiException.invalidRequest();
@@ -101,7 +114,7 @@ public class RequestSchemaValidator {
             }
         }
         for (JsonNode item : value) {
-            validate(schema.path("items"), item);
+            validate(schema.path("items"), item, response);
         }
     }
 
