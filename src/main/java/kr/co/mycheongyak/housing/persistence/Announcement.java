@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.housing.persistence;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -78,6 +79,13 @@ public class Announcement {
     private String noticeFingerprint;
     /** PRIVATE / NATIONAL / UNKNOWN. 새 공고의 기본값은 UNKNOWN입니다. */
     private String housingClassification = "UNKNOWN";
+    private String housingType = "UNKNOWN";
+    private String recruitmentType = "MAIN";
+    private String remainingSupplyKind;
+    private String beforeSourceNoticeNo;
+    @Column(insertable = false, updatable = false)
+    private Long supersededByAnnouncementId;
+    private String lhPanId;
     /** 검증된 주택건설지역 코드. 근거가 없으면 null이며 빈 목록과 구별합니다. */
     @JdbcTypeCode(SqlTypes.ARRAY)
     private List<String> housingAreaCodes;
@@ -133,6 +141,31 @@ public class Announcement {
         cancellationEvidence = evidence;
         revision = newRevision;
         updatedAt = changedAt;
+    }
+
+    /** 정규화된 원천의 모집 유형을 저장합니다. 유형의 교차 제약은 V3가 확인합니다. */
+    public void recordRecruitment(String housingType, String recruitmentType, String remainingSupplyKind) {
+        this.housingType = housingType;
+        this.recruitmentType = recruitmentType;
+        this.remainingSupplyKind = remainingSupplyKind;
+    }
+
+    /** 직전 원천 번호와 확인된 LH 공고 번호를 보존합니다. 실제 계보 연결은 전용 저장소에서 처리합니다. */
+    public void recordSourceLineage(String beforeSourceNoticeNo, String lhPanId) {
+        this.beforeSourceNoticeNo = beforeSourceNoticeNo;
+        this.lhPanId = lhPanId;
+    }
+
+    public String recruitmentType() {
+        return recruitmentType;
+    }
+
+    public String remainingSupplyKind() {
+        return remainingSupplyKind;
+    }
+
+    public Long supersededByAnnouncementId() {
+        return supersededByAnnouncementId;
     }
 
     public void markSeen(OffsetDateTime seenAt) {

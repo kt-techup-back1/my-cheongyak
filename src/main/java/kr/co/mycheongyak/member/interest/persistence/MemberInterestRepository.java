@@ -1,0 +1,36 @@
+package kr.co.mycheongyak.member.interest.persistence;
+
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
+
+import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.List;
+
+/** 회원의 관심 공고에만 접근하며 정정 대상 회원은 여러 이전 공고에서 한 번씩만 조회합니다. */
+public interface MemberInterestRepository extends Repository<MemberInterest, Long> {
+    List<MemberInterest> findByMemberIdOrderByUpdatedAtDescIdDesc(long memberId, Pageable page);
+
+    @Query("""
+            select distinct i.memberId from MemberInterest i
+            where i.announcementId in :announcementIds and i.bookmarked = true
+            """)
+    List<Long> findBookmarkedMemberIds(@Param("announcementIds") Collection<Long> announcementIds);
+
+    /** 회원·공고 조합을 기준으로 같은 행을 원자적으로 교체합니다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            insert into member_interest (member_id, announcement_id, status, bookmarked, updated_at)
+            values (:memberId, :announcementId, :#{#status.name()}, :bookmarked, :at)
+            on conflict (member_id, announcement_id) do update
+            set status = excluded.status, bookmarked = excluded.bookmarked, updated_at = excluded.updated_at
+            """, nativeQuery = true)
+    int upsert(@Param("memberId") long memberId, @Param("announcementId") long announcementId,
+               @Param("status") MemberInterest.Status status, @Param("bookmarked") boolean bookmarked,
+               @Param("at") OffsetDateTime at);
+
+    long deleteByMemberIdAndAnnouncementId(long memberId, long announcementId);
+}

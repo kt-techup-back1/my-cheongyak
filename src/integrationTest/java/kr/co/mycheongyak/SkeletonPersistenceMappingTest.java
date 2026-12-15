@@ -21,13 +21,25 @@ import kr.co.mycheongyak.housing.persistence.NoticeSupply;
 import kr.co.mycheongyak.housing.persistence.NoticeSupplyRepository;
 import kr.co.mycheongyak.member.account.persistence.MemberAccount;
 import kr.co.mycheongyak.member.account.persistence.MemberAccountRepository;
+import kr.co.mycheongyak.member.account.persistence.MemberExternalAccount;
+import kr.co.mycheongyak.member.account.persistence.MemberExternalAccountRepository;
+import kr.co.mycheongyak.member.account.persistence.MemberOneTimeToken;
+import kr.co.mycheongyak.member.account.persistence.MemberOneTimeTokenRepository;
 import kr.co.mycheongyak.member.account.persistence.MemberSession;
 import kr.co.mycheongyak.member.account.persistence.MemberSessionRepository;
 import kr.co.mycheongyak.member.guest.persistence.GuestDraft;
 import kr.co.mycheongyak.member.guest.persistence.GuestDraftRepository;
+import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHome;
+import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHomeRepository;
+import kr.co.mycheongyak.member.profile.persistence.MemberProfile;
+import kr.co.mycheongyak.member.profile.persistence.MemberProfileRepository;
+import kr.co.mycheongyak.member.profile.persistence.MemberProfileSpouse;
+import kr.co.mycheongyak.member.profile.persistence.MemberProfileSpouseRepository;
+import kr.co.mycheongyak.member.profile.persistence.ProfileResidence;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -84,6 +96,11 @@ class SkeletonPersistenceMappingTest {
     @Autowired MemberAccountRepository members;
     @Autowired MemberSessionRepository sessions;
     @Autowired HousingModelPaymentScheduleRepository paymentSchedules;
+    @Autowired MemberExternalAccountRepository externalAccounts;
+    @Autowired MemberOneTimeTokenRepository oneTimeTokens;
+    @Autowired MemberOwnedHomeRepository ownedHomes;
+    @Autowired MemberProfileRepository profiles;
+    @Autowired MemberProfileSpouseRepository spouses;
 
     @Test
     void announcementGraphCanBeWrittenAndReadBack() {
@@ -214,6 +231,83 @@ class SkeletonPersistenceMappingTest {
         // When/Then: 브라우저가 교체 직전 해시로 로그아웃해도 해당 세션의 Access 확인은 실패합니다.
         transaction.executeWithoutResult(status -> assertThat(sessions.logout(current, sessions.databaseTime())).isEqualTo(1));
         assertThat(sessions.findActiveMemberRole(session.id(), account.id(), now)).isEmpty();
+    }
+
+    @Test
+    void oneTimeTokenReplacementAndKakaoUniquenessUseAtomicQueries() {
+        // Given: 로그인 계정 두 개와 서로 다른 일회성 토큰 해시를 준비합니다.
+        var now = sessions.databaseTime();
+        var first = members.save(new MemberAccount(null, null, now));
+        var second = members.save(new MemberAccount(null, null, now));
+        byte[] oldHash = new byte[32];
+        byte[] newHash = new byte[32];
+        newHash[0] = 7;
+        var purpose = MemberOneTimeToken.Purpose.EMAIL_VERIFICATION;
+
+        // When/Then: 재발급은 기존 행을 교체하며 새 해시만 한 번 소비할 수 있습니다.
+        transaction.executeWithoutResult(status -> {
+            long original = oneTimeTokens.replace(first.id(), purpose, oldHash, now, now.plusHours(1));
+            assertThat(oneTimeTokens.replace(first.id(), purpose, newHash, now, now.plusHours(1))).isEqualTo(original);
+            assertThat(oneTimeTokens.consume(purpose, oldHash)).isEmpty();
+            assertThat(oneTimeTokens.consume(purpose, newHash)).contains(first.id());
+            assertThat(oneTimeTokens.consume(purpose, newHash)).isEmpty();
+        });
+
+        // When/Then: 이미 연결된 외부 번호 충돌은 0행으로 반환되고 최초 소유권은 유지됩니다.
+        transaction.executeWithoutResult(status -> {
+            assertThat(externalAccounts.linkKakao(first.id(), "fixture-subject", now)).isEqualTo(1);
+            assertThat(externalAccounts.linkKakao(second.id(), "fixture-subject", now)).isZero();
+        });
+        assertThat(externalAccounts.findByProviderAndSubject(MemberExternalAccount.Provider.KAKAO, "fixture-subject"))
+                .get().extracting(MemberExternalAccount::memberId).isEqualTo(first.id());
+    }
+
+    @Test
+    void markedJointHomeKeepsStableKeyAndSurvivesOrdinaryUpdateAndDelete() {
+        // Given: 회원의 본인·배우자 공동 소유 주택을 저장합니다.
+        var owner = members.save(new MemberAccount(null, null, sessions.databaseTime()));
+        var home = new MemberOwnedHome(owner.id(), "joint-home", (short) 0,
+                MemberOwnedHome.OwnerRole.JOINT_APPLICANT_SPOUSE, null, null);
+        ownedHomes.save(home);
+
+        // When: 배우자 초기화 단계가 공동 소유 주택에 재확인 상태를 남깁니다.
+        transaction.executeWithoutResult(status -> assertThat(ownedHomes.preserveJointHomesForReconfirmation(owner.id()))
+                .isEqualTo(1));
+
+        // Then: 일반 수정으로 상태가 지워지지 않고 일반 삭제도 거부됩니다.
+        home.apply((short) 1, MemberOwnedHome.OwnerRole.JOINT_APPLICANT_SPOUSE, null, null);
+        ownedHomes.save(home);
+        transaction.executeWithoutResult(status -> assertThat(ownedHomes.deleteOrdinaryHome(owner.id(), home.homeKey()))
+                .isZero());
+        assertThat(ownedHomes.findByMemberIdAndHomeKey(owner.id(), home.homeKey())).get()
+                .extracting(MemberOwnedHome::ownershipNeedsReconfirmation).isEqualTo(true);
+    }
+
+    @Test
+    void profileRevisionConflictKeepsSpouseAndWinningWrite() {
+        // Given: 기혼 회원의 프로필과 배우자 정보를 저장하고 두 편집자가 같은 revision을 읽습니다.
+        var now = sessions.databaseTime();
+        var member = members.save(new MemberAccount(null, null, now));
+        var profile = profiles.save(new MemberProfile(member.id(), MemberProfile.ApplyingWith.SPOUSE,
+                MemberProfile.MaritalStatus.MARRIED, now));
+        assertThat(profile.revision()).isZero();
+        var residence = new ProfileResidence("41", "41111", null, null, null, null, null, null, null);
+        spouses.save(new MemberProfileSpouse(member.id(), null, residence, null));
+        var first = profiles.findById(member.id()).orElseThrow();
+        var stale = profiles.findById(member.id()).orElseThrow();
+
+        // When: 첫 편집자가 본인 명의로 변경하고, 두 번째 편집자는 예전 revision으로 쓰기를 시도합니다.
+        first.recordMaritalStatus(MemberProfile.MaritalStatus.MARRIED, MemberProfile.ApplyingWith.ALONE, now.plusSeconds(1));
+        profiles.save(first);
+        stale.recordMaritalStatus(MemberProfile.MaritalStatus.MARRIED, MemberProfile.ApplyingWith.SPOUSE, now.plusSeconds(2));
+
+        // Then: 예전 revision은 거부되고 본인 명의와 배우자 사실이 모두 보존됩니다.
+        assertThatThrownBy(() -> profiles.save(stale)).isInstanceOf(OptimisticLockingFailureException.class);
+        var saved = profiles.findById(member.id()).orElseThrow();
+        assertThat(saved.revision()).isEqualTo(1);
+        assertThat(saved.applyingWith()).isEqualTo(MemberProfile.ApplyingWith.ALONE);
+        assertThat(spouses.findById(member.id())).get()
+                .extracting(MemberProfileSpouse::residence).isEqualTo(residence);
     }
 
     private boolean tryLink(long previous, long next) {
