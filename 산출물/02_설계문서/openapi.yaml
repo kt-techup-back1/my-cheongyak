@@ -2030,7 +2030,7 @@ components:
           type: array
           uniqueItems: true
           items: {$ref: '#/components/schemas/ResourceId'}
-          description: 상세 schedules의 검증된 개인별 후보 일정 ID입니다. 순위 미확인·주택형 미선택·물량 0 또는 미확인·일정 근거 부족·미지원 유형이거나 미래 기준일 예상 분석(evaluationBasis=PROJECTED_FUTURE)이면 빈 배열입니다.
+          description: 상세 schedules의 검증된 개인별 후보 일정 ID입니다. 순위가 필요한 공급에서 순위 미확인, 또는 주택형 미선택·물량 0 또는 미확인·일정 근거 부족·미지원 유형·미래 예상 분석이면 빈 배열입니다. 자격을 충족한 지원 잔여세대 일반공급은 순위 없이 검증된 일반 접수 일정을 연결합니다.
         referenceDate: {type: string, format: date, nullable: true}
         officialUrl: {type: string, format: uri, nullable: true}
         status:
@@ -2047,7 +2047,7 @@ components:
           - CONFIRMED
           - PROJECTED_FUTURE
           - null
-          description: 판정 기준 시점 구분(CONFIRMED 현재·과거 기준일 확정 분석, PROJECTED_FUTURE 미래 기준일 현재 정보 기준 예상 분석 — 확정 자격 충족 건수 및 신규 확정 알림 제외).
+          description: 판정 기준 시점 구분(CONFIRMED 현재·과거 기준일 분석(현재 상태 추정 포함 가능), PROJECTED_FUTURE 미래 기준일 현재 정보 기준 예상 분석 — 확정 자격 충족 건수 및 신규 확정 알림 제외).
         reason:
           type: string
           enum:
@@ -2061,7 +2061,7 @@ components:
           - NOTICE_CANCELED
           - FUTURE_REFERENCE_DATE
           description: >
-            ACTIVE 공고의 확정 분석(evaluationBasis=CONFIRMED)에서 필수 신청 자격을 전부 확인해 충족하면 MET과 ALL_REQUIRED_CONDITIONS_MET,
+            ACTIVE 공고의 현재·과거 기준일 분석(evaluationBasis=CONFIRMED)에서 D1 추정을 포함해 필수 신청 자격이 모두 충족되면 MET과 ALL_REQUIRED_CONDITIONS_MET,
             적용이 확인된 필수 신청 자격이 명백히 미충족이면 NOT_MET과 REQUIRED_CONDITION_NOT_MET입니다.
             미래 기준일(referenceDate > today, evaluationBasis=PROJECTED_FUTURE)은 확정 MET/ALL_REQUIRED_CONDITIONS_MET을 반환하지 않고 NEEDS_REVIEW를 유지합니다.
             NEEDS_REVIEW 사유 우선순위는 NOTICE_CANCELED > UNSUPPORTED_SUPPLY > MISSING_NOTICE_EVIDENCE > RULE_NOT_VERIFIED > MORE_INPUT_REQUIRED > PARTIAL_RULES > FUTURE_REFERENCE_DATE이며,
@@ -2690,6 +2690,12 @@ components:
           - NOT_APPLICABLE
         rank: {type: string, nullable: true}
         totalPoints: {type: integer, minimum: 0, nullable: true, description: '모든 항목이 확인된 확정 가점 총점입니다. 하나라도 미입력·미확인 항목이 있으면 null입니다(미입력 항목을 0점으로 합산하지 않음).'}
+        assumedCurrentStateGroups:
+          type: array
+          nullable: true
+          uniqueItems: true
+          items: {type: string, enum: [HOUSEHOLD, HOUSING, SUBSCRIPTION]}
+          description: 점수 산정에 공고일 상태로 가정해 사용한 현재 사실의 그룹입니다. scoreCompleteness는 점수 항목 산정 완료도를 뜻합니다.
         scoreCompleteness:
           type: string
           nullable: true
@@ -2822,6 +2828,12 @@ components:
                 basisStatus: {type: string, enum: [ELIGIBLE, NEEDS_REVIEW, PROJECTED_FUTURE]}
                 rankGroup: {type: string, enum: [FIRST, SECOND, UNKNOWN], nullable: true}
                 priorityGroup: {type: string, enum: [LOCAL, PROVINCE, METROPOLITAN_OTHER, UNKNOWN], nullable: true}
+                assumedCurrentStateGroups:
+                  type: array
+                  nullable: true
+                  uniqueItems: true
+                  items: {type: string, enum: [HOUSEHOLD, HOUSING, SUBSCRIPTION]}
+                  description: 이 명의·공급·주택형 자격 분석에서 공고일 상태로 가정해 사용한 현재 사실의 그룹입니다.
                 receiptScheduleIds:
                   type: array
                   items: {$ref: '#/components/schemas/ResourceId'}
@@ -3428,7 +3440,7 @@ components:
           - null
           nullable: true
         overseasStayBusinessExempt: {type: boolean, nullable: true, description: 국외 근무·파견 등 생업 사유 해외 체류 예외 해당 여부(규칙 제4조).}
-        currentlyInKorea: {type: boolean, nullable: true, description: 현재(공고 기준일) 국내 체류/복귀 여부.}
+        currentlyInKorea: {type: boolean, nullable: true, description: 입력 시점의 국내 체류/복귀 여부. 공고일 상태로 사용하면 D1 추정 표시를 적용합니다.}
       nullable: true
       description: 현재 지역과 광역·주택건설지역별 계속 거주 시작일입니다. 키 생략은 미입력, null은 미확인입니다. 코드의 실제 소속과 단계는 서버에서 확인합니다.
     SourceStatus:
