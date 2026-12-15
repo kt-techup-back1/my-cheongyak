@@ -106,20 +106,22 @@
 
 LH 공고 첨부파일의 100%가 `.hwpx`·`.pdf`를 함께 제공하고 청약홈 공고문은 텍스트형·이미지형 PDF가 혼재하므로, **생성형 AI·LLM 없이** 서버에서 처리 가능한 오픈소스 도구를 공식 저장소·라이선스·Spring Boot(Java 21) 호환성 기준으로 비교했습니다.
 
-### 도구 비교표 (실제 검증 완료 vs 최종 도입 후보 구분)
+### 도구 비교표 (확정 도입 정책 · 실제 검증 완료 vs 최종 도입 후보 구분)
 
-| 도구 | 언어·최신 버전(2026-12-15 확인) | 지원 형식 | 검증 구분 | 라이선스·운영 적합성 | 우선순위·선정 의견 |
+형식별 최종 정책: **HWPX(P1 필수)** · **텍스트형 PDF(P1 필수)** · **XLSX(실제 LH 데이터 확인 후 도입 결정)** · **HWP 5.x(도입 보류, 대체 불가 공고 확인 시 재검토)** · **이미지형 PDF OCR(MVP 제외)**. 이에 따라 `hwplib` 및 OCR 의존성은 현재 구현 범위에서 제외하고, `Apache POI`는 실제 LH `.xlsx` 데이터 확인 후 도입합니다.
+
+| 도구 | 언어·최신 버전(2026-12-15 확인) | 지원 형식 | 검증 구분 | 라이선스·운영 적합성 | 확정 정책·선정 의견 |
 | --- | --- | --- | --- | --- | --- |
-| **순수 JDK 21 `ZipInputStream`+StAX** | Java 21 표준(의존성 0) | HWPX (`Contents/section*.xml`) | **실행 검증 완료**(Mac/Linux 6건) | JDK 표준. XXE·ZIP Bomb·Zip-slip 직접 제어, 병합셀 100% 보존 | **P1 최우선 — HWPX 1순위** |
-| **`kr.dogfoot:hwpxlib`** | Java `1.0.5` (`neolord0/hwpxlib`, ★188) | HWPX | **최종 도입 후보**(공식 저장소 확인, 미실행) | Apache-2.0, Spring Boot 직접 연동. 복잡한 HWPX 서식 필요 시 보완 | P1 최우선 — HWPX 대안 |
-| **Apache POI (`poi-ooxml`)** | Java `6.0.1` (`apache/poi`, Maven Central 확인) | XLSX (필요 시 SAX 스트리밍 `XSSFReader`) | **최종 도입 후보**(공식 버전 확인, 미실행) | Apache-2.0, Spring Boot 직접 연동. 대용량 시트는 SAX 스트리밍으로 메모리 제어 | **P1 최우선 — XLSX 1순위** (LH 공급주택목록·보증금/월임대료) |
-| **Apache PDFBox** | Java `3.0.8` (`apache/pdfbox`, ★3,150) | 텍스트형 PDF | **최종 도입 후보**(PDFKit으로 텍스트 PDF 12건 선행 검증, PDFBox 실행은 `#203`) | Apache-2.0, Spring Boot 직접 연동. 좌표/행 기반 표 파서 조합 | **P1 — 텍스트 PDF 1순위** |
-| **`kr.dogfoot:hwplib`** | Java `1.1.9` (`neolord0/hwplib`, ★589) | HWP 5.x (OLE2) | **최종 도입 후보**(순수 JDK HWP5 4건 선행 검증) | Apache-2.0, Spring Boot 직접 연동 | **P2 — HWP 5.x 1순위** |
+| **순수 JDK 21 `ZipInputStream`+StAX** | Java 21 표준(의존성 0) | HWPX (`Contents/section*.xml`) | **실행 검증 완료**(Mac/Linux 6건) | JDK 표준. XXE·ZIP Bomb·Zip-slip 직접 제어, 병합셀 100% 보존 | **P1 필수 도입 — HWPX 1순위** |
+| **`kr.dogfoot:hwpxlib`** | Java `1.0.5` (`neolord0/hwpxlib`, ★188) | HWPX | **도입 후보**(공식 저장소 확인, 미실행) | Apache-2.0, Spring Boot 직접 연동. 복잡한 HWPX 서식 필요 시 보완 | P1 필수(HWPX 보완 대안) |
+| **Apache PDFBox** | Java `3.0.8` (`apache/pdfbox`, ★3,150) | 텍스트형 PDF | **도입 후보**(PDFKit으로 텍스트 PDF 12건 선행 검증, PDFBox 실행은 `#203`) | Apache-2.0, Spring Boot 직접 연동. 좌표/행 기반 표 파서 조합 | **P1 필수 도입 — 텍스트 PDF 1순위** |
+| **Apache POI (`poi-ooxml`)** | Java `6.0.1` (`apache/poi`, Maven Central 확인) | XLSX (필요 시 SAX 스트리밍 `XSSFReader`) | **조건부 후보**(실제 LH `.xlsx` 미확보·미실행) | Apache-2.0. 실제 LH `.xlsx`의 공급·주소·임대료 확인 전 의존성 미도입 | **조건부 도입 결정** (실제 XLSX 확인 후) |
+| **`kr.dogfoot:hwplib`** | Java `1.1.9` (`neolord0/hwplib`, ★589) | HWP 5.x (OLE2) | **도입 보류**(현재 구현 범위 제외) | Apache-2.0. 대체 불가능한 유의미한 `.hwp` 공고 확인 시 재검토 | **도입 보류** (현재 범위 제외) |
 | **Tabula Java** | Java `1.0.5` (2021-08 릴리스 정체) | 텍스트형 PDF 표 | 공식 저장소 확인 | MIT. **PDFBox 2.x 의존으로 PDFBox 3.x와 충돌** | **비추천** |
 | **Apache Tika** | Java `4.3.0` (`apache/tika`, ★4,191) | 다형식 메타/텍스트 | 공식 저장소 확인 | Apache-2.0. 전이 의존성 과다 및 HWP 표 구조 손실 | **비추천** |
 | **이음오피스 / `rhwp`** | Rust/Wasm `v0.9.2` (`edwardkim/rhwp`, ★4,230) | HWP·HWPX | 공식 저장소 확인 | MIT. 별도 Rust CLI 프로세스·컨테이너 빌드 관리 필요 | 대안(Java 파서 정확도 한계 시 격리 CLI) |
 | **`kordoc`** | TypeScript/Node `v4.25.89` (`chrisryugj/kordoc`, ★3,339) | HWP·HWPX·PDF | 공식 저장소 확인 | MIT. 별도 Node 런타임 운영 부담 | 대안(외부 배치 CLI 후보) |
-| **Tesseract OCR** | C++ `5.5.5` (`tesseract-ocr/tesseract`, ★77,925) | 이미지형 PDF OCR | Vision OCR로 실패 실증 | Apache-2.0. 신문형 표 숫자 탈락 오판 위험(`10년→0년`) | **P2 보류** (MVP·P1 제외, `NEEDS_REVIEW` 유지) |
+| **Tesseract OCR** | C++ `5.5.5` (`tesseract-ocr/tesseract`, ★77,925) | 이미지형 PDF OCR | Vision OCR로 실패 실증 | Apache-2.0. 신문형 표 숫자 탈락 오판 위험(`10년→0년`) | **MVP 제외** (OCR 의존성 제외, `NEEDS_REVIEW` 유지) |
 
 ### Mac mini (ARM64) · Linux Docker 실측 벤치마크 (실제 공식 문서 21건)
 
@@ -143,12 +145,12 @@ LH 공고 첨부파일의 100%가 `.hwpx`·`.pdf`를 함께 제공하고 청약�
   - **API 요청량**: 월 100공고 × 첨부 2건 기준 Class A ~200~500건/월(무료의 0.05%), Class B ~1,000~5,000건/월(무료의 0.05%). 단 배치 무한 재시도 버그에 의한 요청 폭주를 막기 위해 월간 Class A·B 카운터 경고를 함께 둡니다.
 - **공공기관 저장·재배포 이용조건**: 공공데이터포털·청약홈·마이홈·LH 공고문은 개별 **공공누리(KOGL 제0~4유형)** 및 기관 약관(상업적 이용·변경 금지 여부)을 확인해야 합니다. 따라서 R2 Private Bucket은 **서버 내부 비공개 파싱·검증·이력 보존 전용**으로만 사용하고 원본 파일의 외부 재배포·공개 프록시를 금지하며, 사용자에게는 항상 **공식 기관 공고문 URL(`official_url`)을 우선 제공**합니다.
 
-**벤치마크·도입 결론**: 첨부문서 분석은 **MVP 후순위(`#203`)**로 유지하되 **P1 최우선(HWPX·XLSX → 보증금·월임대료·계층·주택형·세대수) → P1(소득·자산표·지역거주·가점비율·텍스트 PDF) → P2(HWP 5.x·비정형 특례·이미지 OCR)** 순으로 단계 구현합니다. 신규 Maven 의존성(`poi-ooxml`, `pdfbox`, `hwplib`, `aws-sdk-s3`)과 R2 버킷 생성은 `#203` 착수 시 보안·라이선스 승인 후 진행합니다.
+**벤치마크·도입 결론**: 첨부문서 분석은 **MVP 후순위(`#203`)**로 유지하며, **HWPX(P1 필수) · 텍스트형 PDF(P1 필수)**를 우선 도입하고 **XLSX(`Apache POI`)는 실제 LH 공급·주소·임대료 데이터 확인 후 도입을 결정**합니다. **HWP 5.x(`hwplib`)는 도입 보류**(대체 불가 공고 확인 시 재검토), **이미지형 PDF OCR은 MVP 제외**합니다. 동일한 내용의 HWPX와 PDF는 HWPX만 저장·분석하고 보완 정보가 담긴 파일만 별도 처리합니다. 신규 의존성(`pdfbox`, `aws-sdk-s3`, 조건 충족 시 `poi-ooxml`)과 R2 버킷 생성은 `#203` 착수 시 보안·라이선스 승인 후 진행합니다.
 
 ## 착수 순서와 남은 확인
 
 우선순위: **P0**는 MVP 필수 목표, **P1**은 여유가 있을 때 구현하는 확장, **P2**는 별도 검토 후보입니다.
 
 1. **P0 (핵심 MVP)** — 청약홈 APT + 마이홈 임대 + **LH 3종 API(결측 보강·누락 주거 공고 보완)**를 통합 수집합니다. 순위·가점 및 자금 정책 기본값은 검수된 범위부터 열고 그 외는 미확인으로 처리합니다. 팀 카카오 앱·웹 플랫폼 도메인·Resend 운영 발신 도메인과 공공 시설 파일 라이선스를 확정합니다.
-2. **P1 (후순위 확장)** — 모집공고 첨부문서 자동 분석(HWPX·HWP5·텍스트 PDF 점진 적용, 이미지 PDF 제외), 국가법령정보 API 개정 감지·관리자 검토 알림, 청약홈 오피스텔·무순위 확장, 시설 운영상태·경로 장애 한도 관측을 진행합니다.
+2. **P1 (후순위 확장)** — 모집공고 첨부문서 자동 분석(`#203`: **HWPX·텍스트 PDF P1 필수**, XLSX는 실제 데이터 확인 후 결정, HWP 5.x 보류, 이미지 PDF OCR 제외), 국가법령정보 API 개정 감지·관리자 검토 알림, 청약홈 오피스텔·무순위 확장, 시설 운영상태·경로 장애 한도 관측을 진행합니다.
 3. **P2 (향후 확장)** — 과거 경쟁률·당첨가점 참고값, 아파트 실거래가 시세 참고, 보유주택 공시가격 연동은 별도 검토합니다.
