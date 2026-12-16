@@ -92,7 +92,7 @@ sequenceDiagram
 
 **의존성 주입(DI)이 필요한 이유** · Controller가 `new AnnouncementQueryService(new ...Repository())`처럼 직접 만들면, 테스트에서 가짜 Repository로 바꿀 방법이 없고 객체 생성 순서도 직접 관리해야 합니다. Spring은 시작할 때 필요한 객체(Bean)를 한 번 만들어 두고, 생성자의 매개변수 타입을 보고 알맞은 Bean을 넣어 줍니다. 이 프로젝트는 모든 곳에서 **생성자 주입**을 씁니다. 필드를 `final`로 둘 수 있고, 테스트에서는 `new AnnouncementQueryService(mock(AnnouncementRepository.class))`처럼 가짜를 직접 넣을 수 있습니다(`AnnouncementQueryServiceTest` 참고).
 
-**프로필** · 같은 코드를 상황별로 다르게 띄우는 스위치입니다. 정확한 의미는 `ScaffoldingProfiles.java` 주석에 표로 정리되어 있습니다. 요약하면 `local`·`shared-dev`·`development`·`test`에서만 비회원 임시 답변·자격 분석 같은 개발 프로필 한정 경로가 켜지고, `demo`가 섞이거나 프로필이 없으면 더 엄격하게 동작합니다. 단, 개발용 `gradlew bootRun`은 프로필을 지정하지 않으면 `local`로 실행합니다(`build.gradle`).
+**프로필** · 같은 코드를 상황별로 다르게 띄우는 스위치입니다. 정확한 의미는 `ScaffoldingProfiles.java` 주석에 표로 정리되어 있습니다. 요약하면 `local`·`shared-dev`·`development`·`test`에서만 비회원 임시 답변·자격 분석 같은 개발 프로필 한정 경로가 켜지고, `demo`가 섞이거나 프로필이 없으면 더 엄격하게 동작합니다. 구현이 끝난 가입·로그인은 `demo`를 뺀 모든 환경에서 열립니다. 단, 개발용 `gradlew bootRun`은 프로필을 지정하지 않으면 `local`로 실행합니다(`build.gradle`).
 
 **DB 설정 검사** · DB에 연결하기 전에 `common/config/DatabaseSettingsCheck`가 접속 주소·계정의 흔한 실수를 확인하고, 문제가 있으면 원인과 해결 방법을 알려 주며 시작을 멈춥니다.
 

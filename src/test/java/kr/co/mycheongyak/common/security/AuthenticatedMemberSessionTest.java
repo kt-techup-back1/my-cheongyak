@@ -30,7 +30,7 @@ class AuthenticatedMemberSessionTest {
         var environment = new MockEnvironment().withProperty("my-cheongyak.jwt.issuer", "fixture-issuer")
                 .withProperty("my-cheongyak.jwt.audience", "fixture-audience")
                 .withProperty("my-cheongyak.jwt.secret-base64", Base64.getEncoder().encodeToString(key));
-        var verifier = new MemberAccessTokenVerifier(environment, (id, member) -> {
+        var verifier = new MemberAccessTokenVerifier(new AccessTokenSettings(environment), (id, member) -> {
             assertThat(id).isEqualTo(sessionId);
             assertThat(member).isEqualTo(1);
             return Optional.of(AuthenticatedMember.MemberRole.USER);

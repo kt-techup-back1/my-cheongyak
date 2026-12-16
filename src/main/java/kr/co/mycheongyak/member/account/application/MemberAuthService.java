@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -70,7 +71,7 @@ public class MemberAuthService {
 
     public void signUp(String normalizedEmail, String password, boolean inApp, boolean email) {
         // 느린 해시 계산 동안 DB 연결을 잡지 않도록 트랜잭션 밖에서 먼저 만듭니다.
-        String passwordHash = passwords.encode(password);
+        String passwordHash = passwords.encode(normalizePassword(password));
         transactions.executeWithoutResult(status -> {
             var account = create(new MemberAccount(normalizedEmail, passwordHash, OffsetDateTime.now(clock)));
             initialSettings.initialize(account.id(), inApp, email);
@@ -92,7 +93,8 @@ public class MemberAuthService {
     public AccessSession login(String normalizedEmail, String password) {
         var account = accounts.findByEmail(normalizedEmail).orElse(null);
         String passwordHash = account == null ? null : account.passwordHash();
-        boolean matches = passwords.matches(password, passwordHash == null ? absentPasswordHash : passwordHash);
+        boolean matches = passwords.matches(normalizePassword(password),
+                passwordHash == null ? absentPasswordHash : passwordHash);
         if (passwordHash == null || !matches) {
             throw ApiException.authenticationRequired();
         }
@@ -110,6 +112,11 @@ public class MemberAuthService {
                 refreshHash(refresh), now, now.plus(SESSION_LIFETIME)));
         return new AccessSession(accessTokens.issue(memberId, account.role().name(), session.id()),
                 refresh, SESSION_LIFETIME);
+    }
+
+    /** 같은 글자가 입력기에 따라 다른 바이트가 되지 않도록 해시 전에 NFC로 맞춥니다(NIST SP 800-63B). */
+    private static String normalizePassword(String password) {
+        return Normalizer.normalize(password, Normalizer.Form.NFC);
     }
 
     private String newRefresh() {

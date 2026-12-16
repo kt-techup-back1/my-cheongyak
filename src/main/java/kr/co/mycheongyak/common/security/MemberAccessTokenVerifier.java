@@ -1,7 +1,6 @@
 package kr.co.mycheongyak.common.security;
 
 import kr.co.mycheongyak.common.ApiException;
-import org.springframework.core.env.Environment;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
@@ -9,10 +8,9 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.stereotype.Component;
 
-import javax.crypto.spec.SecretKeySpec;
+import javax.crypto.SecretKey;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,13 +23,13 @@ final class MemberAccessTokenVerifier {
     private final ActiveMemberSession sessions;
     private final Clock clock;
 
-    MemberAccessTokenVerifier(Environment environment, ActiveMemberSession sessions, Clock clock) {
-        issuer = environment.getProperty("my-cheongyak.jwt.issuer", "");
-        audience = environment.getProperty("my-cheongyak.jwt.audience", "");
-        String secret = environment.getProperty("my-cheongyak.jwt.secret-base64", "");
+    MemberAccessTokenVerifier(AccessTokenSettings settings, ActiveMemberSession sessions, Clock clock) {
+        var values = settings.find();
+        issuer = values.map(AccessTokenSettings.Values::issuer).orElse("");
+        audience = values.map(AccessTokenSettings.Values::audience).orElse("");
         this.sessions = sessions;
         this.clock = clock;
-        decoder = configureDecoder(secret);
+        decoder = values.map(value -> configureDecoder(value.key())).orElse(null);
     }
 
     AuthenticatedMember verify(String token) {
@@ -74,20 +72,8 @@ final class MemberAccessTokenVerifier {
         return new TokenClaims(Long.parseLong(subject), id, AuthenticatedMember.MemberRole.valueOf(roleName));
     }
 
-    private JwtDecoder configureDecoder(String secret) {
-        if (secret.isBlank() && issuer.isBlank() && audience.isBlank()) {
-            return null;
-        }
-        byte[] key;
-        try {
-            key = Base64.getDecoder().decode(secret);
-        } catch (IllegalArgumentException ex) {
-            throw new IllegalStateException("JWT 검증 키의 Base64 형식을 확인하세요.");
-        }
-        if (key.length < 32 || issuer.isBlank() || audience.isBlank()) {
-            throw new IllegalStateException("JWT 검증에는 발급자, 대상, 32바이트 이상의 키가 필요합니다.");
-        }
-        var jwtDecoder = NimbusJwtDecoder.withSecretKey(new SecretKeySpec(key, "HmacSHA256")).build();
+    private JwtDecoder configureDecoder(SecretKey key) {
+        var jwtDecoder = NimbusJwtDecoder.withSecretKey(key).build();
         var timestamps = new JwtTimestampValidator(Duration.ZERO);
         timestamps.setClock(clock);
         jwtDecoder.setJwtValidator(timestamps);

@@ -15,6 +15,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
 import javax.sql.DataSource;
 import java.io.IOException;
 import java.net.URI;
@@ -24,8 +26,11 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.text.Normalizer;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -202,6 +207,50 @@ class MemberAuthIntegrationTest {
 
         assertThat(login("long@example.test", password).statusCode()).isEqualTo(200);
         assertThat(login("long@example.test", "긴".repeat(127) + "b").statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void storesPbkdf2HmacSha256WithARandomSaltPerMember() throws Exception {
+        signUp("salt-a@example.test", PASSWORD, false, false);
+        signUp("salt-b@example.test", PASSWORD, false, false);
+        var hashes = jdbc.queryForList(
+                "select password_hash from member where email like 'salt-%' order by email", String.class);
+
+        assertThat(hashes).doesNotHaveDuplicates().allSatisfy(stored -> {
+            byte[] saltAndKey = HexFormat.of().parseHex(stored.substring("{pbkdf2}".length()));
+            assertThat(saltAndKey).hasSize(16 + 32);
+            var spec = new PBEKeySpec(PASSWORD.toCharArray(), Arrays.copyOf(saltAndKey, 16), 600_000, 256);
+            assertThat(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded())
+                    .isEqualTo(Arrays.copyOfRange(saltAndKey, 16, 48));
+        });
+    }
+
+    @Test
+    void acceptsTheContractMaximumInCodePointsAndRejectsOneMore() throws Exception {
+        String longest = "\uD83D\uDD11".repeat(128);
+
+        assertThat(signUp("emoji@example.test", longest, false, false).statusCode()).isEqualTo(201);
+        assertThat(login("emoji@example.test", longest).statusCode()).isEqualTo(200);
+        verifyError(signUp("too-long@example.test", longest + "a", false, false), 400, "INVALID_REQUEST");
+        verifyError(login("emoji@example.test", longest + "a"), 400, "INVALID_REQUEST");
+    }
+
+    @Test
+    void treatsComposedAndDecomposedHangulAsTheSamePassword() throws Exception {
+        String composed = "비밀번호-안전한-문장";
+        String decomposed = Normalizer.normalize(composed, Normalizer.Form.NFD);
+        assertThat(decomposed).isNotEqualTo(composed);
+
+        assertThat(signUp("hangul@example.test", decomposed, false, false).statusCode()).isEqualTo(201);
+
+        assertThat(login("hangul@example.test", composed).statusCode()).isEqualTo(200);
+        assertThat(login("hangul@example.test", decomposed).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void rejectsControlCharactersInEmailBeforeTheDatabase() throws Exception {
+        verifyError(signUp("nul\u0000@example.test", PASSWORD, false, false), 400, "INVALID_REQUEST");
+        verifyError(login("nul\u0000@example.test", PASSWORD), 400, "INVALID_REQUEST");
     }
 
     @Test

@@ -187,6 +187,6 @@ public class RequestSchemaValidator {
         int suffix = text.lastIndexOf('.');
         return separator > 0 && separator == text.lastIndexOf('@')
                 && suffix > separator + 1 && suffix < text.length() - 1
-                && text.chars().noneMatch(character -> " \t\n\u000B\f\r".indexOf(character) >= 0);
+                && text.chars().noneMatch(character -> character == ' ' || Character.isISOControl(character));
     }
 }

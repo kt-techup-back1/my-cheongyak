@@ -38,7 +38,8 @@ class DatabaseOutageErrorLogTest {
     @Test
     void logsFailedRequestAndFailsFastWhenDatabaseIsDown(CapturedOutput output) throws Exception {
         try (var app = new SpringApplicationBuilder(MyCheongyakApplication.class).run(
-                "--spring.profiles.active=", "--server.port=0",
+                "--my-cheongyak.jwt.issuer=test", "--my-cheongyak.jwt.audience=test",
+                "--my-cheongyak.jwt.secret-base64=" + TestJwtKey.BASE64, "--spring.profiles.active=", "--server.port=0",
                 "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                 "--spring.datasource.username=" + POSTGRES.getUsername(),
                 "--spring.datasource.password=" + POSTGRES.getPassword(),

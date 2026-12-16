@@ -40,7 +40,7 @@ SERVICE_ORIGIN=http://localhost:24173 ./gradlew bootRun --args='--server.port=24
 
 ## 빌드와 배포
 
-`./gradlew bootJar`는 화면·CSS·JavaScript 모듈과 API를 같은 JAR에 담습니다. `docker build -t my-cheongyak .`로 같은 구성의 Java 런타임 이미지를 만듭니다. JAR 또는 컨테이너에 백엔드가 요구하는 `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`를 실행 시 전달하세요. Docker 컨테이너 포트는 8080입니다. 운영용 DB와 HTTPS 구성은 기존 배포 환경을 따릅니다.
+`./gradlew bootJar`는 화면·CSS·JavaScript 모듈과 API를 같은 JAR에 담습니다. `docker build -t my-cheongyak .`로 같은 구성의 Java 런타임 이미지를 만듭니다. JAR 또는 컨테이너에 백엔드가 요구하는 `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`를 실행 시 전달하세요. 프로필 없이 실행하면 `ACCESS_JWT_ISSUER`, `ACCESS_JWT_AUDIENCE`, `ACCESS_JWT_SECRET_BASE64`도 필수이고, 가입·로그인에는 `SERVICE_ORIGIN`이 필요합니다([설정 방법](../docs/LOCAL_SETUP.md#회원-가입로그인과-jwt-설정)). Docker 컨테이너 포트는 8080입니다. 운영용 DB와 HTTPS 구성은 기존 배포 환경을 따릅니다.
 
 `/`와 `/prototype-layout`은 같은 화면이고 `/first-integration`은 이전 비교 화면입니다. 화면 내부 이동은 해시를 사용하므로 하위 경로를 API로 보내는 라우팅 규칙을 추가할 필요가 없습니다. GitHub Actions에서 프론트엔드 단위 테스트, Gradle 검증과 Docker 이미지 빌드를 실행합니다.
 
