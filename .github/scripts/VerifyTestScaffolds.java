@@ -32,13 +32,8 @@ class VerifyTestScaffolds {
         if (args.length < 1 || args.length > 2 || !args[0].matches("[0-9a-f]{40}")) {
             throw new IllegalArgumentException("적용 기준 커밋 SHA가 필요합니다.");
         }
-        var status = new ProcessBuilder("git", "status", "--porcelain", "--", ROOTS.getFirst(), ROOTS.getLast())
-                .start();
-        var changes = status.getInputStream().readAllBytes();
-        if (status.waitFor() != 0) {
-            throw new IOException("테스트 작업 트리 상태를 확인할 수 없습니다.");
-        }
-        if (changes.length != 0) {
+        // HEAD만 검사하므로 커밋하지 않은 테스트 변경이 있으면 알림. 실패 시 git 출력과 함께 중단함.
+        if (!git("status", "--porcelain", "--", ROOTS.getFirst(), ROOTS.getLast()).isEmpty()) {
             System.err.println("경고: 테스트 작업 트리 변경은 HEAD 검사에 포함되지 않습니다.");
         }
         var baseline = inspect(args[0], false);
