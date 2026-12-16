@@ -67,7 +67,7 @@ public class AnnouncementQueryService {
     public List<OfficialSchedule> findOfficialSchedules(LocalDate from, LocalDate to) {
         return repository.findOfficialSchedules(from, to).stream()
                 .map(row -> new OfficialSchedule(row.getAnnouncementId(), row.getTitle(), row.getScheduleId(), row.getSupplyId(),
-                        row.getEventType(), row.getStartsOn(), row.getEndsOn(), row.getArea()))
+                        row.getEventType(), row.getStartsOn(), row.getEndsOn(), row.getArea(), row.getRegion()))
                 .toList();
     }
 
@@ -145,7 +145,7 @@ public class AnnouncementQueryService {
                         .toList(),
                 schedules.getOrDefault(notice.id(), List.of()).stream()
                         .map(s -> new OfficialSchedule(notice.id(), notice.title(), s.id(), s.supplyId(), s.type(),
-                                s.startsOn(), s.endsOn(), s.area())).toList(),
+                                s.startsOn(), s.endsOn(), s.area(), notice.region())).toList(),
                 complexes.getOrDefault(notice.id(), List.of()).stream()
                         .map(c -> new CandidateComplex(c.id(), c.name(), c.address(),
                                 c.coordinatesVerified() && "VERIFIED".equals(c.associationStatus()) ? c.latitude() : null,
@@ -172,7 +172,7 @@ public class AnnouncementQueryService {
     public record CandidateQuantity(long supplyId, Integer householdCount, String status) { }
 
     public record OfficialSchedule(long announcementId, String title, long scheduleId, Long supplyId, String eventType,
-                                   LocalDate startsOn, LocalDate endsOn, String area) {
+                                   LocalDate startsOn, LocalDate endsOn, String area, String region) {
     }
 
     /**

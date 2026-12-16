@@ -28,7 +28,8 @@ public interface AnnouncementRepository extends Repository<Announcement, Long> {
 
     @Query("""
             select a.title as title, s.announcementId as announcementId, s.id as scheduleId, s.supplyId as supplyId,
-                   s.type as eventType, s.startsOn as startsOn, s.endsOn as endsOn, s.area as area
+                   s.type as eventType, s.startsOn as startsOn, s.endsOn as endsOn, s.area as area,
+                   a.region as region
             from NoticeSchedule s, Announcement a
             where s.announcementId = a.id and a.supersededByAnnouncementId is null
               and a.sourceStatus = 'ACTIVE' and s.startsOn <= :to and coalesce(s.endsOn, s.startsOn) >= :from
@@ -45,6 +46,7 @@ public interface AnnouncementRepository extends Repository<Announcement, Long> {
         LocalDate getStartsOn();
         LocalDate getEndsOn();
         String getArea();
+        String getRegion();
     }
 
     @Query("select s from NoticeSchedule s where s.announcementId in :noticeIds order by s.id")

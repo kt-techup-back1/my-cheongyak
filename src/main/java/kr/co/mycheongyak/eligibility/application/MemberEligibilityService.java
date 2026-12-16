@@ -2,6 +2,7 @@ package kr.co.mycheongyak.eligibility.application;
 
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.AnalysisCounts;
+import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ProfileScore;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResult;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
@@ -33,6 +34,13 @@ public class MemberEligibilityService {
         //   - 활성 공고를 나눠 읽고 본인·배우자 명의와 공급별 결과를 모읍니다. 공급이 여러 개여도 같은 공고는 한 번만 셉니다.
         //   - 미래 기준일 공고(PROJECTED_FUTURE)는 확정 후보와 따로 셉니다.
         //   - 판정 규칙은 #192를 다시 씁니다. 공고일 이후 처분은 보류, 현재 상태로 가정한 값은 '추정' 표시, 잔여세대 등 모집 유형과 가족 요건은 확인된 범위까지만 판정합니다.
+        throw ApiException.notImplemented();
+    }
+
+    /** 대시보드(#194)가 쓰는 기본 가점의 공개 계약입니다. 공고를 읽지 않습니다. */
+    public ProfileScore profileScore(AnalysisIdentity identity) {
+        // TODO(박상민, #191): score()와 같은 계산 규칙으로 오늘(KST) 기준 가점을 산정합니다. status는 NOT_APPLICABLE을 쓰지 않습니다.
+        // TODO(박상민, #191): 필수 입력이 부족하면 NEEDS_REVIEW·totalPoints=null과 missingItemCodes를 돌려줍니다.
         throw ApiException.notImplemented();
     }
 

@@ -302,7 +302,6 @@ public final class PersonalizationMvpContract {
 
     public record DashboardScore(
             DashboardScoreStatus status,
-            String rank,
             Integer totalPoints,
             List<DashboardScoreAssumedCurrentStateGroupItem> assumedCurrentStateGroups,
             DashboardScoreScoreCompleteness scoreCompleteness,
@@ -310,14 +309,12 @@ public final class PersonalizationMvpContract {
             List<String> missingItemCodes,
             List<DashboardScoreItem> items,
             String ruleVersion,
-            LocalDate referenceDate,
-            URI officialUrl) {
+            LocalDate referenceDate) {
     }
 
     public enum DashboardScoreStatus {
         AVAILABLE,
-        NEEDS_REVIEW,
-        NOT_APPLICABLE
+        NEEDS_REVIEW
     }
 
     public enum DashboardScoreAssumedCurrentStateGroupItem {

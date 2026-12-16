@@ -29,6 +29,7 @@ public final class EligibilityMvpContract {
 
     public record ScoreResult(
             ScoreResultStatus status,
+            String notApplicableReason,
             String rank,
             Integer totalPoints,
             List<ScoreResultAssumedCurrentStateGroupItem> assumedCurrentStateGroups,
@@ -40,6 +41,19 @@ public final class EligibilityMvpContract {
             String ruleVersion,
             LocalDate referenceDate,
             URI officialUrl) {
+    }
+
+    /** 공고와 무관하게 프로필만으로 산정한 기본 가점입니다. 공고별 {@link ScoreResult}와 구분합니다. */
+    public record ProfileScore(
+            ScoreResultStatus status,
+            Integer totalPoints,
+            List<ScoreResultAssumedCurrentStateGroupItem> assumedCurrentStateGroups,
+            ScoreResultScoreCompleteness scoreCompleteness,
+            Integer partialConfirmedPoints,
+            List<String> missingItemCodes,
+            List<ScoreItem> items,
+            String ruleVersion,
+            LocalDate referenceDate) {
     }
 
     public enum ScoreResultStatus {
