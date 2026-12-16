@@ -22,6 +22,7 @@ public class RuleSetCatalog {
     }
 
     static boolean supports(EligibilitySource source) {
+        // TODO(박상민, #215): recruitment()의 잔여세대 유형별로 검증된 공고 근거가 있을 때만 판정 대상으로 넓힙니다.
         return "PRIVATE".equals(source.housingClassification()) && "GENERAL".equals(source.supplyType());
     }
 
@@ -62,6 +63,7 @@ public class RuleSetCatalog {
 
     record LawRules(String key, LocalDate verifiedDate, int adultAge) {
         boolean matches(EligibilitySource source) {
+            // TODO(박상민, #122): 확인한 하루 대신 법령 시행 시작일~종료일 안의 공고일인지로 선택합니다.
             return verifiedDate.equals(source.noticeDate());
         }
     }

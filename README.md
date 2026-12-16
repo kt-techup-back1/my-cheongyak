@@ -58,7 +58,7 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 | 비회원 임시 입력 | `POST` `GET` `PUT` `DELETE /guest/draft` | ✅ 동작(개발 프로필), 요청 제한(429)은 예정 | [#59](https://github.com/kt-techup-back1/my-cheongyak/issues/59) |
 | 자격 분석 | `POST /announcements/{id}/supplies/{supplyId}/eligibility` | ✅ 동작(개발 프로필), 문래 표본 규칙만 검증 | [#60](https://github.com/kt-techup-back1/my-cheongyak/issues/60) |
 | 청약홈 공고 수집 | (API 아님, 배치) | ✅ 저장·개정·누락 처리 구현(정기 실행 기본 꺼짐), 공식 취소 근거 자동 수집은 없음 | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58) |
-| 회원·JWT 인증 | 전체 MVP 계약 | ⬜ 예정 | [#74](https://github.com/kt-techup-back1/my-cheongyak/issues/74) |
+| 회원·JWT 인증 | 전체 MVP 계약 | ⬜ 예정 | [#217](https://github.com/kt-techup-back1/my-cheongyak/issues/217) |
 
 회원, 순위·가점, 자금, 생활환경·지도, 알림을 포함한 전체 MVP는 [전체 MVP 42개 API 계약](산출물/02_설계문서/openapi.yaml)(기존 구현 7개 + 후속 스켈레톤 35개)과 [MVP 기능 정의서](산출물/02_설계문서/04_MVP_기능정의서.md), [MVP 구현 명세 및 인수 기준](산출물/02_설계문서/07_MVP_구현명세_및_인수기준.md)에서 관리합니다.
 
