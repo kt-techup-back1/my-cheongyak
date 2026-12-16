@@ -22,6 +22,7 @@ public class MemberNotification {
     @Enumerated(EnumType.STRING)
     private Type type;
     private String eventKey;
+    private String correctionIncidentKey;
     private boolean scheduleChanged;
     @JdbcTypeCode(SqlTypes.ARRAY)
     private String[] changeCategories;

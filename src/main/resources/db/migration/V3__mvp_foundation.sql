@@ -435,6 +435,7 @@ CREATE TABLE notification (
     announcement_id bigint NOT NULL REFERENCES announcement (id),
     type text NOT NULL CHECK (type IN ('NEW_MATCH', 'RECEIPT_START', 'RECEIPT_DEADLINE', 'WINNER', 'CORRECTED', 'CANCELED')),
     event_key text NOT NULL CHECK (length(event_key) BETWEEN 1 AND 120),
+    correction_incident_key text,
     schedule_changed boolean NOT NULL DEFAULT false,
     change_categories text[] CHECK (
         change_categories <@ ARRAY['SCHEDULE', 'PRICE', 'SUPPLY_VOLUME', 'ELIGIBILITY', 'OTHER']::text[]
@@ -442,7 +443,10 @@ CREATE TABLE notification (
     change_summary text CHECK (length(change_summary) <= 300),
     created_at timestamptz NOT NULL,
     read_at timestamptz,
-    CONSTRAINT notification_event_key_unique UNIQUE (member_id, announcement_id, type, event_key),
+    CONSTRAINT notification_correction_incident_check CHECK (
+        (type = 'CORRECTED' AND correction_incident_key IS NOT NULL AND correction_incident_key ~ '^[0-9a-f]{64}$')
+        OR (type <> 'CORRECTED' AND correction_incident_key IS NULL)
+    ),
     CONSTRAINT notification_corrected_event_key_check CHECK (
         type <> 'CORRECTED'
         OR event_key = 'superseded:' || announcement_id::text
@@ -450,6 +454,10 @@ CREATE TABLE notification (
     )
 );
 
+CREATE UNIQUE INDEX notification_event_key_unique ON notification (member_id, announcement_id, type, event_key)
+    WHERE type <> 'CORRECTED';
+CREATE UNIQUE INDEX notification_correction_incident_unique ON notification (member_id, correction_incident_key)
+    WHERE type = 'CORRECTED';
 CREATE INDEX notification_member_feed_idx ON notification (member_id, created_at DESC, id DESC);
 
 CREATE TABLE notification_email_delivery (

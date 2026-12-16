@@ -98,7 +98,7 @@
   2. **유형별 주소·공급 추출**: LH `dsSbd.LGDN_ADR`(행복·국민·장기전세), `dsList01.DNG_HS_ADR`+`SGG_NM`(신혼·기숙사 매입 — 동+건물명 표기), `dsList01.SBD_LGO_ADR`(집주인임대 — 도로명 주소), `dsList02.DNG_HS_ADR`(청년매입)처럼 유형별 매퍼를 분리합니다. 도로명이 없는 동+건물명 표기는 카카오 키워드 검색(시도·시군구 일치 검증)으로 보조 지오코딩하고, 읍면동만 있는 행은 임의 좌표를 만들지 않고 지도 핀에서 제외합니다.
   3. **원천 우선순위·누락 보완·충돌 처리**: ① 공고 생명주기·정정 계보(`superseded_by_announcement_id`)는 마이홈(`beforePblancId`)·청약홈 우선 ② 임대보증금·월임대료는 양수 숫자를 제공하는 마이홈 우선(LH `"공고문 참조"`·0으로 덮어쓰지 않음) ③ 전용면적(`DDO_AR`)·금회공급 세대수·주택형 계층명(`HTY_NNA`)·동별 주소·세부 일정(`dsSplScdl`)·첨부 URL(`dsAhflInfo`)은 LH 유효값으로 결측 보완 ④ 유효값이 충돌하거나 정정 시점이 어긋나면 최신 `notice_date`/정정본 우선 + 충돌 필드에 `missing_fields(UNVERIFIED_MAPPING)` 기록 및 판정 보류.
   4. **증분 수집·상세 변경 감지·실패 재시도·주기적 재검증·장애 격리**: `MYHOME` 수집 요청 내부에서 ① 마이홈 목록 저장(트랜잭션) → ② LH 목록 조회 → ③ 아래 4가지 조건 중 하나에 해당하는 공고만 LH 상세·공급 호출(트랜잭션 밖, 초당 호출 상한·지수 백오프 최대 2회·타임아웃 5초): **(a)** 신규 공고 또는 목록 `notice_fingerprint`·`PAN_SS` 변경 **(b)** 목록은 불변이나 마지막 상세·공급 재검증 후 24시간이 경과한 접수 예정·접수 중 공고(상세·공급 응답 해시 비교로 상세 단독 변경 감지) **(c)** 이전 배치에서 LH 상세·공급 수집이 실패(`PARTIAL`/`FAILED`)해 미완료로 남은 공고 **(d)** 마감 후 7일 이내 공고의 최종 1회 재검증(7일 초과 마감 공고는 정정 발생 시에만 재조회) → ④ 공고별 원자 반영. LH API 장애(429/5xx/타임아웃) 시 마이홈 저장본은 롤백하지 않고 실패 공고만 재시도 대상으로 기록(`PARTIAL`)합니다. [마이홈 공공데이터 규격](https://www.data.go.kr/data/15108420/openapi.do), [LH 공고 서비스](https://www.data.go.kr/data/15058530/openapi.do), [청약홈 정규 데이터](https://www.data.go.kr/data/15098547/openapi.do)
-- **알림** · DB 이벤트 키는 인앱 중복을 막고, 발송 건의 확정 상태는 별도로 다룹니다. 발송 직전 즐겨찾기·동의·확인 주소 및 공고 상태를 다시 검사합니다. 제공자가 요청을 받았는지 알 수 없는 타임아웃을 단순 성공 또는 확정 미발송으로 처리하지 않습니다. 제공자가 멱등 발송 키를 허용하면 안정된 이벤트 키를 재사용합니다. 확인 수단이 없는 제공자의 응답 유실 시 무조건 재전송하는 정책은 승인 전 적용하지 않습니다. 벤더 포트·서비스 비용, 마감 임박의 구체적 기준 등 기존 미확정 운영값은 결정 표에 남깁니다.
+- **알림** · DB는 알림 유형별 고유 제약으로 인앱 중복을 막으며 발송 상태는 알림 ID에 연결합니다. 발송 직전 즐겨찾기·동의·확인 주소 및 공고 상태를 다시 검사합니다. 제공자가 요청을 받았는지 알 수 없는 타임아웃을 단순 성공 또는 확정 미발송으로 처리하지 않습니다. 제공자가 멱등 발송 키를 허용하면 변경되지 않는 알림 ID로 만든 발송 키를 재사용합니다. 확인 수단이 없는 제공자의 응답 유실 시 무조건 재전송하는 정책은 승인 전 적용하지 않습니다. 벤더 포트·서비스 비용, 마감 임박의 구체적 기준 등 기존 미확정 운영값은 결정 표에 남깁니다.
 - **추천** · 기존 상태·시설 수·평균 경로 시간·마감 순을 적용하고, 계산된 시간이 없는 그룹은 동률 비교용 0초 대신 시간 미확인으로 끝에 둡니다. 완전히 같은 순위일 때 공고 ID를 마지막 정렬 키로 사용합니다. 계산은 같은 범위의 후보 집합에 적용한 뒤 페이지를 자릅니다. 소유 사실 없음/미확인은 06-1 규칙을 적용합니다.
 - **지도/경로** · 도보 경로 기본 공급자는 **카카오맵 REST 도보(`GET /v2/routing/walk`, `KAKAO_WALK`)** 로 확정했습니다(2026-12-15 실호출 및 이용정책 확인). 일 무료 쿼터는 개발자 계정 기준 첫 활성화 앱 1개에 **1,000건/일**(도보·대중교통·자전거 공통, 초과 시 비즈월렛 미연동이면 429 차단)입니다. 외부 서비스 이용조건상 허용되지 않는 응답 데이터의 영구 저장 및 캐싱은 **비활성화**합니다(카카오 명시적 허용 전까지 `walking_route_cache`에 쓰지 않음). 직선거리 사전 필터는 FR-11(도보 10분 판정)과 FR-10(사용자 선택 시설 조회)의 검색 조건에 맞게 분리해 유효한 후보를 제외하지 않으며, HTTP 200 내부 오류(`TOO_FAR_AWAY`)와 역할별 도메인 설정은 아래 §5를 따릅니다. [카카오맵 REST API](https://developers.kakao.com/docs/ko/kakaomap/rest-api), [카카오 사용 정책·쿼터](https://developers.kakao.com/docs/ko/getting-started/quota)
 - **자금** · 확정된 가격·계약금은 해당 공고의 최신 유효 버전을 쓰고 예상 대출금은 승인된 LTV/한도/사용자 가정의 범위 내에서 계산합니다. 상품별 실제 승인, 월 상환표, 지역 규제 변경의 일반 기본값은 제공하지 않습니다. 실제 금융정책 값이 필요한 경우 공고 기준일의 공식 정책과 대상 조건을 확정한 뒤 `finance_policy`에 등록합니다.
@@ -128,8 +128,9 @@
 2. **서울·경기 분리 공고 일관성**: 다중 지역 공고는 `(MYHOME, pblancId, region)`으로 분리 저장되므로, 정정 연결도 반드시 **같은 `(source, region)`의 직전 공고**에만 수행합니다. DB 복합 FK `(region, superseded_by_announcement_id) REFERENCES announcement(region, id)`가 교차 지역 연결을 최종 차단합니다.
 3. **자기 참조·동시 쓰기 순환 참조 방지(트랜잭션·잠금 정책)**: DB `CHECK (superseded_by_announcement_id IS NULL OR superseded_by_announcement_id <> id)`로 자기 참조를 막습니다. `READ COMMITTED` 동시 쓰기(`T1: A→B`와 `T2: B→A` 동시 커밋)로 인한 write-skew 순환을 차단하기 위해, 계보 연결 트랜잭션은 **① `SELECT pg_advisory_xact_lock(hashtext('announcement_lineage:' || :source || ':' || :region))`** 로 동일 `(source, region)`의 계보 쓰기를 직렬화하고 **② 대상 두 행(`prev.id`, `newNotice.id`)을 `ORDER BY id ASC FOR UPDATE`** 로 결정적 순서 잠금(교착 방지)한 뒤 **③ 잠금 획득 후 `reachesInChain(start=newNotice.id, target=prev.id, maxDepth=20)`** 을 재검사합니다. 순환이 감지되면 `CycleReferenceError`로 격리·롤백해 기존 행을 보존하며, 커밋 시 자문 잠금은 자동 해제됩니다.
 4. **기존 공고 이력 보존 및 최신 공고 검색 노출**: 대체된 원본(`A`, `B`)은 삭제하거나 `CANCELED_CONFIRMED`로 바꾸지 않습니다. 공개 목록·지도 핀·추천·달력은 `source_status = 'ACTIVE' AND superseded_by_announcement_id IS NULL` 조건(V3 부분 인덱스 사용)으로 최신 공고만 노출하고, 구버전 ID의 상세 조회는 이력 보존과 함께 최신 공고 안내에 활용합니다.
-5. **관심 공고·알림 중복 방지**: 원본(`A`) 또는 중간 정정본(`B`)을 즐겨찾기(`bookmarked=true`)한 회원을 계보 역추적(최대 깊이 20)으로 수집하되, **회원 ID 기준으로 중복 제거(DISTINCT)** 한 뒤 최신 정정공고 `C`에 대해 `type = 'CORRECTED'`, `event_key = 'superseded:' + C.id`로 알림을 1건만 생성합니다(`UQ(member_id, announcement_id, type, event_key)` 이중 방어).
-   - 동일 공고의 인플레이스 개정은 `CORRECTED`와 `revision:{공고 revision}`을 사용합니다. 한 정정 사건에 계보 연결과 revision 갱신이 함께 있으면 두 후보를 합쳐 `superseded:{최신 공고 ID}` 한 건만 저장합니다. 두 처리 경로가 같은 사건을 재시도할 때도 같은 키를 선택해야 합니다. DB 고유 제약은 동일 키의 동시 삽입을 막습니다. #187·#189 인수 테스트는 하나의 사건이 두 키로 분리되지 않는지 검증합니다.
+5. **관심 공고·알림 중복 방지**: 원본(`A`) 또는 중간 정정본(`B`)을 즐겨찾기한 회원을 계보 역추적(최대 깊이 20)으로 찾고 회원별로 중복을 제거합니다. 정정 알림의 분류는 `CORRECTED`와 `superseded:{최신 공고 ID}` 또는 `revision:{공고 revision}`으로 표현합니다.
+   - #189의 수집·대조 흐름은 공식 정정 기록 또는 추적 가능한 원천 자료를 통해 같은 사건과 대상 공고를 확정합니다. 같은 사건의 두 처리 경로와 재수집은 정규화된 근거 기관과 단일 사건 식별자를 재사용합니다. 공고 ID·revision·내용 지문·수집 시각이 같다는 사실만으로 두 후보를 합치지 않습니다. 근거가 부족한 후보는 수집 이력의 근거를 유지하며 확인할 때까지 알림 처리를 보류합니다.
+   - #187은 `CorrectionNotificationStore.store`에 확정 근거를 전달합니다. 회원과 내부 사건 키의 부분 고유 인덱스에 충돌하면 재발송을 예약하지 않습니다. 먼저 저장된 개정 알림에서 동일 사건의 계보를 확인하면 같은 행의 계보 키를 적용합니다. 사건 키는 같고 대상 공고가 다르면 충돌을 반환해 대상을 재확인할 때까지 추가 알림·발송을 보류합니다. 발송 예약은 최초 삽입에서 돌려받은 알림 ID로 같은 트랜잭션에 기록하고 실제 전송은 커밋 후 처리합니다.
 6. **정정공고 중복 수집 멱등성**: 동일 정정공고(`B`, `beforePblancId=A`)를 다시 수집했을 때 이미 `A.superseded_by_announcement_id == B.id`이고 `B.notice_fingerprint`가 같으면 `revision`·`updated_at`을 증가시키지 않고 `last_seen_at`만 갱신하며 알림을 재발송하지 않습니다.
 
 ```text
@@ -143,10 +144,14 @@ linkSupersededNotice(tx, newNotice, beforeSourceNoticeNo):
   if prev.supersededByAnnouncementId == newNotice.id: return IDEMPOTENT_NO_OP
   if reachesInChain(start=newNotice.id, target=prev.id, maxDepth=20): reject CycleReferenceError
   prev.supersededByAnnouncementId = newNotice.id   // DB 복합 FK(region, superseded_by_announcement_id) 검증
-  ancestors = collectAncestorIds(newNotice.id, maxDepth=20)
-  bookmarkedMembers = findDistinctBookmarkedMemberIds(ancestors)
+  return LINKED
+
+persistConfirmedCorrection(tx, candidate, confirmedIncident):
+  if confirmedIncident is absent: return HELD_FOR_CONFIRMATION
+  bookmarkedMembers = findDistinctBookmarkedMemberIds(candidate.affectedNotices)
   for memberId in bookmarkedMembers:
-    insertNotificationIfAbsent(memberId, announcementId=newNotice.id, type=CORRECTED, eventKey="superseded:" + newNotice.id)
+    result = correctionNotificationStore.store(memberId, confirmedIncident, candidate.notice)
+    if result is Created(notificationId) and member opted in: reserveEmailDeliveryWithinTransaction(notificationId)
 ```
 
 | 정정 계보 Fixture / 인수 사례 | 기대 결과 |
@@ -156,6 +161,8 @@ linkSupersededNotice(tx, newNotice, beforeSourceNoticeNo):
 | 전국 공고 서울·경기 분리 정정(`19832`) | 서울 정정본은 서울 원본에, 경기 정정본은 경기 원본에 각각 연결. 서울 원본의 `superseded_by_announcement_id`에 경기 ID를 넣는 SQL은 V3 복합 FK 위반으로 실패 |
 | 자기 참조(`A→A`), 2-hop 순환(`A→B`, 이후 `B→A`), **동시 2-세션 교차 연결(`T1: A→B` ∥ `T2: B→A`)** | `A→A`는 DB CHECK 위반 거부, `B→A` 및 동시 2-세션 경합은 `pg_advisory_xact_lock` 직렬화 후 체인 검사에서 후행 트랜잭션을 `CycleReferenceError`로 거부·롤백해 순환 0건 보장 |
 | 한 사건에서 계보 연결·동일 공고 개정이 함께 발생하고 두 번 동시 처리 | 대상 회원별 `CORRECTED` 알림 1건, 키는 `superseded:{최신 공고 ID}`. 같은 사건의 `revision:{공고 revision}` 행은 0건. 별도의 후속 인플레이스 개정은 자기 revision 키로 한 건 생성 |
+| 공고·revision이 같은 별개의 뒤늦은 계보 연결 | 확정 사건 근거가 다르면 개정 알림과 계보 알림을 각각 보존. 분류 키가 같은 별개 계보 사건도 각각 저장 |
+| 두 처리 경로의 사건 동일 여부가 미확인 | 알림·메일 발송 예약 0건. 추후 동일 사건으로 확인되면 공통 사건 키로 한 건만 기록 |
 | 동일 정정공고 2회 중복 수집 | 2차 수집은 `IDEMPOTENT_NO_OP`로 `revision`·`updated_at` 불변, `last_seen_at`만 갱신, 추가 알림 0건 |
 | 3원천 통합·오통합 방지·선(先)LH 후(後)마이홈·청약홈 ID 보존 | ① 확정 근거를 충족한 청약홈·LH 중복 공고만 기존 청약홈 행에 `lh_pan_id` 보강(중복 행 0건) ② **서로 다른 공급 유형 오통합 방지**: 같은 지구·같은 공고일의 `안산신길2 B-1 공공분양`과 `안산신길2 A-6 신혼희망타운`(또는 같은 날 공고된 공공분양 vs 행복주택)을 하나로 통합하지 않음 ③ **원본 vs 정정공고 오통합 방지**: `의정부법조타운 S1` 원본(12/04)과 `[정정공고]`(12/14)를 동일 공고로 덮어쓰지 않고 정정 계보/이력으로 분리 ④ **불확실 후보 자동 통합 차단**: 지구·블록명만 유사하고 확정 근거가 부족한 후보는 자동 통합하지 않고 `UNVERIFIED_MATCH_CANDIDATE` 격리 ⑤ LH로 먼저 저장된 행(`id=501`, 즐겨찾기·알림·정정 계보 연결 상태)에 확정 근거로 일치하는 마이홈·청약홈 공고가 후속 등록돼도 **`id=501` 불변 유지**·즐겨찾기/알림/정정 이력 100% 보존 ⑥ 목록 불변+상세 단독 변경·이전 LH 실패 재시도·24시간 재검증·LH 503 장애 격리(`PARTIAL`) 확인 |
 | 첨부문서 형식 정책·저장소·용량 예약 복구 (`#203` 후순위 인수 기준) | ① 동일 `SHA-256` 파일 다중 공고 연결 시 `attachment_blob` 1행만 저장; 동일 내용 HWPX·PDF는 **HWPX만 저장·분석**(`PDF`는 `SKIPPED_DUPLICATE_FORMAT`), 보완 정보가 포함된 파일만 별도 처리; HWP 5.x는 `SKIPPED_UNSUPPORTED_FORMAT` 보류, 이미지 PDF는 0자 감지 후 `NEEDS_REVIEW` ② 8GB 경고, 9.5GB 경계 동시 2건 업로드 시 조건부 원자 예약으로 1건만 성공·1건 `SKIPPED_QUOTA_LIMIT`(우회 0건) ③ **실패·강제 종료·만료 예약·고아 파일 복구**: (a) R2 업로드 예외 시 즉시 `FAILED`+`reserved_bytes` 멱등 해제 (b) `PENDING` 상태 강제 종료 후 `reservation_expires_at` 만료 시 5분 복구 배치가 `HeadObject` 조회 — 미존재면 `FAILED`+예약 회수, 존재·크기 일치면 `STORED`+`reserved→used` 정합 복구, 크기 불일치면 `DeleteObject`+`FAILED`+예약 해제 (c) `FAILED`/`DELETED` 잔존 고아 파일 GC 삭제 및 일 1회 원장 대사 보정 ④ R2 장애·용량 초과 시에도 핵심 공고 수집 및 기존 청약 분석 정상 200 동작 |

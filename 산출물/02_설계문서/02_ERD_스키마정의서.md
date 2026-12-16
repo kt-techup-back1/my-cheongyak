@@ -214,10 +214,12 @@ stateDiagram-v2
 | --- | --- |
 | `member_interest` | `id`, `member_id` FK, `announcement_id` FK(announcement), `status` CHECK(INTERESTED, PLANNED, APPLIED, WON, NOT_WON), `bookmarked` boolean NOT NULL 기본 false, `updated_at`. UQ(member_id, announcement_id). 부분 INDEX(announcement_id) WHERE bookmarked — 정정·취소 알림 대상 조회용 |
 | `notification_setting` | (`member_id`, `type`, `channel`) 복합 PK, `type` CHECK(`NotificationType` 6종), `channel` CHECK(IN_APP, EMAIL), `enabled` NOT NULL. 서비스가 정한 기본값은 없습니다(2026-12-15 추가 결정). 가입(일반·카카오)과 같은 트랜잭션에서 사용자가 고른 채널별 수신 여부로 6종 × 2채널 = 12행을 만듭니다. 행이 빠진 회원은 정합성 오류이므로 그 채널로 보내지 않고, 가입 통합 테스트가 12행 생성을 확인합니다 |
-| `notification` | `id`, `member_id` FK, `announcement_id` FK, `type` CHECK(6종), `event_key` text(≤ 120), `schedule_changed` boolean 기본 false, **`change_categories`** text[] NULL(정정 알림에서 변경 전후 비교가 확인된 영역 `SCHEDULE`/`PRICE`/`SUPPLY_VOLUME`/`ELIGIBILITY`/`OTHER`, 추정 금지), **`change_summary`** text(≤ 300) NULL, `created_at`, `read_at` NULL. UQ(member_id, announcement_id, type, event_key)로 중복 생성을 막습니다. INDEX(member_id, created_at DESC, id DESC) |
+| `notification` | `id`, `member_id` FK, `announcement_id` FK, `type` CHECK(6종), `event_key` text(≤ 120), `correction_incident_key` text(64자리 소문자 16진수, 정정에 필수), `schedule_changed` boolean 기본 false, **`change_categories`** text[] NULL(정정 알림에서 변경 전후 비교가 확인된 영역 `SCHEDULE`/`PRICE`/`SUPPLY_VOLUME`/`ELIGIBILITY`/`OTHER`, 추정 금지), **`change_summary`** text(≤ 300) NULL, `created_at`, `read_at` NULL. 정정은 부분 UQ(member_id, correction_incident_key), 그 외는 부분 UQ(member_id, announcement_id, type, event_key). INDEX(member_id, created_at DESC, id DESC) |
 | `notification_email_delivery` | `id`, `notification_id` FK UQ, `status` CHECK(PENDING, SENT, FAILED, CANCELED), `attempt_count` ≥ 0, `next_attempt_at` NULL, `last_attempt_at` NULL, `sent_at` NULL, `last_error_code` text NULL(≤ 50). 부분 INDEX(next_attempt_at) WHERE status = 'PENDING'. 받는 주소는 저장하지 않고 발송 시점의 확인된 가입 주소를 읽습니다 |
 
-정정 알림 타입은 `CORRECTED`입니다. 정정 계보 연결은 최신 공고를 대상으로 `superseded:{최신 공고 ID}`, 동일 공고 개정은 `revision:{공고 revision}`을 사용합니다. 한 정정 사건에서 둘 다 발생하면 계보 키 하나로 후보를 합쳐 저장합니다. 이 키는 재수집·동시 처리에서도 같아야 하며, `UQ(member_id, announcement_id, type, event_key)` 충돌은 이미 처리된 이벤트로 취급합니다. 계보 키의 공고 ID는 알림의 `announcement_id`와 같아야 합니다. 취소 알림은 `canceled`, 일정 알림은 일정 ID와 종류로 만듭니다. 메일 발송은 알림 저장 트랜잭션이 커밋된 뒤 별도 처리합니다.
+정정 알림 타입은 `CORRECTED`입니다. 계보 연결에는 `superseded:{최신 공고 ID}`, 동일 공고 개정에는 `revision:{공고 revision}`을 이벤트 키로 저장합니다. 계보 키의 공고 ID는 알림의 `announcement_id`와 같아야 합니다. 중복 방지에는 확정된 정정 근거의 기관과 사건 식별자를 바탕으로 생성한 `correction_incident_key`를 사용합니다. 같은 공고·revision, 내용 지문 또는 처리 이력만으로 사건을 합치지 않습니다. 같은 사건이라는 근거가 부족하면 확인할 때까지 알림 행과 메일 발송 예약을 보류합니다.
+
+같은 사건의 두 경로는 하나의 사건 키와 확정된 대상 공고를 사용합니다. 최초 삽입만 반환된 알림 ID로 발송을 예약할 수 있으며, 같은 사건의 계보 연결을 뒤에 확인하면 기존 개정 키를 계보 키로 바꾸고 알림 ID와 발송·읽음 상태를 유지합니다. 같은 사건 키로 서로 다른 대상 공고가 제시되면 재확인까지 새 알림과 발송 예약을 보류합니다. 최초 삽입과 발송 예약은 하나의 트랜잭션을 사용하고 메일은 커밋한 뒤 처리합니다. 취소 알림은 `canceled`, 일정 알림은 일정 ID와 종류로 만듭니다.
 
 ### 공고 확장·지도·시설·자금·수집
 

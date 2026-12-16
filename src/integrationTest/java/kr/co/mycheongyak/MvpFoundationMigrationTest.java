@@ -1,6 +1,5 @@
 package kr.co.mycheongyak;
 
-import kr.co.mycheongyak.member.notification.application.CorrectionEventKey;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -119,34 +118,38 @@ class MvpFoundationMigrationTest {
 
         jdbc.update("update announcement set revision = 2 where id = 3");
 
-        // When: 서로 다른 이전 공고에서 발견된 동일 사건을 두 연결이 같은 키로 동시에 저장합니다.
-        var start = new CyclicBarrier(2);
-        try (var writers = Executors.newFixedThreadPool(2)) {
-            var fromOriginal = writers.submit(() -> {
-                start.await(5, TimeUnit.SECONDS);
-                return insertCorrection(jdbc, CorrectionEventKey.forCorrection(3, 2, true));
-            });
-            var fromIntermediate = writers.submit(() -> {
-                start.await(5, TimeUnit.SECONDS);
-                return insertCorrection(jdbc, CorrectionEventKey.forCorrection(3, 2, true));
-            });
-
-            // Then: 하나만 커밋되고 재수집에서도 같은 알림을 만들지 않습니다.
-            assertThat(fromOriginal.get(10, TimeUnit.SECONDS) + fromIntermediate.get(10, TimeUnit.SECONDS)).isEqualTo(1);
+        String sharedKey = "a".repeat(64);
+        var start = new CyclicBarrier(3);
+        // When: 두 이전 공고의 계보 경로와 같은 사건의 개정 경로가 각각 저장합니다.
+        try (var writers = Executors.newFixedThreadPool(3)) {
+            var futures = List.of("superseded:3", "superseded:3", "revision:2").stream()
+                    .map(key -> writers.submit(() -> {
+                        start.await(5, TimeUnit.SECONDS);
+                        return insertCorrection(jdbc, key, sharedKey);
+                    })).toList();
+            int inserted = 0;
+            for (var future : futures) {
+                inserted += future.get(10, TimeUnit.SECONDS);
+            }
+            assertThat(inserted).isEqualTo(1);
         }
-        assertThat(insertCorrection(jdbc, CorrectionEventKey.forCorrection(3, 2, true))).isZero();
-        assertThat(jdbc.queryForList("select event_key from notification", String.class)).containsExactly("superseded:3");
-        assertThatThrownBy(() -> insertCorrection(jdbc, "superseded:2"))
+
+        // Then: 재수집은 같은 사건을 만들지 않고, 같은 공고·revision의 별개 사건은 허용합니다.
+        assertThat(insertCorrection(jdbc, "superseded:3", sharedKey)).isZero();
+        assertThat(insertCorrection(jdbc, "revision:2", sharedKey)).isZero();
+        assertThat(insertCorrection(jdbc, "superseded:3", "b".repeat(64))).isEqualTo(1);
+        assertThat(insertCorrection(jdbc, "revision:2", "c".repeat(64))).isEqualTo(1);
+        assertThat(jdbc.queryForList("select correction_incident_key from notification", String.class))
+                .containsExactlyInAnyOrder(sharedKey, "b".repeat(64), "c".repeat(64));
+        assertThatThrownBy(() -> insertCorrection(jdbc, "superseded:2", "d".repeat(64)))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("notification_corrected_event_key_check");
-
-        // 별도 인플레이스 개정은 같은 공고에 revision 키로 한 번 저장할 수 있습니다.
-        jdbc.update("update announcement set revision = 3 where id = 3");
-        String laterRevision = CorrectionEventKey.forCorrection(3, 3, false);
-        assertThat(insertCorrection(jdbc, laterRevision)).isEqualTo(1);
-        assertThat(insertCorrection(jdbc, laterRevision)).isZero();
-        assertThat(jdbc.queryForList("select event_key from notification", String.class))
-                .containsExactlyInAnyOrder("superseded:3", "revision:3");
+        assertThatThrownBy(() -> insertCorrection(jdbc, "revision:2", null))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("notification_correction_incident_check");
+        assertThatThrownBy(() -> insertCorrection(jdbc, "revision:2", "unconfirmed"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("notification_correction_incident_check");
     }
 
     @Test
@@ -260,12 +263,12 @@ class MvpFoundationMigrationTest {
         return String.join("\n", jdbc.queryForList("explain " + query, String.class));
     }
 
-    private int insertCorrection(JdbcTemplate jdbc, String eventKey) {
+    private int insertCorrection(JdbcTemplate jdbc, String eventKey, String incidentKey) {
         return jdbc.update("""
-                insert into notification (member_id, announcement_id, type, event_key, created_at)
-                values (1, 3, 'CORRECTED', ?, now())
-                on conflict on constraint notification_event_key_unique do nothing
-                """, eventKey);
+                insert into notification (member_id, announcement_id, type, event_key, correction_incident_key, created_at)
+                values (1, 3, 'CORRECTED', ?, ?, now())
+                on conflict (member_id, correction_incident_key) where type = 'CORRECTED' do nothing
+                """, eventKey, incidentKey);
     }
 
     private DriverManagerDataSource dataSource(String schema) {

@@ -42,8 +42,15 @@ import kr.co.mycheongyak.member.profile.application.ProfileDraftStorage;
 import kr.co.mycheongyak.member.profile.application.MemberProfileService;
 import kr.co.mycheongyak.member.interest.persistence.MemberInterest;
 import kr.co.mycheongyak.member.interest.persistence.MemberInterestRepository;
+import kr.co.mycheongyak.member.notification.application.ConfirmedCorrectionIncident;
+import kr.co.mycheongyak.member.notification.application.CorrectionNotificationStore;
+import kr.co.mycheongyak.member.notification.application.CorrectionNotificationStore.Notice;
+import kr.co.mycheongyak.member.notification.application.CorrectionNotificationStore.Result.Created;
+import kr.co.mycheongyak.member.notification.application.CorrectionNotificationStore.Result.NotCreated;
+import kr.co.mycheongyak.member.notification.application.MemberNotificationService.ChangeCategory;
 import kr.co.mycheongyak.member.notification.persistence.MemberNotification;
 import kr.co.mycheongyak.member.notification.persistence.MemberNotificationRepository;
+import kr.co.mycheongyak.member.notification.persistence.NotificationEmailDeliveryRepository;
 import kr.co.mycheongyak.member.notification.persistence.NotificationSetting;
 import kr.co.mycheongyak.member.notification.persistence.NotificationSettingRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberHouseholdMemberRepository;
@@ -77,6 +84,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.Optional;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -137,6 +145,8 @@ class SkeletonPersistenceMappingTest {
     @Autowired FacilityRepository facilities;
     @Autowired MemberInterestRepository interests;
     @Autowired MemberNotificationRepository notifications;
+    @Autowired CorrectionNotificationStore corrections;
+    @Autowired NotificationEmailDeliveryRepository deliveries;
     @Autowired NotificationSettingRepository settings;
     @Autowired KakaoLoginTransactionRepository kakao;
     @Autowired MemberHouseholdMemberRepository householdMembers;
@@ -539,11 +549,11 @@ class SkeletonPersistenceMappingTest {
 
     @Test
     void interestAndNotificationQueriesKeepMemberOwnershipAndAreIdempotent() {
-        // Given: 회원과 공고, 인앱 정정 수신 설정이 있습니다.
+        // Given: 회원과 공고, 인앱 수신 설정이 있습니다.
         var now = sessions.databaseTime();
         long member = members.save(new MemberAccount(null, null, now)).id();
         long notice = insertNotice("FEED_TEST", "feed", "SEOUL");
-        var key = new NotificationSetting.Key(member, MemberNotification.Type.CORRECTED, NotificationSetting.Channel.IN_APP);
+        var key = new NotificationSetting.Key(member, MemberNotification.Type.CANCELED, NotificationSetting.Channel.IN_APP);
         settings.saveAll(List.of(new NotificationSetting(key, true)));
 
         // When: 신청 상태를 저장하고 즐겨찾기를 두 번 해제하며, 동일 알림을 반복 등록합니다.
@@ -552,10 +562,10 @@ class SkeletonPersistenceMappingTest {
             assertThat(interests.findBookmarkedMemberIds(List.of(notice))).containsExactly(member);
             assertThat(interests.clearBookmark(member, notice, now.plusSeconds(1))).isEqualTo(1);
             assertThat(interests.clearBookmark(member, notice, now.plusSeconds(2))).isZero();
-            var type = MemberNotification.Type.CORRECTED;
-            assertThat(notifications.insertIfAbsent(member, notice, type, "revision:1", true,
+            var type = MemberNotification.Type.CANCELED;
+            assertThat(notifications.insertIfAbsent(member, notice, type, "canceled", true,
                     new String[]{"SCHEDULE"}, "일정 변경", now)).isEqualTo(1);
-            assertThat(notifications.insertIfAbsent(member, notice, type, "revision:1", false, null, null, now)).isZero();
+            assertThat(notifications.insertIfAbsent(member, notice, type, "canceled", false, null, null, now)).isZero();
         });
 
         // Then: 사용자 신청 상태·알림 원문은 유지되며 읽음 시각은 최초 처리 값만 저장합니다.
@@ -572,7 +582,7 @@ class SkeletonPersistenceMappingTest {
                 });
         var before = notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.of(0, 10)).getFirst();
         assertThat(before.announcementId()).isEqualTo(notice);
-        assertThat(before.type()).isEqualTo(MemberNotification.Type.CORRECTED);
+        assertThat(before.type()).isEqualTo(MemberNotification.Type.CANCELED);
         assertThat(before.scheduleChanged()).isTrue();
         assertThat(before.changeCategories()).containsExactly("SCHEDULE");
         assertThat(before.changeSummary()).isEqualTo("일정 변경");
@@ -585,6 +595,94 @@ class SkeletonPersistenceMappingTest {
         });
         assertThat(notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.of(0, 10)))
                 .singleElement().extracting(MemberNotification::readAt).isEqualTo(now);
+    }
+
+    @Test
+    void correctionPathsShareOneNotificationAndDeliveryAcrossTransactions() throws Exception {
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        long announcement = insertNotice("MYHOME", "correction-race", "SEOUL");
+        var confirmed = Optional.of(new ConfirmedCorrectionIncident("MYHOME", "official-amendment:race"));
+        var revision = new Notice(announcement, 2, false, true, List.of(ChangeCategory.SCHEDULE), "일정 변경");
+        var lineageNotice = new Notice(announcement, 2, true, true, List.of(ChangeCategory.SCHEDULE), "일정 변경");
+        transaction.executeWithoutResult(status -> assertThat(notifications.insertIfAbsent(member, announcement,
+                MemberNotification.Type.NEW_MATCH, "fixture", false, null, null, now)).isEqualTo(1));
+        var start = new CyclicBarrier(2);
+
+        try (var writers = Executors.newFixedThreadPool(2)) {
+            var attempts = List.of(revision, lineageNotice).stream().map(notice -> writers.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return transaction.execute(status -> {
+                    var result = corrections.store(member, confirmed, notice, now);
+                    if (result instanceof Created created) {
+                        assertThat(deliveries.enqueue(created.notificationId(), now)).isEqualTo(1);
+                    }
+                    return result;
+                });
+            })).toList();
+            assertThat(List.of(attempts.get(0).get(10, TimeUnit.SECONDS), attempts.get(1).get(10, TimeUnit.SECONDS)))
+                    .satisfiesExactlyInAnyOrder(
+                            result -> assertThat(result).isInstanceOf(Created.class),
+                            result -> assertThat(result).isEqualTo(NotCreated.ALREADY_RECORDED));
+        }
+
+        var replay = transaction.execute(status -> corrections.store(member, confirmed, revision, now));
+        assertThat(replay).isEqualTo(NotCreated.ALREADY_RECORDED);
+        assertThat(jdbc.queryForList("select event_key from notification where member_id = ? and type = 'CORRECTED'",
+                String.class, member)).containsExactly("superseded:" + announcement);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from notification_email_delivery d join notification n on n.id = d.notification_id
+                where n.member_id = ? and n.type = 'CORRECTED'
+                """, Long.class, member)).isEqualTo(1L);
+        long correctionId = jdbc.queryForObject("select id from notification where member_id = ? and type = 'CORRECTED'",
+                Long.class, member);
+        assertThat(deliveries.findDue(now, PageRequest.of(0, 10)))
+                .filteredOn(delivery -> delivery.notificationId() == correctionId)
+                .singleElement().satisfies(delivery -> assertThat(delivery.attemptCount()).isZero());
+    }
+
+    @Test
+    void unconfirmedCorrectionsAreHeldAndLaterSeparateLineageIsPreserved() {
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        long announcement = insertNotice("MYHOME", "correction-separate", "SEOUL");
+        var revision = new Notice(announcement, 2, false, false, null, null);
+        var lineageNotice = new Notice(announcement, 2, true, false, null, null);
+        var first = Optional.of(new ConfirmedCorrectionIncident("MYHOME", "official-amendment:first"));
+        var second = Optional.of(new ConfirmedCorrectionIncident("MYHOME", "official-amendment:second"));
+        var third = Optional.of(new ConfirmedCorrectionIncident("MYHOME", "official-amendment:third"));
+
+        var held = transaction.execute(status -> corrections.store(member, Optional.empty(), revision, now));
+        assertThat(held).isEqualTo(NotCreated.HELD_FOR_CONFIRMATION);
+        assertThat(notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.of(0, 10))).isEmpty();
+        transaction.executeWithoutResult(status -> {
+            assertThat(corrections.store(member, first, revision, now)).isInstanceOf(Created.class);
+            status.setRollbackOnly();
+        });
+        assertThat(notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.of(0, 10))).isEmpty();
+
+        transaction.executeWithoutResult(status -> {
+            assertThat(corrections.store(member, first, revision, now)).isInstanceOf(Created.class);
+            assertThat(corrections.store(member, Optional.empty(), lineageNotice, now)).isEqualTo(NotCreated.HELD_FOR_CONFIRMATION);
+            assertThat(corrections.store(member, second, lineageNotice, now)).isInstanceOf(Created.class);
+            assertThat(corrections.store(member, third, lineageNotice, now)).isInstanceOf(Created.class);
+        });
+
+        assertThat(jdbc.queryForList("select event_key from notification where member_id = ?", String.class, member))
+                .containsExactlyInAnyOrder("revision:2", "superseded:" + announcement, "superseded:" + announcement);
+        long originalId = jdbc.queryForObject("""
+                select id from notification where member_id = ? and event_key = 'revision:2'
+                """, Long.class, member);
+        var confirmedReplay = transaction.execute(status -> corrections.store(member, first, lineageNotice, now));
+        assertThat(confirmedReplay).isEqualTo(NotCreated.ALREADY_RECORDED);
+        assertThat(jdbc.queryForObject("select event_key from notification where id = ?", String.class, originalId))
+                .isEqualTo("superseded:" + announcement);
+        long otherNotice = insertNotice("MYHOME", "correction-conflict", "SEOUL");
+        var conflict = transaction.execute(status -> corrections.store(member, first,
+                new Notice(otherNotice, 2, true, false, null, null), now));
+        assertThat(conflict).isEqualTo(NotCreated.TARGET_CONFLICT);
+        assertThat(jdbc.queryForObject("select count(*) from notification where announcement_id = ?", Long.class, otherNotice))
+                .isZero();
     }
 
     @Test
