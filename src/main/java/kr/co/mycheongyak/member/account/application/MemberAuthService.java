@@ -52,7 +52,7 @@ public class MemberAuthService {
             new Pbkdf2PasswordEncoder("", 16, 600_000,
                     Pbkdf2PasswordEncoder.SecretKeyFactoryAlgorithm.PBKDF2WithHmacSHA256)));
     /** 없는 계정도 같은 시간이 걸리게 비교하는 대상입니다. */
-    private final String absentPasswordHash = passwords.encode("absent-account");
+    private final String absentPasswordHash;
 
     private final long reuseGraceSeconds;
 
@@ -67,6 +67,7 @@ public class MemberAuthService {
         this.transactions = new TransactionTemplate(transactionManager);
         this.clock = clock;
         this.reuseGraceSeconds = reuseGraceSeconds;
+        this.absentPasswordHash = passwords.encode(newRefresh());
     }
 
     public void signUp(String normalizedEmail, String password, boolean inApp, boolean email) {

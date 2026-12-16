@@ -155,7 +155,7 @@ class MemberAuthIntegrationTest {
         assertThat(body.path("tokenType").asString()).isEqualTo("Bearer");
         assertThat(body.path("expiresInSeconds").asInt()).isEqualTo(900);
         String cookie = response.headers().firstValue("Set-Cookie").orElseThrow();
-        assertThat(cookie).startsWith("mycheongyak_refresh=").contains("Path=/api/v1/auth", "Max-Age=1209600",
+        assertThat(cookie).startsWith("mycheongyak_refresh=").contains("Max-Age=1209600", "Path=/api/v1/auth",
                 "Secure", "HttpOnly", "SameSite=Lax").doesNotContain("Domain=");
         String refresh = cookie.substring(cookie.indexOf('=') + 1, cookie.indexOf(';'));
         assertThat(refresh).matches("[A-Za-z0-9_-]{43}");

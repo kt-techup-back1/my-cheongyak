@@ -48,7 +48,7 @@ class SignInProfileIntegrationTest {
             assertThat(login.statusCode()).isEqualTo(200);
             assertThat(login.headers().firstValue("Cache-Control")).hasValue("no-store");
             assertThat(login.headers().firstValue("Set-Cookie").orElseThrow())
-                    .contains("Path=/api/v1/auth", "Max-Age=1209600", "Secure", "HttpOnly", "SameSite=Lax")
+                    .contains("Max-Age=1209600", "Path=/api/v1/auth", "Secure", "HttpOnly", "SameSite=Lax")
                     .doesNotContain("Domain=");
             String token = new JsonMapper().readTree(login.body()).path("accessToken").asString();
             var member = HttpRequest.newBuilder(uri(app, "/interests"))

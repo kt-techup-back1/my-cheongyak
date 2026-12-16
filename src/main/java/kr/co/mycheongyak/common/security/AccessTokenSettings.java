@@ -22,6 +22,8 @@ import java.util.Optional;
  */
 @Component
 public final class AccessTokenSettings {
+    private static final SecureRandom KEY_RANDOM = new SecureRandom();
+
     private final Values values;
 
     AccessTokenSettings(Environment environment) {
@@ -64,7 +66,7 @@ public final class AccessTokenSettings {
 
     private static Values generated() {
         var key = new byte[32];
-        new SecureRandom().nextBytes(key);
+        KEY_RANDOM.nextBytes(key);
         LoggerFactory.getLogger(AccessTokenSettings.class)
                 .info("JWT 설정이 없어 이번 실행에만 쓰는 개발용 키를 만들었습니다. 재시작하면 이전 Access 토큰은 401입니다.");
         return new Values("mycheongyak-development", "mycheongyak-development", new SecretKeySpec(key, "HmacSHA256"));
