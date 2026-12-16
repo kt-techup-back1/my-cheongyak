@@ -8,19 +8,17 @@ import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import kr.co.mycheongyak.common.web.ContractJsonRequest;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentityResolver;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
-import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Dashboard;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryPage;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryQuery;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 요청의 조회 범위와 인증 요구를 확인한 뒤 조합 서비스로 전달합니다. */
+/** 맞춤 추천 요청의 조회 범위와 인증 요구를 확인한 뒤 조합 서비스로 전달합니다. */
 @RestController
 @RequestMapping("/api/v1")
 @Profile(ScaffoldingProfiles.DEVELOPMENT)
@@ -51,12 +49,6 @@ class PersonalizationMvpController {
             throw ApiException.invalidRequest();
         }
         return service.search(caller, query);
-    }
-
-    @GetMapping("/dashboard")
-    Dashboard getDashboard(@AuthenticationPrincipal AuthenticatedMember member,
-                           @CookieValue(name = GuestDraftService.COOKIE_NAME, required = false) String cookie) {
-        return service.dashboard(identity.optional(member, cookie));
     }
 
 }
