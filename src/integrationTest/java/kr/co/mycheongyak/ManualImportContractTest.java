@@ -300,7 +300,8 @@ class ManualImportContractTest {
     /** 같은 좌표의 스케일·7자리 입력과 검증 시각만 바뀐 재수집은 공개 조회 결과가 같아 UNCHANGED입니다. */
     @Test
     void sameStoredCoordinatesAndNewerVerificationTimeStayUnchanged() {
-        OffsetDateTime now = OffsetDateTime.now();
+        // DB는 시각을 마이크로초로 반올림해 저장하므로 기준 시각을 같은 정밀도로 맞춰 시계 정밀도와 무관하게 비교합니다.
+        OffsetDateTime now = OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         var first = importer.applyWithEvidence(batch("MYHOME", "g4-idempotent", now, Outcome.COMPLETE,
                 coordinateNotice("g4-idempotent", point("37.6", "127.02", now)))).notices().getFirst();
         long id = first.announcementId();
@@ -315,8 +316,7 @@ class ManualImportContractTest {
         }
         assertThat(updatedAt(id)).isEqualTo(updatedAt);
         assertThat(jdbc.queryForObject("select coordinate_verified_at from notice_complex where announcement_id = ?",
-                OffsetDateTime.class, id).toInstant()).isEqualTo(now.plusDays(1).toInstant().truncatedTo(
-                        java.time.temporal.ChronoUnit.MICROS));
+                OffsetDateTime.class, id).toInstant()).isEqualTo(now.plusDays(1).toInstant());
     }
 
     /** 오래된 좌표, 검증 해제 시도, 좌표 생략은 기존 VERIFIED 좌표를 바꾸지 않습니다(PARTIAL 포함). */
