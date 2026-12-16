@@ -102,6 +102,11 @@ public final class ApiException extends RuntimeException {
         return new ApiException(409, "STATE_CONFLICT", "현재 상태와 충돌하는 요청입니다.");
     }
 
+    /** 409 · 이미 가입된 이메일입니다. */
+    public static ApiException emailExists() {
+        return new ApiException(409, "EMAIL_EXISTS", "이미 가입된 이메일입니다.");
+    }
+
     /** 409 · 가입 주소가 없는 회원이 이메일 알림 채널을 켰습니다. */
     public static ApiException emailNotVerified() {
         return new ApiException(409, "EMAIL_NOT_VERIFIED", "이메일 주소가 없어 이메일 알림을 켤 수 없습니다.");

@@ -16,19 +16,6 @@ import static org.junit.jupiter.api.Assertions.fail;
 /** 07 MVP 구현 명세에 따른 후속 업무 인수 시나리오입니다. */
 class MvpFeatureAcceptanceTest {
     @Test
-    @Disabled("미구현: #81 담당 기능의 종단 동작")
-    void signUpCommitsAccountAndNotificationChoices() {
-        // TODO(김한욱, #81): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
-
-        // Given: 사용자가 두 채널을 명시 선택하고 유효한 가입 요청을 보냅니다.
-
-        // When: 개발 API에서 해당 기능을 실행합니다.
-
-        // Then: 회원과 12개 설정은 함께 커밋합니다. 저장 중 실패하면 함께 롤백합니다.
-        fail("기능 구현 후 활성화합니다.");
-    }
-
-    @Test
     @Disabled("미구현: #82 담당 기능의 종단 동작")
     void onlyOneConcurrentRefreshSucceeds() {
         // TODO(김한욱, #82): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.

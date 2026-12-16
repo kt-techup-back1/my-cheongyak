@@ -1,0 +1,4 @@
+# 통합 테스트의 Set-Cookie 속성 검증 구문(Path, Max-Age 인접 배치)에서 발생한 generic-api-key 오탐.
+# 후속 커밋에서 인자 순서를 조정했으며, PR 이력 검사 통과를 위해 기존 커밋 2건의 지문만 제외합니다.
+42aa011102671d29ffcca05dab6f64b04a20324a:src/integrationTest/java/kr/co/mycheongyak/MemberAuthIntegrationTest.java:generic-api-key:153
+f9d664b1524d67813a2dbbfc4049d886655a70ed:src/integrationTest/java/kr/co/mycheongyak/SignInProfileIntegrationTest.java:generic-api-key:51

@@ -1,0 +1,114 @@
+package kr.co.mycheongyak;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** 실행 환경별 JWT 설정 요구와 가입·로그인 노출 범위를 실제 앱으로 확인합니다(#81). */
+@Testcontainers
+class SignInProfileIntegrationTest {
+    private static final String ORIGIN = "http://localhost:8080";
+
+    @Container
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "local", "test"})
+    void signsUpAndLogsInWithTheSameCookieAttributes(String profiles) throws Exception {
+        // 개발 프로필은 JWT 설정 없이, 프로필 없음(운영)은 명시한 설정으로 시작합니다.
+        var jwt = profiles.isEmpty()
+                ? new String[] {"--my-cheongyak.jwt.issuer=production-like", "--my-cheongyak.jwt.audience=production-like",
+                        "--my-cheongyak.jwt.secret-base64=" + TestJwtKey.BASE64}
+                : new String[0];
+        try (var app = start(profiles, jwt); var client = HttpClient.newHttpClient()) {
+            String email = "profile-" + profiles + "@example.test";
+
+            assertThat(post(client, app, "/auth/signup", "{\"email\":\"" + email + "\",\"password\":\"fixture\","
+                    + "\"notificationChoice\":{\"inApp\":true,\"email\":false}}").statusCode()).isEqualTo(201);
+            var login = post(client, app, "/auth/login",
+                    "{\"email\":\"" + email + "\",\"password\":\"fixture\"}");
+
+            assertThat(login.statusCode()).isEqualTo(200);
+            assertThat(login.headers().firstValue("Cache-Control")).hasValue("no-store");
+            assertThat(login.headers().firstValue("Set-Cookie").orElseThrow())
+                    .contains("Max-Age=1209600", "Path=/api/v1/auth", "Secure", "HttpOnly", "SameSite=Lax")
+                    .doesNotContain("Domain=");
+            String token = new JsonMapper().readTree(login.body()).path("accessToken").asString();
+            var member = HttpRequest.newBuilder(uri(app, "/interests"))
+                    .header("Authorization", "Bearer " + token).GET().build();
+            assertThat(client.send(member, HttpResponse.BodyHandlers.ofString()).statusCode())
+                    .isEqualTo(profiles.isEmpty() ? 403 : 501);
+        }
+    }
+
+    @Test
+    void productionOpensOnlyImplementedSignInOperations() throws Exception {
+        try (var app = start("", "--my-cheongyak.jwt.issuer=production-like",
+                "--my-cheongyak.jwt.audience=production-like",
+                "--my-cheongyak.jwt.secret-base64=" + TestJwtKey.BASE64);
+                var client = HttpClient.newHttpClient()) {
+            for (String path : List.of("/auth/reissue", "/auth/logout", "/auth/password-reset/request",
+                    "/auth/password-reset/confirm", "/auth/email-verification/confirm",
+                    "/auth/email-verification/request", "/auth/kakao/link")) {
+                assertThat(post(client, app, path, "{}").statusCode()).as(path).isEqualTo(403);
+            }
+            var foreign = HttpRequest.newBuilder(uri(app, "/auth/login")).header("Origin", "http://other.example.test")
+                    .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+            assertThat(client.send(foreign, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+        }
+    }
+
+    @Test
+    void productionRefusesToStartWithoutJwtSettings() {
+        assertThatThrownBy(() -> start("").close())
+                .hasStackTraceContaining("ACCESS_JWT_SECRET_BASE64");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"demo", "development,demo"})
+    void demoStartsWithoutJwtAndKeepsSignInClosed(String profiles) throws Exception {
+        try (var app = start(profiles); var client = HttpClient.newHttpClient()) {
+            assertThat(post(client, app, "/auth/signup", "{}").statusCode()).isEqualTo(403);
+            assertThat(post(client, app, "/auth/login", "{}").statusCode()).isEqualTo(403);
+        }
+    }
+
+    private static ConfigurableApplicationContext start(String profiles, String... extra) {
+        var arguments = new ArrayList<>(List.of("--spring.profiles.active=" + profiles, "--server.port=0",
+                "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                "--spring.datasource.username=" + POSTGRES.getUsername(),
+                "--spring.datasource.password=" + POSTGRES.getPassword(),
+                "--spring.flyway.enabled=true", "--my-cheongyak.origin=" + ORIGIN));
+        arguments.addAll(List.of(extra));
+        return new SpringApplicationBuilder(MyCheongyakApplication.class).run(arguments.toArray(String[]::new));
+    }
+
+    private static URI uri(ConfigurableApplicationContext app, String path) {
+        int port = ((WebServerApplicationContext) app).getWebServer().getPort();
+        return URI.create("http://localhost:" + port + "/api/v1" + path);
+    }
+
+    private static HttpResponse<String> post(HttpClient client, ConfigurableApplicationContext app, String path,
+                                             String body) throws Exception {
+        var request = HttpRequest.newBuilder(uri(app, path)).header("Origin", ORIGIN)
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+}

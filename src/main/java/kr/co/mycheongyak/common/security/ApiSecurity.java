@@ -118,9 +118,12 @@ class ApiSecurity {
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/kakao/link"),
                 paths.matcher(HttpMethod.DELETE, "/api/v1/members/me"));
         RequestMatcher memberApi = new OrRequestMatcher(memberReads, memberWrites);
-        RequestMatcher authWrites = new OrRequestMatcher(
+        // signIn: 구현이 끝난 가입·로그인. 개발 프로필 밖(운영)에서도 열고 demo에서만 닫습니다.
+        RequestMatcher signIn = new OrRequestMatcher(
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/signup"),
-                paths.matcher(HttpMethod.POST, "/api/v1/auth/login"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/login"));
+        boolean signInOpen = environment.matchesProfiles(ScaffoldingProfiles.SIGN_IN);
+        RequestMatcher authWrites = new OrRequestMatcher(signIn,
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/reissue"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/logout"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/password-reset/request"),
@@ -187,7 +190,9 @@ class ApiSecurity {
                 //     순서가 중요합니다: Origin을 먼저 확인해야 CSRF 토큰 검사를 건너뛸지 결정할 수 있습니다.
                 .addFilterBefore(new PersonalRequestFilter(personal, guest, development, origin, errors),
                         CsrfFilter.class)
-                .addFilterBefore(new MvpRequestFilter(mvpApi, originRequired, cookieFreeWrites, development, origin, errors),
+                .addFilterBefore(new MvpRequestFilter(mvpApi,
+                                request -> development || signInOpen && signIn.matches(request),
+                                originRequired, cookieFreeWrites, origin, errors),
                         PersonalRequestFilter.class)
                 .addFilterAfter(new MemberAccessTokenFilter(new OrRequestMatcher(paths.matcher("/api/v1/**"), rateMetric),
                         verifier, errors),
@@ -215,6 +220,9 @@ class ApiSecurity {
                         authorize.requestMatchers(adminApi).hasRole("ADMIN");
                         authorize.requestMatchers(memberApi).authenticated();
                         authorize.requestMatchers(authApi, publicMvp).permitAll();
+                    }
+                    if (signInOpen) {
+                        authorize.requestMatchers(signIn).permitAll();
                     }
                     // 공개 공고 상세는 모든 환경에서 허용. (GET 외 메서드는 CSRF 검사에서 403이 됩니다.)
                     authorize.requestMatchers(paths.matcher("/api/v1/announcements/{announcementId}")).permitAll();

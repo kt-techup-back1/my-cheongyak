@@ -1,47 +1,129 @@
 package kr.co.mycheongyak.member.account.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.member.account.persistence.MemberAccount;
+import kr.co.mycheongyak.member.account.persistence.MemberAccountRepository;
+import kr.co.mycheongyak.member.account.persistence.MemberSession;
 import kr.co.mycheongyak.member.account.persistence.MemberSessionRepository;
 
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.text.Normalizer;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Base64;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 
-/** 회원 인증의 후속 구현 시작점입니다. 검증된 요청과 쿠키 결속값을 받고 실제 외부 호출은 하지 않습니다. */
+/** 회원 인증 업무를 처리합니다. 검증된 요청과 쿠키 결속값을 받고 실제 외부 호출은 하지 않습니다. */
 @Service
 public class MemberAuthService {
     public static final String REFRESH_COOKIE = "mycheongyak_refresh";
     public static final String KAKAO_TRANSACTION_COOKIE = "mycheongyak_kakao_tx";
 
+    private static final Duration SESSION_LIFETIME = Duration.ofDays(14);
+
     private final MemberSessionRepository sessions;
+    private final MemberAccountRepository accounts;
+    private final InitialNotificationSettings initialSettings;
+    private final AccessTokenIssuer accessTokens;
+    private final TransactionTemplate transactions;
+    private final Clock clock;
     private final SecureRandom refreshRandom = new SecureRandom();
+    /** 비밀번호가 72바이트를 넘어도 잘리지 않도록 BCrypt 대신 PBKDF2를 씁니다. 접두어로 이후 방식 교체를 구분합니다. */
+    private final PasswordEncoder passwords = new DelegatingPasswordEncoder("pbkdf2", Map.of("pbkdf2",
+            new Pbkdf2PasswordEncoder("", 16, 600_000,
+                    Pbkdf2PasswordEncoder.SecretKeyFactoryAlgorithm.PBKDF2WithHmacSHA256)));
+    /** 없는 계정도 같은 시간이 걸리게 비교하는 대상입니다. */
+    private final String absentPasswordHash;
 
     private final long reuseGraceSeconds;
 
-    MemberAuthService(MemberSessionRepository sessions,
+    MemberAuthService(MemberSessionRepository sessions, MemberAccountRepository accounts,
+                      InitialNotificationSettings initialSettings, AccessTokenIssuer accessTokens,
+                      PlatformTransactionManager transactionManager, Clock clock,
                       @Value("${mycheongyak.security.refresh-reuse-grace-seconds:10}") long reuseGraceSeconds) {
         this.sessions = sessions;
+        this.accounts = accounts;
+        this.initialSettings = initialSettings;
+        this.accessTokens = accessTokens;
+        this.transactions = new TransactionTemplate(transactionManager);
+        this.clock = clock;
         this.reuseGraceSeconds = reuseGraceSeconds;
+        this.absentPasswordHash = passwords.encode(newRefresh());
     }
 
     public void signUp(String normalizedEmail, String password, boolean inApp, boolean email) {
-        // TODO(김한욱, #81): 비밀번호 해시와 계정, 명시적으로 선택한 수신 설정 12행을 같은 트랜잭션에서 저장합니다.
-        throw ApiException.notImplemented();
+        // 느린 해시 계산 동안 DB 연결을 잡지 않도록 트랜잭션 밖에서 먼저 만듭니다.
+        String passwordHash = passwords.encode(normalizePassword(password));
+        transactions.executeWithoutResult(status -> {
+            var account = create(new MemberAccount(normalizedEmail, passwordHash, OffsetDateTime.now(clock)));
+            initialSettings.initialize(account.id(), inApp, email);
+        });
+    }
+
+    private MemberAccount create(MemberAccount account) {
+        try {
+            return accounts.save(account);
+        } catch (DataIntegrityViolationException ex) {
+            if (ex.getCause() instanceof ConstraintViolationException violation
+                    && "member_email_key".equals(violation.getConstraintName())) {
+                throw ApiException.emailExists();
+            }
+            throw ex;
+        }
     }
 
     public AccessSession login(String normalizedEmail, String password) {
-        // TODO(김한욱, #81): 존재하지 않는 계정과 잘못된 비밀번호를 같은 실패로 처리한 뒤 유효한 로그인에서만 세션을 발급합니다.
-        throw ApiException.notImplemented();
+        var account = accounts.findByEmail(normalizedEmail).orElse(null);
+        String passwordHash = account == null ? null : account.passwordHash();
+        boolean matches = passwords.matches(normalizePassword(password),
+                passwordHash == null ? absentPasswordHash : passwordHash);
+        if (passwordHash == null || !matches) {
+            throw ApiException.authenticationRequired();
+        }
+        return Objects.requireNonNull(transactions.execute(status -> startSession(account.id(), passwordHash)));
+    }
+
+    private AccessSession startSession(long memberId, String verifiedPasswordHash) {
+        // 확인과 발급 사이에 비밀번호 변경·탈퇴가 끝났다면 세션을 만들지 않습니다.
+        var account = accounts.findForUpdate(memberId)
+                .filter(current -> verifiedPasswordHash.equals(current.passwordHash()))
+                .orElseThrow(ApiException::authenticationRequired);
+        String refresh = newRefresh();
+        var now = sessions.databaseTime();
+        var session = sessions.save(new MemberSession(memberId, MemberSession.AuthMethod.PASSWORD,
+                refreshHash(refresh), now, now.plus(SESSION_LIFETIME)));
+        return new AccessSession(accessTokens.issue(memberId, account.role().name(), session.id()),
+                refresh, SESSION_LIFETIME);
+    }
+
+    /** 같은 글자가 입력기에 따라 다른 바이트가 되지 않도록 해시 전에 NFC로 맞춥니다(NIST SP 800-63B). */
+    private static String normalizePassword(String password) {
+        return Normalizer.normalize(password, Normalizer.Form.NFC);
+    }
+
+    private String newRefresh() {
+        var bytes = new byte[32];
+        refreshRandom.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     @Transactional
@@ -69,13 +151,11 @@ public class MemberAuthService {
             return ReissueResult.Rejected.EXPIRE_COOKIE;
         }
         if (session.matchesCurrentRefreshHash(hash)) {
-            var bytes = new byte[32];
-            refreshRandom.nextBytes(bytes);
-            String next = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            String next = newRefresh();
             if (sessions.rotate(session.id(), hash, refreshHash(next), now) != 1) {
                 return ReissueResult.Rejected.KEEP_COOKIE;
             }
-            return java.util.Objects.requireNonNull(
+            return Objects.requireNonNull(
                     issuer.apply(new Rotation(session.id(), session.memberId(), session.expiresAt(), next)));
         }
         if (session.rotatedAt() != null && now.isAfter(session.rotatedAt().plusSeconds(reuseGraceSeconds))) {
@@ -154,7 +234,7 @@ public class MemberAuthService {
     }
 
     /** 토큰 또는 쿠키 값이 디버그 출력에 섞이지 않게 합니다. */
-    public record AccessSession(AccessToken token, String setCookieHeader) implements ReissueResult {
+    public record AccessSession(AccessToken token, String refresh, Duration refreshLifetime) implements ReissueResult {
         @Override
         public String toString() {
             return "AccessSession";

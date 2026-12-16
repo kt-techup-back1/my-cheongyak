@@ -105,6 +105,30 @@ IntelliJ의 HTTP Client를 사용할 수 있다면 [로컬 요청 예제](../req
 
 처음 실행한 뒤 새 터미널에서 `curl.exe http://localhost:8080/api/v1/announcements/1024`와 `curl.exe http://localhost:8080/api/v1/announcements/9001`을 각각 호출하세요. 1024는 문래 공고, 9001은 제목이 `[샘플]`로 시작하는 가상 공고가 반환됩니다. macOS·Linux는 `curl`을 사용합니다. 404가 나오면 `local` 프로필과 표본 데이터 활성화 여부, 앱 로그의 표본 적재 메시지를 확인하세요. 이미 존재하던 데이터는 자동으로 덮어쓰지 않습니다.
 
+### 회원 가입·로그인과 JWT 설정
+
+`local`·`shared-dev`·`development`·`test`에서는 **아무것도 설정하지 않아도** 앱이 뜨고 가입·로그인이 됩니다. 저장소에 개발용 키를 두지 않고, 앱이 켜질 때마다 임의 키를 만듭니다.
+
+```bash
+curl -i -X POST http://localhost:8080/api/v1/auth/signup -H 'Origin: http://localhost:8080' -H 'Content-Type: application/json' \
+  -d '{"email":"me@example.test","password":"local-only-password","notificationChoice":{"inApp":true,"email":false}}'
+curl -i -X POST http://localhost:8080/api/v1/auth/login -H 'Origin: http://localhost:8080' -H 'Content-Type: application/json' \
+  -d '{"email":"me@example.test","password":"local-only-password"}'
+```
+
+응답의 `accessToken`을 `Authorization: Bearer <값>` 헤더에 넣으면 회원 API를 호출할 수 있습니다.
+
+- 앱을 다시 켜면(DevTools 자동 재시작 포함) 이전 Access는 401입니다. 다시 로그인합니다. 재시작해도 같은 토큰을 쓰고 싶으면 아래 세 환경변수를 직접 지정합니다.
+- Refresh 쿠키는 모든 환경에서 `Secure`입니다. Chrome·Firefox는 `http://localhost`를 예외로 저장하지만, 브라우저에 따라 저장하지 않을 수 있습니다.
+
+| 실행 환경 | JWT 설정을 비웠을 때 |
+| --- | --- |
+| `local`·`shared-dev`·`development`·`test` | 실행마다 임의 키 생성 |
+| `demo` | 토큰을 쓰지 않음(가입·로그인 403) |
+| 프로필 없음(운영) 및 그 밖의 프로필 | **시작 실패** |
+
+운영에서는 `ACCESS_JWT_ISSUER`, `ACCESS_JWT_AUDIENCE`, `ACCESS_JWT_SECRET_BASE64`(32바이트 이상 난수의 Base64, 예: `openssl rand -base64 32`)를 배포 환경의 비밀값 관리로 주입합니다. 파일이나 Git에 남기지 않고 환경마다 다른 값을 씁니다. 세 값 중 일부만 있거나 형식이 틀리면 어느 환경에서도 시작하지 않습니다. 가입·로그인을 받으려면 `SERVICE_ORIGIN`도 서비스 주소로 지정해야 합니다(비어 있으면 403).
+
 ## 3. IntelliJ에서 실행하기
 
 1. `File > Open`으로 저장소 폴더를 열고 Gradle 프로젝트로 불러옵니다.

@@ -15,21 +15,21 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 
-/** 개발 API의 노출 프로필, 개인 응답 캐시 금지와 쓰기 Origin을 인증 전에 확인합니다. */
+/** MVP API의 노출 프로필, 개인 응답 캐시 금지와 쓰기 Origin을 인증 전에 확인합니다. */
 final class MvpRequestFilter extends OncePerRequestFilter {
     private final RequestMatcher endpoints;
+    private final RequestMatcher open;
     private final RequestMatcher originRequired;
     private final RequestMatcher cookieFreeWrites;
-    private final boolean development;
     private final String origin;
     private final ApiErrorResponse errors;
 
-    MvpRequestFilter(RequestMatcher endpoints, RequestMatcher originRequired, RequestMatcher cookieFreeWrites,
-                     boolean development, String origin, ApiErrorResponse errors) {
+    MvpRequestFilter(RequestMatcher endpoints, RequestMatcher open, RequestMatcher originRequired,
+                     RequestMatcher cookieFreeWrites, String origin, ApiErrorResponse errors) {
         this.endpoints = endpoints;
         this.originRequired = originRequired;
         this.cookieFreeWrites = cookieFreeWrites;
-        this.development = development;
+        this.open = open;
         this.origin = origin;
         this.errors = errors;
     }
@@ -43,7 +43,7 @@ final class MvpRequestFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-        if (!development) {
+        if (!open.matches(request)) {
             writeError(response, ApiException.accessDenied());
             return;
         }
