@@ -6,6 +6,7 @@ import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
 import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
 import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import kr.co.mycheongyak.common.validation.RequestSchemaValidator;
+import kr.co.mycheongyak.common.web.SecureCookie;
 import kr.co.mycheongyak.common.ApiInput;
 import kr.co.mycheongyak.common.web.StrictJsonRequest;
 import kr.co.mycheongyak.member.account.application.MemberAuthService;
@@ -17,7 +18,6 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
+import java.time.Duration;
 import java.util.Locale;
 
 /** 계정과 OAuth 요청의 구조·필수값을 검사하고, 응답 상태·쿠키·리다이렉트를 적용합니다. */
@@ -72,8 +73,7 @@ class MemberAuthController {
             case AccessSession session -> token(session);
             case MemberAuthService.ReissueResult.Rejected.KEEP_COOKIE -> throw ApiException.authenticationRequired();
             case MemberAuthService.ReissueResult.Rejected.EXPIRE_COOKIE -> ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .header(HttpHeaders.SET_COOKIE, ResponseCookie.from(MemberAuthService.REFRESH_COOKIE, "")
-                            .path("/api/v1/auth").httpOnly(true).secure(true).sameSite("Lax").maxAge(0).build().toString())
+                    .header(HttpHeaders.SET_COOKIE, refreshCookie("", Duration.ZERO))
                     .body(ApiException.authenticationRequired().error());
         };
     }
@@ -173,7 +173,13 @@ class MemberAuthController {
     }
 
     private static ResponseEntity<AccessToken> token(AccessSession response) {
-        return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, response.setCookieHeader()).body(response.token());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, refreshCookie(response.refresh(), response.refreshLifetime()))
+                .body(response.token());
+    }
+
+    private static String refreshCookie(String value, Duration lifetime) {
+        return SecureCookie.header(MemberAuthService.REFRESH_COOKIE, value, "/api/v1/auth", lifetime);
     }
 
     private static ResponseEntity<Void> redirect(KakaoRedirect response) {

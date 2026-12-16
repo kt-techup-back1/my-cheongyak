@@ -394,7 +394,7 @@ class SkeletonPersistenceMappingTest {
                 barrier.await(10, TimeUnit.SECONDS);
                 return auth.reissue(secret, result -> {
                     assertThat(rotation.compareAndSet(null, result)).isTrue();
-                    return new MemberAuthService.AccessSession(null, "fixture-cookie");
+                    return new MemberAuthService.AccessSession(null, "fixture-refresh", java.time.Duration.ofDays(1));
                 });
             })).toList();
             int successes = 0;

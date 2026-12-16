@@ -1,0 +1,313 @@
+package kr.co.mycheongyak;
+
+import com.nimbusds.jwt.SignedJWT;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 이메일 가입·로그인을 실제 서버와 PostgreSQL로 확인합니다(#81). */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+@Testcontainers
+class MemberAuthIntegrationTest {
+    private static final String ORIGIN = "http://localhost:8080";
+    private static final String PASSWORD = "fixture-password";
+    private static final JsonMapper JSON = new JsonMapper();
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
+    private static final byte[] ACCESS_TEST_KEY = new SecureRandom().generateSeed(32);
+
+    @Container
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry properties) {
+        properties.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        properties.add("spring.datasource.username", POSTGRES::getUsername);
+        properties.add("spring.datasource.password", POSTGRES::getPassword);
+        properties.add("spring.flyway.enabled", () -> true);
+        properties.add("my-cheongyak.origin", () -> ORIGIN);
+        properties.add("my-cheongyak.jwt.issuer", () -> "https://issuer.example.test");
+        properties.add("my-cheongyak.jwt.audience", () -> "mycheongyak-integration");
+        properties.add("my-cheongyak.jwt.secret-base64", () -> Base64.getEncoder().encodeToString(ACCESS_TEST_KEY));
+        for (String policy : List.of("signup", "account", "auth", "write", "global", "admin-service")) {
+            properties.add("mycheongyak.rate-limit.policies." + policy + ".requests", () -> 1000);
+        }
+    }
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    DataSource dataSource;
+
+    @LocalServerPort
+    int port;
+
+    @Test
+    void signUpStoresHashedPasswordAndChosenNotificationSettings() throws Exception {
+        var response = signUp("  New.Member@Example.TEST ", PASSWORD, true, false);
+
+        assertThat(response.statusCode()).isEqualTo(201);
+        assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        var member = jdbc.queryForMap("select * from member where email = 'new.member@example.test'");
+        assertThat(member.get("role")).isEqualTo("USER");
+        assertThat((String) member.get("password_hash")).startsWith("{pbkdf2}").doesNotContain(PASSWORD);
+        assertThat(jdbc.queryForList("""
+                select channel, enabled, count(*) as total from notification_setting where member_id = ?
+                group by channel, enabled order by channel
+                """, member.get("id")))
+                .containsExactly(Map.of("channel", "EMAIL", "enabled", false, "total", 6L),
+                        Map.of("channel", "IN_APP", "enabled", true, "total", 6L));
+    }
+
+    @Test
+    void duplicateEmailIsRejectedEvenWhenRequestsRace() throws Exception {
+        var responses = IntStream.range(0, 4)
+                .mapToObj(index -> HTTP.sendAsync(post("/auth/signup",
+                        signUpBody("race@example.test", PASSWORD, false, false)), HttpResponse.BodyHandlers.ofString()))
+                .toList().stream().map(CompletableFuture::join).toList();
+
+        assertThat(responses).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(201, 409, 409, 409);
+        var later = signUp(" RACE@example.test", PASSWORD, true, true);
+        verifyError(later, 409, "EMAIL_EXISTS");
+        assertThat(count("select count(*) from member where email = 'race@example.test'")).isEqualTo(1);
+    }
+
+    @Test
+    void signUpCannotChooseARole() throws Exception {
+        var body = JSON.writeValueAsString(Map.of("email", "role@example.test", "password", PASSWORD,
+                "role", "ADMIN", "notificationChoice", Map.of("inApp", true, "email", true)));
+
+        verifyError(send(post("/auth/signup", body)), 400, "INVALID_REQUEST");
+
+        assertThat(count("select count(*) from member where email = 'role@example.test'")).isZero();
+    }
+
+    @Test
+    void failingSettingRowRollsBackTheAccount() throws Exception {
+        jdbc.execute("""
+                create function reject_last_setting() returns trigger language plpgsql as $$
+                begin
+                    if (select count(*) from notification_setting where member_id = new.member_id) = 11 then
+                        raise exception 'rejected by test';
+                    end if;
+                    return new;
+                end $$
+                """);
+        jdbc.execute("""
+                create trigger reject_last_setting before insert on notification_setting
+                for each row execute function reject_last_setting()
+                """);
+        try {
+            assertThat(signUp("rollback@example.test", PASSWORD, true, true).statusCode()).isEqualTo(500);
+
+            assertThat(count("select count(*) from member where email = 'rollback@example.test'")).isZero();
+        } finally {
+            jdbc.execute("drop trigger reject_last_setting on notification_setting");
+            jdbc.execute("drop function reject_last_setting()");
+        }
+    }
+
+    @Test
+    void loginStartsAPasswordSessionAndIssuesTokens() throws Exception {
+        signUp("login@example.test", PASSWORD, true, true);
+
+        var response = login(" Login@Example.test ", PASSWORD);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        JsonNode body = JSON.readTree(response.body());
+        assertThat(body.path("tokenType").asString()).isEqualTo("Bearer");
+        assertThat(body.path("expiresInSeconds").asInt()).isEqualTo(900);
+        String cookie = response.headers().firstValue("Set-Cookie").orElseThrow();
+        assertThat(cookie).startsWith("mycheongyak_refresh=").contains("Path=/api/v1/auth", "Max-Age=1209600",
+                "Secure", "HttpOnly", "SameSite=Lax").doesNotContain("Domain=");
+        String refresh = cookie.substring(cookie.indexOf('=') + 1, cookie.indexOf(';'));
+        assertThat(refresh).matches("[A-Za-z0-9_-]{43}");
+
+        var claims = SignedJWT.parse(body.path("accessToken").asString()).getJWTClaimsSet();
+        assertThat(claims.getClaims().keySet())
+                .isEqualTo(Set.of("sub", "role", "sid", "iss", "aud", "iat", "exp"));
+        assertThat(claims.getStringClaim("role")).isEqualTo("USER");
+        assertThat(Duration.between(claims.getIssueTime().toInstant(), claims.getExpirationTime().toInstant()))
+                .isEqualTo(Duration.ofMinutes(15));
+        var session = jdbc.queryForMap("""
+                select member_id, auth_method, refresh_hash,
+                       extract(epoch from expires_at - created_at)::bigint as lifetime
+                from member_session where id = ?
+                """, UUID.fromString(claims.getStringClaim("sid")));
+        assertThat(session.get("member_id")).isEqualTo(Long.parseLong(claims.getSubject()));
+        assertThat(session.get("auth_method")).isEqualTo("PASSWORD");
+        assertThat((byte[]) session.get("refresh_hash")).isEqualTo(
+                MessageDigest.getInstance("SHA-256").digest(refresh.getBytes(StandardCharsets.US_ASCII)));
+        assertThat(session.get("lifetime")).isEqualTo(Duration.ofDays(14).toSeconds());
+    }
+
+    @Test
+    void loginFailuresAreIndistinguishableAndStartNoSession() throws Exception {
+        signUp("failure@example.test", PASSWORD, false, false);
+        jdbc.update("""
+                insert into member (email, created_at, updated_at) values ('kakao-only@example.test', now(), now())
+                """);
+        long sessions = count("select count(*) from member_session");
+
+        var wrongPassword = login("failure@example.test", "wrong-password");
+        var unknownEmail = login("unknown@example.test", PASSWORD);
+        var withoutPassword = login("kakao-only@example.test", PASSWORD);
+
+        verifyError(wrongPassword, 401, "AUTHENTICATION_REQUIRED");
+        assertThat(List.of(unknownEmail, withoutPassword)).allSatisfy(response -> {
+            assertThat(response.statusCode()).isEqualTo(401);
+            assertThat(response.body()).isEqualTo(wrongPassword.body());
+            assertThat(response.headers().firstValue("Set-Cookie")).isEmpty();
+        });
+        assertThat(count("select count(*) from member_session")).isEqualTo(sessions);
+    }
+
+    @Test
+    void passwordsLongerThanBcryptLimitAreComparedInFull() throws Exception {
+        String password = "긴".repeat(127) + "a";
+
+        assertThat(signUp("long@example.test", password, false, false).statusCode()).isEqualTo(201);
+
+        assertThat(login("long@example.test", password).statusCode()).isEqualTo(200);
+        assertThat(login("long@example.test", "긴".repeat(127) + "b").statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void issuedAccessTokenFollowsRoleAndSessionState() throws Exception {
+        signUp("role-check@example.test", PASSWORD, false, false);
+        String user = accessToken("role-check@example.test");
+
+        assertThat(withBearer("GET", "/announcements", user).statusCode()).isEqualTo(200);
+        assertThat(withBearer("GET", "/interests", user).statusCode()).isEqualTo(501);
+        verifyError(syncRequest(user), 403, "ACCESS_DENIED");
+
+        jdbc.update("update member set role = 'ADMIN' where email = 'role-check@example.test'");
+        verifyError(withBearer("GET", "/interests", user), 401, "AUTHENTICATION_REQUIRED");
+        String admin = accessToken("role-check@example.test");
+        assertThat(syncRequest(admin).statusCode()).isEqualTo(501);
+
+        jdbc.update("""
+                update member_session set revoked_at = now(), revoke_reason = 'LOGOUT'
+                where id = ?
+                """, UUID.fromString(SignedJWT.parse(admin).getJWTClaimsSet().getStringClaim("sid")));
+        verifyError(withBearer("GET", "/interests", admin), 401, "AUTHENTICATION_REQUIRED");
+        verifyError(withBearer("GET", "/interests", admin + "x"), 401, "AUTHENTICATION_REQUIRED");
+    }
+
+    @Test
+    void loginDoesNotOpenASessionWhenThePasswordChangesMeanwhile() throws Exception {
+        signUp("changed@example.test", PASSWORD, false, false);
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.executeUpdate("update member set password_hash = 'x' where email = 'changed@example.test'");
+
+            var pending = HTTP.sendAsync(post("/auth/login", credentials("changed@example.test", PASSWORD)),
+                    HttpResponse.BodyHandlers.ofString());
+            awaitLockWait();
+            connection.commit();
+
+            verifyError(pending.join(), 401, "AUTHENTICATION_REQUIRED");
+        }
+        assertThat(count("""
+                select count(*) from member_session s join member m on m.id = s.member_id
+                where m.email = 'changed@example.test'
+                """)).isZero();
+    }
+
+    private void awaitLockWait() throws InterruptedException {
+        for (int attempt = 0; attempt < 500; attempt++) {
+            if (count("select count(*) from pg_stat_activity where wait_event_type = 'Lock'") > 0) {
+                return;
+            }
+            Thread.sleep(10);
+        }
+        throw new AssertionError("로그인 요청이 회원 행 잠금을 기다리지 않았습니다.");
+    }
+
+    private long count(String sql) {
+        return jdbc.queryForObject(sql, Long.class);
+    }
+
+    private HttpResponse<String> signUp(String email, String password, boolean inApp, boolean emailChoice)
+            throws Exception {
+        return send(post("/auth/signup", signUpBody(email, password, inApp, emailChoice)));
+    }
+
+    private static String signUpBody(String email, String password, boolean inApp, boolean emailChoice) {
+        return JSON.writeValueAsString(Map.of("email", email, "password", password,
+                "notificationChoice", Map.of("inApp", inApp, "email", emailChoice)));
+    }
+
+    private static String credentials(String email, String password) {
+        return JSON.writeValueAsString(Map.of("email", email, "password", password));
+    }
+
+    private HttpResponse<String> login(String email, String password) throws Exception {
+        return send(post("/auth/login", credentials(email, password)));
+    }
+
+    private String accessToken(String email) throws Exception {
+        return JSON.readTree(login(email, PASSWORD).body()).path("accessToken").asString();
+    }
+
+    private HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1" + path));
+    }
+
+    private HttpRequest post(String path, String body) {
+        return request(path).header("Origin", ORIGIN).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+    }
+
+    private HttpResponse<String> withBearer(String method, String path, String token) throws Exception {
+        return send(request(path).header("Authorization", "Bearer " + token)
+                .method(method, HttpRequest.BodyPublishers.noBody()).build());
+    }
+
+    private HttpResponse<String> syncRequest(String token) throws Exception {
+        return send(request("/admin/announcements/sync").header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"MYHOME\"}")).build());
+    }
+
+    private static HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
+        return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static void verifyError(HttpResponse<String> response, int status, String code) {
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(status);
+        assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo(code);
+    }
+}

@@ -105,6 +105,19 @@ IntelliJ의 HTTP Client를 사용할 수 있다면 [로컬 요청 예제](../req
 
 처음 실행한 뒤 새 터미널에서 `curl.exe http://localhost:8080/api/v1/announcements/1024`와 `curl.exe http://localhost:8080/api/v1/announcements/9001`을 각각 호출하세요. 1024는 문래 공고, 9001은 제목이 `[샘플]`로 시작하는 가상 공고가 반환됩니다. macOS·Linux는 `curl`을 사용합니다. 404가 나오면 `local` 프로필과 표본 데이터 활성화 여부, 앱 로그의 표본 적재 메시지를 확인하세요. 이미 존재하던 데이터는 자동으로 덮어쓰지 않습니다.
 
+### 회원 로그인 확인
+
+가입(`POST /api/v1/auth/signup`)은 그대로 되지만, 로그인(`POST /api/v1/auth/login`)은 Access 토큰에 서명할 설정이 있어야 합니다. 세 값이 모두 비어 있으면 로그인은 500이고 회원 토큰도 받지 않습니다. 키는 내 PC에서만 쓸 32바이트 이상의 난수를 만들어 환경변수나 IDE 실행 구성에 넣고, 파일이나 Git에 남기지 않습니다.
+
+```bash
+export ACCESS_JWT_ISSUER=mycheongyak-local
+export ACCESS_JWT_AUDIENCE=mycheongyak-local
+export ACCESS_JWT_SECRET_BASE64="$(openssl rand -base64 32)"
+./gradlew bootRun
+```
+
+PowerShell에서는 `$env:ACCESS_JWT_ISSUER="mycheongyak-local"`처럼 넣고, 키는 `$b=New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $env:ACCESS_JWT_SECRET_BASE64=[Convert]::ToBase64String($b)`로 만듭니다. 키를 새로 만들면 이전에 발급한 Access는 401이 됩니다.
+
 ## 3. IntelliJ에서 실행하기
 
 1. `File > Open`으로 저장소 폴더를 열고 Gradle 프로젝트로 불러옵니다.
