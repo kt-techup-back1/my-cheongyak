@@ -44,7 +44,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #180 담당 기능의 종단 동작")
     void doesNotLinkExistingEmailWithoutReauthentication() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(김한욱, #180): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 카카오 이메일이 기존 계정 이메일과 같고 아직 외부 연결이 없습니다.
 
@@ -57,7 +57,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #181 담당 기능의 종단 동작")
     void passwordResetTokenIsConsumedOnce() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(김한욱, #181): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 유효한 재설정 토큰과 로그인 세션이 있습니다.
 
@@ -70,7 +70,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #182 담당 기능의 종단 동작")
     void withdrawalDeletesAllOwnedRows() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(김한욱, #182): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 재인증한 회원에 프로필·설정·알림·세션이 저장돼 있습니다.
 
@@ -83,7 +83,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #183 담당 기능의 종단 동작")
     void oldProfileCannotReplaceVersionTwoOwnership() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(심민승, #183): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: v2 세대원과 귀속 주택을 저장하고 memberKey 없는 구버전 household를 보냅니다.
 
@@ -97,7 +97,7 @@ class MvpFeatureAcceptanceTest {
     @MethodSource("draftImportScenarios")
     @Disabled("미구현: #184 S07 초안 이관의 요청·응답과 저장 상태 검증")
     void draftImportMatchesS07(String scenarioId, JsonNode scenario) {
-        // TODO: S07의 revision, 초안 유무, 완료 본문으로 격리 DB를 준비합니다.
+        // TODO(심민승, #184): S07의 revision, 초안 유무, 완료 본문으로 격리 DB를 준비합니다.
 
         // Given: S07의 profileRevisionBefore, draftExists와 completedBodyForSameKey를 적용합니다.
 
@@ -117,7 +117,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #184 초안 이관의 경합과 쓰기 중 장애")
     void concurrentDraftImportIsAtomic() {
-        // TODO: 같은 회원·멱등 키의 경합과 프로필 저장 중 오류를 검증합니다.
+        // TODO(심민승, #184): 같은 회원·멱등 키의 경합과 프로필 저장 중 오류를 검증합니다.
 
         // Given: 회원에게 유효한 임시 초안이 있고 아직 같은 키로 완료한 기록이 없습니다.
 
@@ -130,7 +130,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #185 담당 기능의 종단 동작")
     void unbookmarkKeepsApplicationState() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(심민승, #185): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 같은 회원·공고에 즐겨찾기와 APPLIED가 있습니다.
 
@@ -143,7 +143,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #186 담당 기능의 종단 동작")
     void calendarMonthAndDayUseSameOfficialEvents() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(심민승, #186): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 월 경계 일정과 정정으로 날짜가 변경된 공식 일정이 있습니다.
 
@@ -156,7 +156,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #187 담당 기능의 종단 동작")
     void correctionAndRevisionOfOneIncidentCreateOneNotification() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(심민승, #187): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: A→B→C에서 같은 회원이 A와 B를 즐겨찾고 C 정정 계보 연결과 revision 갱신이 한 사건에서 일어납니다.
 
@@ -169,7 +169,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #188 담당 기능의 종단 동작")
     void financeIgnoresPreviousRevisionInstallment() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(김동윤, #188): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 동일 공고의 revision이 늘었지만 회차는 이전 revision으로 남아 있습니다.
 
@@ -182,7 +182,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #189 담당 기능의 종단 동작")
     void ambiguousLhCandidateDoesNotReplaceOriginalNotice() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(강영훈, #189): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 동일 지구·공고일의 공공분양과 행복주택이 발견되지만 동일 공식 식별 근거가 없습니다.
 
@@ -195,7 +195,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #190 담당 기능의 종단 동작")
     void walkingRouteDoesNotTurnProviderFailureIntoIneligibility() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(김한욱, #190): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 도보 공급자의 TOO_FAR_AWAY 응답 및 600초·601초 경계가 있습니다.
 
@@ -208,7 +208,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #191 담당 기능의 종단 동작")
     void scoreSeparatesConfirmedTotalAndPartialPoints() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(박상민, #191): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 가점 항목 일부만 확인 가능한 후보입니다.
 
@@ -221,7 +221,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #192 담당 기능의 종단 동작")
     void familyOwnerBlocksConfirmedHomelessCondition() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(박상민, #192): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 같은 세대의 예외 미해당 유주택 세대원 한 명을 확인했습니다.
 
@@ -234,7 +234,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #193 담당 기능의 종단 동작")
     void mapPinsExcludeUnknownAndSupersededCoordinates() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(김동윤, #193): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 검증되지 않은 좌표와 대체된 공고가 조회 범위에 있습니다.
 
@@ -247,7 +247,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #194 담당 기능의 종단 동작")
     void dashboardKeepsProjectedCandidatesSeparate() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(김한욱, #194): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 확정 후보와 미래 기준일 예상 후보가 함께 있습니다.
 
@@ -260,7 +260,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #195 담당 기능의 종단 동작")
     void oneDeferredSupplyPreventsExclusion() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(김한욱, #195): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 같은 공고에서 한 공급은 미충족, 다른 공급은 근거 미확인입니다.
 
@@ -271,9 +271,9 @@ class MvpFeatureAcceptanceTest {
     }
 
     @Test
-    @Disabled("미구현: #209 담당 기능의 종단 동작")
+    @Disabled("미구현: #215 미검증 잔여세대 판정의 종단 동작")
     void remainingSupplyKeepsUnverifiedRulePending() {
-        // TODO: 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(박상민, #215): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 서울·경기 임의공급 표본 중 해당 공고의 검증 근거가 등록된 경우와 제거한 경우입니다.
 

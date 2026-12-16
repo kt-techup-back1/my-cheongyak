@@ -17,6 +17,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -66,11 +67,15 @@ class MemberAuthController {
     }
 
     @PostMapping("/auth/reissue")
-    ResponseEntity<AccessToken> reissue(@CookieValue(name = MemberAuthService.REFRESH_COOKIE, required = false) String refresh) {
-        if (refresh == null || refresh.isBlank()) {
-            throw ApiException.authenticationRequired();
-        }
-        return token(accounts.reissue(refresh));
+    ResponseEntity<?> reissue(@CookieValue(name = MemberAuthService.REFRESH_COOKIE, required = false) String refresh) {
+        return switch (accounts.reissue(refresh)) {
+            case AccessSession session -> token(session);
+            case MemberAuthService.ReissueResult.Rejected.KEEP_COOKIE -> throw ApiException.authenticationRequired();
+            case MemberAuthService.ReissueResult.Rejected.EXPIRE_COOKIE -> ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .header(HttpHeaders.SET_COOKIE, ResponseCookie.from(MemberAuthService.REFRESH_COOKIE, "")
+                            .path("/api/v1/auth").httpOnly(true).secure(true).sameSite("Lax").maxAge(0).build().toString())
+                    .body(ApiException.authenticationRequired().error());
+        };
     }
 
     @PostMapping("/auth/logout")
@@ -142,13 +147,13 @@ class MemberAuthController {
         requireKakaoBinding(cookie);
         body("KakaoLinkConfirmation", request);
         limiter.requireIdentity("account", member.memberId());
-        accounts.completeKakaoLink(member.memberId(), cookie);
+        accounts.completeKakaoLink(member.memberId(), member.sessionId(), cookie);
     }
 
     @DeleteMapping("/members/me")
     ResponseEntity<Void> withdrawMember(@AuthenticationPrincipal AuthenticatedMember member, HttpServletRequest request) {
         body("WithdrawalConfirmation", request);
-        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, accounts.withdraw(member.memberId())).build();
+        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, accounts.withdraw(member.memberId(), member.sessionId())).build();
     }
 
     private static void requireKakaoBinding(String cookie) {

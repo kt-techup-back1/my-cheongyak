@@ -33,7 +33,7 @@ class MemberProfileControllerTest {
         var profiles = mock(MemberProfileService.class);
         var controller = new MemberProfileController(profiles, new StrictJsonRequest(JSON, 1024),
                 mock(ProfileAnswerValidator.class), new RequestSchemaValidator(), JSON);
-        var member = new AuthenticatedMember(1L, AuthenticatedMember.MemberRole.USER);
+        var member = new AuthenticatedMember(1L, AuthenticatedMember.MemberRole.USER, java.util.UUID.randomUUID());
         var key = UUID.randomUUID();
         var requestBody = scenario.path("body");
         String cookie = scenario.path("draftExists").asBoolean() ? "fixture" : null;

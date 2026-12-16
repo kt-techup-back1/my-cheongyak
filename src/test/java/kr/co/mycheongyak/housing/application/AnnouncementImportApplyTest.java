@@ -9,7 +9,6 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.PageEvidence;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
-import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
 import kr.co.mycheongyak.housing.persistence.Announcement;
 import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatchRepository;
 import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
@@ -312,6 +311,9 @@ class AnnouncementImportApplyTest {
         var announcements = mock(AnnouncementRepository.class);
         when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of());
         var batches = mock(AnnouncementImportBatchRepository.class);
+        var savedEvidence = mock(kr.co.mycheongyak.housing.persistence.AnnouncementImportBatch.class);
+        when(savedEvidence.id()).thenReturn(42L);
+        when(batches.save(any())).thenReturn(savedEvidence);
         TransactionTemplate tx = executingTransactionTemplate();
         var service = spy(new AnnouncementImportService(
                 announcements,
@@ -351,10 +353,11 @@ class AnnouncementImportApplyTest {
                                 true)));
 
         // When
-        SyncResult result = service.apply(batch);
+        var result = service.applyWithEvidence(batch);
 
         // Then
-        assertThat(result.canceled()).isEqualTo(1);
+        assertThat(result.importBatchId()).isEqualTo(42L);
+        assertThat(result.counts().canceled()).isEqualTo(1);
         verify(batches).save(any());
     }
 

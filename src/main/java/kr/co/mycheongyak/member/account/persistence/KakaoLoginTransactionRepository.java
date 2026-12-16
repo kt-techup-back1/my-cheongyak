@@ -6,6 +6,7 @@ import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
 /** 카카오 콜백과 계정 연결을 위한 조건부 쓰기입니다. 네트워크 호출과 결과 전이는 호출자가 관리합니다. */
@@ -41,6 +42,14 @@ public interface KakaoLoginTransactionRepository extends Repository<KakaoLoginTr
             """, nativeQuery = true)
     Optional<KakaoLoginTransaction> lockBoundLink(@Param("id") long id, @Param("memberId") long memberId,
                                                  @Param("bindingHash") byte[] bindingHash);
+
+    /** 브라우저와 회원으로 식별되는 모든 대기 거래를 같은 순서로 잠급니다. */
+    @Query(value = """
+            select * from kakao_login_transaction
+            where link_member_id = :memberId and browser_binding_hash = :bindingHash and status = 'LINK_PENDING'
+            order by id for update
+            """, nativeQuery = true)
+    List<KakaoLoginTransaction> lockBoundLinks(@Param("memberId") long memberId, @Param("bindingHash") byte[] bindingHash);
 
     /** 연결 성공·충돌 기록에 사용합니다. 연결 삽입과 같은 트랜잭션에서 실행합니다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

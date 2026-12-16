@@ -56,6 +56,8 @@ def main():
     args = parser.parse_args()
     if re.fullmatch(r"[0-9a-fA-F]{40}", args.base) is None or int(args.base, 16) == 0:
         parser.error("base SHA must identify an existing commit")
+    if subprocess.check_output(["git", "status", "--porcelain", "--", MIGRATION_PATH]):
+        print("Warning: migration worktree changes are excluded from the HEAD check.")
     errors = verify(migrations(args.base), migrations("HEAD"))
     if errors:
         parser.exit(1, "\n".join(errors) + "\n")

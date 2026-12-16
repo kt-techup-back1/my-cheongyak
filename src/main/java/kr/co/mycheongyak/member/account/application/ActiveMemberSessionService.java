@@ -5,7 +5,6 @@ import kr.co.mycheongyak.common.security.AuthenticatedMember.MemberRole;
 import kr.co.mycheongyak.member.account.persistence.MemberSessionRepository;
 import org.springframework.stereotype.Service;
 
-import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -19,8 +18,8 @@ class ActiveMemberSessionService implements ActiveMemberSession {
     }
 
     @Override
-    public Optional<MemberRole> findRole(UUID sessionId, long memberId, OffsetDateTime now) {
-        return sessions.findActiveMemberRole(sessionId, memberId, now)
-                .map(role -> MemberRole.valueOf(role.name()));
+    public Optional<MemberRole> findRole(UUID sessionId, long memberId) {
+        return sessions.findActiveMemberRole(sessionId, memberId)
+                .map(MemberRole::valueOf);
     }
 }

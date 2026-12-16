@@ -20,13 +20,27 @@
 
 | 소비자 → 제공자 | 공개 계약과 호출 목적 | 트랜잭션·실패 경계 / 개발 이슈 |
 | --- | --- | --- |
-| 인증 필터 → 계정 | `ActiveMemberSession.findRole(sessionId, memberId, now)`로 토큰 주체와 현재 회원 역할 확인 | 만료·폐기·타 회원이면 빈 결과와 401. JWT 발급과 회전은 #81·#82 |
+| 인증 필터 → 계정 | `ActiveMemberSession.findRole(sessionId, memberId)`로 토큰 주체와 현재 회원 역할 확인 | DB 시각으로 세션 절대 만료를 확인합니다. 만료·폐기·타 회원이면 빈 결과와 401. JWT 발급과 회전은 #81·#82 |
 | 자격 → 공고 | `AnnouncementQueryService.requireEligibilitySource(announcementId, supplyId, modelId)`로 공식 기준일·revision·모집 유형·공급·주택형·일정 조회 | 읽기 스냅샷 하나에서 같은 공고·공급 소속 확인. 선택 주택형 생략은 null, 소속 불일치 404. #191·#192·#209 |
 | 자격·개인화 → 비회원 입력 | `AnalysisIdentityResolver.required/optional(member, cookie)`로 회원·임시 입력·익명 분리 | 유효한 회원 우선. 쿠키가 제출됐으나 유효한 초안이 없으면 기존 404. 자격 분석에 둘 다 없으면 401. #186·#191·#194·#195 |
 | 프로필 → 비회원 입력 | `GuestDraftService.requireActiveAnswers(cookie)`로 최초 이관의 임시 답변 확인 | 같은 회원과 완료 키 검사가 먼저. 최초 저장·완료 기록·초안 삭제는 호출자 트랜잭션. #184 |
 | 비회원·프로필 → 공통 답변 | `ProfileAnswerValidator.validateGuest/validateMember`, `ProfileCollectionPolicy.requireAllowed` | 같은 가족·민감 수집 설정을 요청과 가져온 답변에 적용. 검증 실패는 400. #183·#184 |
 | 수집 어댑터 → 공고 | `AnnouncementImportService.apply(batch)`에 검증된 원천 배치·페이지 증거 전달 | 원천 공고 식별자는 지역별로 정규화. 마이홈은 `notice_no=region`. 배치 처리 실패와 부분 응답을 구분. #189·#209 |
-| 자금 → 공고/db | `HousingModelPaymentScheduleRepository.findForCurrentRevision`에서 현재 공식 시간표 읽기 | 같은 도메인만 직접 호출. 공고·주택형과 revision 일치 회차만 반환. #188 |
+| 자금 → 공고/db | `HousingModelPaymentScheduleRepository.findForCurrentRevision`에서 현재 공식 시간표 읽기 | 같은 도메인만 직접 호출. 공고·주택형과 revision 일치 회차만 반환. 좌표·단지 보강으로 revision이 오르면 구 revision 회차는 재적재 전까지 반환하지 않으며 `UNKNOWN`으로 안내. #188 |
+
+추가 구현에 사용하는 공통 진입점은 다음과 같습니다.
+
+- #191·#192는 `ProfileAnswerReader.findMemberAnswers/requireGuestAnswers`에서 같은 답변 타입을 읽습니다. 회원 조회는 호출자의 쓰기 트랜잭션과 구분된 REPEATABLE READ에서 커밋된 프로필과 종속 사실을 반환합니다. 호출자 트랜잭션의 미커밋 변경이 필요한 구현은 커밋 후 조회합니다. #183·#184의 최초 삽입은 회원 잠금 뒤 프로필을 재조회합니다.
+- #186·#191·#193·#194·#195는 `AnnouncementQueryService`의 일정 겹침 조회, 활성 공고 커서 배치, 검증 좌표 bbox 조회를 사용합니다. `MemberInterestService`는 즐겨찾기 ID를, `MemberProfileService.readPreferences`는 독립 선호 집합을 제공합니다.
+- #189·#209는 `AnnouncementImportService.Notice.recruitment`에 확정된 모집 메타데이터를 담습니다. `AnnouncementLineageService`에서 계보를 연결하고, 확정 LH 승격은 보강과 같은 트랜잭션에서 기존 ID를 유지합니다. `AnnouncementSyncQueue`는 원천별 요청 중복을 막고 저장 상태를 조건부 갱신합니다.
+- #189의 단지·좌표 보강은 판정 지문을 바꾸지 않고 공개 단지 정보가 실제로 바뀔 때만 `revision`을 올립니다(`RecordedNotice.change = REVISED`). 이때 해당 공고의 납부 일정은 새 revision으로 다시 적재해야 #188에 노출됩니다. 단순 좌표 변경은 정정 사건이 아니므로 `ConfirmedCorrection`을 발행하지 않습니다.
+- #189·#187의 연결점은 `AnnouncementLineageService.ConfirmedCorrection`입니다. 수집기가 트랜잭션에서 확정 근거를 Outbox에 쓴 뒤 소비자가 계보와 수신 대상을 확인합니다. `CorrectionNotificationStore.storeWithEmail`은 발송 예약 자격이 확인된 수신자의 최초 정정 알림과 큐 적재를 함께 커밋합니다. 알림 발송 워커는 `lockNextDue`를 결과 저장과 같은 트랜잭션에서 호출합니다. 공급자가 멱등 처리를 보장할 때 동일 알림의 `deliveryKey`를 재사용합니다. 수락 여부가 불명인 응답은 `ACCEPTANCE_UNKNOWN`으로 격리하고 자동 재시도에서 제외합니다.
+- #82는 `MemberAuthService.reissue(refresh, issuer)`에서 잠금 후 DB 시각을 기준으로 회전합니다. issuer는 같은 세션의 서명·응답 값만 만들며 발급 실패 시 회전도 롤백됩니다. #82가 실제 서명과 쿠키 발급을 연결하기 전 정상 HTTP 재발급은 501입니다.
+- #189·#209의 수동 워커는 시작 시 필수·보강 단계 집합을 확정합니다. 단계별 실제 공고·누락·취소·계보·증거 쓰기에 현재 실행권을 검증합니다. 모든 단계의 종료 증거가 준비될 때까지 종료를 보류합니다. 필수 단계의 PARTIAL·FAILED 또는 확정된 누락은 요청 FAILED이며 이미 커밋한 공고는 보존합니다. 필수 단계가 모두 COMPLETE인 경우 보강 실패 증거를 남기고 COMPLETED로 종료할 수 있습니다.
+- #190·#195는 `LocationMvpService.findCandidates`의 시설 좌표와 `LocationMvpContract.evaluateWalking`의 거리·시간 검증 결과를 공유합니다. 경로 실패나 공급자 쿼터 소진은 `NEEDS_REVIEW`로 표현합니다.
+- 확정 정정의 Outbox는 공고 트랜잭션에 저장합니다. 처리 시점 즐겨찾기·수신 설정의 결과를 이용해 회원별 알림과 이메일 예약을 멱등 처리합니다. 버전과 임대가 일치하는 실행자만 쓰거나 완료할 수 있습니다. 기존 알림의 인앱 노출 여부는 생성 시점 값이 계속 적용됩니다.
+- 이메일 발송은 짧은 실행권 획득·발송 직전 확인, 외부 호출, 실행권을 검증하는 결과 저장으로 나뉩니다. 같은 페이로드와 키의 재시도는 최초 시도부터 20시간 이내로 제한합니다. 공급자 수락 여부가 불명이고 동일 요청을 안전하게 복원할 수 없으면 수동 확인 대상으로 격리합니다.
+- 목록의 현재 공개 쿼리는 `region`, `page`, `size`입니다. 9개 확장 필터 후보는 OpenAPI의 `x-planned-query-parameters`에 보존하고 구현 이슈가 확정될 때 활성 계약에 반영합니다.
 
 개발 스켈레톤의 `...Controller`에서 API 입력을 확인하고 `...Service`의 TODO에서 기능을 구현합니다. DB 계약은 소유 도메인의 `persistence`에서 읽고, 다른 도메인으로는 application의 공개 메서드와 값 타입을 사용합니다. 먼저 [협업 가이드 10~11절](../../docs/GUIDE.md#10-주석과-문서-작성-규칙)의 테스트와 TODO 규칙을 확인합니다. 그다음 담당 이슈의 `@Disabled` 인수 테스트를 실행 가능한 테스트로 전환하고, 성공 동작을 붙인 operation만 OpenAPI의 501 목록에서 제거합니다.
 

@@ -10,6 +10,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import tools.jackson.databind.JavaType;
@@ -123,6 +124,20 @@ class ArchitectureTest {
     }
 
     @Test
+    void integrationModulesExposeOnlyApplication() {
+        String root = ROOT + ".integration.";
+        for (var module : CLASSES.stream().map(type -> type.getPackageName())
+                .filter(name -> name.startsWith(root))
+                .map(name -> name.substring(root.length()).split("\\.")[0]).distinct().toList()) {
+            String owner = root + module;
+            noClasses().that().resideInAPackage(root + ".").and().resideOutsideOfPackage(owner + "..")
+                    .should().dependOnClassesThat()
+                    .resideInAnyPackage(owner + "..web..", owner + "..domain..", owner + "..persistence..")
+                    .allowEmptyShould(true).check(CLASSES);
+        }
+    }
+
+    @Test
     void persistenceTypesStayInPersistence() {
         noClasses().that().resideOutsideOfPackage("..persistence..").should()
                 .beAnnotatedWith(Entity.class).orShould().beAnnotatedWith(org.springframework.stereotype.Repository.class)
@@ -133,6 +148,17 @@ class ArchitectureTest {
     void onlySecurityReadsTheSecurityContext() {
         noClasses().that().resideOutsideOfPackage(ROOT + ".common.security..").should().dependOnClassesThat()
                 .areAssignableTo(SecurityContextHolder.class).check(CLASSES);
+    }
+
+    @Test
+    void controllersReadRawQueryThroughApiInput() {
+        var rawMethods = Set.of("getParameter", "getParameterValues", "getParameterNames", "getParameterMap", "getQueryString");
+        CLASSES.stream().filter(type -> type.getPackageName().contains(".web")
+                        && !type.getPackageName().startsWith(ROOT + ".common.web"))
+                .flatMap(type -> type.getMethodCallsFromSelf().stream())
+                .filter(call -> rawMethods.contains(call.getTarget().getName()))
+                .filter(call -> call.getTargetOwner().isAssignableTo(jakarta.servlet.ServletRequest.class))
+                .forEach(call -> org.assertj.core.api.Assertions.fail(call.getDescription()));
     }
 
     @Test
@@ -154,6 +180,12 @@ class ArchitectureTest {
                 for (var parameter : method.reflect().getParameters()) {
                     var query = parameter.getAnnotation(RequestParam.class);
                     var path = parameter.getAnnotation(PathVariable.class);
+                    var header = parameter.getAnnotation(RequestHeader.class);
+                    if (header != null) {
+                        assertThat(java.util.stream.Stream.of(header.name(), header.value())
+                                .map(String::toLowerCase).toList())
+                                .doesNotContain("memberid", "x-member-id");
+                    }
                     assertThat(parameter.getName()).as("요청 인자: %s", method.getFullName()).isNotEqualTo("memberId");
                     if (query != null) {
                         assertThat(List.of(query.name(), query.value())).doesNotContain("memberId");

@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,6 +16,30 @@ public interface MemberOwnedHomeRepository extends Repository<MemberOwnedHome, L
     List<MemberOwnedHome> findByMemberIdOrderBySortOrder(long memberId);
 
     MemberOwnedHome save(MemberOwnedHome home);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            delete from member_owned_home where member_id = :memberId and owner_role = 'SPOUSE'
+            """, nativeQuery = true)
+    int deleteSpouseOnlyHomes(@Param("memberId") long memberId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            update member_owned_home
+            set owner_role = :#{#role.name()}, household_member_id = :household,
+                ownership_share_percent = :share, has_differing_co_owner_terms = :differing,
+                ownership_needs_reconfirmation = false
+            where member_id = :memberId and id = :homeId and ownership_needs_reconfirmation
+            """, nativeQuery = true)
+    int resolveReconfirmationKeep(@Param("memberId") long memberId, @Param("homeId") long homeId,
+                                  @Param("role") MemberOwnedHome.OwnerRole role, @Param("household") Long household,
+                                  @Param("share") BigDecimal share, @Param("differing") boolean differing);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            delete from member_owned_home where member_id = :memberId and id = :homeId and ownership_needs_reconfirmation
+            """, nativeQuery = true)
+    int deleteReconfirmedDisposedHome(@Param("memberId") long memberId, @Param("homeId") long homeId);
 
     /** 일반 교체·삭제는 재확인 대기 중인 행을 제거할 수 없습니다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

@@ -1,6 +1,8 @@
 package kr.co.mycheongyak.member.profile.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHome.OwnerRole;
+import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHomeRepository;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,10 +19,12 @@ public class OwnedHomeReconfirmationStore {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final JdbcClient jdbc;
     private final Clock clock;
+    private final MemberOwnedHomeRepository homes;
 
-    public OwnedHomeReconfirmationStore(JdbcClient jdbc, Clock clock) {
+    public OwnedHomeReconfirmationStore(JdbcClient jdbc, Clock clock, MemberOwnedHomeRepository homes) {
         this.jdbc = jdbc;
         this.clock = clock;
+        this.homes = homes;
     }
 
     /**
@@ -46,7 +50,7 @@ public class OwnedHomeReconfirmationStore {
                 """).params(memberId, homeKey).query(Long.class).optional().orElseThrow(ApiException::stateConflict);
 
         switch (change) {
-            case KeepSole ignored -> setOwner(homeId, "APPLICANT", null, new BigDecimal("100.00"), false);
+            case KeepSole ignored -> setOwner(memberId, homeId, OwnerRole.APPLICANT, null, new BigDecimal("100.00"), false);
             case KeepJoint joint -> {
                 if (joint.householdMemberId() != null) {
                     boolean valid = jdbc.sql("select exists (select 1 from member_household_member where member_id = ? and id = ?)")
@@ -55,7 +59,7 @@ public class OwnedHomeReconfirmationStore {
                         throw ApiException.invalidRequest();
                     }
                 }
-                setOwner(homeId, joint.householdMemberId() == null ? "JOINT_APPLICANT_SPOUSE" : "JOINT_WITH_HOUSEHOLD",
+                setOwner(memberId, homeId, joint.householdMemberId() == null ? OwnerRole.JOINT_APPLICANT_SPOUSE : OwnerRole.JOINT_WITH_HOUSEHOLD,
                         joint.householdMemberId(), joint.confirmedShare(), joint.differingCoOwnerTerms());
             }
             case Disposed disposed -> dispose(memberId, homeId, disposed.on());
@@ -68,22 +72,20 @@ public class OwnedHomeReconfirmationStore {
         return revision + 1;
     }
 
-    private void setOwner(long homeId, String role, Long householdMemberId, BigDecimal confirmedShare,
-                          boolean differingCoOwnerTerms) {
-        jdbc.sql("""
-                update member_owned_home set owner_role = :role,
-                    household_member_id = :household, ownership_share_percent = :share,
-                    has_differing_co_owner_terms = :differing, ownership_needs_reconfirmation = false
-                where id = :id
-                """).param("role", role).param("household", householdMemberId).param("share", confirmedShare)
-                .param("differing", differingCoOwnerTerms).param("id", homeId).update();
+    private void setOwner(long memberId, long homeId, OwnerRole role, Long householdMemberId,
+                          BigDecimal confirmedShare, boolean differingCoOwnerTerms) {
+        if (homes.resolveReconfirmationKeep(memberId, homeId, role, householdMemberId, confirmedShare, differingCoOwnerTerms) != 1) {
+            throw ApiException.stateConflict();
+        }
     }
 
     private void dispose(long memberId, long homeId, LocalDate on) {
         if (on == null || on.isAfter(LocalDate.now(clock.withZone(SEOUL)))) {
             throw ApiException.invalidRequest();
         }
-        jdbc.sql("delete from member_owned_home where id = ?").param(homeId).update();
+        if (homes.deleteReconfirmedDisposedHome(memberId, homeId) != 1) {
+            throw ApiException.stateConflict();
+        }
         jdbc.sql("""
                 update member_profile p set owned_home_previously = true,
                     disposed_home_on = greatest(p.disposed_home_on, :disposal),

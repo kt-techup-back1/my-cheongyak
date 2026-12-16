@@ -20,20 +20,20 @@ public class MemberEligibilityService {
     public EligibilityResult analyzeSupply(AnalysisIdentity.Member member, long announcementId, long supplyId,
                                            Long housingModelId) {
         announcements.requireEligibilitySource(announcementId, supplyId, housingModelId);
-        // TODO: 인증된 회원의 프로필로 공급별 자격을 평가합니다.
+        // TODO(박상민, #192): 인증된 회원의 프로필로 공급별 자격을 평가합니다.
         throw ApiException.notImplemented();
     }
 
     public AnalysisCounts summarize(AnalysisIdentity identity) {
-        // TODO: 프로필·공고 공개 계약으로 명의·공급별 결과를 읽고 같은 공고를 한 번만 집계합니다.
-        // TODO: D1 추정·처분 보류와 D2 모집 유형, D3 가족 기본 판정의 확인 범위를 유지합니다.
+        // TODO(박상민, #191): 프로필·공고 공개 계약으로 명의·공급별 결과를 읽고 같은 공고를 한 번만 집계합니다.
+        // TODO(박상민, #191): D1 추정·처분 보류와 D2 모집 유형, D3 가족 기본 판정의 확인 범위를 유지합니다.
         throw ApiException.notImplemented();
     }
 
     public ScoreResult score(AnalysisIdentity identity, long announcementId, long supplyId) {
         announcements.requireEligibilitySource(announcementId, supplyId, null);
-        // TODO: 공고·공급 소속, 기준일, 명의 및 규칙을 확인한 뒤 확정 총점과 부분 확인 점수를 분리합니다.
-        // TODO: 현재 사실을 가정한 그룹과 부족 요건의 근거를 결과에 보존합니다.
+        // TODO(박상민, #191): 공고·공급 소속, 기준일, 명의 및 규칙을 확인한 뒤 확정 총점과 부분 확인 점수를 분리합니다.
+        // TODO(박상민, #191): 현재 사실을 가정한 그룹과 부족 요건의 근거를 결과에 보존합니다.
         throw ApiException.notImplemented();
     }
 }

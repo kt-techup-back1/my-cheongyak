@@ -16,22 +16,29 @@ import java.util.UUID;
 public interface MemberSessionRepository extends Repository<MemberSession, UUID> {
     MemberSession save(MemberSession session);
 
-    /** 유효한 세션의 회원 역할을 반환합니다. 회원·세션 불일치, 만료·폐기는 빈 결과입니다. */
-    @Query("""
-            select m.role from MemberSession s, MemberAccount m
-            where s.id = :id and s.memberId = :memberId and m.id = s.memberId
-              and s.revokedAt is null and s.expiresAt > :now
-            """)
-    Optional<MemberAccount.Role> findActiveMemberRole(@Param("id") UUID id, @Param("memberId") long memberId,
-                                                       @Param("now") OffsetDateTime now);
+    Optional<MemberSession> findByIdAndMemberId(UUID id, long memberId);
 
-    /** 회전 이전 요청 가드입니다. 잠금을 얻은 뒤 유효성과 해시 일치는 다시 검사해야 합니다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
-            select exists (select 1 from member_session
-            where (refresh_hash = :hash or previous_refresh_hash = :hash)
-                and revoked_at is null and expires_at > clock_timestamp())
+            update member_session set revoked_at = :at, revoke_reason = 'PASSWORD_RESET'
+            where member_id = :memberId and revoked_at is null
             """, nativeQuery = true)
-    boolean hasActiveRefreshHash(@Param("hash") byte[] hash);
+    int revokeForPasswordReset(@Param("memberId") long memberId, @Param("at") OffsetDateTime at);
+
+    /** 유효한 세션의 회원 역할을 반환합니다. 회원·세션 불일치, 만료·폐기는 빈 결과입니다. */
+    @Query(value = """
+            select m.role from member_session s join member m on m.id = s.member_id
+            where s.id = :id and s.member_id = :memberId
+              and s.revoked_at is null and s.expires_at > clock_timestamp()
+            """, nativeQuery = true)
+    Optional<String> findActiveMemberRole(@Param("id") UUID id, @Param("memberId") long memberId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            update member_session set revoked_at = :at, revoke_reason = 'REUSE_DETECTED'
+            where id = :id and revoked_at is null and expires_at > :at
+            """, nativeQuery = true)
+    int revokeForReuse(@Param("id") UUID id, @Param("at") OffsetDateTime at);
 
     /** 현재 또는 직전 해시가 일치하는 행을 잠급니다. 절대 만료·재사용 판정은 잠금 획득 후 수행합니다. */
     @Query(value = """

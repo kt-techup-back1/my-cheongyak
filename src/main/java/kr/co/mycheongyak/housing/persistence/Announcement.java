@@ -156,12 +156,20 @@ public class Announcement {
         this.lhPanId = lhPanId;
     }
 
+    public String housingType() {
+        return housingType;
+    }
+
     public String recruitmentType() {
         return recruitmentType;
     }
 
     public String remainingSupplyKind() {
         return remainingSupplyKind;
+    }
+
+    public String lhPanId() {
+        return lhPanId;
     }
 
     public Long supersededByAnnouncementId() {

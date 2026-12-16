@@ -1,5 +1,8 @@
 package kr.co.mycheongyak.integration.cheongyakhome;
 
+import kr.co.mycheongyak.housing.application.AnnouncementLineageService.PrimarySource;
+import kr.co.mycheongyak.housing.application.ManualImportRun;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecordedSync;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Cancellation;
@@ -37,7 +40,7 @@ import java.util.stream.Collectors;
  */
 @Component
 public class AnnouncementSyncJob {
-    private static final String SOURCE_NAME = "청약홈";
+    private static final String SOURCE_NAME = PrimarySource.APPLYHOME.persistedName();
     private static final String COUNT_BASIS = "matchCount";
     /** 임시 상한. 공고 페이지와 주택형 페이지 각각 이 수를 넘기면 실패로 처리함. */
     private static final int MAX_PAGES = 100;
@@ -115,11 +118,26 @@ public class AnnouncementSyncJob {
      * @return 저장 결과 건수
      */
     public SyncResult sync(Scope scope, List<Cancellation> reviewedCancellations) {
+        return sync(scope, reviewedCancellations, importService::apply);
+    }
+
+    public RecordedSync syncWithEvidence(Scope scope, List<Cancellation> reviewedCancellations) {
+        return sync(scope, reviewedCancellations, importService::applyWithEvidence);
+    }
+
+    public RecordedSync syncWithEvidence(ManualImportRun run, Scope scope, List<Cancellation> reviewedCancellations) {
+        // TODO(강영훈, #209): 잔여세대·임의공급을 각각 정규화해 실행 범위의 하위 배치로 기록합니다.
+        return sync(scope, reviewedCancellations,
+                batch -> importService.applyWithEvidence(run, ManualImportRun.Stage.APPLYHOME_MAIN, batch));
+    }
+
+    private <T> T sync(Scope scope, List<Cancellation> reviewedCancellations,
+                       java.util.function.Function<AnnouncementBatch, T> persist) {
         if (!running.compareAndSet(false, true)) {
             throw new IllegalStateException("청약홈 수집이 이미 실행 중입니다.");
         }
         try {
-            return runSync(scope, reviewedCancellations);
+            return persist.apply(fetchBatch(scope, reviewedCancellations));
         } finally {
             running.set(false);
         }
@@ -130,7 +148,7 @@ public class AnnouncementSyncJob {
      * 실행 중복 방지(running 플래그)는 호출하는 sync에서 잡고 풀어서 여기서는 다루지 않음.
      * 예외가 나도 sync의 finally에서 플래그가 풀리도록, 락 해제는 여기 두지 않음.
      */
-    private SyncResult runSync(Scope scope, List<Cancellation> reviewedCancellations) {
+    private AnnouncementBatch fetchBatch(Scope scope, List<Cancellation> reviewedCancellations) {
         List<String> regions = scope.regions().isEmpty() ? List.of("") : new ArrayList<>(scope.regions());
         List<PageEvidence> pageEvidences = new ArrayList<>();
         List<Notice> notices = new ArrayList<>();
@@ -233,10 +251,7 @@ public class AnnouncementSyncJob {
         Evidence evidence = new Evidence(
                 outcome, totalReceivedRows, seenKeys.size(), expectedRows, COUNT_BASIS, pageEvidences);
         List<Cancellation> cancellations = reviewedCancellations == null ? List.of() : reviewedCancellations;
-        AnnouncementBatch batch = new AnnouncementBatch(
-                SOURCE_NAME, scope, clock.instant(), evidence, notices, cancellations);
-
-        return importService.apply(batch);
+        return new AnnouncementBatch(SOURCE_NAME, scope, clock.instant(), evidence, notices, cancellations);
     }
 
     /**

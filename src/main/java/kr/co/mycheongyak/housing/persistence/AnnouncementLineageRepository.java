@@ -74,6 +74,25 @@ public class AnnouncementLineageRepository {
         return true;
     }
 
+    public void lockPromotion(long announcementId) {
+        jdbc.queryForObject("select 1 from pg_advisory_xact_lock(hashtext('announcement_promotion'), hashint8(?))",
+                Integer.class, announcementId);
+    }
+
+    /** 정정 대상과 직전 공고를 포함한 계보를 최대 20단계까지 읽습니다. */
+    public java.util.List<Long> findAncestry(long announcementId) {
+        return jdbc.queryForList("""
+                with recursive ancestry(id, depth) as (
+                    select id, 0 from announcement where id = ?
+                    union all
+                    select a.id, chain.depth + 1 from announcement a
+                    join ancestry chain on a.superseded_by_announcement_id = chain.id
+                    where chain.depth < ?
+                )
+                select distinct id from ancestry order by id
+                """, Long.class, announcementId, MAX_CHAIN_DEPTH);
+    }
+
     /** 대상이 일치하지 않거나 계보 충돌로 연결이 거절됐습니다. */
     public static final class LineageConflictException extends RuntimeException {
         private LineageConflictException(String message) {

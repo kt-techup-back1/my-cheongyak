@@ -1,5 +1,7 @@
 package kr.co.mycheongyak.location.application;
 
+import kr.co.mycheongyak.common.integration.WalkingRouteProvider.Result;
+
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -50,6 +52,30 @@ public final class LocationMvpContract {
             Integer distanceMeters,
             Integer durationSeconds,
             Boolean withinTenMinutes) {
+    }
+
+    /** 공급자 응답과 미평가 상태를 동일한 화면·추천 계약으로 변환합니다. */
+    public static WalkingResult evaluateWalking(Result result) {
+        return switch (result) {
+            case Result.Route route -> {
+                boolean within = route.durationSeconds() <= 600;
+                yield new WalkingResult(WalkingResultStatus.AVAILABLE,
+                        within ? WalkingResultEvaluationState.MET : WalkingResultEvaluationState.NOT_MET,
+                        route.distanceMeters(), route.durationSeconds(), within);
+            }
+            case Result.Unavailable failure ->
+                    unavailableWalking(switch (failure) {
+                        case ROUTE_FAILED -> WalkingResultEvaluationState.ROUTE_FAILED;
+                        case QUOTA_EXCEEDED -> WalkingResultEvaluationState.QUOTA_PARTIAL;
+                    });
+        };
+    }
+
+    public static WalkingResult unavailableWalking(WalkingResultEvaluationState state) {
+        return switch (state) {
+            case MET, NOT_MET -> throw new IllegalArgumentException("판정에 확인된 도보 경로가 필요합니다.");
+            default -> new WalkingResult(WalkingResultStatus.NEEDS_REVIEW, state, null, null, null);
+        };
     }
 
     public enum WalkingResultStatus {

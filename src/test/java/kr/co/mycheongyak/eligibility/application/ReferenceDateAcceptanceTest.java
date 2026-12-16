@@ -10,7 +10,7 @@ class ReferenceDateAcceptanceTest {
     @Test
     @Disabled("미구현: #192 공고 기준일을 적용한 자격 판정")
     void usesCurrentFactsWhenNoChangeIsKnown() {
-        // TODO: 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
+        // TODO(박상민, #192): 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
 
         // Given: 11/13 공고와 11/01에 입력한 무주택·세대주·예치금 충족 사실이 있습니다. 변동 정보는 없습니다.
 
@@ -23,7 +23,7 @@ class ReferenceDateAcceptanceTest {
     @Test
     @Disabled("미구현: #192 공고 기준일을 적용한 자격 판정")
     void usesConfirmedFactsWhenGroupDateMatches() {
-        // TODO: 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
+        // TODO(박상민, #192): 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
 
         // Given: 11/13 공고와 11/13에 전체 확인한 무주택·세대주·예치금 사실이 있습니다.
 
@@ -36,7 +36,7 @@ class ReferenceDateAcceptanceTest {
     @Test
     @Disabled("미구현: #192 공고 기준일을 적용한 자격 판정")
     void distinguishesHomeHistoryFromHouseholdAssumptions() {
-        // TODO: 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
+        // TODO(박상민, #192): 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
 
         // Given: 11/13 공고, 11/20 가입 기록, ownsHome=false, ownedHomePreviously=false입니다.
 
@@ -49,7 +49,7 @@ class ReferenceDateAcceptanceTest {
     @Test
     @Disabled("미구현: #192 공고 기준일을 적용한 자격 판정")
     void distinguishesDisposalBeforeAndAfterReferenceDate() {
-        // TODO: 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
+        // TODO(박상민, #192): 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
 
         // Given: 11/10 처분 후 현재 무주택인 같은 입력을 11/13 및 11/05 공고에 사용합니다.
 
@@ -62,7 +62,7 @@ class ReferenceDateAcceptanceTest {
     @Test
     @Disabled("미구현: #192 공고 기준일을 적용한 자격 판정")
     void keepsFutureCandidatesSeparate() {
-        // TODO: 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
+        // TODO(박상민, #192): 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
 
         // Given: 현재보다 뒤인 12/20 공고가 있고 다른 보류 사유도 있습니다.
 
@@ -75,7 +75,7 @@ class ReferenceDateAcceptanceTest {
     @Test
     @Disabled("미구현: #192 공고 기준일을 적용한 자격 판정")
     void preservesOwnershipWhenOneOfTwoHomesIsDisposed() {
-        // TODO: 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
+        // TODO(박상민, #192): 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
 
         // Given: 회원이 두 채 중 한 채를 명시 처분했고 본인 보유 주택 한 채가 남았습니다.
 
@@ -88,7 +88,7 @@ class ReferenceDateAcceptanceTest {
     @Test
     @Disabled("미구현: #192 공고 기준일을 적용한 자격 판정")
     void checksDepositAssumptionAndAccountOpeningSeparately() {
-        // TODO: 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
+        // TODO(박상민, #192): 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
 
         // Given: 11/13 공고와 11/20에 입력한 현재 충족 예치금, 11/15 통장 가입 사례를 비교합니다.
 
@@ -101,7 +101,7 @@ class ReferenceDateAcceptanceTest {
     @Test
     @Disabled("미구현: #192 공고 기준일을 적용한 자격 판정")
     void excludesHouseholdMemberWhoJoinedAfterNotice() {
-        // TODO: 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
+        // TODO(박상민, #192): 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
 
         // Given: 11/13 공고와 11/15에 전입한 등본 편입 대상 세대원이 있습니다.
 
@@ -114,7 +114,7 @@ class ReferenceDateAcceptanceTest {
     @Test
     @Disabled("미구현: #192 공고 기준일을 적용한 자격 판정")
     void doesNotApplyMarriageRetroactively() {
-        // TODO: 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
+        // TODO(박상민, #192): 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
 
         // Given: 11/13 공고와 11/20 혼인신고가 있습니다.
 
@@ -127,7 +127,7 @@ class ReferenceDateAcceptanceTest {
     @Test
     @Disabled("미구현: #192 공고 기준일을 적용한 자격 판정")
     void confirmedNonExemptHomeTakesPrecedence() {
-        // TODO: 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
+        // TODO(박상민, #192): 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
 
         // Given: 11/13 공고, 현재 A는 11/01 취득한 예외 미해당 주택, B는 11/20 처분 및 취득일 미상입니다.
 
@@ -140,7 +140,7 @@ class ReferenceDateAcceptanceTest {
     @Test
     @Disabled("미구현: #192 공고 기준일을 적용한 자격 판정")
     void defersWhenOnlyTheDisposedHomeMayDisqualify() {
-        // TODO: 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
+        // TODO(박상민, #192): 공고 기준일과 회원 사실을 조합하는 자격 평가 결과를 검사합니다.
 
         // Given: 11/13 공고, B는 11/20 처분과 취득일 미상입니다. A의 제53조 예외 적용·미확인 및 11/14 취득을 각각 확인합니다.
 

@@ -20,6 +20,7 @@ import java.util.List;
  *   <li>{@code housingClassification}: PRIVATE(민영) / NATIONAL(국민) / UNKNOWN. 첫 통합의 민영 규칙은 PRIVATE에만 적용합니다.</li>
  *   <li>{@code housingAreaCodes}: 공고의 주택건설지역 코드. 근거가 없으면 null이며, 빈 목록과 구별합니다.</li>
  *   <li>{@code model}: 요청에서 주택형을 선택하지 않으면 null입니다.</li>
+ *   <li>{@code housingType}: 공고의 주택 유형 8종(후보 조회 {@code CandidateNotice}와 같은 타입). 확인하지 못했으면 UNKNOWN입니다.</li>
  * </ul>
  *
  * <h2>compact 생성자의 방어 복사</h2>
@@ -30,10 +31,21 @@ public record EligibilitySource(long announcementId, long revision, String notic
                                 LocalDate noticeDate, String officialUrl, String region, String sourceStatus,
                                 String housingClassification, List<String> housingAreaCodes, long supplyId,
                                 String supplyType, Model model, List<Schedule> schedules,
-                                Recruitment recruitment) {
+                                Recruitment recruitment, AnnouncementImportService.HousingType housingType) {
     public EligibilitySource {
         housingAreaCodes = housingAreaCodes == null ? null : List.copyOf(housingAreaCodes);
         schedules = List.copyOf(schedules);
+        housingType = housingType == null ? AnnouncementImportService.HousingType.UNKNOWN : housingType;
+    }
+
+    /** 주택 유형이 없는 기존 호출은 UNKNOWN으로 둡니다. */
+    public EligibilitySource(long announcementId, long revision, String noticeFingerprint, LocalDate noticeDate,
+                             String officialUrl, String region, String sourceStatus, String housingClassification,
+                             List<String> housingAreaCodes, long supplyId, String supplyType, Model model,
+                             List<Schedule> schedules, Recruitment recruitment) {
+        this(announcementId, revision, noticeFingerprint, noticeDate, officialUrl, region, sourceStatus,
+                housingClassification, housingAreaCodes, supplyId, supplyType, model, schedules, recruitment,
+                AnnouncementImportService.HousingType.UNKNOWN);
     }
 
     /** 기존 v1 호출은 V3 이전과 같은 본청약 입력을 사용합니다. */

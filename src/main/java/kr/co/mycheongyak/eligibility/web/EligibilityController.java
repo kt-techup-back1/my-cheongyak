@@ -70,7 +70,7 @@ public class EligibilityController {
             @CookieValue(name = GuestDraftService.COOKIE_NAME, required = false) String token,
             HttpServletRequest request) {
         ApiInput.queryKeys(request, Set.of("housingModelId"));
-        String model = request.getParameter("housingModelId");
+        String model = ApiInput.queryValue(request, "housingModelId");
         long noticeId = ApiInput.id(announcementId);
         long noticeSupplyId = ApiInput.id(supplyId);
         Long modelId = model == null ? null : ApiInput.id(model);

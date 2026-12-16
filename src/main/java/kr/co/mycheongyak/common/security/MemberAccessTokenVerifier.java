@@ -12,7 +12,6 @@ import org.springframework.stereotype.Component;
 import javax.crypto.spec.SecretKeySpec;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -46,9 +45,9 @@ final class MemberAccessTokenVerifier {
         } catch (JwtException | IllegalArgumentException ex) {
             throw ApiException.authenticationRequired();
         }
-        return sessions.findRole(claims.sessionId(), claims.memberId(), OffsetDateTime.now(clock))
+        return sessions.findRole(claims.sessionId(), claims.memberId())
                 .filter(role -> role == claims.role())
-                .map(role -> new AuthenticatedMember(claims.memberId(), role))
+                .map(role -> new AuthenticatedMember(claims.memberId(), role, claims.sessionId()))
                 .orElseThrow(ApiException::authenticationRequired);
     }
 

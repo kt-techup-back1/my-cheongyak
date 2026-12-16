@@ -82,6 +82,10 @@ public class NoticeHousingModel {
         return modelKey;
     }
 
+    public void recordModelNo(String sourceModelNo) {
+        modelNo = sourceModelNo;
+    }
+
     public String modelNo() {
         return modelNo;
     }

@@ -36,6 +36,18 @@ public class MemberAccount {
         updatedAt = now;
     }
 
+    public void changePasswordHash(String hash, OffsetDateTime now) {
+        passwordHash = java.util.Objects.requireNonNull(hash);
+        updatedAt = now;
+    }
+
+    public void verifyEmail(OffsetDateTime now) {
+        if (emailVerifiedAt == null && email != null) {
+            emailVerifiedAt = now;
+            updatedAt = now;
+        }
+    }
+
     public Long id() {
         return id;
     }

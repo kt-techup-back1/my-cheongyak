@@ -43,9 +43,9 @@ class HousingMvpController {
     @GetMapping("/map")
     MapPins listAnnouncementMapPins(HttpServletRequest request) {
         ApiInput.queryKeys(request, MAP_PARAMETERS, Set.of("bbox"));
-        String region = request.getParameter("region");
-        String code = request.getParameter("districtCode");
-        String keyword = request.getParameter("keyword");
+        String region = ApiInput.queryValue(request, "region");
+        String code = ApiInput.queryValue(request, "districtCode");
+        String keyword = ApiInput.queryValue(request, "keyword");
         if ((region != null && !Set.of("SEOUL", "GYEONGGI").contains(region))
                 || (code != null && !code.matches("[0-9]{5}"))
                 || (keyword != null && keyword.codePointCount(0, keyword.length()) > 80)) {
@@ -55,13 +55,13 @@ class HousingMvpController {
         String recruitmentType = option(request, "recruitmentType", "RecruitmentType");
         String supplyType = option(request, "supplyType", "SupplyType");
         String receiptStatus = option(request, "receiptStatus", "ReceiptStatus");
-        var min = number(request.getParameter("minExclusiveAreaM2"));
-        var max = number(request.getParameter("maxExclusiveAreaM2"));
+        var min = number(ApiInput.queryValue(request, "minExclusiveAreaM2"));
+        var max = number(ApiInput.queryValue(request, "maxExclusiveAreaM2"));
         if ((min != null && min.signum() < 0) || (max != null && max.signum() < 0)
                 || (min != null && max != null && min.compareTo(max) > 0)) {
             throw ApiException.invalidRequest();
         }
-        String[] bounds = request.getParameterValues("bbox");
+        String[] bounds = ApiInput.queryValues(request, "bbox");
         if (bounds == null || bounds.length != 4) {
             throw ApiException.invalidRequest();
         }
@@ -82,7 +82,7 @@ class HousingMvpController {
     }
 
     private String option(HttpServletRequest request, String name, String schema) {
-        String raw = request.getParameter(name);
+        String raw = ApiInput.queryValue(request, name);
         if (raw != null) {
             schemas.validate(schema, StringNode.valueOf(raw));
         }

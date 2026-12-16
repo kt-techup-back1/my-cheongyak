@@ -6,12 +6,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 
-/** 메일 발송 기록의 등록과 처리 시각이 된 행의 조회를 제공합니다. */
+/** 메일 발송의 짧은 DB 트랜잭션에 사용하는 저장소입니다. */
 public interface NotificationEmailDeliveryRepository extends Repository<NotificationEmailDelivery, Long> {
-    /** 같은 알림의 발송 기록이 이미 있으면 새 행을 만들지 않습니다. */
     @Modifying(flushAutomatically = true)
     @Query(value = """
             insert into notification_email_delivery (notification_id, status, attempt_count, next_attempt_at)
@@ -26,4 +28,55 @@ public interface NotificationEmailDeliveryRepository extends Repository<Notifica
             order by next_attempt_at, id
             """, nativeQuery = true)
     List<NotificationEmailDelivery> findDue(@Param("at") OffsetDateTime at, Pageable page);
+
+    String DUE = """
+            ((status = 'PENDING' and next_attempt_at <= :now)
+                or (status = 'SENDING' and lease_until <= :now))
+            """;
+
+    @Modifying
+    @Query(value = "with expired as (select id from notification_email_delivery where " + DUE + """
+              and (attempt_count >= :maxAttempts or first_attempted_at <= :cutoff)
+              order by coalesce(next_attempt_at, lease_until), id limit 100 for update skip locked)
+            update notification_email_delivery d
+            set status = case when d.request_started or d.acceptance_uncertain
+                          then 'ACCEPTANCE_UNKNOWN' else 'FAILED' end,
+                acceptance_uncertain = d.request_started or d.acceptance_uncertain,
+                last_error_code = case when d.first_attempted_at <= :cutoff
+                                  then 'RETRY_WINDOW_EXCEEDED' else 'ATTEMPT_LIMIT' end,
+                lease_until = null, lease_token = null, request_started = false, next_attempt_at = null
+            from expired where d.id = expired.id
+            """, nativeQuery = true)
+    int expireDue(@Param("now") OffsetDateTime now, @Param("cutoff") OffsetDateTime cutoff,
+                  @Param("maxAttempts") int maxAttempts);
+
+    @Query(value = "select * from notification_email_delivery where " + DUE + """
+              and attempt_count < :maxAttempts
+              and (first_attempted_at is null or first_attempted_at > :cutoff)
+            order by coalesce(next_attempt_at, lease_until), id limit 1 for update skip locked
+            """, nativeQuery = true)
+    Optional<NotificationEmailDelivery> lockClaimable(@Param("now") OffsetDateTime now, @Param("cutoff") OffsetDateTime cutoff,
+                                                      @Param("maxAttempts") int maxAttempts);
+
+    @Query(value = "select * from notification_email_delivery where id = :id for update", nativeQuery = true)
+    Optional<NotificationEmailDelivery> lockById(@Param("id") long id);
+
+    default OffsetDateTime databaseTime() {
+        return clockTime().atOffset(ZoneOffset.UTC);
+    }
+
+    @Query(value = "select clock_timestamp()", nativeQuery = true)
+    Instant clockTime();
+
+    @Modifying
+    @Query(value = """
+            update notification_email_delivery d
+            set status = case when d.acceptance_uncertain then 'ACCEPTANCE_UNKNOWN' else 'CANCELED' end,
+                last_error_code = case when d.acceptance_uncertain then 'CANCELED_AFTER_AUTHORIZATION' end,
+                next_attempt_at = null
+            from notification n
+            where d.notification_id = n.id and d.status = 'PENDING'
+                and n.announcement_id = :announcementId and n.type = :type
+            """, nativeQuery = true)
+    int cancelPendingForAnnouncement(@Param("announcementId") long announcementId, @Param("type") String type);
 }

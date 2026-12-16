@@ -2,17 +2,22 @@ package kr.co.mycheongyak.common.security;
 
 import kr.co.mycheongyak.common.ApiException;
 
+import java.util.Objects;
+import java.util.UUID;
+
 /**
- * 인증을 통과한 회원입니다. Access JWT의 {@code sub}(회원 ID)와 역할만 담습니다.
+ * 인증을 통과한 회원입니다. Access JWT의 {@code sub}(회원 ID)와 역할, 검증된 세션 ID를 담습니다.
  *
  * Controller는 Spring Security의 {@code @AuthenticationPrincipal}로 이 값을 받습니다.
  * 인증 필터는 JWT와 회원 세션을 확인한 뒤 보안 컨텍스트에 principal을 등록합니다.
  *
  * @param memberId 회원 ID(양수)
  * @param role 역할
+ * @param sessionId 검증된 세션 ID
  */
-public record AuthenticatedMember(long memberId, MemberRole role) {
+public record AuthenticatedMember(long memberId, MemberRole role, UUID sessionId) {
     public AuthenticatedMember {
+        Objects.requireNonNull(sessionId);
         if (memberId <= 0 || role == null) {
             throw new IllegalArgumentException("인증된 회원 정보가 올바르지 않습니다.");
         }

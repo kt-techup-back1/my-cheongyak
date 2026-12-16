@@ -30,6 +30,10 @@ public class AnnouncementSyncRequest {
     protected AnnouncementSyncRequest() {
     }
 
+    public long id() {
+        return id;
+    }
+
     public Source source() {
         return source;
     }

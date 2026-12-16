@@ -3,6 +3,8 @@ package kr.co.mycheongyak.member.notification.persistence;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -16,6 +18,7 @@ import java.util.List;
 @Table(name = "notification")
 public class MemberNotification {
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private long memberId;
     private long announcementId;
@@ -24,6 +27,7 @@ public class MemberNotification {
     private String eventKey;
     private String correctionIncidentKey;
     private boolean scheduleChanged;
+    private boolean inAppVisible;
     @JdbcTypeCode(SqlTypes.ARRAY)
     private String[] changeCategories;
     private String changeSummary;
@@ -37,12 +41,20 @@ public class MemberNotification {
         return id;
     }
 
+    public long memberId() {
+        return memberId;
+    }
+
     public long announcementId() {
         return announcementId;
     }
 
     public Type type() {
         return type;
+    }
+
+    public boolean inAppVisible() {
+        return inAppVisible;
     }
 
     public boolean scheduleChanged() {

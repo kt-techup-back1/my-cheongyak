@@ -29,6 +29,11 @@ public class RequestSchemaValidator {
         validate(schema(schemaName), value, false);
     }
 
+    /** 쿼리 문자열을 전송 타입으로 변환한 후 같은 OpenAPI 구조 제약을 적용합니다. */
+    public void validateQueryValue(JsonNode definition, JsonNode value) {
+        validate(definition, value, false);
+    }
+
     /** 동적 JSON 응답에 요청 전용 필드나 잘못된 값이 노출되지 않도록 검사합니다. */
     public JsonNode validateResponse(String schemaName, JsonNode value) {
         try {

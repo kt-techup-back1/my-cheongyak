@@ -1419,12 +1419,16 @@ class AnnouncementSyncTest {
                 Integer.class, announcementId))
                 .isEqualTo(1);
 
-        assertThat(importService.apply(completeBatch(noAddress, Instant.parse("2026-12-08T19:30:00Z"))).unchanged())
+        Long beforeCleanup = jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId);
+        // 판정 지문은 같지만 상세의 단지 목록이 바뀌므로 공개 조회 revision을 올림(G4-CHATGPT-01).
+        assertThat(importService.apply(completeBatch(noAddress, Instant.parse("2026-12-08T19:30:00Z"))).revised())
                 .isEqualTo(1);
         assertThat(jdbc.queryForObject(
                 "select count(*) from notice_complex where announcement_id = ?",
                 Integer.class, announcementId))
                 .isZero();
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(beforeCleanup + 1);
         assertThat(queryService.getAnnouncement(announcementId).complexes()).isEmpty();
     }
 

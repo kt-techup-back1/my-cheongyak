@@ -51,6 +51,10 @@ public class NoticeComplex {
         coordinateVerifiedAt = verifiedAt;
     }
 
+    public OffsetDateTime coordinateVerifiedAt() {
+        return coordinateVerifiedAt;
+    }
+
     public BigDecimal latitude() {
         return latitude;
     }

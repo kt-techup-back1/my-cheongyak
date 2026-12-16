@@ -19,7 +19,7 @@ import java.util.UUID;
 
 /** 검증된 임시 답변의 안정 키와 명시적 사실을 유지하면서 첫 저장 형식으로 변환합니다. */
 @Component
-public class ProfileDraftMapper {
+class ProfileDraftMapper {
     private final JsonMapper mapper;
     private final ProfileAnswerValidator validator;
 
@@ -28,7 +28,7 @@ public class ProfileDraftMapper {
         this.validator = validator;
     }
 
-    public ProfileDraftStorage.Draft map(JsonNode answers) {
+    ProfileDraftStorage.Draft map(JsonNode answers) {
         validator.validateGuest(answers);
         var household = new ArrayList<ProfileDraftStorage.HouseholdMember>();
         var winnings = new ArrayList<ProfileDraftStorage.Winning>();

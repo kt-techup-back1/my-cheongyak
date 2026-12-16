@@ -4,14 +4,21 @@ import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.housing.persistence.Announcement;
 import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
 import kr.co.mycheongyak.housing.persistence.NoticeHousingModel;
+import kr.co.mycheongyak.housing.persistence.NoticeComplex;
+import kr.co.mycheongyak.housing.persistence.NoticeSchedule;
+import kr.co.mycheongyak.housing.persistence.NoticeQuantity;
 import kr.co.mycheongyak.housing.persistence.NoticeSupply;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Collection;
+import java.util.Optional;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -51,6 +58,121 @@ public class AnnouncementQueryService {
      */
     public AnnouncementQueryService(AnnouncementRepository repository) {
         this.repository = repository;
+    }
+
+    public boolean exists(long announcementId) {
+        return repository.existsById(announcementId);
+    }
+
+    public List<OfficialSchedule> findOfficialSchedules(LocalDate from, LocalDate to) {
+        return repository.findOfficialSchedules(from, to).stream()
+                .map(row -> new OfficialSchedule(row.getAnnouncementId(), row.getTitle(), row.getScheduleId(), row.getSupplyId(),
+                        row.getEventType(), row.getStartsOn(), row.getEndsOn(), row.getArea()))
+                .toList();
+    }
+
+    public List<ComplexLocation> findVerifiedComplexLocations(BigDecimal west, BigDecimal south,
+                                                              BigDecimal east, BigDecimal north) {
+        return repository.findVerifiedComplexesInBounds(west, south, east, north).stream()
+                .map(row -> new ComplexLocation(row.announcementId(), row.id(), row.latitude(), row.longitude()))
+                .toList();
+    }
+
+    /** 최신 활성 공고의 공급과 주택형을 배치로 읽습니다. 마지막 ID를 다음 조회의 커서로 사용합니다. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
+    public List<CandidateNotice> findActiveCandidates(long afterId, int limit) {
+        if (afterId < 0 || limit < 1 || limit > 200) {
+            throw new IllegalArgumentException("공고 조회 커서 또는 배치 크기가 올바르지 않습니다.");
+        }
+        return candidateDetails(repository.findActiveAfter(afterId, limit));
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
+    public List<CandidateNotice> findActiveCandidatesByIds(Collection<Long> ids) {
+        return ids.isEmpty() ? List.of() : candidateDetails(
+                repository.findByIdInAndSourceStatusAndSupersededByAnnouncementIdIsNullOrderById(ids, "ACTIVE"));
+    }
+
+    public Optional<NoticeIdentity> findNoticeIdentity(String source, AnnouncementImportService.SourceKey key) {
+        return repository.findBySourceAndHouseManageNoAndNoticeNo(source, key.houseManageNo(), key.noticeNo())
+                .map(AnnouncementQueryService::identityOf);
+    }
+
+    public List<NoticeIdentity> findActiveByLhPanIdAndRegion(String panId, String region) {
+        return repository.findByLhPanIdAndRegionAndSourceStatusAndSupersededByAnnouncementIdIsNullOrderById(
+                panId, region, "ACTIVE").stream().map(AnnouncementQueryService::identityOf).toList();
+    }
+
+    /** 같은 지역·공고일은 대조 후보 기준입니다. 동일 공고 판정은 소비자 책임입니다. */
+    public List<NoticeIdentity> findMatchCandidates(String region, LocalDate noticeDate, int limit) {
+        return repository.findByRegionAndNoticeDateAndSourceStatusAndSupersededByAnnouncementIdIsNullOrderById(
+                region, noticeDate, "ACTIVE", org.springframework.data.domain.PageRequest.ofSize(limit))
+                .stream().map(AnnouncementQueryService::identityOf).toList();
+    }
+
+    private static NoticeIdentity identityOf(Announcement row) {
+        return new NoticeIdentity(row.id(), row.revision(), row.source(),
+                new AnnouncementImportService.SourceKey(row.houseManageNo(), row.noticeNo()), row.region(),
+                row.title(), row.noticeDate(), row.lhPanId(), row.supersededByAnnouncementId(), row.sourceStatus());
+    }
+
+    public record NoticeIdentity(long announcementId, long revision, String source, AnnouncementImportService.SourceKey key,
+                                 String region, String title, LocalDate noticeDate, String lhPanId, Long supersededById,
+                                 String sourceStatus) { }
+
+    private List<CandidateNotice> candidateDetails(List<Announcement> notices) {
+        if (notices.isEmpty()) {
+            return List.of();
+        }
+        var ids = notices.stream().map(Announcement::id).toList();
+        var supplies = repository.findSuppliesForNotices(ids).stream()
+                .collect(java.util.stream.Collectors.groupingBy(NoticeSupply::announcementId));
+        var models = repository.findModelsForNotices(ids).stream()
+                .collect(java.util.stream.Collectors.groupingBy(NoticeHousingModel::announcementId));
+        var quantities = repository.findQuantitiesForNotices(ids).stream()
+                .collect(java.util.stream.Collectors.groupingBy(NoticeQuantity::housingModelId));
+        var schedules = repository.findSchedulesForNotices(ids).stream().collect(Collectors.groupingBy(NoticeSchedule::announcementId));
+        var complexes = repository.findComplexesForNotices(ids).stream().collect(Collectors.groupingBy(NoticeComplex::announcementId));
+        return notices.stream().map(notice -> new CandidateNotice(notice.id(), notice.revision(), notice.region(),
+                notice.noticeDate(), notice.title(), NoticeLinks.publicLink(notice.officialUrl()), notice.sourceStatus(),
+                notice.housingClassification(), notice.housingAreaCodes(), notice.remainingSupplyKind(), AnnouncementImportService.HousingType.valueOf(notice.housingType()),
+                AnnouncementImportService.RecruitmentType.valueOf(notice.recruitmentType()),
+                supplies.getOrDefault(notice.id(), List.of()).stream().map(s -> new CandidateSupply(s.id(), s.type())).toList(),
+                models.getOrDefault(notice.id(), List.of()).stream()
+                        .map(m -> new CandidateModel(m.id(), m.noticeComplexId(), m.exclusiveAreaM2(), m.topPriceWon(),
+                                quantities.getOrDefault(m.id(), List.of()).stream()
+                                        .map(q -> new CandidateQuantity(q.supplyId(), q.householdCount(), q.status())).toList()))
+                        .toList(),
+                schedules.getOrDefault(notice.id(), List.of()).stream()
+                        .map(s -> new OfficialSchedule(notice.id(), notice.title(), s.id(), s.supplyId(), s.type(),
+                                s.startsOn(), s.endsOn(), s.area())).toList(),
+                complexes.getOrDefault(notice.id(), List.of()).stream()
+                        .map(c -> new CandidateComplex(c.id(), c.name(), c.address(),
+                                c.coordinatesVerified() && "VERIFIED".equals(c.associationStatus()) ? c.latitude() : null,
+                                c.coordinatesVerified() && "VERIFIED".equals(c.associationStatus()) ? c.longitude() : null))
+                        .toList())).toList();
+    }
+
+    public record CandidateNotice(long announcementId, long revision, String region, LocalDate noticeDate,
+                                  String title, String officialUrl, String sourceStatus, String housingClassification,
+                                  List<String> housingAreaCodes, String remainingSupplyKind,
+                                  AnnouncementImportService.HousingType housingType,
+                                  AnnouncementImportService.RecruitmentType recruitmentType,
+                                  List<CandidateSupply> supplies, List<CandidateModel> models,
+                                  List<OfficialSchedule> schedules, List<CandidateComplex> complexes) { }
+
+    public record CandidateComplex(long complexId, String name, String address,
+                                   BigDecimal latitude, BigDecimal longitude) { }
+
+    public record CandidateSupply(long supplyId, String type) { }
+
+    public record CandidateModel(long modelId, Long complexId, BigDecimal exclusiveAreaM2, Long topPriceWon,
+                                 List<CandidateQuantity> quantities) { }
+
+    public record CandidateQuantity(long supplyId, Integer householdCount, String status) { }
+
+    public record OfficialSchedule(long announcementId, String title, long scheduleId, Long supplyId, String eventType,
+                                   LocalDate startsOn, LocalDate endsOn, String area) {
     }
 
     /**
@@ -188,7 +310,8 @@ public class AnnouncementQueryService {
                 notice.housingClassification(), notice.housingAreaCodes(), supply.id(), supply.type(), model, schedules,
                 new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.valueOf(notice.recruitmentType()),
                         notice.remainingSupplyKind() == null ? null
-                                : EligibilitySource.RemainingSupplyKind.valueOf(notice.remainingSupplyKind())));
+                                : EligibilitySource.RemainingSupplyKind.valueOf(notice.remainingSupplyKind())),
+                AnnouncementImportService.HousingType.valueOf(notice.housingType()));
     }
 
     /** 지정한 공고에 속한 단지의 확인된 좌표만 공개합니다. 공고 또는 단지 소속 불일치는 404입니다. */
@@ -197,7 +320,7 @@ public class AnnouncementQueryService {
         var notice = repository.findById(announcementId).orElseThrow(ApiException::resourceNotFound);
         var complex = notice.complexes().stream()
                 .filter(candidate -> candidate.id() == complexId).findFirst().orElseThrow(ApiException::resourceNotFound);
-        return complex.coordinatesVerified()
+        return complex.coordinatesVerified() && "VERIFIED".equals(complex.associationStatus())
                 ? new ComplexLocation(announcementId, complexId, complex.latitude(), complex.longitude())
                 : new ComplexLocation(announcementId, complexId, null, null);
     }

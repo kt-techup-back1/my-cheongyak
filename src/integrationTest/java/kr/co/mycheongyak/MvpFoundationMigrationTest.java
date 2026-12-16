@@ -31,6 +31,9 @@ class MvpFoundationMigrationTest {
         var jdbc = new JdbcTemplate(dataSource);
         insertNotice(jdbc, "seoul", "SEOUL");
         insertNotice(jdbc, "gyeonggi", "GYEONGGI");
+        var baseChecksums = jdbc.queryForList(
+                "select checksum from flyway_schema_history where version is not null order by installed_rank", Integer.class);
+
 
         // When: V3를 적용하고 마이그레이션 이력을 검증합니다.
         var flyway = Flyway.configure().dataSource(dataSource).defaultSchema("v3_upgrade").load();
@@ -41,6 +44,12 @@ class MvpFoundationMigrationTest {
         assertThat(jdbc.queryForList("""
                 select version from flyway_schema_history where version is not null order by installed_rank
                 """, String.class)).containsExactly("1", "2", "3");
+        assertThat(jdbc.queryForList("""
+                select checksum from flyway_schema_history where version in ('1', '2') order by installed_rank
+                """, Integer.class)).isEqualTo(baseChecksums);
+        assertThat(jdbc.queryForObject("select count(*) from announcement", Long.class)).isEqualTo(2L);
+        assertThat(jdbc.queryForObject("select count(*) from correction_incident_outbox", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from announcement_sync_stage", Long.class)).isZero();
         assertThat(jdbc.queryForObject("select recruitment_type from announcement where id = 1", String.class))
                 .isEqualTo("MAIN");
         assertThatThrownBy(() -> jdbc.update("update announcement set superseded_by_announcement_id = 1 where id = 1"))
@@ -241,7 +250,7 @@ class MvpFoundationMigrationTest {
 
         // When: 회원 단위 알림/관심과 공급 유형·좌표를 제한한 시설 조회의 쿼리 계획을 읽습니다.
         String feedPlan = plan(jdbc, """
-                select * from notification where member_id = 100
+                select * from notification where member_id = 100 and in_app_visible
                 order by created_at desc, id desc limit 20
                 """);
         String interestPlan = plan(jdbc, """

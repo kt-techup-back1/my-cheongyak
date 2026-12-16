@@ -37,7 +37,7 @@ import kr.co.mycheongyak.member.account.persistence.MemberSessionRepository;
 import kr.co.mycheongyak.member.guest.persistence.GuestDraft;
 import kr.co.mycheongyak.member.guest.persistence.GuestDraftRepository;
 import kr.co.mycheongyak.member.profile.application.OwnedHomeReconfirmationStore;
-import kr.co.mycheongyak.member.profile.application.ProfileDraftMapper;
+import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import kr.co.mycheongyak.member.profile.application.ProfileDraftStorage;
 import kr.co.mycheongyak.member.profile.application.MemberProfileService;
 import kr.co.mycheongyak.member.interest.persistence.MemberInterest;
@@ -90,6 +90,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.UUID;
+import java.security.MessageDigest;
+import java.nio.charset.StandardCharsets;
+import kr.co.mycheongyak.member.account.application.MemberAuthService;
+import kr.co.mycheongyak.personalization.application.CorrectionNotificationConsumer;
+import kr.co.mycheongyak.housing.application.AnnouncementLineageService.ConfirmedCorrection;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
@@ -116,6 +124,8 @@ class SkeletonPersistenceMappingTest {
     }
 
     @Autowired AnnouncementRepository announcements;
+    @Autowired kr.co.mycheongyak.housing.application.AnnouncementImportService importer;
+    @Autowired kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue syncQueue;
     @Autowired AnnouncementImportBatchRepository batches;
     @Autowired NoticeComplexRepository complexes;
     @Autowired NoticeHousingModelRepository models;
@@ -128,8 +138,15 @@ class SkeletonPersistenceMappingTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManagerFactory entities;
     @Autowired AnnouncementLineageRepository lineage;
+    @Autowired kr.co.mycheongyak.housing.application.AnnouncementLineageService lineageApi;
+    @Autowired kr.co.mycheongyak.member.account.application.InitialNotificationSettings initialSettings;
     @Autowired MemberAccountRepository members;
+    @Autowired kr.co.mycheongyak.member.account.application.MemberAccountAccess accountAccess;
     @Autowired MemberSessionRepository sessions;
+    @Autowired MemberAuthService auth;
+    @Autowired kr.co.mycheongyak.member.account.application.KakaoLinkStore kakaoLinks;
+    @Autowired CorrectionNotificationConsumer correctionConsumer;
+    @Autowired kr.co.mycheongyak.housing.application.CorrectionOutbox correctionOutbox;
     @Autowired HousingModelPaymentScheduleRepository paymentSchedules;
     @Autowired MemberExternalAccountRepository externalAccounts;
     @Autowired MemberOneTimeTokenRepository oneTimeTokens;
@@ -138,15 +155,17 @@ class SkeletonPersistenceMappingTest {
     @Autowired MemberProfileSpouseRepository spouses;
     @Autowired OwnedHomeReconfirmationStore reconfirmation;
     @Autowired ProfileDraftStorage draftStorage;
-    @Autowired ProfileDraftMapper draftMapper;
+    @Autowired ProfileAnswerReader answerReader;
     @Autowired MemberProfileService profileApi;
     @Autowired JsonMapper json;
     @Autowired MemberPreferenceRepository preferences;
     @Autowired FacilityRepository facilities;
+    @Autowired kr.co.mycheongyak.location.application.LocationMvpService location;
     @Autowired MemberInterestRepository interests;
     @Autowired MemberNotificationRepository notifications;
     @Autowired CorrectionNotificationStore corrections;
     @Autowired NotificationEmailDeliveryRepository deliveries;
+    @Autowired kr.co.mycheongyak.member.notification.application.NotificationEmailQueue emailQueue;
     @Autowired NotificationSettingRepository settings;
     @Autowired KakaoLoginTransactionRepository kakao;
     @Autowired MemberHouseholdMemberRepository householdMembers;
@@ -186,6 +205,20 @@ class SkeletonPersistenceMappingTest {
                 .satisfies(it -> assertThat(it.housingModels()).singleElement()
                         .satisfies(saved -> assertThat(saved.supplyQuantities()).hasSize(1)));
         assertThat(detail.schedules()).hasSize(1);
+        LocalDate start = LocalDate.of(2026, 11, 24);
+        assertThat(queries.findOfficialSchedules(start, start)).filteredOn(row -> row.announcementId() == id)
+                .singleElement().satisfies(row -> {
+                    assertThat(row.endsOn()).isNull();
+                    assertThat(row.area()).isEqualTo("LOCAL");
+                });
+        assertThat(queries.findOfficialSchedules(start.plusDays(1), start.plusDays(1)))
+                .noneMatch(row -> row.announcementId() == id);
+        assertThat(queries.findActiveCandidates(id - 1, 1)).singleElement().satisfies(candidate ->
+                assertThat(candidate.models()).singleElement().satisfies(saved ->
+                        assertThat(saved.quantities()).singleElement().satisfies(amount -> {
+                            assertThat(amount.supplyId()).isEqualTo(supplyId);
+                            assertThat(amount.householdCount()).isEqualTo(51);
+                        })));
         var found = announcements.findBySourceAndHouseManageNoAndNoticeNo("MAPPING", "house", "notice").orElseThrow();
         assertThat(found.housingAreaCodes()).containsExactly("11");
         assertThat(found.housingClassification()).isEqualTo("PRIVATE");
@@ -198,6 +231,37 @@ class SkeletonPersistenceMappingTest {
         assertThat(supplies.findByAnnouncementId(id)).hasSize(1);
         assertThat(quantities.findByAnnouncementId(id)).hasSize(1);
         assertThat(schedules.findByAnnouncementId(id)).hasSize(1);
+    }
+
+    @Test
+    void candidateBatchAndCalendarTitlesUseFixedSelectCounts() {
+        var date = LocalDate.of(2030, 1, 1);
+        long before = jdbc.queryForObject("select coalesce(max(id), 0) from announcement", Long.class);
+        for (int i = 0; i < 12; i++) {
+            long notice = insertNotice("BATCH_CONSUMER", "fixed-" + i, "SEOUL");
+            var schedule = new NoticeSchedule(notice, "winner");
+            schedule.apply(new NoticeSchedule.Content(null, "WINNER", date, null, null));
+            schedules.save(schedule);
+        }
+        var statistics = entities.unwrap(SessionFactory.class).getStatistics();
+        boolean prior = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long start = statistics.getPrepareStatementCount();
+            assertThat(queries.findOfficialSchedules(date, date)).hasSize(12)
+                    .allSatisfy(schedule -> assertThat(schedule.title()).isNotBlank());
+            assertThat(statistics.getPrepareStatementCount() - start).isEqualTo(1);
+            start = statistics.getPrepareStatementCount();
+            assertThat(queries.findActiveCandidates(before, 1)).singleElement()
+                    .satisfies(candidate -> assertThat(candidate.schedules()).hasSize(1));
+            long one = statistics.getPrepareStatementCount() - start;
+            start = statistics.getPrepareStatementCount();
+            assertThat(queries.findActiveCandidates(before, 12)).hasSize(12)
+                    .allSatisfy(candidate -> assertThat(candidate.schedules()).hasSize(1));
+            assertThat(statistics.getPrepareStatementCount() - start).isEqualTo(one);
+        } finally {
+            statistics.setStatisticsEnabled(prior);
+        }
     }
 
     @Test
@@ -294,9 +358,11 @@ class SkeletonPersistenceMappingTest {
                 current, now, now.plusDays(14)));
 
         // When/Then: 회원 소속이 다른 세션은 거부하고, 기존 해시로는 교체를 한 번만 수행합니다.
-        assertThat(sessions.findActiveMemberRole(session.id(), account.id(), now)).contains(MemberAccount.Role.USER);
-        assertThat(sessions.findActiveMemberRole(session.id(), account.id() + 1, now)).isEmpty();
-        assertThat(sessions.findActiveMemberRole(session.id(), account.id(), now.plusDays(14))).isEmpty();
+        assertThat(sessions.findActiveMemberRole(session.id(), account.id())).contains("USER");
+        assertThat(sessions.findActiveMemberRole(session.id(), account.id() + 1)).isEmpty();
+        var expired = sessions.save(new MemberSession(account.id(), MemberSession.AuthMethod.PASSWORD,
+                new java.security.SecureRandom().generateSeed(32), now.minusDays(15), now.minusDays(1)));
+        assertThat(sessions.findActiveMemberRole(expired.id(), account.id())).isEmpty();
         transaction.executeWithoutResult(status -> {
             var locked = sessions.findByRefreshHashForUpdate(current);
             assertThat(locked).singleElement().satisfies(row -> assertThat(row.matchesCurrentRefreshHash(current)).isTrue());
@@ -306,7 +372,90 @@ class SkeletonPersistenceMappingTest {
 
         // When/Then: 브라우저가 교체 직전 해시로 로그아웃해도 해당 세션의 Access 확인은 실패합니다.
         transaction.executeWithoutResult(status -> assertThat(sessions.logout(current, sessions.databaseTime())).isEqualTo(1));
-        assertThat(sessions.findActiveMemberRole(session.id(), account.id(), now)).isEmpty();
+        assertThat(sessions.findActiveMemberRole(session.id(), account.id())).isEmpty();
+    }
+
+    @Test
+    void exactlyOneOfTwentyRefreshRequestsRotatesWithoutExtendingExpiry() throws Exception {
+        var secret = refreshSecret();
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        UUID id = sessions.save(new MemberSession(member, MemberSession.AuthMethod.PASSWORD, hashRefresh(secret),
+                now.minusDays(1), now.plusDays(1))).id();
+        assertThatThrownBy(() -> auth.reissue(secret, rotation -> {
+            throw new IllegalStateException("fixture issuer failure");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.queryForObject("select refresh_hash from member_session where id = ?", byte[].class, id))
+                .isEqualTo(hashRefresh(secret));
+        var barrier = new CyclicBarrier(20);
+        var rotation = new java.util.concurrent.atomic.AtomicReference<MemberAuthService.Rotation>();
+        try (var pool = Executors.newFixedThreadPool(20)) {
+            var calls = java.util.stream.IntStream.range(0, 20).mapToObj(index -> pool.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                return auth.reissue(secret, result -> {
+                    assertThat(rotation.compareAndSet(null, result)).isTrue();
+                    return new MemberAuthService.AccessSession(null, "fixture-cookie");
+                });
+            })).toList();
+            int successes = 0;
+            for (var call : calls) {
+                var response = call.get(20, TimeUnit.SECONDS);
+                if (response instanceof MemberAuthService.AccessSession) {
+                    successes++;
+                } else {
+                    assertThat(response).isEqualTo(MemberAuthService.ReissueResult.Rejected.KEEP_COOKIE);
+                }
+            }
+            assertThat(successes).isEqualTo(1);
+        }
+        assertThat(rotation.get().sessionId()).isEqualTo(id);
+        assertThat(rotation.get().expiresAt().toInstant()).isEqualTo(now.plusDays(1).toInstant());
+        assertThat(jdbc.queryForObject("select refresh_hash from member_session where id = ?", byte[].class, id))
+                .isEqualTo(hashRefresh(rotation.get().refresh()));
+    }
+
+    @Test
+    void refreshBecomesInvalidWhileWaitingForSessionLock() throws Exception {
+        var secret = refreshSecret();
+        var hash = hashRefresh(secret);
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        UUID id = sessions.save(new MemberSession(member, MemberSession.AuthMethod.PASSWORD, hash,
+                now.minusDays(1), now.plusSeconds(4))).id();
+
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var waiting = transaction.execute(status -> {
+                sessions.findByRefreshHashForUpdate(hash);
+                var attempt = pool.submit(() -> auth.reissue(secret, rotation -> {
+                    throw new AssertionError("만료 세션의 토큰 발급");
+                }));
+                boolean observed = false;
+                for (int i = 0; i < 100 && !observed; i++) {
+                    jdbc.execute("select pg_stat_clear_snapshot()");
+                    observed = Boolean.TRUE.equals(jdbc.queryForObject("""
+                            select exists (select 1 from pg_stat_activity
+                                where pg_backend_pid() = any(pg_blocking_pids(pid)))
+                            """, Boolean.class));
+                    if (!observed) {
+                        jdbc.execute("select pg_sleep(0.02)");
+                    }
+                }
+                assertThat(observed).isTrue();
+                assertThat(sessions.databaseTime()).isBefore(now.plusSeconds(4));
+                jdbc.execute("select pg_sleep(4)");
+                return attempt;
+            });
+            assertThat(waiting.get(10, TimeUnit.SECONDS)).isEqualTo(MemberAuthService.ReissueResult.Rejected.EXPIRE_COOKIE);
+        }
+        assertThat(jdbc.queryForObject("select rotated_at is null from member_session where id = ?", Boolean.class, id)).isTrue();
+    }
+
+    private static String refreshSecret() {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(new SecureRandom().generateSeed(32));
+    }
+
+    private static byte[] hashRefresh(String value) throws Exception {
+        return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.US_ASCII));
     }
 
     @Test
@@ -439,7 +588,7 @@ class SkeletonPersistenceMappingTest {
         // Given: 임시 답변에서 검증한 세대원·주택 키와 동일 세대원 소유 이력이 있습니다.
         var now = sessions.databaseTime();
         long member = members.save(new MemberAccount(null, null, now)).id();
-        var draft = draftMapper.map(json.readTree("""
+        var draft = json.readTree("""
                 {
                   "maritalStatus":"SINGLE",
                   "paidIncomeTaxForFiveYears":false,
@@ -448,12 +597,15 @@ class SkeletonPersistenceMappingTest {
                   "ownedHomes":[{"homeKey":"source-home-key","ownerRole":"HOUSEHOLD_MEMBER",
                       "ownerMemberKey":"source-member-key","assetKind":"HOUSE","housingKind":"MULTI_USER"}]
                 }
-                """));
+                """);
 
         // When: 이관 형태의 첫 쓰기를 같은 트랜잭션에서 처리합니다.
         transaction.executeWithoutResult(status -> draftStorage.insert(member, draft, now));
 
         // Then: 외부 키를 바꾸지 않고 FK만 저장 시점의 세대원 ID에 연결합니다.
+        var answers = answerReader.findMemberAnswers(member).orElseThrow();
+        assertThat(answers.homes()).singleElement().satisfies(home ->
+                assertThat(home.memberKey()).isEqualTo("source-member-key"));
         var savedMember = householdMembers.findByMemberIdAndMemberKey(member, "source-member-key").orElseThrow();
         var savedHome = ownedHomes.findByMemberIdAndHomeKey(member, "source-home-key").orElseThrow();
         assertThat(savedHome.householdMemberId()).isEqualTo(savedMember.id());
@@ -462,14 +614,52 @@ class SkeletonPersistenceMappingTest {
     }
 
     @Test
+    void memberAnswerReaderUsesCommittedSnapshotInsideCallerWriteTransaction() {
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        var draft = json.readTree("{\"maritalStatus\":\"SINGLE\",\"birthDate\":\"1990-01-01\"}");
+        transaction.executeWithoutResult(status -> draftStorage.insert(member, draft, now));
+        transaction.executeWithoutResult(status -> {
+            jdbc.update("update member_profile set birth_date = date '1991-01-01' where member_id = ?", member);
+            assertThat(answerReader.findMemberAnswers(member).orElseThrow().applicant().birthDate())
+                    .isEqualTo(LocalDate.of(1990, 1, 1));
+        });
+        assertThat(answerReader.findMemberAnswers(member).orElseThrow().applicant().birthDate())
+                .isEqualTo(LocalDate.of(1991, 1, 1));
+    }
+
+    @Test
+    void simultaneousFirstProfileImportsYieldOneConflict() throws Exception {
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        var answers = json.readTree("{\"maritalStatus\":\"SINGLE\"}");
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Integer> run = () -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                try {
+                    transaction.executeWithoutResult(status -> draftStorage.insert(member, answers, now));
+                    return 201;
+                } catch (ApiException ex) {
+                    return ex.status();
+                }
+            };
+            var first = pool.submit(run);
+            var second = pool.submit(run);
+            assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        }
+    }
+
+    @Test
     void preflightRejectsLegacyReplacementAndPreservesStoredRelations() {
         // Given: v2 세대원과 그 세대원에게 귀속된 주택이 저장됐습니다.
         var now = sessions.databaseTime();
         long member = members.save(new MemberAccount(null, null, now)).id();
-        var original = draftMapper.map(json.readTree("""
+        var original = json.readTree("""
                 {"household":[{"memberKey":"stable-member","relationship":"OTHER","registeredWith":"APPLICANT"}],
                  "ownedHomes":[{"homeKey":"stable-home","ownerRole":"HOUSEHOLD_MEMBER","ownerMemberKey":"stable-member"}]}
-                """));
+                """);
         transaction.executeWithoutResult(status -> draftStorage.insert(member, original, now));
         var replacement = new MemberProfileService.ProfileUpdate(0L, 1, false,
                 json.readTree("{\"household\":[{\"relationship\":\"OTHER\"}]}"));
@@ -489,15 +679,15 @@ class SkeletonPersistenceMappingTest {
         var now = sessions.databaseTime();
         long married = members.save(new MemberAccount(null, null, now)).id();
         long single = members.save(new MemberAccount(null, null, now)).id();
-        var retained = draftMapper.map(json.readTree("""
+        var retained = json.readTree("""
                 {"maritalStatus":"MARRIED","factAsOfDate":"2026-11-13",
                  "spouse":{"ownsHome":false,"winningHistory":[{"wonOn":"2020-01-01"}]}}
-                """));
-        var omitted = draftMapper.map(json.readTree("""
+                """);
+        var omitted = json.readTree("""
                 {"maritalStatus":"SINGLE","factAsOfDate":"2026-11-13",
                  "factConfirmationDates":{"housingConfirmedOn":null},
                  "spouse":{"ownsHome":false,"winningHistory":[{"wonOn":"2020-01-01"}]}}
-                """));
+                """);
 
         // When: 원래 키와 확인 정보가 보존되는 이관 형태로 저장합니다.
         transaction.executeWithoutResult(status -> {
@@ -538,6 +728,9 @@ class SkeletonPersistenceMappingTest {
             assertThat(current.facilities()).containsExactly(MemberPreference.Facility.PARK);
             assertThat(current.housingTypes()).containsExactly(MemberPreference.HousingType.PUBLIC_SALE);
         });
+        assertThat(location.findCandidates(kr.co.mycheongyak.location.application.LocationMvpContract.FacilityCategory.PARK,
+                new BigDecimal("37.50"), new BigDecimal("37.52"), new BigDecimal("126.90"), new BigDecimal("127.10")))
+                .isNotEmpty().allSatisfy(candidate -> assertThat(candidate.straightMeters()).isNull());
         assertThat(facilities.findCandidates(Facility.Category.PARK, new BigDecimal("37.50"), new BigDecimal("37.52"),
                 new BigDecimal("126.90"), new BigDecimal("126.91"))).singleElement().satisfies(found -> {
                     assertThat(found.id()).isEqualTo(in.id());
@@ -545,6 +738,38 @@ class SkeletonPersistenceMappingTest {
                     assertThat(found.latitude()).isEqualByComparingTo("37.510001");
                     assertThat(found.longitude()).isEqualByComparingTo("126.900001");
                 });
+    }
+
+    @Test
+    void interestUpdateWithoutBookmarkPreservesExistingChoiceAndDefaultsNewRowToFalse() throws Exception {
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        long first = insertNotice("MYHOME", "partial-interest-1", "SEOUL");
+        long second = insertNotice("MYHOME", "partial-interest-2", "SEOUL");
+        transaction.executeWithoutResult(status -> {
+            interests.upsert(member, first, MemberInterest.Status.INTERESTED, true, now);
+            interests.upsert(member, first, MemberInterest.Status.APPLIED, (Boolean) null, now);
+            interests.upsert(member, second, MemberInterest.Status.APPLIED, (Boolean) null, now);
+        });
+        assertThat(interests.findBookmarkedAnnouncementIds(member)).containsExactly(first);
+
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var patch = pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return transaction.execute(status -> interests.upsert(member, first, MemberInterest.Status.WON, null, now));
+            });
+            var clear = pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return transaction.execute(status -> interests.clearBookmark(member, first, now));
+            });
+            assertThat(patch.get(8, TimeUnit.SECONDS)).isEqualTo(1);
+            assertThat(clear.get(8, TimeUnit.SECONDS)).isEqualTo(1);
+        }
+        assertThat(interests.findByMemberIdAndAnnouncementId(member, first)).get().satisfies(interest -> {
+            assertThat(interest.bookmarked()).isFalse();
+            assertThat(interest.status()).isEqualTo(MemberInterest.Status.WON);
+        });
     }
 
     @Test
@@ -580,7 +805,7 @@ class SkeletonPersistenceMappingTest {
                     assertThat(interest.status()).isEqualTo(MemberInterest.Status.APPLIED);
                     assertThat(interest.updatedAt()).isEqualTo(now.plusSeconds(1));
                 });
-        var before = notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.of(0, 10)).getFirst();
+        var before = notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.of(0, 10)).getContent().getFirst();
         assertThat(before.announcementId()).isEqualTo(notice);
         assertThat(before.type()).isEqualTo(MemberNotification.Type.CANCELED);
         assertThat(before.scheduleChanged()).isTrue();
@@ -612,13 +837,7 @@ class SkeletonPersistenceMappingTest {
         try (var writers = Executors.newFixedThreadPool(2)) {
             var attempts = List.of(revision, lineageNotice).stream().map(notice -> writers.submit(() -> {
                 start.await(5, TimeUnit.SECONDS);
-                return transaction.execute(status -> {
-                    var result = corrections.store(member, confirmed, notice, now);
-                    if (result instanceof Created created) {
-                        assertThat(deliveries.enqueue(created.notificationId(), now)).isEqualTo(1);
-                    }
-                    return result;
-                });
+                return transaction.execute(status -> corrections.storeWithEmail(member, confirmed, notice, now));
             })).toList();
             assertThat(List.of(attempts.get(0).get(10, TimeUnit.SECONDS), attempts.get(1).get(10, TimeUnit.SECONDS)))
                     .satisfiesExactlyInAnyOrder(
@@ -639,6 +858,256 @@ class SkeletonPersistenceMappingTest {
         assertThat(deliveries.findDue(now, PageRequest.of(0, 10)))
                 .filteredOn(delivery -> delivery.notificationId() == correctionId)
                 .singleElement().satisfies(delivery -> assertThat(delivery.attemptCount()).isZero());
+    }
+
+    @Test
+    void committedCorrectionIsDeliveredInNewTransactionAndReplayUsesSameIncident() {
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        long announcement = insertNotice("MYHOME", "after-commit", "SEOUL");
+        var event = new ConfirmedCorrection(announcement, 1, false, "MYHOME", "official:after-commit", false, null, null);
+        transaction.executeWithoutResult(status -> {
+            lineageApi.publishConfirmedCorrection(event);
+            status.setRollbackOnly();
+        });
+        assertThat(correctionOutbox.claimNextPending(java.time.Duration.ofMinutes(1))).isEmpty();
+        transaction.executeWithoutResult(status -> {
+            lineageApi.publishConfirmedCorrection(event);
+            assertThat(correctionOutbox.claimNextPending(java.time.Duration.ofMinutes(1))).isEmpty();
+        });
+        subscribeToCorrection(member, announcement);
+        var claim = correctionOutbox.claimNextPending(java.time.Duration.ofMinutes(1)).orElseThrow();
+        assertThat(correctionConsumer.deliver(claim, member, now)).isInstanceOf(Created.class);
+        assertThat(correctionConsumer.deliver(claim, member, now)).isEqualTo(NotCreated.ALREADY_RECORDED);
+        assertThat(correctionOutbox.completeIfUnchanged(claim)).isTrue();
+        assertThat(notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.ofSize(1))).hasSize(1);
+    }
+
+    @Test
+    void eventCommittedWithoutConsumerRequiresReplayFromConfirmedEvidence() {
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        long announcement = insertNotice("MYHOME", "offline-consumer", "SEOUL");
+        var event = new ConfirmedCorrection(announcement, 1, false, "MYHOME", "official:offline", false, null, null);
+        transaction.executeWithoutResult(status -> lineageApi.publishConfirmedCorrection(event));
+        assertThat(notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.ofSize(1))).isEmpty();
+        subscribeToCorrection(member, announcement);
+        var replay = correctionOutbox.claimNextPending(java.time.Duration.ofMinutes(1)).orElseThrow();
+        assertThat(correctionConsumer.deliver(replay, member, now)).isInstanceOf(Created.class);
+        assertThat(correctionConsumer.deliver(replay, member, now)).isEqualTo(NotCreated.ALREADY_RECORDED);
+        assertThat(correctionOutbox.completeIfUnchanged(replay)).isTrue();
+    }
+
+    private void subscribeToCorrection(long member, long announcement) {
+        jdbc.update("""
+                insert into member_interest (member_id, announcement_id, status, bookmarked, updated_at)
+                values (?, ?, 'INTERESTED', true, now())
+                """, member, announcement);
+        jdbc.update("""
+                insert into notification_setting (member_id, type, channel, enabled)
+                values (?, 'CORRECTED', 'IN_APP', true)
+                """, member);
+    }
+
+    @Test
+    void syncQueueAllowsOneStartAndReleasesSourceAfterFailure() throws Exception {
+        var now = sessions.databaseTime();
+        long admin = members.save(new MemberAccount(null, null, now)).id();
+        var source = kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.Source.MYHOME;
+        long requestId = syncQueue.enqueue(source, admin, now).orElseThrow();
+        assertThat(syncQueue.enqueue(source, admin, now)).isEmpty();
+        var otherSource = kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.Source.APPLYHOME;
+        long other = syncQueue.enqueue(otherSource, admin, now).orElseThrow();
+        assertThat(syncQueue.findQueued(10)).contains(
+                new kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue.QueuedRequest(requestId, source),
+                new kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue.QueuedRequest(other, otherSource));
+        assertThat(syncQueue.fail(requestId, now)).isFalse();
+        var main = kr.co.mycheongyak.housing.application.ManualImportRun.Stage.MYHOME_MAIN;
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Boolean> start = () -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return syncQueue.start(requestId, Set.of(main), now).isPresent();
+            };
+            var first = pool.submit(start);
+            var second = pool.submit(start);
+            assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(true, false);
+        }
+        assertThat(syncQueue.findQueued(10)).noneMatch(row -> row.requestId() == requestId);
+        assertThat(syncQueue.findLongRunning(now, 10)).contains(requestId);
+        assertThat(syncQueue.fail(requestId, now)).isTrue();
+        assertThat(syncQueue.fail(requestId, now)).isFalse();
+        long second = syncQueue.enqueue(source, admin, now).orElseThrow();
+        var run = syncQueue.start(second, Set.of(main), now).orElseThrow();
+        var result = importer.applyWithEvidence(run, main, syncBatch("MYHOME", "queue-fixture", now,
+                kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome.PARTIAL));
+        assertThat(syncQueue.finish(run, now)).hasValue(kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue.Completion.FAILED);
+        assertThat(syncQueue.start(second, Set.of(main), now)).isEmpty();
+        assertThat(jdbc.queryForObject("select sync_request_id from announcement_import_batch where id = ?",
+                Long.class, result.importBatchId())).isEqualTo(second);
+        assertThatThrownBy(() -> importer.applyWithEvidence(run, main, syncBatch("MYHOME", "late", now,
+                kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome.COMPLETE)))
+                .isInstanceOf(kr.co.mycheongyak.housing.application.AnnouncementImportService.ExecutionLost.class);
+
+        var applyMain = kr.co.mycheongyak.housing.application.ManualImportRun.Stage.APPLYHOME_MAIN;
+        var remaining = kr.co.mycheongyak.housing.application.ManualImportRun.Stage.APPLYHOME_REMAINING;
+        var optional = kr.co.mycheongyak.housing.application.ManualImportRun.Stage.APPLYHOME_OPTIONAL;
+        var otherRun = syncQueue.start(other, Set.of(applyMain, remaining, optional), now).orElseThrow();
+        var complete = kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome.COMPLETE;
+        var legacy = importer.applyWithEvidence(syncBatch("청약홈", "scheduled", now, complete));
+        assertThat(jdbc.queryForObject("select sync_request_id from announcement_import_batch where id = ?",
+                Long.class, legacy.importBatchId())).isNull();
+        importer.applyWithEvidence(otherRun, applyMain, syncBatch("청약홈", "queue-legacy-fixture", now, complete));
+        importer.applyWithEvidence(otherRun, remaining, syncBatch("CHEONGYAKHOME_REMAINING", "remaining", now, complete));
+        importer.applyWithEvidence(otherRun, optional, syncBatch("CHEONGYAKHOME_OPTIONAL", "optional", now, complete));
+        assertThatThrownBy(() -> importer.applyWithEvidence(
+                otherRun, optional, syncBatch("CHEONGYAKHOME_OPTIONAL", "duplicate", now, complete)))
+                .isInstanceOf(kr.co.mycheongyak.housing.application.AnnouncementImportService.ExecutionLost.class);
+        assertThat(syncQueue.finish(otherRun, now)).hasValue(
+                kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue.Completion.COMPLETED);
+        assertThat(jdbc.queryForObject("select count(*) from announcement_import_batch where sync_request_id = ?",
+                Long.class, other)).isEqualTo(3);
+    }
+
+    private static kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch syncBatch(
+            String source, String scope, OffsetDateTime at,
+            kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome outcome) {
+        return new kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch(
+                source, new kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope(
+                        scope, null, null, Set.of("SEOUL")), at.toInstant(),
+                new kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence(
+                        outcome, 0, 0, null, null, List.of()), List.of(), List.of());
+    }
+
+    /**
+     * G4-FINAL-03: Java 선행 검사를 거치지 않고 SQL만 호출해, 청약홈 두 표기 중 어느 쪽이 먼저 있어도
+     * LH 승격 UPDATE가 0건인지 확인합니다(전환기 동시 삽입 방어).
+     */
+    @Test
+    void promoteLhSqlRejectsBothCheongyakhomeAliases() {
+        for (var pair : List.of(List.of("청약홈", "CHEONGYAKHOME"), List.of("CHEONGYAKHOME", "청약홈"))) {
+            String existingSource = pair.get(0);
+            String target = pair.get(1);
+            String houseNo = "alias-" + UUID.randomUUID();
+            jdbc.update("""
+                    insert into announcement (source, house_manage_no, notice_no, title, region, source_status,
+                        revision, notice_fingerprint, updated_at, last_seen_at)
+                    values (?, ?, ?, '별칭 표본', 'SEOUL', 'ACTIVE', 1, 'fixture', now(), now())
+                    """, existingSource, houseNo, houseNo);
+            long lh = insertNotice("LH", "lh-" + houseNo, "SEOUL");
+            jdbc.update("update announcement set lh_pan_id = ? where id = ?", "pan-" + houseNo, lh);
+
+            int updated = transaction.execute(status ->
+                    announcements.promoteLh(lh, "SEOUL", "pan-" + houseNo, target, houseNo, houseNo));
+
+            assertThat(updated).as("기존 %s가 있을 때 %s 승격", existingSource, target).isZero();
+            assertThat(jdbc.queryForObject("select source from announcement where id = ?", String.class, lh))
+                    .isEqualTo("LH");
+        }
+    }
+
+    @Test
+    void promotedLhPreservesInterestAndUsesPublicCandidateContract() {
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        long original = insertNotice("LH", "lh-promotion", "SEOUL");
+        jdbc.update("update announcement set lh_pan_id = ? where id = ?", "lh-pan-key", original);
+        var key = new kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey("promoted", "source-no");
+        var source = kr.co.mycheongyak.housing.application.AnnouncementLineageService.PrimarySource.MYHOME;
+
+        transaction.executeWithoutResult(status -> {
+            assertThat(interests.upsert(member, Long.MAX_VALUE, MemberInterest.Status.INTERESTED, true, now)).isZero();
+            assertThat(interests.upsert(member, original, MemberInterest.Status.INTERESTED, true, now)).isEqualTo(1);
+            initialSettings.initialize(member, true, false);
+            lineageApi.promoteConfirmedLh(original, "SEOUL", "lh-pan-key", source, key);
+            lineageApi.promoteConfirmedLh(original, "SEOUL", "lh-pan-key", source, key);
+        });
+
+        assertThat(announcements.findBySourceAndHouseManageNoAndNoticeNo("MYHOME", "promoted", "source-no"))
+                .get().extracting(Announcement::id).isEqualTo(original);
+        assertThat(interests.findBookmarkedAnnouncementIds(member)).containsExactly(original);
+        assertThat(settings.findByKeyMemberId(member)).hasSize(12);
+        assertThat(queries.findActiveCandidates(original - 1, 1)).singleElement()
+                .extracting(AnnouncementQueryService.CandidateNotice::announcementId).isEqualTo(original);
+    }
+
+    @Test
+    void emailWorkerSkipsLockedRowsAndPersistsRetryThenSent() throws Exception {
+        var now = sessions.databaseTime().minusDays(30);
+        long notification = enqueueWorkerFixture("mail-worker-lock", now);
+        var claim = emailQueue.claimNextDue().orElseThrow();
+        assertThat(claim.notificationId()).isEqualTo(notification);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var competingWorker = pool.submit(() -> transaction.execute(status ->
+                    deliveries.lockClaimable(now, now.minusHours(20), 3))).get(5, TimeUnit.SECONDS);
+            assertThat(competingWorker).isEmpty();
+        }
+        assertThat(emailQueue.prepareSend(claim, ignored -> workerMail())).isPresent();
+        assertThat(emailQueue.finish(claim, kr.co.mycheongyak.common.integration.TransactionalMailSender.Failure.RETRYABLE_FAILURE,
+                java.time.Duration.ofSeconds(5))).isTrue();
+        jdbc.update("update notification_email_delivery set next_attempt_at = ? where notification_id = ?", now, notification);
+        var retry = emailQueue.claimNextDue().orElseThrow();
+        assertThat(retry.notificationId()).isEqualTo(notification);
+        assertThat(emailQueue.prepareSend(retry, ignored -> workerMail())).isPresent();
+        assertThat(emailQueue.finish(retry, new kr.co.mycheongyak.common.integration.TransactionalMailSender.Accepted("provider-fixture"),
+                java.time.Duration.ofSeconds(5))).isTrue();
+        assertThat(jdbc.queryForObject("""
+                select status || ':' || attempt_count from notification_email_delivery where notification_id = ?
+                """, String.class, notification)).isEqualTo("SENT:2");
+    }
+
+    @Test
+    void mailRecipientLookupReturnsOnlyVerifiedAddress() {
+        var now = sessions.databaseTime();
+        var account = members.save(new MemberAccount("verified-fixture@example.test", null, now));
+        assertThat(accountAccess.findVerifiedEmail(account.id())).isEmpty();
+        account.verifyEmail(now);
+        members.save(account);
+        var address = accountAccess.findVerifiedEmail(account.id()).orElseThrow();
+        assertThat(address.address()).isEqualTo("verified-fixture@example.test");
+        assertThat(address.toString()).doesNotContain(address.address());
+    }
+
+    @Test
+    void rolledBackEmailClaimRemainsDueAndUnknownAcceptanceIsQuarantined() {
+        var now = sessions.databaseTime().minusDays(60);
+        long notification = enqueueWorkerFixture("mail-uncertain", now);
+        transaction.executeWithoutResult(status -> {
+            var row = deliveries.lockClaimable(now, now.minusHours(20), 3).orElseThrow();
+            assertThat(row.notificationId()).isEqualTo(notification);
+            row.claim(java.util.UUID.randomUUID(), now, java.time.Duration.ofMinutes(2), java.time.Duration.ofHours(20));
+            status.setRollbackOnly();
+        });
+        var claim = emailQueue.claimNextDue().orElseThrow();
+        assertThat(claim.notificationId()).isEqualTo(notification);
+        assertThat(emailQueue.prepareSend(claim, ignored -> workerMail())).isPresent();
+        assertThat(emailQueue.finish(claim, kr.co.mycheongyak.common.integration.TransactionalMailSender.Failure.ACCEPTANCE_UNKNOWN,
+                java.time.Duration.ofSeconds(5))).isTrue();
+        assertThat(jdbc.queryForObject("""
+                select status || ':' || last_error_code from notification_email_delivery where notification_id = ?
+                """, String.class, notification)).isEqualTo("ACCEPTANCE_UNKNOWN:ACCEPTANCE_UNKNOWN");
+    }
+
+    private long enqueueWorkerFixture(String prefix, OffsetDateTime now) {
+        var account = new MemberAccount(prefix + "@example.test", null, now);
+        account.verifyEmail(now);
+        long member = members.save(account).id();
+        long notice = insertNotice("MYHOME", prefix, "SEOUL");
+        return transaction.execute(status -> {
+            initialSettings.initialize(member, true, true);
+            notifications.insertIfAbsent(member, notice, MemberNotification.Type.NEW_MATCH, prefix, false, null, null, now);
+            long id = notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.ofSize(1)).getContent().getFirst().id();
+            deliveries.enqueue(id, now);
+            return id;
+        });
+    }
+
+    private static kr.co.mycheongyak.member.notification.application.NotificationEmailQueue.DeliveryDraft workerMail() {
+        return new kr.co.mycheongyak.member.notification.application.NotificationEmailQueue.DeliveryDraft(
+                new kr.co.mycheongyak.member.notification.application.NotificationEmailQueue.Message(
+                        "fixture/from@example.test", "subject", "body"),
+                new kr.co.mycheongyak.member.notification.application.NotificationEmailQueue.Eligibility(true, Set.of()));
     }
 
     @Test
@@ -683,6 +1152,77 @@ class SkeletonPersistenceMappingTest {
         assertThat(conflict).isEqualTo(NotCreated.TARGET_CONFLICT);
         assertThat(jdbc.queryForObject("select count(*) from notification where announcement_id = ?", Long.class, otherNotice))
                 .isZero();
+    }
+
+    @Test
+    void kakaoLinkRequiresUniqueLiveBoundTransactionAndOnlyOneWorkerLinks() throws Exception {
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        byte[] binding = new SecureRandom().generateSeed(32);
+        long id = pendingKakaoLink(member, binding, "concurrent-kakao-link", now, now.plusMinutes(2));
+        var noMatch = kr.co.mycheongyak.member.account.application.KakaoLinkStore.Result.NO_UNIQUE_LIVE_TRANSACTION;
+        assertThat(kakaoLinks.complete(member + 1_000_000, binding)).isEqualTo(noMatch);
+        assertThat(kakaoLinks.complete(member, new byte[32])).isEqualTo(noMatch);
+
+        var start = new CyclicBarrier(2);
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var attempts = java.util.stream.IntStream.range(0, 2).mapToObj(index -> workers.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return kakaoLinks.complete(member, binding);
+            })).toList();
+            assertThat(List.of(attempts.get(0).get(8, TimeUnit.SECONDS), attempts.get(1).get(8, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(noMatch, kr.co.mycheongyak.member.account.application.KakaoLinkStore.Result.LINKED);
+        }
+        assertThat(jdbc.queryForObject("select status from kakao_login_transaction where id = ?", String.class, id))
+                .isEqualTo("COMPLETED");
+        pendingKakaoLink(member, binding, "ambiguous-pending-first", now, now.plusMinutes(2));
+        pendingKakaoLink(member, binding, "ambiguous-pending-second", now, now.plusMinutes(2));
+        assertThat(kakaoLinks.complete(member, binding)).isEqualTo(noMatch);
+    }
+
+    @Test
+    void kakaoLinkRechecksExpiryAfterWaitingOnTransactionLock() throws Exception {
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        byte[] binding = new SecureRandom().generateSeed(32);
+        long id = pendingKakaoLink(member, binding, "kakao-lock-expiry", now, now.plusSeconds(4));
+
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var waiting = transaction.execute(status -> {
+                assertThat(kakao.lockBoundLink(id, member, binding)).isPresent();
+                var attempt = pool.submit(() -> kakaoLinks.complete(member, binding));
+                boolean observed = false;
+                for (int i = 0; i < 100 && !observed; i++) {
+                    jdbc.execute("select pg_stat_clear_snapshot()");
+                    observed = Boolean.TRUE.equals(jdbc.queryForObject("""
+                            select exists (select 1 from pg_stat_activity
+                                where pg_backend_pid() = any(pg_blocking_pids(pid)))
+                            """, Boolean.class));
+                    if (!observed) {
+                        jdbc.execute("select pg_sleep(0.02)");
+                    }
+                }
+                assertThat(observed).isTrue();
+                assertThat(sessions.databaseTime()).isBefore(now.plusSeconds(4));
+                jdbc.execute("select pg_sleep(4)");
+                return attempt;
+            });
+            assertThat(waiting.get(8, TimeUnit.SECONDS))
+                    .isEqualTo(kr.co.mycheongyak.member.account.application.KakaoLinkStore.Result.NO_UNIQUE_LIVE_TRANSACTION);
+        }
+        assertThat(externalAccounts.findByProviderAndSubject(MemberExternalAccount.Provider.KAKAO, "kakao-lock-expiry"))
+                .isEmpty();
+    }
+
+    private long pendingKakaoLink(long member, byte[] binding, String subject, OffsetDateTime at, OffsetDateTime expires) {
+        byte[] state = new SecureRandom().generateSeed(32);
+        long id = kakao.save(new KakaoLoginTransaction(state, binding, KakaoLoginTransaction.Mode.LOGIN,
+                null, null, at, at.plusMinutes(3))).id();
+        transaction.executeWithoutResult(status -> {
+            assertThat(kakao.consumeCallback(state, binding)).isPresent();
+            assertThat(kakao.markLinkPending(id, subject, member, expires)).isEqualTo(1);
+        });
+        return id;
     }
 
     @Test

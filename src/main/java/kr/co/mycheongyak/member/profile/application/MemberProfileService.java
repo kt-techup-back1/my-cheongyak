@@ -4,6 +4,8 @@ import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.member.answer.application.ProfileCollectionPolicy;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import kr.co.mycheongyak.member.profile.persistence.ProfileDraftImportRepository;
+import kr.co.mycheongyak.member.profile.persistence.MemberPreferenceRepository;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
@@ -20,24 +22,27 @@ public class MemberProfileService {
     private final ProfileCollectionPolicy privacy;
     private final ProfileDraftImportRepository imports;
     private final ProfileWritePreflight preflight;
+    private final MemberPreferenceRepository preferencesStore;
 
     MemberProfileService(GuestDraftService drafts, ProfileCollectionPolicy privacy,
-                         ProfileDraftImportRepository imports, ProfileWritePreflight preflight) {
+                         ProfileDraftImportRepository imports, ProfileWritePreflight preflight, MemberPreferenceRepository preferencesStore) {
         this.drafts = drafts;
         this.privacy = privacy;
         this.imports = imports;
         this.preflight = preflight;
+        this.preferencesStore = preferencesStore;
     }
 
     public JsonNode profile(long memberId) {
-        // TODO: 미작성은 빈 객체로 표현하고 배우자·세대원·주택 귀속을 안정 키와 함께 반환합니다.
+        // TODO(심민승, #183): 미작성은 빈 객체로 표현하고 배우자·세대원·주택 귀속을 안정 키와 함께 반환합니다.
         throw ApiException.notImplemented();
     }
 
     public JsonNode replaceProfile(long memberId, ProfileUpdate input) {
         preflight.check(memberId, input);
-        // TODO: revision으로 동시 수정을 차단하고 v1 생략과 v2 명시적 null을 구분합니다.
-        // TODO: 키 소속을 검사한 뒤 혼인 종료와 공동 소유 재확인 처분까지 한 트랜잭션에서 저장합니다.
+        // TODO(심민승, #183): 최초 쓰기와 초안 이관은 회원 잠금 뒤 revision을 다시 읽어 경합을 409로 응답합니다.
+        // TODO(심민승, #183): revision으로 동시 수정을 차단하고 v1 생략과 v2 명시적 null을 구분합니다.
+        // TODO(심민승, #183): 키 소속을 검사한 뒤 혼인 종료와 공동 소유 재확인 처분까지 한 트랜잭션에서 저장합니다.
         throw ApiException.notImplemented();
     }
 
@@ -47,21 +52,30 @@ public class MemberProfileService {
             if (!completed.get().matchesRequestHash(input.requestHash())) {
                 throw ApiException.stateConflict();
             }
-            // TODO: 완료된 요청은 수정 없이 현재 프로필을 재응답합니다.
+            // TODO(심민승, #184): 완료된 요청은 수정 없이 현재 프로필을 재응답합니다.
             throw ApiException.notImplemented();
         }
         privacy.requireAllowed(drafts.requireActiveAnswers(guestCookie).json());
-        // TODO: 최초 이관은 회원 잠금 뒤 완료 기록과 초안·revision을 다시 확인하고 한 트랜잭션에 저장합니다.
+        // TODO(심민승, #184): 최초 이관은 회원 잠금 뒤 완료 기록과 초안·revision을 다시 확인하고 한 트랜잭션에 저장합니다.
         throw ApiException.notImplemented();
     }
 
+    @Transactional(readOnly = true)
+    public Preferences readPreferences(long memberId) {
+        return preferencesStore.findById(memberId).map(row -> new Preferences(
+                row.regions().stream().map(Enum::name).sorted().toList(),
+                row.facilities().stream().map(Enum::name).sorted().toList(),
+                row.housingTypes().stream().map(Enum::name).sorted().toList()))
+                .orElseGet(() -> new Preferences(List.of(), List.of(), List.of()));
+    }
+
     public Preferences preferences(long memberId) {
-        // TODO: 회원의 독립 선호 집합을 반환합니다.
+        // TODO(심민승, #183): 회원의 독립 선호 집합을 반환합니다.
         throw ApiException.notImplemented();
     }
 
     public Preferences replacePreferences(long memberId, Preferences input) {
-        // TODO: 세 선호 목록을 원자 교체하고 프로필 revision과 그룹별 사실 확인일을 변경하지 않습니다.
+        // TODO(심민승, #183): 세 선호 목록을 원자 교체하고 프로필 revision과 그룹별 사실 확인일을 변경하지 않습니다.
         throw ApiException.notImplemented();
     }
 

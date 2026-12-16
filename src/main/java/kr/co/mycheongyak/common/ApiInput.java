@@ -28,7 +28,7 @@ public final class ApiInput {
     /** 1~19자리, 0으로 시작하지 않는 양의 정수. PostgreSQL bigint(=Java long) 범위를 넘지 않도록 자릿수를 제한합니다. */
     private static final Pattern RESOURCE_ID = Pattern.compile("[1-9][0-9]{0,18}");
     /** 부호·소수점 없는 1~10자리 숫자. int 범위를 넘을 수 있으므로 아래에서 long으로 먼저 읽고 범위를 확인합니다. */
-    private static final Pattern INTEGER = Pattern.compile("[0-9]{1,10}");
+    private static final Pattern INTEGER = Pattern.compile("0|[1-9][0-9]{0,9}");
 
     private ApiInput() { }
 
@@ -91,13 +91,27 @@ public final class ApiInput {
 
     /** OpenAPI 배열 쿼리만 같은 키를 여러 번 받을 수 있습니다. */
     public static void queryKeys(HttpServletRequest request, Set<String> allowed, Set<String> arrayKeys) {
+        queryKeys(request, allowed, arrayKeys, Set.of());
+    }
+
+    /** 공급자 명세가 빈 문자열을 허용하는 특정 키만 예외로 지정합니다. */
+    public static void queryKeys(HttpServletRequest request, Set<String> allowed, Set<String> arrayKeys, Set<String> emptyKeys) {
         request.getParameterMap().forEach((key, values) -> {
             if (!allowed.contains(key) || (!arrayKeys.contains(key) && values.length != 1)
-                    || java.util.Arrays.stream(values).anyMatch(String::isBlank)) {
+                    || java.util.Arrays.stream(values).anyMatch(value -> value.isBlank()
+                            && !(value.isEmpty() && emptyKeys.contains(key)))) {
                 throw ApiException.invalidRequest();
             }
         });
     }
+    public static String queryValue(HttpServletRequest request, String key) {
+        return request.getParameter(key);
+    }
+
+    public static String[] queryValues(HttpServletRequest request, String key) {
+        return request.getParameterValues(key);
+    }
+
     public static void page(int page, int size) {
         if (page < 0 || size < 1 || size > 50) {
             throw ApiException.invalidRequest();

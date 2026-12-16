@@ -1,6 +1,7 @@
 package kr.co.mycheongyak;
 
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract;
+import kr.co.mycheongyak.eligibility.application.EligibilityResult;
 import kr.co.mycheongyak.housing.application.HousingMvpContract;
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService;
 import kr.co.mycheongyak.location.application.LocationMvpContract;
@@ -31,7 +32,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MvpDtoContractTest {
     private static final JsonMapper JSON = new JsonMapper();
     private static final Set<String> SCHEMA_VALIDATED_STRINGS = Set.of(
-            "Preferences.preferredRegions[]", "Preferences.facilityCategories[]", "Preferences.preferredHousingTypes[]");
+            "Preferences.preferredRegions[]", "Preferences.facilityCategories[]", "Preferences.preferredHousingTypes[]",
+            // 첫 통합 평가기가 반환하는 기존 문자열 값입니다. 신규 확장 필드는 enum으로 검사합니다.
+            "EligibilityResult.status", "EligibilityResult.reason", "EligibilityResult.rankGroup",
+            "EligibilityResult.priorityGroup", "EligibilityResult.checks[].scope", "EligibilityResult.checks[].status",
+            "EligibilityResult.checks[].unknownCause");
 
     @Test
     void openApiRequestsDoNotAcceptMemberIds() throws Exception {
@@ -76,6 +81,7 @@ class MvpDtoContractTest {
                     Map.entry("MapPins", HousingMvpContract.MapPins.class),
                     Map.entry("FinanceAssumptions", HousingMvpContract.FinanceAssumptions.class),
                     Map.entry("FinanceResult", HousingMvpContract.FinanceResult.class),
+                    Map.entry("EligibilityResult", EligibilityResult.class),
                     Map.entry("AnalysisCounts", EligibilityMvpContract.AnalysisCounts.class),
                     Map.entry("ScoreResult", EligibilityMvpContract.ScoreResult.class),
                     Map.entry("CalendarDays", PersonalizationMvpContract.CalendarDays.class),

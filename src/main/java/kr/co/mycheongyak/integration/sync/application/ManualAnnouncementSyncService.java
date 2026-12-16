@@ -7,8 +7,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class ManualAnnouncementSyncService {
     public void request(long administratorId, SyncRequest request) {
-        // TODO: 원천별 진행 중 요청을 409로 거절하고 등록을 커밋한 뒤 기존 수집기를 실행합니다.
-        // TODO: MYHOME 처리에서 LH 상세 보강 장애를 격리하고 기존 공고 식별자와 정정 이력을 보존합니다.
+        // TODO(강영훈, #189): 원천별 진행 중 요청을 409로 거절하고 등록을 커밋한 뒤 기존 수집기를 실행합니다.
+        // TODO(강영훈, #189): MYHOME 처리에서 LH 상세 보강 장애를 격리하고 기존 공고 식별자와 정정 이력을 보존합니다.
         throw ApiException.notImplemented();
     }
 

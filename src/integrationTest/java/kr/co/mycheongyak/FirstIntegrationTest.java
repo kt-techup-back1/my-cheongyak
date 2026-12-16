@@ -217,6 +217,72 @@ class FirstIntegrationTest {
                 notification)).isTrue();
     }
 
+    @Test
+    void mvpQueriesRejectUnknownDuplicateAndNoncanonicalValues() throws Exception {
+        String token = newAccessToken("USER");
+        for (String query : List.of("unknown=1", "memberId=999", "page=0&page=1", "page=00", "size=%2B20")) {
+            verifyError(interestRequest("GET", "/api/v1/interests?" + query, token, null), 400, "INVALID_REQUEST");
+        }
+        verifyError(interestRequest("GET", "/api/v1/notifications?unreadOnly=TRUE", token, null), 400, "INVALID_REQUEST");
+        verifyError(request("GET", "/api/v1/announcements/calendar?from=2026-01-01&to=2027-01-02", null, null),
+                400, "INVALID_REQUEST");
+    }
+
+    @Test
+    void reissueRejectionCommitsReuseRevocationAndExpiresKnownInvalidCookie() throws Exception {
+        long member = jdbc.queryForObject(
+                "insert into member (created_at, updated_at) values (now(), now()) returning id", Long.class);
+        var rng = new SecureRandom();
+        String previous = Base64.getUrlEncoder().withoutPadding().encodeToString(rng.generateSeed(32));
+        String current = Base64.getUrlEncoder().withoutPadding().encodeToString(rng.generateSeed(32));
+        var digest = MessageDigest.getInstance("SHA-256");
+        UUID session = jdbc.queryForObject("""
+                insert into member_session (member_id, auth_method, refresh_hash, previous_refresh_hash,
+                                            created_at, rotated_at, expires_at)
+                values (?, 'PASSWORD', ?, ?, now() - interval '1 minute', now(), now() + interval '1 day')
+                returning id
+                """, UUID.class, member, digest.digest(current.getBytes(StandardCharsets.US_ASCII)),
+                digest.digest(previous.getBytes(StandardCharsets.US_ASCII)));
+        var race = reissueRequest(previous);
+        verifyError(race, 401, "AUTHENTICATION_REQUIRED");
+        assertThat(race.headers().firstValue("Set-Cookie")).isEmpty();
+
+        jdbc.update("update member_session set rotated_at = now() - interval '30 seconds' where id = ?", session);
+        var stale = reissueRequest(previous);
+        verifyError(stale, 401, "AUTHENTICATION_REQUIRED");
+        assertThat(stale.headers().firstValue("Set-Cookie").orElseThrow()).contains("Max-Age=0", "Path=/api/v1/auth");
+        assertThat(jdbc.queryForObject("select revoke_reason from member_session where id = ?", String.class, session))
+                .isEqualTo("REUSE_DETECTED");
+        assertThat(reissueRequest(current).headers().firstValue("Set-Cookie").orElseThrow()).contains("Max-Age=0");
+        String unknown = Base64.getUrlEncoder().withoutPadding().encodeToString(rng.generateSeed(32));
+        var rejected = reissueRequest(unknown);
+        verifyError(rejected, 401, "AUTHENTICATION_REQUIRED");
+        assertThat(rejected.headers().firstValue("Set-Cookie")).isEmpty();
+    }
+
+    @Test
+    void reissueExpiresKnownAbsolutelyExpiredSessionCookie() throws Exception {
+        String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(new SecureRandom().generateSeed(32));
+        long member = jdbc.queryForObject(
+                "insert into member (created_at, updated_at) values (now(), now()) returning id", Long.class);
+        jdbc.update("""
+                insert into member_session (member_id, auth_method, refresh_hash, created_at, expires_at)
+                values (?, 'PASSWORD', ?, now() - interval '15 days', now() - interval '1 day')
+                """, member, MessageDigest.getInstance("SHA-256").digest(refresh.getBytes(StandardCharsets.US_ASCII)));
+        var response = reissueRequest(refresh);
+        verifyError(response, 401, "AUTHENTICATION_REQUIRED");
+        assertThat(response.headers().firstValue("Set-Cookie").orElseThrow()).contains("Max-Age=0");
+        assertThat(jdbc.queryForObject("select rotated_at is null from member_session where member_id = ?",
+                Boolean.class, member)).isTrue();
+    }
+
+    private HttpResponse<String> reissueRequest(String refresh) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/auth/reissue"))
+                .header("Origin", ORIGIN).header("Cookie", "mycheongyak_refresh=" + refresh)
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+        return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
     private long seedNotification(String token) throws Exception {
         long member = Long.parseLong(SignedJWT.parse(token).getJWTClaimsSet().getSubject());
         return jdbc.queryForObject("""
@@ -517,7 +583,10 @@ class FirstIntegrationTest {
         verifyError(request("GET", callback + "?state=fixture&code=ok", null, null), 403, "ACCESS_DENIED");
         verifyError(kakaoRequest(callback + "?code=ok", bound), 403, "ACCESS_DENIED");
         verifyError(kakaoRequest(callback + "?state=fixture&code=ok&error=denied", bound), 400, "INVALID_REQUEST");
-        verifyError(kakaoRequest(callback + "?state=fixture&error=denied", bound), 501, "NOT_IMPLEMENTED");
+        verifyError(kakaoRequest(callback + "?state=fixture&error=denied&error_description=", bound),
+                501, "NOT_IMPLEMENTED");
+        verifyError(kakaoRequest(callback + "?state=fixture&error=denied&error_description=User%20denied%20access", bound),
+                501, "NOT_IMPLEMENTED");
         verifyError(request("GET", "/api/v1/auth/kakao?mode=SIGNUP", null, null), 400, "INVALID_REQUEST");
         verifyError(request("GET", "/api/v1/auth/kakao?mode=LOGIN&notifyInApp=false", null, null), 400, "INVALID_REQUEST");
         verifyError(request("GET", "/api/v1/auth/kakao?mode=SIGNUP&notifyInApp=false&notifyEmail=true", null, null),

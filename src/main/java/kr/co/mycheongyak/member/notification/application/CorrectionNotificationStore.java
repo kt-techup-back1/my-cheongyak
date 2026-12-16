@@ -1,6 +1,7 @@
 package kr.co.mycheongyak.member.notification.application;
 
 import kr.co.mycheongyak.member.notification.persistence.MemberNotificationRepository;
+import kr.co.mycheongyak.member.notification.persistence.NotificationEmailDeliveryRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,8 +15,11 @@ import java.util.Optional;
 public class CorrectionNotificationStore {
     private final MemberNotificationRepository notifications;
 
-    CorrectionNotificationStore(MemberNotificationRepository notifications) {
+    private final NotificationEmailDeliveryRepository deliveries;
+
+    CorrectionNotificationStore(MemberNotificationRepository notifications, NotificationEmailDeliveryRepository deliveries) {
         this.notifications = notifications;
+        this.deliveries = deliveries;
     }
 
     /**
@@ -25,26 +29,48 @@ public class CorrectionNotificationStore {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Result store(long memberId, Optional<ConfirmedCorrectionIncident> incident, Notice notice, OffsetDateTime now) {
+        return storeForChannels(memberId, incident, notice, new Channels(true, false), now);
+    }
+
+    /** 수신자와 발송 자격을 확인한 호출자가 최초 알림 저장과 메일 예약을 함께 처리합니다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Result storeWithEmail(long memberId, Optional<ConfirmedCorrectionIncident> incident, Notice notice,
+                                 OffsetDateTime now) {
+        return storeForChannels(memberId, incident, notice, new Channels(true, true), now);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Result storeForChannels(long memberId, Optional<ConfirmedCorrectionIncident> incident, Notice notice,
+                                   Channels channels, OffsetDateTime now) {
         if (incident.isEmpty()) {
             return Result.NotCreated.HELD_FOR_CONFIRMATION;
+        }
+        if (!channels.inApp() && !channels.email()) {
+            return Result.NotCreated.NO_ENABLED_CHANNEL;
         }
         String incidentKey = incident.get().storageKey();
         String eventKey = CorrectionEventKey.forCorrection(notice.announcementId(), notice.revision(), notice.lineageLinked());
         String[] categories = notice.categories() == null ? null : notice.categories().stream()
                 .map(MemberNotificationService.ChangeCategory::name).toArray(String[]::new);
-        int inserted = notifications.insertCorrectionIfAbsent(memberId, notice.announcementId(), eventKey, incidentKey,
-                notice.scheduleChanged(), categories, notice.summary(), now);
-        var stored = notifications.findByMemberIdAndCorrectionIncidentKey(memberId, incidentKey).orElseThrow();
-        if (inserted == 1) {
-            return new Result.Created(stored.id());
+        var inserted = notifications.insertCorrectionIfAbsent(memberId, notice.announcementId(), eventKey, incidentKey,
+                channels.inApp(), notice.scheduleChanged(), categories, notice.summary(), now);
+        if (inserted.isPresent()) {
+            long id = inserted.get();
+            if (channels.email()) {
+                deliveries.enqueue(id, now);
+            }
+            return new Result.Created(id);
         }
+        var stored = notifications.findByMemberIdAndCorrectionIncidentKey(memberId, incidentKey).orElseThrow();
         if (stored.announcementId() != notice.announcementId()) {
             return Result.NotCreated.TARGET_CONFLICT;
         }
-        if (notice.lineageLinked()) {
-            notifications.preferCorrectionLineage(memberId, incidentKey, notice.announcementId());
-        }
+        notifications.enrichCorrection(memberId, incidentKey, notice.announcementId(), notice.lineageLinked(),
+                notice.scheduleChanged(), categories, notice.summary());
         return Result.NotCreated.ALREADY_RECORDED;
+    }
+
+    public record Channels(boolean inApp, boolean email) {
     }
 
     public sealed interface Result {
@@ -52,7 +78,7 @@ public class CorrectionNotificationStore {
         }
 
         enum NotCreated implements Result {
-            HELD_FOR_CONFIRMATION, ALREADY_RECORDED, TARGET_CONFLICT
+            HELD_FOR_CONFIRMATION, ALREADY_RECORDED, TARGET_CONFLICT, NO_ENABLED_CHANNEL, STALE_CLAIM, NOT_BOOKMARKED
         }
     }
 
