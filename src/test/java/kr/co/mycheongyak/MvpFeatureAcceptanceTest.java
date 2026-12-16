@@ -247,7 +247,7 @@ class MvpFeatureAcceptanceTest {
     @Test
     @Disabled("미구현: #194 담당 기능의 종단 동작")
     void dashboardKeepsProjectedCandidatesSeparate() {
-        // TODO(김한욱, #194): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
+        // TODO(김동윤, #194): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
 
         // Given: 확정 후보와 미래 기준일 예상 후보가 함께 있습니다.
 

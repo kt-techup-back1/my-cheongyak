@@ -55,7 +55,7 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 | --- | --- | --- | --- |
 | 공고 상세 | `GET /announcements/{id}` | ✅ 동작 | [#42](https://github.com/kt-techup-back1/my-cheongyak/issues/42) |
 | 공고 목록 | `GET /announcements` | ✅ 동작 | [#57](https://github.com/kt-techup-back1/my-cheongyak/issues/57) |
-| 비회원 임시 입력 | `POST` `GET` `PUT` `DELETE /guest/draft` | ✅ 동작(개발 프로필), 요청 제한(429)은 예정 | [#59](https://github.com/kt-techup-back1/my-cheongyak/issues/59) |
+| 비회원 임시 입력 | `POST` `GET` `PUT` `DELETE /guest/draft` | ✅ 동작(개발 프로필). 호출자 IP별 요청 제한 적용(저장·교체·삭제 30회/분, 복원 120회/분, 초과 시 `429`·`Retry-After`) | [#59](https://github.com/kt-techup-back1/my-cheongyak/issues/59), 제한 보완 테스트 [#68](https://github.com/kt-techup-back1/my-cheongyak/issues/68) |
 | 자격 분석 | `POST /announcements/{id}/supplies/{supplyId}/eligibility` | ✅ 동작(개발 프로필), 문래 표본 규칙만 검증 | [#60](https://github.com/kt-techup-back1/my-cheongyak/issues/60) |
 | 청약홈 공고 수집 | (API 아님, 배치) | ✅ 저장·개정·누락 처리 구현(정기 실행 기본 꺼짐), 공식 취소 근거 자동 수집은 없음 | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58) |
 | 회원·JWT 인증 | 전체 MVP 계약 | ⬜ 예정 | [#217](https://github.com/kt-techup-back1/my-cheongyak/issues/217) |
