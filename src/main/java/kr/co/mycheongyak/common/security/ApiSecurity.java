@@ -2,15 +2,21 @@ package kr.co.mycheongyak.common.security;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
+import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
+import kr.co.mycheongyak.common.ratelimit.RateLimitSettings;
+import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
 import kr.co.mycheongyak.common.web.ApiErrorResponse;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -64,6 +70,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  * 리뷰를 받고, 허용·거부를 확인하는 통합 테스트({@code FirstIntegrationTest}, {@code ScaffoldingProfileIntegrationTest})를 함께 갱신하세요.
  */
 @Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(RateLimitSettings.class)
 class ApiSecurity {
     /**
      * 보안 필터 체인을 만들어 Spring에 등록합니다({@code @Bean}: 이 메서드의 반환값을 Spring이 관리하는 객체로 등록).
@@ -71,10 +78,13 @@ class ApiSecurity {
      * @param http 보안 규칙을 조립하는 Spring Security 빌더
      * @param environment 현재 활성 프로필과 설정값 조회
      * @param errors Controller 밖(필터)에서 JSON 오류 응답을 쓰는 공용 도구
+     * @param verifier Access 토큰과 세션 검증기
      * @return 완성된 필터 체인
      */
     @Bean
-    SecurityFilterChain apiChain(HttpSecurity http, Environment environment, ApiErrorResponse errors) {
+    SecurityFilterChain apiChain(HttpSecurity http, Environment environment, ApiErrorResponse errors,
+                                 MemberAccessTokenVerifier verifier, RateLimitedOperations limitedOperations,
+                                 RequestRateLimiter limiter) {
         // [1] 경로 묶음 정의 ---------------------------------------------------------------
         // personal: 비회원 쿠키로 개인 답변을 다루는 경로. Origin 검사와 no-store가 필요합니다.
         var paths = PathPatternRequestMatcher.withDefaults();
@@ -90,7 +100,58 @@ class ApiSecurity {
                 paths.matcher("/v3/api-docs/swagger-config"), paths.matcher("/dev/openapi"),
                 paths.matcher("/dev/verify"), paths.matcher("/dev/verify.js"), paths.matcher("/dev/verify.css"));
         // restricted: "존재하지만 환경에 따라 닫힐 수 있는" 경로. 거절할 때 404 대신 403을 씁니다.
-        var restricted = new OrRequestMatcher(personal, list, error, documentation);
+        RequestMatcher memberReads = new OrRequestMatcher(
+                paths.matcher(HttpMethod.GET, "/api/v1/interests"),
+                paths.matcher(HttpMethod.GET, "/api/v1/notifications"),
+                paths.matcher(HttpMethod.GET, "/api/v1/notifications/settings"),
+                paths.matcher(HttpMethod.GET, "/api/v1/members/me/profile"),
+                paths.matcher(HttpMethod.GET, "/api/v1/members/me/preferences"));
+        RequestMatcher memberWrites = new OrRequestMatcher(
+                paths.matcher(HttpMethod.PUT, "/api/v1/interests/{announcementId}"),
+                paths.matcher(HttpMethod.DELETE, "/api/v1/interests/{announcementId}"),
+                paths.matcher(HttpMethod.PUT, "/api/v1/notifications/{notificationId}/read"),
+                paths.matcher(HttpMethod.PUT, "/api/v1/notifications/settings"),
+                paths.matcher(HttpMethod.PUT, "/api/v1/members/me/profile"),
+                paths.matcher(HttpMethod.PUT, "/api/v1/members/me/preferences"),
+                paths.matcher(HttpMethod.POST, "/api/v1/members/me/profile/import-draft"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/email-verification/request"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/kakao/link"),
+                paths.matcher(HttpMethod.DELETE, "/api/v1/members/me"));
+        RequestMatcher memberApi = new OrRequestMatcher(memberReads, memberWrites);
+        RequestMatcher authWrites = new OrRequestMatcher(
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/signup"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/login"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/reissue"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/logout"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/password-reset/request"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/password-reset/confirm"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/email-verification/confirm"));
+        RequestMatcher authApi = new OrRequestMatcher(authWrites,
+                paths.matcher(HttpMethod.GET, "/api/v1/auth/kakao"),
+                paths.matcher(HttpMethod.GET, "/api/v1/auth/kakao/callback"));
+        RequestMatcher rateMetric = paths.matcher(HttpMethod.GET, "/actuator/metrics/mycheongyak.rate_limit.rejected");
+        RequestMatcher adminSync = paths.matcher(HttpMethod.POST, "/api/v1/admin/announcements/sync");
+        RequestMatcher adminApi = new OrRequestMatcher(rateMetric, adminSync);
+        RequestMatcher finance = paths.matcher(HttpMethod.POST,
+                "/api/v1/announcements/{announcementId}/housing-models/{modelId}/finance");
+        RequestMatcher analysisWrites = new OrRequestMatcher(
+                paths.matcher(HttpMethod.POST, "/api/v1/eligibility/summary"),
+                paths.matcher(HttpMethod.POST, "/api/v1/announcements/{announcementId}/supplies/{supplyId}/score"),
+                paths.matcher(HttpMethod.POST, "/api/v1/recommendations"));
+        RequestMatcher publicMvp = new OrRequestMatcher(finance, analysisWrites,
+                paths.matcher(HttpMethod.GET, "/api/v1/announcements/map"),
+                paths.matcher(HttpMethod.GET, "/api/v1/announcements/calendar"),
+                paths.matcher(HttpMethod.GET, "/api/v1/announcements/calendar/{date}"),
+                paths.matcher(HttpMethod.GET, "/api/v1/dashboard"),
+                paths.matcher(HttpMethod.GET, "/api/v1/announcements/{announcementId}/complexes/{complexId}/facilities"),
+                paths.matcher(HttpMethod.GET,
+                        "/api/v1/announcements/{announcementId}/complexes/{complexId}/facilities/{facilityId}/walking-route"));
+        RequestMatcher mvpApi = new OrRequestMatcher(memberApi, authApi, adminApi, publicMvp);
+        RequestMatcher originRequired = new OrRequestMatcher(authWrites, analysisWrites,
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/kakao/link"),
+                paths.matcher(HttpMethod.POST, "/api/v1/members/me/profile/import-draft"));
+        RequestMatcher cookieFreeWrites = new OrRequestMatcher(memberWrites, adminSync, finance);
+        var restricted = new OrRequestMatcher(personal, list, error, documentation, mvpApi);
         // 브라우저가 보내는 Origin과 비교할 서비스 주소(예: http://localhost:8080). application.yml 참고.
         var origin = environment.getProperty("my-cheongyak.origin", "");
         return http
@@ -102,17 +163,39 @@ class ApiSecurity {
                 // [3] 거절 응답 정하기 ---------------------------------------------------------
                 .exceptionHandling(exceptions -> exceptions
                         // 로그인하지 않은(익명) 사용자가 denyAll 규칙에 막히면 이 진입점이 호출됩니다.
-                        .authenticationEntryPoint((request, response, failure) -> response.sendError(
-                                restricted.matches(request) ? HttpServletResponse.SC_FORBIDDEN
-                                        : HttpServletResponse.SC_NOT_FOUND))
+                        .authenticationEntryPoint((request, response, failure) -> {
+                            if (development && (memberApi.matches(request) || adminApi.matches(request))) {
+                                ApiException required = ApiException.authenticationRequired();
+                                response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+                                errors.write(response, required.status(), required.error());
+                            } else {
+                                response.sendError(restricted.matches(request) ? HttpServletResponse.SC_FORBIDDEN
+                                        : HttpServletResponse.SC_NOT_FOUND);
+                            }
+                        })
                         // CSRF 토큰 검사 실패 같은 "접근 거부"는 이 처리기가 받습니다. CSRF 실패는 경로와 무관하게 403입니다.
-                        .accessDeniedHandler((request, response, failure) -> response.sendError(
-                                restricted.matches(request) || failure instanceof CsrfException
-                                        ? HttpServletResponse.SC_FORBIDDEN : HttpServletResponse.SC_NOT_FOUND)))
+                        .accessDeniedHandler((request, response, failure) -> {
+                            if (adminApi.matches(request)) {
+                                ApiException denied = ApiException.accessDenied();
+                                errors.write(response, denied.status(), denied.error());
+                            } else {
+                                response.sendError(restricted.matches(request) || failure instanceof CsrfException
+                                        ? HttpServletResponse.SC_FORBIDDEN : HttpServletResponse.SC_NOT_FOUND);
+                            }
+                        }))
                 // [4] 개인 경로 전용 검문소를 CSRF 필터 바로 앞에 끼워 넣습니다(PersonalRequestFilter 참고).
                 //     순서가 중요합니다: Origin을 먼저 확인해야 CSRF 토큰 검사를 건너뛸지 결정할 수 있습니다.
                 .addFilterBefore(new PersonalRequestFilter(personal, guest, development, origin, errors),
                         CsrfFilter.class)
+                .addFilterBefore(new MvpRequestFilter(mvpApi, originRequired, cookieFreeWrites, development, origin, errors),
+                        PersonalRequestFilter.class)
+                .addFilterAfter(new MemberAccessTokenFilter(new OrRequestMatcher(paths.matcher("/api/v1/**"), rateMetric),
+                        verifier, errors),
+                        CsrfFilter.class)
+                .addFilterBefore(new ApiRateLimitFilter(limitedOperations, limiter, errors, true),
+                        MemberAccessTokenFilter.class)
+                .addFilterAfter(new ApiRateLimitFilter(limitedOperations, limiter, errors, false),
+                        AuthorizationFilter.class)
                 // [5] 경로별 허용 규칙. 위에서부터 처음 일치하는 규칙 하나만 적용됩니다.
                 .authorizeHttpRequests(authorize -> {
                     // Tomcat 내부 오류 전달(ERROR 디스패치)로 들어온 /error만 허용 → JSON 오류 본문을 만들 수 있게 함.
@@ -127,6 +210,11 @@ class ApiSecurity {
                         if (docs) {
                             authorize.requestMatchers(method, "/inspection.js").permitAll();
                         }
+                    }
+                    if (development) {
+                        authorize.requestMatchers(adminApi).hasRole("ADMIN");
+                        authorize.requestMatchers(memberApi).authenticated();
+                        authorize.requestMatchers(authApi, publicMvp).permitAll();
                     }
                     // 공개 공고 상세는 모든 환경에서 허용. (GET 외 메서드는 CSRF 검사에서 403이 됩니다.)
                     authorize.requestMatchers(paths.matcher("/api/v1/announcements/{announcementId}")).permitAll();

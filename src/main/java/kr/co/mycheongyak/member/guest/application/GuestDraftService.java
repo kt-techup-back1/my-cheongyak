@@ -43,6 +43,7 @@ import java.security.SecureRandom;
 public class GuestDraftService {
     /** OpenAPI guestDraft 보안 스키마의 쿠키 이름. 초안 API와 자격 분석 API가 함께 씁니다. */
     public static final String COOKIE_NAME = "mycheongyak_draft";
+    public static final String COOKIE_PATH = "/api/v1";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

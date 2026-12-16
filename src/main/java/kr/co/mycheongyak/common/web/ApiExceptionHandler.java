@@ -4,6 +4,8 @@ import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.common.ratelimit.RateLimitExceeded;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -31,6 +33,12 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ApiException.ApiError> handle(ApiException exception) {
         return ResponseEntity.status(exception.status()).body(exception.error());
+    }
+
+    @ExceptionHandler(RateLimitExceeded.class)
+    ResponseEntity<ApiException.ApiError> handleRateLimit(RateLimitExceeded exception) {
+        return ResponseEntity.status(429).header(HttpHeaders.RETRY_AFTER, Long.toString(exception.retryAfterSeconds()))
+                .header(HttpHeaders.CACHE_CONTROL, "no-store").body(exception.error());
     }
 
     /**

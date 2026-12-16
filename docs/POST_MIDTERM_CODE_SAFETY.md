@@ -128,7 +128,7 @@
 | 영역 | 자동 검사 |
 | --- | --- |
 | 구조 | 계층 방향, 최상위·`member`·`integration` 하위 패키지 순환 금지, Controller의 Repository 접근 금지, 다른 도메인의 `web`·`persistence` 접근 금지, `@Entity`·Repository는 `persistence`에만 |
-| 계약 | OpenAPI의 모든 operation이 실제 경로·메서드로 등록됨, 요청·응답 필드 이름 일치, 미구현 목록의 operation만 검사 통과 뒤 501, 목록에 없는 operation은 501 금지 |
+| 계약 | OpenAPI의 모든 operation이 실제 경로·메서드로 등록됨, 요청·응답 필드 이름 일치, 미구현 목록의 operation 및 OpenAPI에 명시된 공급별 자격 분석의 회원 분기는 검사 통과 뒤 501 |
 | 보안 | 회원 경로 인증 없으면 401·역할 부족 403·다른 회원 자원 404, Origin·CSRF, `@AuthenticationPrincipal` 외 회원 ID 수신 금지(요청 DTO에 `memberId` 없음), `SecurityContextHolder`는 `common.security`에서만, 요청량 제한 429·`Retry-After`·IP 헤더 위조 무시, 정책은 429 선언 operation에만 |
 | DB | 병합된 마이그레이션 수정·삭제·이름 변경 감지, 버전 번호 중복·역순 감지, Flyway 적용 뒤 JPA 스키마 검증, 제약·쿼리·동시성 통합 테스트(실제 PostgreSQL), 핵심 쿼리(알림 목록·관심 목록·주변 시설 후보)의 `EXPLAIN` 인덱스 사용·N+1 회귀 |
 | 품질 | 기존 단위·통합 테스트와 커버리지·Checkstyle·Sonar·CI 필수 검사 유지, 단위(`test`)와 통합(`integrationTest`) 분리 유지, 비활성 테스트 개수·목록 별도 표시 |

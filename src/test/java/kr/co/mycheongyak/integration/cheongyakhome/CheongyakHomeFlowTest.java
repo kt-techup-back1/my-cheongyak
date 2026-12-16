@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -342,6 +343,41 @@ class CheongyakHomeFlowTest {
         ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importService).apply(captor.capture());
         return captor.getValue();
+    }
+
+    @Test
+    void manualSyncReturnsEvidenceForFailedLegacySourceBatch() {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        when(client.fetchAnnouncements(isNull(), isNull(), eq("SEOUL"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, false, 0, List.of()));
+        var evidence = new AnnouncementImportService.RecordedSync(42L, Outcome.FAILED, new SyncResult(0, 0, 0, 0, 0));
+        when(importService.applyWithEvidence(any())).thenReturn(evidence);
+        var job = new AnnouncementSyncJob(client, mock(CheongyakHomeMapper.class), importService);
+
+        assertEquals(evidence, job.syncWithEvidence(new Scope("manual", null, null, Set.of("SEOUL")), List.of()));
+        var captured = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).applyWithEvidence(captured.capture());
+        assertEquals("청약홈", captured.getValue().source());
+        assertEquals(Outcome.FAILED, captured.getValue().evidence().outcome());
+    }
+
+    @Test
+    void runOwnedManualSyncPassesMainStageAndOriginalSourceToImporter() {
+        var client = mock(CheongyakHomeClient.class);
+        var importer = mock(AnnouncementImportService.class);
+        when(client.fetchAnnouncements(isNull(), isNull(), eq("SEOUL"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        var run = new kr.co.mycheongyak.housing.application.ManualImportRun(42, java.util.UUID.randomUUID());
+        var stage = kr.co.mycheongyak.housing.application.ManualImportRun.Stage.APPLYHOME_MAIN;
+        var evidence = new AnnouncementImportService.RecordedSync(43L, Outcome.COMPLETE, new SyncResult(0, 0, 0, 0, 0));
+        when(importer.applyWithEvidence(eq(run), eq(stage), any())).thenReturn(evidence);
+        var job = new AnnouncementSyncJob(client, mock(CheongyakHomeMapper.class), importer);
+
+        assertEquals(evidence, job.syncWithEvidence(run, new Scope("manual-owned", null, null, Set.of("SEOUL")), List.of()));
+        var captured = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importer).applyWithEvidence(eq(run), eq(stage), captured.capture());
+        assertEquals("청약홈", captured.getValue().source());
     }
 
     @Test

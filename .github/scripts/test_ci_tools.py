@@ -18,6 +18,36 @@ def load(filename):
 changes = load("ci-changes")
 lint = load("lint-openapi")
 summary = load("ci-summary")
+migrations = load("verify-migrations")
+
+
+class MigrationHistoryTest(unittest.TestCase):
+    applied = {"V1__first.sql": "hash-1", "V2__second.sql": "hash-2"}
+
+    def test_allows_new_consecutive_version(self):
+        self.assertEqual(migrations.verify(self.applied, self.applied | {"V3__foundation.sql": "hash-3"}), [])
+
+    def test_rejects_applied_file_edit_and_rename(self):
+        self.assertEqual(
+            migrations.verify(self.applied, {"V1__first.sql": "modified", "V2__renamed.sql": "hash-2"}),
+            ["Applied migration changed: V1__first.sql", "Applied migration removed or renamed: V2__second.sql"],
+        )
+
+    def test_rejects_applied_file_deletion(self):
+        self.assertEqual(
+            migrations.verify(self.applied, {"V1__first.sql": "hash-1"}),
+            ["Applied migration removed or renamed: V2__second.sql"],
+        )
+
+    def test_rejects_duplicate_nonconsecutive_and_invalid_versions(self):
+        errors = migrations.verify(self.applied, self.applied | {
+            "V02__padded.sql": "padded",
+            "V2__duplicate.sql": "duplicate",
+            "V4__out_of_order.sql": "out-of-order",
+        })
+        self.assertTrue(any("Invalid migration filename" in error for error in errors))
+        self.assertTrue(any("Duplicate migration version" in error for error in errors))
+        self.assertTrue(any("Expected migration V3" in error for error in errors))
 
 
 class ChangesTest(unittest.TestCase):

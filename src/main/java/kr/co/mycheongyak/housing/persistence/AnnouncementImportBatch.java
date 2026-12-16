@@ -36,12 +36,22 @@ public class AnnouncementImportBatch {
     private List<Map<String, Object>> pageEvidence;
     private Integer expectedRowCount;
     private String countBasis;
+    private Long syncRequestId;
+    private String syncStage;
 
     protected AnnouncementImportBatch() { }
 
     public AnnouncementImportBatch(String source, String scopeKey, Map<String, Object> queryScope,
                                    OffsetDateTime observedAt, String outcome, Counts counts,
                                    List<Map<String, Object>> pageEvidence) {
+        this(source, scopeKey, queryScope, observedAt, outcome, counts, pageEvidence, null, null);
+    }
+
+    public AnnouncementImportBatch(String source, String scopeKey, Map<String, Object> queryScope,
+                                   OffsetDateTime observedAt, String outcome, Counts counts,
+                                   List<Map<String, Object>> pageEvidence, Long syncRequestId, String syncStage) {
+        this.syncRequestId = syncRequestId;
+        this.syncStage = syncStage;
         this.source = source;
         this.scopeKey = scopeKey;
         this.queryScope = queryScope;

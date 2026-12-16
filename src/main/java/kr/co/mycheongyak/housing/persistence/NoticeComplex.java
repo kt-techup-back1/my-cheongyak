@@ -7,6 +7,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+
 /**
  * {@code notice_complex} 테이블의 단지 Entity입니다. 공고 1건에 단지가 여러 개 있을 수 있습니다.
  * associationStatus의 의미는 {@code AnnouncementDetail.Complex} 설명을 참고하세요.
@@ -23,6 +26,10 @@ public class NoticeComplex {
     private String name;
     private String address;
     private String associationStatus;
+    private BigDecimal latitude;
+    private BigDecimal longitude;
+    private String coordinateSource;
+    private OffsetDateTime coordinateVerifiedAt;
 
     protected NoticeComplex() { }
 
@@ -35,6 +42,29 @@ public class NoticeComplex {
         name = newName;
         address = newAddress;
         associationStatus = newAssociationStatus;
+    }
+
+    public void recordCoordinates(BigDecimal latitude, BigDecimal longitude, String source, OffsetDateTime verifiedAt) {
+        this.latitude = latitude;
+        this.longitude = longitude;
+        coordinateSource = source;
+        coordinateVerifiedAt = verifiedAt;
+    }
+
+    public OffsetDateTime coordinateVerifiedAt() {
+        return coordinateVerifiedAt;
+    }
+
+    public BigDecimal latitude() {
+        return latitude;
+    }
+
+    public BigDecimal longitude() {
+        return longitude;
+    }
+
+    public boolean coordinatesVerified() {
+        return latitude != null && longitude != null && coordinateSource != null && coordinateVerifiedAt != null;
     }
 
     public Long announcementId() {

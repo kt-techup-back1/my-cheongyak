@@ -67,6 +67,10 @@ public final class ApiException extends RuntimeException {
         return new ApiException(404, "RESOURCE_NOT_FOUND", "요청한 공고 또는 공급 방식을 찾을 수 없습니다.");
     }
 
+    public static ApiException notificationNotFound() {
+        return new ApiException(404, "RESOURCE_NOT_FOUND", "요청한 알림을 찾을 수 없습니다.");
+    }
+
     /**
      * 501 · 스캐폴딩 단계에서 아직 팀원이 구현하지 않은 API가 반환합니다.
      * 기능을 완성하는 PR에서 이 호출을 실제 구현으로 바꾸고 관련 501 테스트 기대값도 함께 갱신합니다.
@@ -78,6 +82,29 @@ public final class ApiException extends RuntimeException {
 
     public static ApiException guestDraftExists() {
         return new ApiException(409, "GUEST_DRAFT_EXISTS", "이미 유효한 임시 입력이 있습니다.");
+    }
+
+    /**
+     * 401 · 회원 전용 API에 Access 토큰이 없거나 무효·만료·종료된 세션입니다. 원인을 구분해 알려 주지 않습니다
+     * (03 보안 요구사항 "회원 인증 계약").
+     */
+    public static ApiException authenticationRequired() {
+        return new ApiException(401, "AUTHENTICATION_REQUIRED", "로그인이 필요합니다.");
+    }
+
+    /** 403 · 로그인은 했지만 역할(예: ADMIN 전용) 또는 권한이 부족합니다. Origin 거절(REQUEST_ORIGIN_REJECTED)과 다른 코드입니다. */
+    public static ApiException accessDenied() {
+        return new ApiException(403, "ACCESS_DENIED", "접근 권한이 없습니다.");
+    }
+
+    /** 409 · 현재 자원 상태와 충돌합니다. 예: 프로필 revision이 다르거나 이미 진행 중인 수집이 있습니다. */
+    public static ApiException stateConflict() {
+        return new ApiException(409, "STATE_CONFLICT", "현재 상태와 충돌하는 요청입니다.");
+    }
+
+    /** 409 · 가입 주소가 없는 회원이 이메일 알림 채널을 켰습니다. */
+    public static ApiException emailNotVerified() {
+        return new ApiException(409, "EMAIL_NOT_VERIFIED", "이메일 주소가 없어 이메일 알림을 켤 수 없습니다.");
     }
 
     public static ApiException notImplemented() {

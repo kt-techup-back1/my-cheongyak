@@ -18,7 +18,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -30,7 +29,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import static org.assertj.core.api.Assertions.fail;
 
 /**
  * 비회원 초안 API 4개의 HTTP 인수 테스트(담당: 심민승).
@@ -530,21 +528,5 @@ class GuestDraftApiTest {
         //   - 만료 쿠키는 생성 쿠키와 이름·Path·보안 속성이 같다.
         //   - guest_draft에는 B의 1행만 남는다. A 쿠키의 GET은 404, B 쿠키의 GET은 200이다.
 
-    }
-
-
-    /** [임시 5] 제한 초과 → 429 RATE_LIMITED와 Retry-After. */
-    @Test
-    @Disabled("[임시 5] 제한값과 적용 위치를 정한 뒤 작성합니다.")
-    void limitsRequestRate() {
-        // TODO(심민승, #68): [임시 5] 제한값을 합의한 뒤 확인한다.
-
-        // Given: 제한값(횟수·시간 창)과 적용 위치는 아직 정해지지 않았다(03 보안 요구사항 2절).
-        //   공통 담당과 먼저 합의해 이슈 #68에 남기고, 테스트에서는 합의한 값을 설정으로 작게 낮춰 쓴다.
-        // When: 같은 호출자로 제한 대상 요청(저장·복원·분석)을 한도보다 한 번 더 보낸다.
-        // Then: 마지막 응답이 429 RATE_LIMITED이고 Retry-After는 1 이상의 정수(초), Cache-Control은 no-store다.
-        //   한도 안의 요청은 429가 아니어야 한다.
-
-        fail("[임시 5] 시나리오를 작성하세요.");
     }
 }

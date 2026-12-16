@@ -2,11 +2,11 @@ package kr.co.mycheongyak.member.guest.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
+import kr.co.mycheongyak.common.web.SecureCookie;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.ResponseCookie;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 
 /**
@@ -81,17 +82,11 @@ public class GuestDraftController {
     }
 
     private ResponseEntity<Draft> created(GuestDraftService.CreatedDraft created) {
-        ResponseCookie cookie = ResponseCookie
-                .from(GuestDraftService.COOKIE_NAME, created.token())
-                .httpOnly(true)
-                .secure(true)
-                .sameSite("Lax")
-                .path("/api/v1")
-                .maxAge(168 * 60 * 60)
-                .build();
+        String cookie = SecureCookie.header(GuestDraftService.COOKIE_NAME, created.token(),
+                GuestDraftService.COOKIE_PATH, Duration.ofHours(168));
 
         return ResponseEntity.status(201)
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .header(HttpHeaders.SET_COOKIE, cookie)
                 .body(body(created.draft()));
     }
 
@@ -100,24 +95,11 @@ public class GuestDraftController {
     }
 
     private ResponseEntity<Void> expired() {
-        ResponseCookie cookie = ResponseCookie
-            .from(GuestDraftService.COOKIE_NAME, "")
-            .httpOnly(true)
-            .secure(true)
-            .sameSite("Lax")
-            .path("/api/v1")
-            .maxAge(0)
-            .build();
-
+        String cookie = SecureCookie.header(GuestDraftService.COOKIE_NAME, "", GuestDraftService.COOKIE_PATH, Duration.ZERO);
         return ResponseEntity.noContent()
-            .header(HttpHeaders.SET_COOKIE, cookie.toString())
+            .header(HttpHeaders.SET_COOKIE, cookie)
             .build();
     }
-
-
-    // TODO(심민승, #68): [임시 5] 요청 제한(429 RATE_LIMITED와 Retry-After)을 적용한다.
-    //   제한값과 적용 위치(필터 또는 서비스)가 미정이므로 공통 담당과 정한 뒤 시작한다(03 보안 요구사항 2절).
-
     /** 초안 응답. answers는 생략/null을 보존한 JSON, expiresAt은 최초 저장 시각 + 168시간입니다. */
     public record Draft(JsonNode answers, OffsetDateTime expiresAt) { }
 }

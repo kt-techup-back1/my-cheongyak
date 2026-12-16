@@ -34,7 +34,7 @@ final class NoticeFingerprint {
         StringBuilder sb = new StringBuilder();
         appendBasicFields(sb, notice);
         appendAreaCodes(sb, notice.housingAreaCodes());
-        appendModels(sb, notice.models());
+        appendModels(sb, notice.models(), notice.complexes() != null);
         appendSchedules(sb, notice.schedules());
         appendMissingFields(sb, notice.missingFields());
         return sha256Hex(sb.toString());
@@ -51,6 +51,14 @@ final class NoticeFingerprint {
         appendValue(sb, notice.officialUrl());
         appendValue(sb, notice.sourceAddress());
         appendValue(sb, notice.housingClassification());
+        if (notice.recruitment() != null) {
+            var metadata = notice.recruitment();
+            appendValue(sb, metadata.housingType().name());
+            appendValue(sb, metadata.recruitmentType().name());
+            appendValue(sb, metadata.remainingSupplyKind() == null ? null : metadata.remainingSupplyKind().name());
+            appendValue(sb, metadata.beforeSourceNoticeNo());
+            appendValue(sb, metadata.lhPanId());
+        }
     }
 
     /**
@@ -77,12 +85,19 @@ final class NoticeFingerprint {
      * 전용면적·분양가·공급 유형별 세대 수 정정 및 주택형 추가·제외를 감지함.
      * 전용면적은 소수점 끝 0을 제거해(예: 84.90과 84.9) 같은 값으로 취급함.
      */
-    private static void appendModels(StringBuilder sb, List<Model> models) {
+    private static void appendModels(StringBuilder sb, List<Model> models, boolean explicitComplexes) {
         List<Model> sortedModels = models.stream()
-                .sorted(Comparator.comparing(Model::modelNo, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .sorted(Comparator.comparing(Model::modelKey, Comparator.nullsFirst(Comparator.naturalOrder())))
                 .toList();
         sb.append("models:").append(sortedModels.size()).append('[');
+        if (explicitComplexes) {
+            sb.append("model-link-v1:");
+        }
         for (Model model : sortedModels) {
+            if (explicitComplexes) {
+                appendValue(sb, model.modelKey());
+                appendValue(sb, model.complexKey());
+            }
             appendValue(sb, model.modelNo());
             appendValue(sb, model.name());
             appendValue(sb, model.exclusiveAreaM2() == null

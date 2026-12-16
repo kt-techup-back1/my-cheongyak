@@ -1,8 +1,27 @@
 package kr.co.mycheongyak;
 
+import jakarta.persistence.Entity;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.repository.Repository;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
@@ -29,7 +48,19 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
  */
 class ArchitectureTest {
     private static final String ROOT = "kr.co.mycheongyak";
-    private static final String[] DOMAINS = {"housing", "member", "eligibility", "integration"};
+    private static final JsonMapper JSON = new JsonMapper();
+    private static final Map<String, List<String>> DOMAIN_DEPENDENCIES = Map.of(
+            "common", List.of(),
+            "housing", List.of(),
+            "member", List.of(),
+            "eligibility", List.of("member", "housing"),
+            "location", List.of("housing"),
+            "personalization", List.of("eligibility", "member", "housing", "location"),
+            "integration", List.of("housing", "member")
+    );
+    private static final List<String> MEMBER_MODULES = List.of(
+            "account", "answer", "guest", "interest", "notification", "profile"
+    );
     private static final com.tngtech.archunit.core.domain.JavaClasses CLASSES = new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages(ROOT);
 
@@ -48,7 +79,10 @@ class ArchitectureTest {
 
     @Test
     void otherDomainsDoNotReachIntoInternalLayers() {
-        for (String owner : DOMAINS) {
+        for (String owner : DOMAIN_DEPENDENCIES.keySet()) {
+            if ("common".equals(owner)) {
+                continue;
+            }
             String ownerPackage = ROOT + "." + owner;
             noClasses().that().resideOutsideOfPackage(ownerPackage + "..").should().dependOnClassesThat()
                     .resideInAnyPackage(ownerPackage + "..web..", ownerPackage + "..domain..",
@@ -65,7 +99,140 @@ class ArchitectureTest {
     }
 
     @Test
+    void topLevelDependenciesFollowArchitecture() {
+        for (var entry : DOMAIN_DEPENDENCIES.entrySet()) {
+            String origin = ROOT + "." + entry.getKey() + "..";
+            String[] forbidden = DOMAIN_DEPENDENCIES.keySet().stream()
+                    .filter(domain -> !"common".equals(domain))
+                    .filter(domain -> !entry.getKey().equals(domain) && !entry.getValue().contains(domain))
+                    .map(domain -> ROOT + "." + domain + "..")
+                    .toArray(String[]::new);
+            noClasses().that().resideInAPackage(origin).should().dependOnClassesThat()
+                    .resideInAnyPackage(forbidden).allowEmptyShould(true).check(CLASSES);
+        }
+    }
+
+    @Test
+    void memberModulesExposeOnlyApplication() {
+        for (String module : MEMBER_MODULES) {
+            String owner = ROOT + ".member." + module;
+            noClasses().that().resideInAPackage(ROOT + ".member..").and().resideOutsideOfPackage(owner + "..")
+                    .should().dependOnClassesThat()
+                    .resideInAnyPackage(owner + "..web..", owner + "..domain..", owner + "..persistence..")
+                    .allowEmptyShould(true).check(CLASSES);
+        }
+    }
+
+    @Test
+    void integrationModulesExposeOnlyApplication() {
+        String root = ROOT + ".integration.";
+        for (var module : CLASSES.stream().map(type -> type.getPackageName())
+                .filter(name -> name.startsWith(root))
+                .map(name -> name.substring(root.length()).split("\\.")[0]).distinct().toList()) {
+            String owner = root + module;
+            noClasses().that().resideInAPackage(root + ".").and().resideOutsideOfPackage(owner + "..")
+                    .should().dependOnClassesThat()
+                    .resideInAnyPackage(owner + "..web..", owner + "..domain..", owner + "..persistence..")
+                    .allowEmptyShould(true).check(CLASSES);
+        }
+    }
+
+    @Test
+    void persistenceTypesStayInPersistence() {
+        noClasses().that().resideOutsideOfPackage("..persistence..").should()
+                .beAnnotatedWith(Entity.class).orShould().beAnnotatedWith(org.springframework.stereotype.Repository.class)
+                .orShould().beAssignableTo(Repository.class).check(CLASSES);
+    }
+
+    @Test
+    void onlySecurityReadsTheSecurityContext() {
+        noClasses().that().resideOutsideOfPackage(ROOT + ".common.security..").should().dependOnClassesThat()
+                .areAssignableTo(SecurityContextHolder.class).check(CLASSES);
+    }
+
+    @Test
+    void controllersReadRawQueryThroughApiInput() {
+        var rawMethods = Set.of("getParameter", "getParameterValues", "getParameterNames", "getParameterMap", "getQueryString");
+        CLASSES.stream().filter(type -> type.getPackageName().contains(".web")
+                        && !type.getPackageName().startsWith(ROOT + ".common.web"))
+                .flatMap(type -> type.getMethodCallsFromSelf().stream())
+                .filter(call -> rawMethods.contains(call.getTarget().getName()))
+                .filter(call -> call.getTargetOwner().isAssignableTo(jakarta.servlet.ServletRequest.class))
+                .forEach(call -> org.assertj.core.api.Assertions.fail(call.getDescription()));
+    }
+
+    @Test
+    void controllerUsesSpringSecurityPrincipal() {
+        for (var controller : CLASSES) {
+            if (!controller.getPackageName().contains(".web")) {
+                continue;
+            }
+            for (var method : controller.getMethods()) {
+                if (!method.isAnnotatedWith(RequestMapping.class) && !method.isMetaAnnotatedWith(RequestMapping.class)) {
+                    continue;
+                }
+                for (var parameter : method.getParameters()) {
+                    boolean memberPrincipal = parameter.getRawType().isEquivalentTo(AuthenticatedMember.class);
+                    assertThat(parameter.isAnnotatedWith(AuthenticationPrincipal.class))
+                            .as("인증된 회원 인자 형식: %s", method.getFullName())
+                            .isEqualTo(memberPrincipal);
+                }
+                for (var parameter : method.reflect().getParameters()) {
+                    var query = parameter.getAnnotation(RequestParam.class);
+                    var path = parameter.getAnnotation(PathVariable.class);
+                    var header = parameter.getAnnotation(RequestHeader.class);
+                    if (header != null) {
+                        assertThat(java.util.stream.Stream.of(header.name(), header.value())
+                                .map(String::toLowerCase).toList())
+                                .doesNotContain("memberid", "x-member-id");
+                    }
+                    assertThat(parameter.getName()).as("요청 인자: %s", method.getFullName()).isNotEqualTo("memberId");
+                    if (query != null) {
+                        assertThat(List.of(query.name(), query.value())).doesNotContain("memberId");
+                    }
+                    if (path != null) {
+                        assertThat(List.of(path.name(), path.value())).doesNotContain("memberId");
+                    }
+                    if (parameter.isAnnotationPresent(RequestBody.class)) {
+                        assertNoMemberIdInput(JSON.constructType(parameter.getParameterizedType()), new HashSet<>());
+                    }
+                }
+            }
+        }
+    }
+
+    private static void assertNoMemberIdInput(JavaType type, Set<JavaType> seen) {
+        if (type == null || !seen.add(type)) {
+            return;
+        }
+        if (type.isContainerType()) {
+            assertNoMemberIdInput(type.getContentType(), seen);
+            return;
+        }
+        if (type.isEnumType() || !type.getRawClass().getPackageName().startsWith(ROOT)) {
+            return;
+        }
+        var config = JSON.deserializationConfig();
+        var reader = config.classIntrospectorInstance().forOperation(config);
+        for (var property : reader.introspectForDeserialization(type, reader.introspectClassAnnotations(type)).findProperties()) {
+            if (property.couldDeserialize()) {
+                assertThat(property.getName()).as(type.toString()).isNotEqualTo("memberId");
+                assertThat(property.findAliases().stream().map(alias -> alias.getSimpleName()))
+                        .as(type.toString()).doesNotContain("memberId");
+                assertNoMemberIdInput(property.getPrimaryType(), seen);
+            }
+        }
+    }
+
+    @Test
     void topLevelPackagesDoNotFormCycles() {
         slices().matching(ROOT + ".(*)..").should().beFreeOfCycles().check(CLASSES);
+    }
+
+    @Test
+    void memberAndIntegrationModulesDoNotFormCycles() {
+        for (String domain : List.of("member", "integration")) {
+            slices().matching(ROOT + "." + domain + ".(*)..").should().beFreeOfCycles().check(CLASSES);
+        }
     }
 }

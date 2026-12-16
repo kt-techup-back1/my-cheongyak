@@ -20,6 +20,7 @@ import java.util.List;
  *   <li>{@code housingClassification}: PRIVATE(민영) / NATIONAL(국민) / UNKNOWN. 첫 통합의 민영 규칙은 PRIVATE에만 적용합니다.</li>
  *   <li>{@code housingAreaCodes}: 공고의 주택건설지역 코드. 근거가 없으면 null이며, 빈 목록과 구별합니다.</li>
  *   <li>{@code model}: 요청에서 주택형을 선택하지 않으면 null입니다.</li>
+ *   <li>{@code housingType}: 공고의 주택 유형 8종(후보 조회 {@code CandidateNotice}와 같은 타입). 확인하지 못했으면 UNKNOWN입니다.</li>
  * </ul>
  *
  * <h2>compact 생성자의 방어 복사</h2>
@@ -29,10 +30,49 @@ import java.util.List;
 public record EligibilitySource(long announcementId, long revision, String noticeFingerprint,
                                 LocalDate noticeDate, String officialUrl, String region, String sourceStatus,
                                 String housingClassification, List<String> housingAreaCodes, long supplyId,
-                                String supplyType, Model model, List<Schedule> schedules) {
+                                String supplyType, Model model, List<Schedule> schedules,
+                                Recruitment recruitment, AnnouncementImportService.HousingType housingType) {
     public EligibilitySource {
         housingAreaCodes = housingAreaCodes == null ? null : List.copyOf(housingAreaCodes);
         schedules = List.copyOf(schedules);
+        housingType = housingType == null ? AnnouncementImportService.HousingType.UNKNOWN : housingType;
+    }
+
+    /** 주택 유형이 없는 기존 호출은 UNKNOWN으로 둡니다. */
+    public EligibilitySource(long announcementId, long revision, String noticeFingerprint, LocalDate noticeDate,
+                             String officialUrl, String region, String sourceStatus, String housingClassification,
+                             List<String> housingAreaCodes, long supplyId, String supplyType, Model model,
+                             List<Schedule> schedules, Recruitment recruitment) {
+        this(announcementId, revision, noticeFingerprint, noticeDate, officialUrl, region, sourceStatus,
+                housingClassification, housingAreaCodes, supplyId, supplyType, model, schedules, recruitment,
+                AnnouncementImportService.HousingType.UNKNOWN);
+    }
+
+    /** 기존 v1 호출은 V3 이전과 같은 본청약 입력을 사용합니다. */
+    public EligibilitySource(long announcementId, long revision, String noticeFingerprint, LocalDate noticeDate,
+                             String officialUrl, String region, String sourceStatus, String housingClassification,
+                             List<String> housingAreaCodes, long supplyId, String supplyType, Model model,
+                             List<Schedule> schedules) {
+        this(announcementId, revision, noticeFingerprint, noticeDate, officialUrl, region, sourceStatus,
+                housingClassification, housingAreaCodes, supplyId, supplyType, model, schedules,
+                new Recruitment(RecruitmentType.MAIN, null));
+    }
+
+    /** 잔여세대는 세부 유형을 반드시 가지고, 확인되지 않은 세부 유형은 UNKNOWN으로 표현합니다. */
+    public record Recruitment(RecruitmentType type, RemainingSupplyKind remainingSupplyKind) {
+        public Recruitment {
+            if (type == null || (type == RecruitmentType.REMAINING) != (remainingSupplyKind != null)) {
+                throw new IllegalArgumentException("모집 유형과 잔여세대 세부 유형의 조합이 올바르지 않습니다.");
+            }
+        }
+    }
+
+    public enum RecruitmentType {
+        MAIN, REMAINING, UNKNOWN
+    }
+
+    public enum RemainingSupplyKind {
+        POST_UNRANKED, OPTIONAL_SUPPLY, ILLEGAL_RESUPPLY, UNKNOWN
     }
 
     /** 선택한 주택형. 전용면적은 예치금 기준 구간을, quantityStatus는 세대 수 값의 확인 상태를 판단하는 데 씁니다. */

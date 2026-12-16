@@ -1,12 +1,12 @@
 package kr.co.mycheongyak.member.guest.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.member.answer.application.ResidenceValidator;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.HashMap;
 import java.util.Set;
 
 /**
@@ -64,57 +64,8 @@ public class GuestAnswersValidator {
         var firstTime = root.path("firstTimeBuyer");
         keys(firstTime, "qualifyingIncomeTaxPaymentYears");
         amount(firstTime.path("qualifyingIncomeTaxPaymentYears"), Integer.MAX_VALUE);
-        residence(root.path("residence"));
+        ResidenceValidator.validate(root.path("residence"), true);
         return new GuestAnswers(root);
-    }
-
-    private static void residence(JsonNode residence) {
-        keys(residence, "current", "continuousSince", "overseasStayExceeded");
-        oneOf(residence.path("overseasStayExceeded"), Set.of("YES", "NO"));
-        var current = residence.path("current");
-        keys(current, "sidoCode", "sigunguCode");
-        var province = optionalText(current.path("sidoCode"), "[0-9]{2}");
-        var city = optionalText(current.path("sigunguCode"), "[0-9]{5}");
-        if (province != null && !ResidenceCodes.contains(province)) {
-            throw ApiException.invalidRequest();
-        }
-        if (city != null && (!ResidenceCodes.contains(city)
-                || (province != null && !city.startsWith(province)))) {
-            throw ApiException.invalidRequest();
-        }
-
-        var entries = residence.path("continuousSince");
-        if (entries.isMissingNode()) {
-            return;
-        }
-        if (!entries.isArray() || entries.size() > 2) {
-            throw ApiException.invalidRequest();
-        }
-        var dates = new HashMap<String, LocalDate>();
-        for (JsonNode entry : entries) {
-            keys(entry, "level", "regionCode", "since");
-            var level = entry.path("level");
-            var code = entry.path("regionCode");
-            if (!level.isString() || !code.isString() || dates.containsKey(level.asString())) {
-                throw ApiException.invalidRequest();
-            }
-            String regionCode = code.asString();
-            boolean matches = switch (level.asString()) {
-                case "SIDO" -> ("11".equals(province) || "41".equals(province)) && province.equals(regionCode);
-                case "HOUSING_AREA" -> "41".equals(province) && city != null
-                        && ResidenceCodes.housingArea(city).equals(regionCode);
-                default -> false;
-            };
-            if (!matches) {
-                throw ApiException.invalidRequest();
-            }
-            dates.put(level.asString(), date(entry.path("since")));
-        }
-        LocalDate citySince = dates.get("HOUSING_AREA");
-        LocalDate provinceSince = dates.get("SIDO");
-        if (citySince != null && provinceSince != null && citySince.isBefore(provinceSince)) {
-            throw ApiException.invalidRequest();
-        }
     }
 
     // 아래 도우미들은 공통으로 "없음(missing)·null이면 통과, 값이 있으면 형식 검사" 규칙을 따릅니다.

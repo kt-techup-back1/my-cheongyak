@@ -2,12 +2,13 @@
 # Gradle이 "성공"이라고 해도, 테스트 결과 XML과 JaCoCo 커버리지 보고서가 실제로 있고
 #  단위·통합 테스트가 각각 1개 이상 실행되었는지 다시 확인합니다. 설정 실수로 테스트가 0개 실행된 빌드를 통과시키지 않기 위해서입니다.
 #  테스트: test_verify_backend_reports.py
+import argparse
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
 
-def executed_tests(directory):
+def executed_tests(directory, skipped=None):
     paths = sorted(directory.glob("TEST-*.xml"))
     if not paths:
         raise ValueError(f"No JUnit XML in {directory}")
@@ -21,6 +22,9 @@ def executed_tests(directory):
                 raise ValueError(f"Failed test in {path}")
             if case.find("skipped") is None:
                 executed += 1
+            elif skipped is not None:
+                classname = case.get("classname", suite.get("name", path.stem))
+                skipped.append((classname, case.get("name", "(unknown test)")))
     if executed == 0:
         raise ValueError(f"No executed tests in {directory}")
     return executed
@@ -41,14 +45,30 @@ def line_coverage(path):
     return covered, total
 
 
-def main():
+def require_allowed_skips(path, skipped):
+    allowed = set(path.read_text(encoding="utf-8").splitlines())
+    unexpected = sorted(
+        f"{classname}#{name}" for classname, name in skipped
+        if f"{classname.replace('$', '.')}#{name.split('(', 1)[0]}" not in allowed
+    )
+    if unexpected:
+        raise ValueError("Unexpected skipped tests: " + ", ".join(unexpected))
+
+
+def main(check_skips=False):
     try:
-        unit = executed_tests(Path("build/test-results/test"))
-        integration = executed_tests(Path("build/test-results/integrationTest"))
+        skipped = []
+        unit = executed_tests(Path("build/test-results/test"), skipped)
+        integration = executed_tests(Path("build/test-results/integrationTest"), skipped)
+        if check_skips:
+            require_allowed_skips(Path(".local/ci/allowed-junit-skips.txt"), skipped)
         covered, total = line_coverage(
             Path("build/reports/jacoco/test/jacocoTestReport.xml")
         )
         print(f"Unit: {unit}, integration: {integration}, line coverage: {covered / total:.2%}")
+        print(f"Skipped tests: {len(skipped)}")
+        for classname, name in sorted(skipped):
+            print(f"- {classname} — {name}")
     except (OSError, ET.ParseError, ValueError, KeyError) as exc:
         print(f"Verification failed: {exc}", file=sys.stderr)
         return 1
@@ -56,4 +76,6 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-skips", action="store_true", help="Require source-verified JUnit skips")
+    sys.exit(main(parser.parse_args().check_skips))

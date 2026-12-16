@@ -1,9 +1,12 @@
 package kr.co.mycheongyak.housing.persistence;
 
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,14 +24,93 @@ import java.util.Optional;
  * <p>규칙: Repository는 같은 도메인의 Service만 사용합니다. Controller나 다른 도메인이 직접 쓰면 {@code ArchitectureTest}가 실패합니다.
  */
 public interface AnnouncementRepository extends Repository<Announcement, Long> {
+    boolean existsById(long id);
+
+    @Query("""
+            select a.title as title, s.announcementId as announcementId, s.id as scheduleId, s.supplyId as supplyId,
+                   s.type as eventType, s.startsOn as startsOn, s.endsOn as endsOn, s.area as area
+            from NoticeSchedule s, Announcement a
+            where s.announcementId = a.id and a.supersededByAnnouncementId is null
+              and a.sourceStatus = 'ACTIVE' and s.startsOn <= :to and coalesce(s.endsOn, s.startsOn) >= :from
+            order by s.startsOn, s.id
+            """)
+    List<OfficialScheduleRow> findOfficialSchedules(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    interface OfficialScheduleRow {
+        String getTitle();
+        Long getAnnouncementId();
+        Long getScheduleId();
+        Long getSupplyId();
+        String getEventType();
+        LocalDate getStartsOn();
+        LocalDate getEndsOn();
+        String getArea();
+    }
+
+    @Query("select s from NoticeSchedule s where s.announcementId in :noticeIds order by s.id")
+    List<NoticeSchedule> findSchedulesForNotices(@Param("noticeIds") List<Long> noticeIds);
+
+    @Query("select c from NoticeComplex c where c.announcementId in :noticeIds order by c.id")
+    List<NoticeComplex> findComplexesForNotices(@Param("noticeIds") List<Long> noticeIds);
+
+    List<Announcement> findByIdInAndSourceStatusAndSupersededByAnnouncementIdIsNullOrderById(
+            java.util.Collection<Long> ids, String sourceStatus);
+
+    List<Announcement> findByLhPanIdAndRegionAndSourceStatusAndSupersededByAnnouncementIdIsNullOrderById(
+            String lhPanId, String region, String sourceStatus);
+
+    List<Announcement> findByRegionAndNoticeDateAndSourceStatusAndSupersededByAnnouncementIdIsNullOrderById(
+            String region, LocalDate noticeDate, String sourceStatus, org.springframework.data.domain.Pageable page);
+
+    @Query("""
+            select c from NoticeComplex c, Announcement a
+            where c.announcementId = a.id and a.supersededByAnnouncementId is null and a.sourceStatus = 'ACTIVE'
+              and c.associationStatus = 'VERIFIED' and c.coordinateSource is not null and c.coordinateVerifiedAt is not null
+              and c.longitude between :west and :east and c.latitude between :south and :north
+            order by c.id
+            """)
+    List<NoticeComplex> findVerifiedComplexesInBounds(@Param("west") BigDecimal west, @Param("south") BigDecimal south,
+                                                      @Param("east") BigDecimal east, @Param("north") BigDecimal north);
+
+    @Query(value = """
+            select * from announcement
+            where id > :afterId and source_status = 'ACTIVE' and superseded_by_announcement_id is null
+            order by id limit :limit
+            """, nativeQuery = true)
+    List<Announcement> findActiveAfter(@Param("afterId") long afterId, @Param("limit") int limit);
+
+    @Query("select m from NoticeHousingModel m where m.announcementId in :noticeIds order by m.id")
+    List<NoticeHousingModel> findModelsForNotices(@Param("noticeIds") List<Long> noticeIds);
+
+    @Query("select q from NoticeQuantity q where q.announcementId in :noticeIds order by q.supplyId")
+    List<NoticeQuantity> findQuantitiesForNotices(@Param("noticeIds") List<Long> noticeIds);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            update announcement a set source = :source, house_manage_no = :houseNo, notice_no = :noticeNo
+            where a.id = :id and a.region = :region and a.lh_pan_id = :panId and a.source = 'LH'
+              and a.superseded_by_announcement_id is null
+              and not exists (select 1 from announcement other
+                  where (other.source = :source or (:source = '청약홈' and other.source = 'CHEONGYAKHOME')
+                         or (:source = 'CHEONGYAKHOME' and other.source = '청약홈'))
+                    and other.house_manage_no = :houseNo and other.notice_no = :noticeNo)
+            """, nativeQuery = true)
+    int promoteLh(@Param("id") long id, @Param("region") String region, @Param("panId") String panId,
+                  @Param("source") String source, @Param("houseNo") String houseNo, @Param("noticeNo") String noticeNo);
+
     String VISIBLE_NOTICES = """
             FROM announcement
             WHERE source_status <> 'CANCELED_CONFIRMED'
+              AND superseded_by_announcement_id IS NULL
               AND (CAST(:region AS text) IS NULL OR region = :region)
             """;
 
     /** 공고가 없으면 빈 Optional을 돌려줍니다(null을 돌려주지 않음). */
     Optional<Announcement> findById(long id);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_READ)
+    @Query("select a from Announcement a where a.id = :id")
+    Optional<Announcement> lockCurrentForCorrection(@Param("id") long id);
 
     /** 재수집에서 같은 원천 공고를 찾습니다(DB UNIQUE 키와 같은 조합). */
     Optional<Announcement> findBySourceAndHouseManageNoAndNoticeNo(String source, String houseManageNo,

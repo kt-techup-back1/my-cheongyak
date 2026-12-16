@@ -1,10 +1,18 @@
 package kr.co.mycheongyak;
 
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import kr.co.mycheongyak.common.ratelimit.RateLimitExceeded;
+import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.SpringBootVersion;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -16,6 +24,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -30,7 +39,18 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -68,6 +88,10 @@ class FirstIntegrationTest {
     private static final String ELIGIBILITY = DETAIL + "/supplies/2050/eligibility";
     private static final JsonMapper JSON = new JsonMapper();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
+    private static final byte[] ACCESS_TEST_KEY = new SecureRandom().generateSeed(32);
+    private static final String JWT_ISSUER = "https://issuer.example.test";
+    private static final String JWT_AUDIENCE = "mycheongyak-integration";
+
 
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
@@ -79,6 +103,10 @@ class FirstIntegrationTest {
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("spring.flyway.enabled", () -> true);
         properties.add("my-cheongyak.origin", () -> ORIGIN);
+        properties.add("mycheongyak.privacy.family-profile-collection-enabled", () -> false);
+        properties.add("my-cheongyak.jwt.issuer", () -> JWT_ISSUER);
+        properties.add("my-cheongyak.jwt.audience", () -> JWT_AUDIENCE);
+        properties.add("my-cheongyak.jwt.secret-base64", () -> Base64.getEncoder().encodeToString(ACCESS_TEST_KEY));
     }
 
     @BeforeAll
@@ -93,6 +121,13 @@ class FirstIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    RequestRateLimiter rateLimiter;
+
+    @Autowired
+    @Qualifier("requestMappingHandlerMapping")
+    RequestMappingHandlerMapping handlerMapping;
 
     @LocalServerPort
     int port;
@@ -117,6 +152,165 @@ class FirstIntegrationTest {
             assertThat(JSON.readTree(actual.body())).isEqualTo(JSON.readTree(JSON.writeValueAsString(expected)));
             AnnouncementResponseContract.verify(JSON.readTree(actual.body()));
         }
+    }
+
+    @Test
+    void bearerHeaderIsVerifiedEvenOnPublicApiAndRevokedSessionStopsAccess() throws Exception {
+        // Given: 격리 DB에 실제 세션을 저장하고 테스트 전용 키로 토큰을 서명합니다.
+        long memberId = jdbc.queryForObject(
+                "insert into member (created_at, updated_at) values (now(), now()) returning id", Long.class);
+        UUID sessionId = jdbc.queryForObject("""
+                insert into member_session (member_id, auth_method, refresh_hash, created_at, expires_at)
+                values (?, 'PASSWORD', ?, now(), now() + interval '14 days') returning id
+                """, UUID.class, memberId, new byte[32]);
+        var now = Instant.now();
+        var claims = new JWTClaimsSet.Builder().issuer(JWT_ISSUER).audience(JWT_AUDIENCE)
+                .subject(Long.toString(memberId)).claim("sid", sessionId.toString()).claim("role", "USER")
+                .issueTime(Date.from(now.minusSeconds(60))).expirationTime(Date.from(now.plusSeconds(900)));
+        String valid = sign(claims.build(), ACCESS_TEST_KEY);
+
+        // When/Then: 일치하는 세션만 통과하고 다른 서명·발급자·대상·회원·만료는 모두 401입니다.
+        assertThat(withBearer(valid).statusCode()).isEqualTo(200);
+        verifyError(request("GET", "/api/v1/interests", null, null), 401, "AUTHENTICATION_REQUIRED");
+        verifyError(interestRequest("GET", "/api/v1/interests?size=0", valid, null), 400, "INVALID_REQUEST");
+        verifyError(interestRequest("GET", "/api/v1/interests", valid, null), 501, "NOT_IMPLEMENTED");
+        verifyError(interestRequest("PUT", "/api/v1/interests/1024", valid, null), 501, "NOT_IMPLEMENTED");
+        verifyError(interestRequest("PUT", "/api/v1/interests/1024", valid, ORIGIN), 501, "NOT_IMPLEMENTED");
+        verifyError(withBearer(sign(claims.build(), new SecureRandom().generateSeed(32))), 401, "AUTHENTICATION_REQUIRED");
+        verifyError(withBearer(sign(claims.issuer("https://other.example.test").build(), ACCESS_TEST_KEY)),
+                401, "AUTHENTICATION_REQUIRED");
+        claims.issuer(JWT_ISSUER);
+        verifyError(withBearer(sign(claims.audience("other").build(), ACCESS_TEST_KEY)), 401, "AUTHENTICATION_REQUIRED");
+        claims.audience(JWT_AUDIENCE);
+        verifyError(withBearer(sign(claims.subject(Long.toString(memberId + 1)).build(), ACCESS_TEST_KEY)),
+                401, "AUTHENTICATION_REQUIRED");
+        claims.subject(Long.toString(memberId));
+        verifyError(withBearer(sign(claims.expirationTime(Date.from(now.minusSeconds(1))).build(), ACCESS_TEST_KEY)),
+                401, "AUTHENTICATION_REQUIRED");
+
+        // When/Then: 이전에 유효했던 Access도 DB 세션이 폐기된 직후에는 401입니다.
+        jdbc.update("update member_session set revoked_at = now(), revoke_reason = 'LOGOUT' where id = ?", sessionId);
+        verifyError(withBearer(valid), 401, "AUTHENTICATION_REQUIRED");
+        assertThat(request("GET", DETAIL, null, null).statusCode()).isEqualTo(200);
+    }
+
+    private HttpResponse<String> withBearer(String token) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + DETAIL))
+                .header("Authorization", "Bearer " + token).GET().build();
+        return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void notificationReadDoesNotRevealAnotherMembersNotification() throws Exception {
+        String owner = newAccessToken("USER");
+        String other = newAccessToken("USER");
+        long notification = seedNotification(owner);
+        String endpoint = "/api/v1/notifications/" + notification + "/read";
+
+        var forbidden = interestRequest("PUT", endpoint, other, null);
+        verifyError(forbidden, 404, "RESOURCE_NOT_FOUND");
+        var missing = interestRequest("PUT", "/api/v1/notifications/" + Long.MAX_VALUE + "/read", other, null);
+        assertThat(missing.statusCode()).isEqualTo(forbidden.statusCode());
+        assertThat(JSON.readTree(missing.body())).isEqualTo(JSON.readTree(forbidden.body()));
+        verifyError(interestRequest("PUT", endpoint, owner, null), 501, "NOT_IMPLEMENTED");
+        assertThat(jdbc.queryForObject("select read_at is null from notification where id = ?", Boolean.class,
+                notification)).isTrue();
+    }
+
+    @Test
+    void mvpQueriesRejectUnknownDuplicateAndNoncanonicalValues() throws Exception {
+        String token = newAccessToken("USER");
+        for (String query : List.of("unknown=1", "memberId=999", "page=0&page=1", "page=00", "size=%2B20")) {
+            verifyError(interestRequest("GET", "/api/v1/interests?" + query, token, null), 400, "INVALID_REQUEST");
+        }
+        verifyError(interestRequest("GET", "/api/v1/notifications?unreadOnly=TRUE", token, null), 400, "INVALID_REQUEST");
+        verifyError(request("GET", "/api/v1/announcements/calendar?from=2026-01-01&to=2027-01-02", null, null),
+                400, "INVALID_REQUEST");
+    }
+
+    @Test
+    void reissueRejectionCommitsReuseRevocationAndExpiresKnownInvalidCookie() throws Exception {
+        long member = jdbc.queryForObject(
+                "insert into member (created_at, updated_at) values (now(), now()) returning id", Long.class);
+        var rng = new SecureRandom();
+        String previous = Base64.getUrlEncoder().withoutPadding().encodeToString(rng.generateSeed(32));
+        String current = Base64.getUrlEncoder().withoutPadding().encodeToString(rng.generateSeed(32));
+        var digest = MessageDigest.getInstance("SHA-256");
+        UUID session = jdbc.queryForObject("""
+                insert into member_session (member_id, auth_method, refresh_hash, previous_refresh_hash,
+                                            created_at, rotated_at, expires_at)
+                values (?, 'PASSWORD', ?, ?, now() - interval '1 minute', now(), now() + interval '1 day')
+                returning id
+                """, UUID.class, member, digest.digest(current.getBytes(StandardCharsets.US_ASCII)),
+                digest.digest(previous.getBytes(StandardCharsets.US_ASCII)));
+        var race = reissueRequest(previous);
+        verifyError(race, 401, "AUTHENTICATION_REQUIRED");
+        assertThat(race.headers().firstValue("Set-Cookie")).isEmpty();
+
+        jdbc.update("update member_session set rotated_at = now() - interval '30 seconds' where id = ?", session);
+        var stale = reissueRequest(previous);
+        verifyError(stale, 401, "AUTHENTICATION_REQUIRED");
+        assertThat(stale.headers().firstValue("Set-Cookie").orElseThrow()).contains("Max-Age=0", "Path=/api/v1/auth");
+        assertThat(jdbc.queryForObject("select revoke_reason from member_session where id = ?", String.class, session))
+                .isEqualTo("REUSE_DETECTED");
+        assertThat(reissueRequest(current).headers().firstValue("Set-Cookie").orElseThrow()).contains("Max-Age=0");
+        String unknown = Base64.getUrlEncoder().withoutPadding().encodeToString(rng.generateSeed(32));
+        var rejected = reissueRequest(unknown);
+        verifyError(rejected, 401, "AUTHENTICATION_REQUIRED");
+        assertThat(rejected.headers().firstValue("Set-Cookie")).isEmpty();
+    }
+
+    @Test
+    void reissueExpiresKnownAbsolutelyExpiredSessionCookie() throws Exception {
+        String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(new SecureRandom().generateSeed(32));
+        long member = jdbc.queryForObject(
+                "insert into member (created_at, updated_at) values (now(), now()) returning id", Long.class);
+        jdbc.update("""
+                insert into member_session (member_id, auth_method, refresh_hash, created_at, expires_at)
+                values (?, 'PASSWORD', ?, now() - interval '15 days', now() - interval '1 day')
+                """, member, MessageDigest.getInstance("SHA-256").digest(refresh.getBytes(StandardCharsets.US_ASCII)));
+        var response = reissueRequest(refresh);
+        verifyError(response, 401, "AUTHENTICATION_REQUIRED");
+        assertThat(response.headers().firstValue("Set-Cookie").orElseThrow()).contains("Max-Age=0");
+        assertThat(jdbc.queryForObject("select rotated_at is null from member_session where member_id = ?",
+                Boolean.class, member)).isTrue();
+    }
+
+    private HttpResponse<String> reissueRequest(String refresh) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/auth/reissue"))
+                .header("Origin", ORIGIN).header("Cookie", "mycheongyak_refresh=" + refresh)
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+        return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private long seedNotification(String token) throws Exception {
+        long member = Long.parseLong(SignedJWT.parse(token).getJWTClaimsSet().getSubject());
+        return jdbc.queryForObject("""
+                insert into notification (member_id, announcement_id, type, event_key, created_at)
+                values (?, 1024, 'NEW_MATCH', 'fixture', now()) returning id
+                """, Long.class, member);
+    }
+
+    private HttpResponse<String> interestRequest(String method, String path, String token, String origin)
+            throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header("Authorization", "Bearer " + token);
+        if (origin != null) {
+            request.header("Origin", origin);
+        }
+        if ("PUT".equals(method)) {
+            request.header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString("{\"status\":\"PLANNED\"}"));
+        } else {
+            request.GET();
+        }
+        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String sign(JWTClaimsSet claims, byte[] key) throws Exception {
+        var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
+        jwt.sign(new MACSigner(key));
+        return jwt.serialize();
     }
 
     /** 형식이 틀린 공고 ID는 DB 조회 전에 400 INVALID_REQUEST. */
@@ -272,6 +466,293 @@ class FirstIntegrationTest {
         assertThat(contract.at("/paths/~1guest~1draft/get/responses/501").isMissingNode()).isTrue();
         assertThat(request("GET", "/dev/verify", null, null).body()).contains("Swagger 명세");
         assertThat(request("GET", "/dev/verify.js", null, null).body()).contains("credentials: 'omit'");
+    }
+
+    @Test
+    void eligibilityUsesMemberTokenBeforeGuestDraft() throws Exception {
+        var draft = request("POST", GUEST, ORIGIN, "{}");
+        assertThat(draft.statusCode()).isEqualTo(201);
+        String cookie = draft.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+        String token = newAccessToken("USER");
+
+        assertThat(supplyEligibility(ELIGIBILITY, null, cookie, ORIGIN).statusCode()).isEqualTo(200);
+        var memberResponse = supplyEligibility(ELIGIBILITY, token, cookie, ORIGIN);
+        verifyError(memberResponse, 501, "NOT_IMPLEMENTED");
+        assertPersonal(memberResponse);
+        verifyError(supplyEligibility(ELIGIBILITY, token, null, ORIGIN), 501, "NOT_IMPLEMENTED");
+        verifyError(supplyEligibility(ELIGIBILITY, "invalid", cookie, ORIGIN), 401, "AUTHENTICATION_REQUIRED");
+        verifyError(supplyEligibility(ELIGIBILITY, token, cookie, null), 403, "REQUEST_ORIGIN_REJECTED");
+        verifyError(supplyEligibility(ELIGIBILITY + "?housingModelId=0", token, cookie, ORIGIN), 400, "INVALID_REQUEST");
+        verifyError(supplyEligibility(DETAIL + "/supplies/9223372036854775807/eligibility", token, null, ORIGIN),
+                404, "RESOURCE_NOT_FOUND");
+    }
+
+    private HttpResponse<String> supplyEligibility(String path, String token, String cookie, String origin) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .POST(HttpRequest.BodyPublishers.noBody());
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        if (cookie != null) {
+            request.header("Cookie", cookie);
+        }
+        if (origin != null) {
+            request.header("Origin", origin);
+        }
+        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void allMvpOperationsMatchMvcAndOnlyUnimplementedOperationsReturn501() throws Exception {
+        // Given: 개발 Swagger와 실제 Spring MVC 매핑, 회원/관리자 테스트 세션.
+        var contract = JSON.readTree(request("GET", "/dev/openapi", null, null).body());
+        var mapped = new HashSet<String>();
+        handlerMapping.getHandlerMethods().keySet().forEach(info -> {
+            for (String path : info.getPatternValues()) {
+                if (path.startsWith("/api/v1/")) {
+                    info.getMethodsCondition().getMethods().forEach(method ->
+                            mapped.add(method.name() + " " + path.substring("/api/v1".length())));
+                }
+            }
+        });
+        String user = newAccessToken("USER");
+        String admin = newAccessToken("ADMIN");
+        var documented = new HashSet<String>();
+        var skeletons = new HashSet<String>();
+        var listed = new HashSet<String>();
+        contract.path("x-scaffolding-contract").path("notImplemented").path("operationIds")
+                .forEach(id -> listed.add(id.asString()));
+
+        // When: 개발 계약의 모든 operation을 유효한 입력·Origin·인증으로 호출합니다.
+        for (var path : contract.path("paths").properties()) {
+            for (var method : path.getValue().properties()) {
+                String verb = method.getKey().toUpperCase(Locale.ROOT);
+                if (!Set.of("GET", "POST", "PUT", "DELETE").contains(verb)) {
+                    continue;
+                }
+                documented.add(verb + " " + path.getKey());
+                var definition = method.getValue();
+                String operation = definition.path("operationId").asString();
+                if (definition.path("responses").has("501")) {
+                    skeletons.add(operation);
+                }
+                var response = callOperation(verb, path.getKey(), operation, "requestAnnouncementSync".equals(operation)
+                        ? admin : user);
+                if (listed.contains(operation)) {
+                    verifyError(response, 501, "NOT_IMPLEMENTED");
+                } else {
+                    assertThat(response.statusCode()).as("%s response: %s", operation, response.body()).isBetween(200, 399);
+                }
+            }
+        }
+
+        // Then: 501 문서에는 미구현 operation 목록과 공급별 분석의 회원 분기가 포함됩니다.
+        assertThat(documented).hasSize(42).isEqualTo(mapped);
+        assertThat(listed).doesNotContain("analyzeGuestEligibility");
+        listed.add("analyzeGuestEligibility");
+        assertThat(skeletons).isEqualTo(listed);
+    }
+
+    @Test
+    void mapRejectsInvalidBoundsFiltersAndRepeatedParameters() throws Exception {
+        // Given/When: 지도 요청에 계약과 다른 쿼리 또는 범위를 넣습니다.
+        for (String query : List.of("", "?bbox=1&bbox=2&bbox=3", "?bbox=x&bbox=37&bbox=127&bbox=38", "?bbox=127&bbox=38&bbox=126&bbox=37",
+                "?bbox=-181&bbox=37&bbox=127&bbox=38", "?bbox=126&bbox=37&bbox=181&bbox=38", "?bbox=126&bbox=-91&bbox=127&bbox=38",
+                "?bbox=126&bbox=37&bbox=127&bbox=91", "?bbox=126&bbox=37&bbox=127&bbox=38&region=OTHER",
+                "?bbox=126&bbox=37&bbox=127&bbox=38&districtCode=111", "?bbox=126&bbox=37&bbox=127&bbox=38&housingType=OTHER",
+                "?bbox=126&bbox=37&bbox=127&bbox=38&minExclusiveAreaM2=-1", "?bbox=126&bbox=37&bbox=127&bbox=38&maxExclusiveAreaM2=-1",
+                "?bbox=126&bbox=37&bbox=127&bbox=38&minExclusiveAreaM2=80&maxExclusiveAreaM2=40",
+                "?bbox=126&bbox=37&bbox=127&bbox=38&region=SEOUL&region=GYEONGGI",
+                "?bbox=126&bbox=37&bbox=127&bbox=38&keyword=" + "a".repeat(81))) {
+            // Then: 조회 서비스의 501 전에 입력 오류를 반환합니다.
+            verifyError(request("GET", "/api/v1/announcements/map" + query, null, null), 400, "INVALID_REQUEST");
+        }
+        verifyError(request("GET", "/api/v1/announcements/map?bbox=126&bbox=37&bbox=127&bbox=38&region=SEOUL"
+                + "&housingType=PRIVATE_APT&minExclusiveAreaM2=40&maxExclusiveAreaM2=80", null, null),
+                501, "NOT_IMPLEMENTED");
+    }
+
+    @Test
+    void kakaoAndInterestValidateInputBeforeUnimplementedBusinessFlow() throws Exception {
+        // Given: 실제 테스트 세션과 가상 카카오 브라우저 결속 쿠키를 사용합니다.
+        String token = newAccessToken("USER");
+        String callback = "/api/v1/auth/kakao/callback";
+        String bound = "mycheongyak_kakao_tx=fixture";
+
+        // When/Then: 콜백 상태·결속이 없으면 403, 승인 코드와 취소 코드가 함께 있으면 400입니다.
+        verifyError(request("GET", callback + "?state=fixture&code=ok", null, null), 403, "ACCESS_DENIED");
+        verifyError(kakaoRequest(callback + "?code=ok", bound), 403, "ACCESS_DENIED");
+        verifyError(kakaoRequest(callback + "?state=fixture&code=ok&error=denied", bound), 400, "INVALID_REQUEST");
+        verifyError(kakaoRequest(callback + "?state=fixture&error=denied&error_description=", bound),
+                501, "NOT_IMPLEMENTED");
+        verifyError(kakaoRequest(callback + "?state=fixture&error=denied&error_description=User%20denied%20access", bound),
+                501, "NOT_IMPLEMENTED");
+        verifyError(request("GET", "/api/v1/auth/kakao?mode=SIGNUP", null, null), 400, "INVALID_REQUEST");
+        verifyError(request("GET", "/api/v1/auth/kakao?mode=LOGIN&notifyInApp=false", null, null), 400, "INVALID_REQUEST");
+        verifyError(request("GET", "/api/v1/auth/kakao?mode=SIGNUP&notifyInApp=false&notifyEmail=true", null, null),
+                501, "NOT_IMPLEMENTED");
+
+        // When/Then: 회원 쓰기는 요청의 필수 값·중복을 먼저 검사합니다.
+        verifyError(memberJson("/api/v1/interests/1024", token, "{\"status\":\"UNKNOWN\"}"), 400, "INVALID_REQUEST");
+        verifyError(memberJson("/api/v1/interests/1024", token, "{\"status\":\"APPLIED\",\"bookmarked\":null}"),
+                400, "INVALID_REQUEST");
+        String item = "{\"type\":\"CORRECTED\",\"channel\":\"EMAIL\",\"enabled\":true}";
+        verifyError(memberJson("/api/v1/notifications/settings", token, "{\"items\":[" + item + "," + item + "]}"),
+                400, "INVALID_REQUEST");
+        verifyError(memberJson("/api/v1/notifications/settings", token, "{\"items\":[" + item + "]}"),
+                501, "NOT_IMPLEMENTED");
+    }
+
+    private HttpResponse<String> kakaoRequest(String path, String cookie) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("Cookie", cookie).GET();
+        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> memberJson(String path, String token, String payload) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(payload));
+        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void disabledCollectionRejectsGuestMemberAndDraftImportInputs() throws Exception {
+        // Given: 두 수집 정책이 꺼져 있고, 과거에 수집된 가상 가족 데이터가 임시 DB에 있습니다.
+        String access = newAccessToken("USER");
+        String draftToken = Base64.getUrlEncoder().withoutPadding().encodeToString(new SecureRandom().generateSeed(32));
+        String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(draftToken.getBytes(StandardCharsets.UTF_8)));
+        String family = """
+                {"spouse":{"ownsHome":false}}
+                """;
+        jdbc.update("""
+                insert into guest_draft (token_hash, answers, created_at, expires_at)
+                values (?, cast(? as jsonb), now(), now() + interval '168 hours')
+                """, hash, family);
+        String cookie = "mycheongyak_draft=" + draftToken;
+
+        // When/Then: 후기 가족 정보를 직접 POST·PUT하거나 이전 초안을 이관해도 400입니다.
+        verifyError(request("POST", GUEST, ORIGIN, family), 400, "INVALID_REQUEST");
+        verifyError(request("POST", GUEST, ORIGIN, "{\"unbornChildCount\":0}"), 400, "INVALID_REQUEST");
+        verifyError(HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + GUEST))
+                .header("Origin", ORIGIN).header("Cookie", cookie).header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(family)).build(), HttpResponse.BodyHandlers.ofString()),
+                400, "INVALID_REQUEST");
+        verifyError(HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/members/me/profile"))
+                .header("Authorization", "Bearer " + access).header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(family)).build(), HttpResponse.BodyHandlers.ofString()),
+                400, "INVALID_REQUEST");
+        verifyError(HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                + "/api/v1/members/me/profile/import-draft"))
+                .header("Origin", ORIGIN).header("Authorization", "Bearer " + access).header("Cookie", cookie)
+                .header("Idempotency-Key", UUID.randomUUID().toString()).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"consent\":true,\"overwriteExisting\":false}"))
+                .build(), HttpResponse.BodyHandlers.ofString()), 400, "INVALID_REQUEST");
+        assertThat(jdbc.queryForObject("select count(*) from guest_draft where token_hash = ?", Long.class, hash))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void rateLimitMetricsAreAvailableToLocalAdministratorOnly() throws Exception {
+        // Given: 거절 지표가 있는 테스트 앱과 일반·관리자 세션을 준비합니다.
+        for (int i = 0; i < 5; i++) {
+            rateLimiter.requireIdentity("account", Long.MAX_VALUE);
+        }
+        assertThatThrownBy(() -> rateLimiter.requireIdentity("account", Long.MAX_VALUE))
+                .isInstanceOf(RateLimitExceeded.class);
+        String path = "/actuator/metrics/mycheongyak.rate_limit.rejected";
+
+        // When/Then: 익명과 일반 회원은 거절되고 ADMIN은 정책·키 종류별 지표를 읽습니다.
+        verifyError(request("GET", path, null, null), 401, "AUTHENTICATION_REQUIRED");
+        verifyError(interestRequest("GET", path, newAccessToken("USER"), null), 403, "ACCESS_DENIED");
+        var metrics = interestRequest("GET", path, newAccessToken("ADMIN"), null);
+        assertThat(metrics.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(metrics.body()).path("name").asString()).isEqualTo("mycheongyak.rate_limit.rejected");
+        assertThat(metrics.body()).contains("policy", "kind").doesNotContain(Long.toString(Long.MAX_VALUE));
+    }
+
+    private String newAccessToken(String role) throws Exception {
+        long memberId = jdbc.queryForObject(
+                "insert into member (role, created_at, updated_at) values (?, now(), now()) returning id",
+                Long.class, role);
+        UUID sessionId = jdbc.queryForObject("""
+                insert into member_session (member_id, auth_method, refresh_hash, created_at, expires_at)
+                values (?, 'PASSWORD', ?, now(), now() + interval '14 days') returning id
+                """, UUID.class, memberId, new SecureRandom().generateSeed(32));
+        var now = Instant.now();
+        return sign(new JWTClaimsSet.Builder().issuer(JWT_ISSUER).audience(JWT_AUDIENCE)
+                .subject(Long.toString(memberId)).claim("sid", sessionId.toString()).claim("role", role)
+                .issueTime(Date.from(now.minusSeconds(5))).expirationTime(Date.from(now.plusSeconds(900))).build(),
+                ACCESS_TEST_KEY);
+    }
+
+    private HttpResponse<String> callOperation(String verb, String template, String operation, String token) throws Exception {
+        String path = template.replace("{date}", "2026-11-20").replace("{complexId}", "1101")
+                .replace("{supplyId}", "2050").replace("{modelId}", "3101").replaceAll("\\{[^}]+}", "1024");
+        if ("markMyNotificationRead".equals(operation)) {
+            path = "/notifications/" + seedNotification(token) + "/read";
+        }
+        path += switch (operation) {
+            case "listAnnouncementMapPins" -> "?bbox=126.9&bbox=37.4&bbox=127.0&bbox=37.6";
+            case "getCalendarSummary" -> "?from=2026-11-01&to=2026-11-30";
+            case "completeKakaoLogin" -> "?code=fixture&state=fixture";
+            default -> "";
+        };
+        var exampleBodies = Map.ofEntries(
+                Map.entry("createGuestDraft", "{}"),
+                Map.entry("replaceGuestDraft", "{}"),
+                Map.entry("signUp", "{\"email\":\"fixture@example.test\",\"password\":\"fixture\",\"notificationChoice\":{\"inApp\":false,\"email\":false}}"),
+                Map.entry("login", "{\"email\":\"fixture@example.test\",\"password\":\"fixture\"}"),
+                Map.entry("requestPasswordReset", "{\"email\":\"fixture@example.test\"}"),
+                Map.entry("confirmPasswordReset", "{\"token\":\"fixture\",\"newPassword\":\"fixture\"}"),
+                Map.entry("confirmEmailVerification", "{\"token\":\"fixture\"}"),
+                Map.entry("completeKakaoLink", "{\"consent\":true}"),
+                Map.entry("withdrawMember", "{\"confirmation\":\"WITHDRAW\"}"),
+                Map.entry("replaceMyProfile", "{}"),
+                Map.entry("importGuestDraft", "{\"consent\":true,\"overwriteExisting\":false}"),
+                Map.entry("replaceMyPreferences", "{\"preferredRegions\":[],\"facilityCategories\":[]}"),
+                Map.entry("requestAnnouncementSync", "{\"source\":\"MYHOME\"}"),
+                Map.entry("searchRecommendations", "{\"scope\":\"ALL\"}"),
+                Map.entry("estimateFinances", "{}"),
+                Map.entry("saveMyInterest", "{\"status\":\"PLANNED\"}"),
+                Map.entry("replaceMyNotificationSettings", "{\"items\":[]}")
+        );
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1" + path))
+                .header("Origin", ORIGIN);
+        if (!Set.of("listAnnouncements", "getAnnouncement", "createGuestDraft", "getGuestDraft", "replaceGuestDraft",
+                "deleteGuestDraft", "analyzeGuestEligibility").contains(operation)) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        if ("reissue".equals(operation)) {
+            String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(new SecureRandom().generateSeed(32));
+            long member = jdbc.queryForObject(
+                    "insert into member (created_at, updated_at) values (now(), now()) returning id", Long.class);
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(refresh.getBytes(StandardCharsets.US_ASCII));
+            jdbc.update("""
+                    insert into member_session (member_id, auth_method, refresh_hash, created_at, expires_at)
+                    values (?, 'PASSWORD', ?, now(), now() + interval '14 days')
+                    """, member, hash);
+            request.header("Cookie", "mycheongyak_refresh=" + refresh);
+        }
+        if (Set.of("completeKakaoLogin", "completeKakaoLink").contains(operation)) {
+            request.header("Cookie", "mycheongyak_kakao_tx=fixture");
+        }
+        if (Set.of("importGuestDraft", "getGuestDraft", "replaceGuestDraft", "deleteGuestDraft",
+                "analyzeGuestEligibility").contains(operation)) {
+            var draft = request("POST", GUEST, ORIGIN, "{}");
+            assertThat(draft.statusCode()).isEqualTo(201);
+            String cookie = draft.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+            request.header("Cookie", cookie);
+            if ("importGuestDraft".equals(operation)) {
+                request.header("Idempotency-Key", UUID.randomUUID().toString());
+            }
+        }
+        String body = exampleBodies.get(operation);
+        if (body != null) {
+            request.header("Content-Type", "application/json");
+        }
+        return HTTP.send(request.method(verb, body == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
 
     /** DB CHECK 제약: 수량 상태와 세대 수 불일치, 종료일 < 시작일을 DB가 거부하는지. */

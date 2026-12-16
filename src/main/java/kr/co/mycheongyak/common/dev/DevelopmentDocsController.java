@@ -19,7 +19,7 @@ import java.util.Set;
  * Swagger UI가 읽을 API 명세({@code /dev/openapi})와 개발용 API 검증 화면({@code /dev/verify})을 제공합니다.
  *
  * <h2>왜 필요한가요?</h2>
- * API 명세의 원본은 {@code 산출물/02_설계문서/openapi-first-integration.yaml}입니다(Contract-First:
+ * 개발 명세는 {@code openapi.yaml}, demo 명세는 {@code openapi-first-integration.yaml}을 사용합니다(Contract-First:
  * 계약 문서를 먼저 확정하고 코드가 따라감). 빌드할 때 {@code build.gradle}의 {@code processResources}가 이 파일을
  * {@code contracts/} 폴더로 복사하고, 이 클래스가 그것을 읽어 Swagger에 보여 줍니다.
  * 코드에서 명세를 자동 생성하지 않고 승인된 원본을 그대로 쓰므로 "문서와 코드가 다른" 문제를 줄입니다.
@@ -51,10 +51,11 @@ class DevelopmentDocsController {
      * {@code Environment}는 Spring이 생성자 주입으로 넘겨 주는 "현재 설정·프로필 조회 도구"입니다.
      */
     DevelopmentDocsController(Environment environment) throws IOException {
-        var resource = new ClassPathResource("contracts/openapi-first-integration.yaml");
+        boolean demo = environment.matchesProfiles("demo");
+        var resource = new ClassPathResource(demo ? "contracts/openapi-first-integration.yaml" : "contracts/openapi.yaml");
         try (var input = resource.getInputStream()) {
             var document = (ObjectNode) new YAMLMapper().readTree(input);
-            contract = scaffold(document, environment.matchesProfiles("demo"));
+            contract = scaffold(document, demo);
         }
     }
 

@@ -42,12 +42,12 @@ public class AnnouncementListController {
     @GetMapping("/api/v1/announcements")
     public AnnouncementPage listAnnouncements(HttpServletRequest request) {
         ApiInput.queryKeys(request, Set.of("region", "page", "size"));
-        String region = request.getParameter("region");
+        String region = ApiInput.queryValue(request, "region");
         if (region != null && !REGIONS.contains(region)) {
             throw ApiException.invalidRequest();
         }
-        int page = ApiInput.intParameter(request.getParameter("page"), 0, 0, Integer.MAX_VALUE);
-        int size = ApiInput.intParameter(request.getParameter("size"), 20, 1, 50);
+        int page = ApiInput.intParameter(ApiInput.queryValue(request, "page"), 0, 0, Integer.MAX_VALUE);
+        int size = ApiInput.intParameter(ApiInput.queryValue(request, "size"), 20, 1, 50);
         return service.listAnnouncements(region, page, size);
     }
 }
