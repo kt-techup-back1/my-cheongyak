@@ -26,7 +26,7 @@ class MvpFeatureAcceptanceTest {
     void onlyOneConcurrentRefreshSucceeds() {
         // TODO(김한욱, #82): 같은 Refresh로 동시에 재발급해도 한 번만 성공하는지 확인합니다.
         //   - 예방하려는 오류: 탭 여러 개나 탈취한 토큰으로 새 토큰이 여러 벌 발급되거나, 늦은 요청이 방금 받은 쿠키를 지우는 문제.
-        //   - 함께 확인: 발급 실패 시 교체가 되돌아가는지, 로그아웃한 세션만 401이 되고 다른 기기 세션은 유지되는지.
+        //   - 추가 테스트 항목: 발급 실패 시 교체가 되돌아가는지, 로그아웃한 세션만 401이 되고 다른 기기 세션은 유지되는지.
 
         // Given: 로그인한 회원이 유효한 Refresh 쿠키 1개를 가진 상태
 
@@ -58,7 +58,7 @@ class MvpFeatureAcceptanceTest {
     void passwordResetTokenIsConsumedOnce() {
         // TODO(김한욱, #181): 비밀번호 재설정 링크가 한 번만 쓰이는지 확인합니다.
         //   - 예방하려는 오류: 옛 메일의 링크로 비밀번호가 다시 바뀌거나, 바꾼 뒤에도 기존 로그인이 살아 있는 문제.
-        //   - 함께 확인: 가입·미가입 이메일의 요청 응답이 같은지, 만료·교체된 토큰이 실패하는지.
+        //   - 추가 테스트 항목: 가입·미가입 이메일의 요청 응답이 같은지, 만료·교체된 토큰이 실패하는지.
 
         // Given: 로그인 중인 회원이 유효한 재설정 토큰을 받은 상태
 
@@ -74,7 +74,7 @@ class MvpFeatureAcceptanceTest {
     void withdrawalDeletesAllOwnedRows() {
         // TODO(김한욱, #182): 탈퇴하면 그 회원의 데이터만 모두 지워지는지 확인합니다.
         //   - 예방하려는 오류: 탈퇴 후 개인정보가 남거나, 다른 회원·공고 데이터까지 지워지는 문제.
-        //   - 함께 확인: 재인증 기한이 지나면 거절되는지, 카카오 연결 해제가 실패해도 탈퇴는 유지되는지.
+        //   - 추가 테스트 항목: 재인증 기한이 지나면 거절되는지, 카카오 연결 해제가 실패해도 탈퇴는 유지되는지.
 
         // Given: 최근 재인증한 회원 A에게 프로필·설정·알림·세션이 있고, 회원 B의 데이터와 공고도 있음
 
@@ -146,7 +146,7 @@ class MvpFeatureAcceptanceTest {
     void unbookmarkKeepsApplicationState() {
         // TODO(심민승, #185): 즐겨찾기를 해제해도 신청 기록이 남는지 확인합니다.
         //   - 예방하려는 오류: 별표를 껐더니 '신청함' 기록까지 지워지는 문제.
-        //   - 함께 확인: 반복 저장은 한 행인지, 없는 공고는 404인지, 다른 회원의 행은 보이지 않는지.
+        //   - 추가 테스트 항목: 반복 저장은 한 행인지, 없는 공고는 404인지, 다른 회원의 행은 보이지 않는지.
 
         // Given: 회원이 한 공고를 즐겨찾기하고 신청 상태를 APPLIED(신청함)로 기록한 상태
 
@@ -191,7 +191,7 @@ class MvpFeatureAcceptanceTest {
     void financeIgnoresPreviousRevisionInstallment() {
         // TODO(김동윤, #188): 정정 전 납부 일정을 확정 금액처럼 보여 주지 않는지 확인합니다.
         //   - 예방하려는 오류: 분양가나 일정이 정정됐는데 옛 금액으로 자금 계획을 안내하는 문제.
-        //   - 함께 확인: 다른 공고의 주택형 ID는 404인지, 일부 회차만 있으면 paymentScheduleMatchesPrice=null인지.
+        //   - 추가 테스트 항목: 다른 공고의 주택형 ID는 404인지, 일부 회차만 있으면 paymentScheduleMatchesPrice=null인지.
 
         // Given: 공고의 revision(수정 번호)은 올라갔는데 저장된 납부 회차는 이전 revision임
 
@@ -206,7 +206,7 @@ class MvpFeatureAcceptanceTest {
     void ambiguousLhCandidateDoesNotReplaceOriginalNotice() {
         // TODO(강영훈, #189): 비슷해 보이는 두 공고를 근거 없이 합치지 않는지 확인합니다.
         //   - 예방하려는 오류: 공공분양과 행복주택이 한 공고로 합쳐져 가격·일정이 뒤섞이는 문제.
-        //   - 함께 확인: 진행 중 재요청은 409인지, LH 실패에도 마이홈 저장본이 남는지.
+        //   - 추가 테스트 항목: 진행 중 재요청은 409인지, LH 실패에도 마이홈 저장본이 남는지.
 
         // Given: 같은 지구·같은 공고일의 공공분양 공고와 행복주택 공고가 있고, 같은 공고라는 공식 식별 근거는 없음
 
@@ -221,7 +221,7 @@ class MvpFeatureAcceptanceTest {
     void walkingRouteDoesNotTurnProviderFailureIntoIneligibility() {
         // TODO(김한욱, #190): 도보 조회 실패와 '10분보다 멀다'를 구분하는지 확인합니다.
         //   - 예방하려는 오류: 지도 API 장애 때문에 가까운 시설이 조건 미달로 표시되는 문제.
-        //   - 함께 확인: 좌표 없는 단지는 LOCATION_UNCONFIRMED이고 API를 호출하지 않는지.
+        //   - 추가 테스트 항목: 좌표 없는 단지는 LOCATION_UNCONFIRMED이고 API를 호출하지 않는지.
 
         // Given: Fake 도보 공급자가 600초 경로, 601초 경로, TOO_FAR_AWAY(HTTP 200)를 돌려줌
 
@@ -236,7 +236,7 @@ class MvpFeatureAcceptanceTest {
     void scoreSeparatesConfirmedTotalAndPartialPoints() {
         // TODO(박상민, #191): 정보가 부족할 때 가점 총점을 지어내지 않는지 확인합니다.
         //   - 예방하려는 오류: 통장 가입일을 모르는데 0점으로 더해 실제보다 낮은 총점을 보여 주는 문제.
-        //   - 함께 확인: 64점·84점 경계, 배우자 통장 50% 가산, 미래 기준일.
+        //   - 추가 테스트 항목: 64점·84점 경계, 배우자 통장 50% 가산, 미래 기준일.
 
         // Given: 무주택 기간은 확인되지만 통장 가입기간은 알 수 없는 회원
 
@@ -267,7 +267,7 @@ class MvpFeatureAcceptanceTest {
     void mapPinsExcludeUnknownAndSupersededCoordinates() {
         // TODO(김동윤, #193): 위치가 확실한 최신 공고만 지도에 표시되는지 확인합니다.
         //   - 예방하려는 오류: 잘못된 위치의 핀이나 정정 전 공고 핀이 지도에 남는 문제.
-        //   - 함께 확인: 범위 경계 위 좌표는 포함, 상한 초과는 truncated=true, 뒤집힌 범위는 400.
+        //   - 추가 테스트 항목: 범위 경계 위 좌표는 포함, 상한 초과는 truncated=true, 뒤집힌 범위는 400.
 
         // Given: 같은 지도 범위에 검증 좌표 공고, 미검증 좌표 공고, 좌표 없는 공고, 정정으로 대체된 공고가 있음
 
@@ -298,7 +298,7 @@ class MvpFeatureAcceptanceTest {
     void oneDeferredSupplyPreventsExclusion() {
         // TODO(김한욱, #195): 지원할 가능성이 남은 공고를 추천에서 빼지 않는지 확인합니다.
         //   - 예방하려는 오류: 일반공급에서 탈락했다는 이유로, 확인이 더 필요한 특별공급이 있는 공고까지 사라지는 문제.
-        //   - 함께 확인: 도보 확인 실패·좌표 없음도 제외 사유가 아닌지.
+        //   - 추가 테스트 항목: 도보 확인 실패·좌표 없음도 제외 사유가 아닌지.
 
         // Given: 한 공고의 일반공급은 확정 미충족(NOT_MET), 특별공급은 근거 미확인
 
@@ -314,7 +314,7 @@ class MvpFeatureAcceptanceTest {
     void remainingSupplyKeepsUnverifiedRulePending() {
         // TODO(박상민, #215): 검증한 근거가 있는 잔여세대 공고만 판정하는지 확인합니다.
         //   - 예방하려는 오류: 공고마다 다른 임의공급 조건을 일반 규칙으로 판정해 '신청 가능'으로 잘못 안내하는 문제.
-        //   - 함께 확인: 잔여 특별공급은 UNSUPPORTED_SUPPLY인지.
+        //   - 추가 테스트 항목: 잔여 특별공급은 UNSUPPORTED_SUPPLY인지.
 
         // Given: 서울·경기 임의공급 공고 표본 2건 중 하나는 검증 근거가 등록돼 있고, 다른 하나는 근거가 없음
 
