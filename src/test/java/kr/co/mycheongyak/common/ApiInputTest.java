@@ -9,7 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** URL·쿼리로 들어오는 공고 ID 문자열 검사({@link ApiInput#id})의 경계값 테스트입니다. 실패하면 ApiInput의 형식·범위 검사를 봅니다. */
 class ApiInputTest {
-    /** 0, 음수, "01", "+1", 문자, 너무 큰 수는 ID로 받지 않는지 확인합니다. 큰 수가 음수로 뒤집혀 통과하는 버그를 막습니다. */
+    /** 0, 음수, "01", "+1", 문자, 너무 큰 수는 ID로 받지 않는지 확인합니다. 큰 수가 음수로 뒤집혀 통과하는 오류를 예방합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"", "0", "01", "-1", "+1", "1.0", "abc", "9223372036854775808", "99999999999999999999"})
     void rejectsInvalidPublicIds(String input) {

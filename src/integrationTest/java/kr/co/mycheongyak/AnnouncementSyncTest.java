@@ -656,7 +656,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(2L);
     }
 
-    /** 원천 날짜를 읽지 못한 것뿐인데 기존 일정이 삭제되는 버그를 막습니다. */
+    /** 원천 날짜를 읽지 못한 것뿐인데 기존 일정이 삭제되는 오류를 예방합니다. */
     @Test
     void keepsScheduleWhenSourceDateParseFails() {
         clearAnnouncementTables();
@@ -2436,7 +2436,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(1L);
     }
 
-    /** 잘못된 취소 URL 하나 때문에 뒤의 정상 취소까지 처리되지 않는 버그를 막습니다. */
+    /** 잘못된 취소 URL 하나 때문에 뒤의 정상 취소까지 처리되지 않는 오류를 예방합니다. */
     @Test
     void invalidCancellationUrlDoesNotBlockFollowingCancellation() {
         clearAnnouncementTables();

@@ -25,7 +25,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #82 같은 토큰 동시 재발급은 한 번만 성공")
     void onlyOneConcurrentRefreshSucceeds() {
         // TODO(김한욱, #82): 같은 Refresh로 동시에 재발급해도 한 번만 성공하는지 확인합니다.
-        //   - 막는 버그: 탭 여러 개나 탈취한 토큰으로 새 토큰이 여러 벌 발급되거나, 늦은 요청이 방금 받은 쿠키를 지우는 문제.
+        //   - 예방하려는 오류: 탭 여러 개나 탈취한 토큰으로 새 토큰이 여러 벌 발급되거나, 늦은 요청이 방금 받은 쿠키를 지우는 문제.
         //   - 함께 확인: 발급 실패 시 교체가 되돌아가는지, 로그아웃한 세션만 401이 되고 다른 기기 세션은 유지되는지.
 
         // Given: 로그인한 회원이 유효한 Refresh 쿠키 1개를 가진 상태
@@ -41,7 +41,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #180 이메일이 같아도 카카오 자동 연결 금지")
     void doesNotLinkExistingEmailWithoutReauthentication() {
         // TODO(김한욱, #180): 이메일이 같다는 이유만으로 카카오 계정이 연결되지 않는지 확인합니다.
-        //   - 막는 버그: 같은 이메일의 카카오 계정을 가진 사람이 남의 회원 계정에 들어가는 문제.
+        //   - 예방하려는 오류: 같은 이메일의 카카오 계정을 가진 사람이 남의 회원 계정에 들어가는 문제.
         //   - 카카오 서버 대신 Fake KakaoIdentityProvider를 씁니다.
 
         // Given: a@example.com으로 이메일 가입한 회원이 있고, 카카오 연결은 없음
@@ -57,7 +57,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #181 비밀번호 재설정 링크는 한 번만 사용")
     void passwordResetTokenIsConsumedOnce() {
         // TODO(김한욱, #181): 비밀번호 재설정 링크가 한 번만 쓰이는지 확인합니다.
-        //   - 막는 버그: 옛 메일의 링크로 비밀번호가 다시 바뀌거나, 바꾼 뒤에도 기존 로그인이 살아 있는 문제.
+        //   - 예방하려는 오류: 옛 메일의 링크로 비밀번호가 다시 바뀌거나, 바꾼 뒤에도 기존 로그인이 살아 있는 문제.
         //   - 함께 확인: 가입·미가입 이메일의 요청 응답이 같은지, 만료·교체된 토큰이 실패하는지.
 
         // Given: 로그인 중인 회원이 유효한 재설정 토큰을 받은 상태
@@ -73,7 +73,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #182 탈퇴하면 본인 데이터만 모두 삭제")
     void withdrawalDeletesAllOwnedRows() {
         // TODO(김한욱, #182): 탈퇴하면 그 회원의 데이터만 모두 지워지는지 확인합니다.
-        //   - 막는 버그: 탈퇴 후 개인정보가 남거나, 다른 회원·공고 데이터까지 지워지는 문제.
+        //   - 예방하려는 오류: 탈퇴 후 개인정보가 남거나, 다른 회원·공고 데이터까지 지워지는 문제.
         //   - 함께 확인: 재인증 기한이 지나면 거절되는지, 카카오 연결 해제가 실패해도 탈퇴는 유지되는지.
 
         // Given: 최근 재인증한 회원 A에게 프로필·설정·알림·세션이 있고, 회원 B의 데이터와 공고도 있음
@@ -89,7 +89,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #183 구버전 저장이 주택 소유 관계를 지우지 않음")
     void oldProfileCannotReplaceVersionTwoOwnership() {
         // TODO(심민승, #183): 구버전 화면의 저장이 새 버전에서 입력한 소유 관계를 지우지 않는지 확인합니다.
-        //   - 막는 버그: 구버전 요청에는 memberKey(세대원 식별값)가 없어, 통째로 교체하면 '누구 소유의 집인지'가 사라지는 문제.
+        //   - 예방하려는 오류: 구버전 요청에는 memberKey(세대원 식별값)가 없어, 통째로 교체하면 '누구 소유의 집인지'가 사라지는 문제.
         //   - 참고: 입력 검사 단계의 단위 테스트는 ProfileWritePreflightTest에 있습니다. 여기서는 DB에 남은 값을 봅니다.
 
         // Given: 회원이 세대원과 그 세대원 소유의 주택을 v2 형식으로 저장한 상태
@@ -106,7 +106,7 @@ class MvpFeatureAcceptanceTest {
     void draftImportMatchesS07(String scenarioId, JsonNode scenario) {
         // TODO(심민승, #184): 임시 입력을 회원 프로필로 옮기는 8가지 상황의 결과를 확인합니다.
         //   - 상황: 첫 이관, 같은 키 재시도, 오래된 revision, 덮어쓰기 거부 등. fixtures/s07-profile-import.json의 각 항목이 테스트 1건입니다.
-        //   - 막는 버그: 기존 프로필이 덮어써지거나, 실패했는데 임시 입력이 지워지는 문제.
+        //   - 예방하려는 오류: 기존 프로필이 덮어써지거나, 실패했는데 임시 입력이 지워지는 문제.
 
         // Given: 시나리오의 profileRevisionBefore(기존 프로필의 수정 번호, null이면 프로필 없음),
         //   draftExists(임시 입력 유무), completedBodyForSameKey(같은 키로 끝낸 이전 요청)대로 DB 준비
@@ -129,7 +129,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #184 가져오기 중복 요청·중간 실패 처리")
     void concurrentDraftImportIsAtomic() {
         // TODO(심민승, #184): 이관이 동시에 들어오거나 중간에 실패해도 반쯤 옮겨지지 않는지 확인합니다.
-        //   - 막는 버그: '가져오기' 버튼을 두 번 눌러 두 번 저장되거나, 저장에 실패했는데 임시 입력만 사라지는 문제.
+        //   - 예방하려는 오류: '가져오기' 버튼을 두 번 눌러 두 번 저장되거나, 저장에 실패했는데 임시 입력만 사라지는 문제.
 
         // Given: 비회원으로 답변을 입력한 뒤 로그인한 회원 (아직 이관한 적 없음)
 
@@ -145,7 +145,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #185 즐겨찾기를 해제해도 신청 기록 유지")
     void unbookmarkKeepsApplicationState() {
         // TODO(심민승, #185): 즐겨찾기를 해제해도 신청 기록이 남는지 확인합니다.
-        //   - 막는 버그: 별표를 껐더니 '신청함' 기록까지 지워지는 문제.
+        //   - 예방하려는 오류: 별표를 껐더니 '신청함' 기록까지 지워지는 문제.
         //   - 함께 확인: 반복 저장은 한 행인지, 없는 공고는 404인지, 다른 회원의 행은 보이지 않는지.
 
         // Given: 회원이 한 공고를 즐겨찾기하고 신청 상태를 APPLIED(신청함)로 기록한 상태
@@ -160,7 +160,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #186 달력의 날짜별 건수와 상세 목록 일치")
     void calendarMonthAndDayUseSameOfficialEvents() {
         // TODO(심민승, #186): 달력의 날짜별 건수와 그 날짜의 상세 목록이 일치하는지 확인합니다.
-        //   - 막는 버그: 달력에는 '2건'인데 눌러 보면 1건만 나오거나, 정정 전 날짜가 남는 문제.
+        //   - 예방하려는 오류: 달력에는 '2건'인데 눌러 보면 1건만 나오거나, 정정 전 날짜가 남는 문제.
 
         // Given: 월말·월초에 걸친 접수 일정, 정정으로 날짜가 바뀐 일정, 기간 밖 일정이 있음
 
@@ -175,7 +175,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #187 정정 한 번에 알림 한 건")
     void correctionAndRevisionOfOneIncidentCreateOneNotification() {
         // TODO(심민승, #187): 정정 한 번에 알림이 한 건만 생기는지 확인합니다.
-        //   - 막는 버그: 정정 전 공고 두 개를 즐겨찾기한 회원이 같은 알림을 여러 번 받는 문제.
+        //   - 예방하려는 오류: 정정 전 공고 두 개를 즐겨찾기한 회원이 같은 알림을 여러 번 받는 문제.
         //   - 참고: 저장 계층 검증은 CorrectionOutboxIntegrationTest에 있습니다.
 
         // Given: 공고가 A → B → C로 두 번 정정됐고, 회원 한 명이 A와 B를 즐겨찾기함
@@ -190,7 +190,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #188 정정 전 납부 금액은 보여 주지 않음")
     void financeIgnoresPreviousRevisionInstallment() {
         // TODO(김동윤, #188): 정정 전 납부 일정을 확정 금액처럼 보여 주지 않는지 확인합니다.
-        //   - 막는 버그: 분양가나 일정이 정정됐는데 옛 금액으로 자금 계획을 안내하는 문제.
+        //   - 예방하려는 오류: 분양가나 일정이 정정됐는데 옛 금액으로 자금 계획을 안내하는 문제.
         //   - 함께 확인: 다른 공고의 주택형 ID는 404인지, 일부 회차만 있으면 paymentScheduleMatchesPrice=null인지.
 
         // Given: 공고의 revision(수정 번호)은 올라갔는데 저장된 납부 회차는 이전 revision임
@@ -205,7 +205,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #189 근거 없이 비슷한 공고를 합치지 않음")
     void ambiguousLhCandidateDoesNotReplaceOriginalNotice() {
         // TODO(강영훈, #189): 비슷해 보이는 두 공고를 근거 없이 합치지 않는지 확인합니다.
-        //   - 막는 버그: 공공분양과 행복주택이 한 공고로 합쳐져 가격·일정이 뒤섞이는 문제.
+        //   - 예방하려는 오류: 공공분양과 행복주택이 한 공고로 합쳐져 가격·일정이 뒤섞이는 문제.
         //   - 함께 확인: 진행 중 재요청은 409인지, LH 실패에도 마이홈 저장본이 남는지.
 
         // Given: 같은 지구·같은 공고일의 공공분양 공고와 행복주택 공고가 있고, 같은 공고라는 공식 식별 근거는 없음
@@ -220,7 +220,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #190 도보 조회 실패와 10분 초과 구분")
     void walkingRouteDoesNotTurnProviderFailureIntoIneligibility() {
         // TODO(김한욱, #190): 도보 조회 실패와 '10분보다 멀다'를 구분하는지 확인합니다.
-        //   - 막는 버그: 지도 API 장애 때문에 가까운 시설이 조건 미달로 표시되는 문제.
+        //   - 예방하려는 오류: 지도 API 장애 때문에 가까운 시설이 조건 미달로 표시되는 문제.
         //   - 함께 확인: 좌표 없는 단지는 LOCATION_UNCONFIRMED이고 API를 호출하지 않는지.
 
         // Given: Fake 도보 공급자가 600초 경로, 601초 경로, TOO_FAR_AWAY(HTTP 200)를 돌려줌
@@ -235,7 +235,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #191 정보가 부족하면 가점 총점을 만들지 않음")
     void scoreSeparatesConfirmedTotalAndPartialPoints() {
         // TODO(박상민, #191): 정보가 부족할 때 가점 총점을 지어내지 않는지 확인합니다.
-        //   - 막는 버그: 통장 가입일을 모르는데 0점으로 더해 실제보다 낮은 총점을 보여 주는 문제.
+        //   - 예방하려는 오류: 통장 가입일을 모르는데 0점으로 더해 실제보다 낮은 총점을 보여 주는 문제.
         //   - 함께 확인: 64점·84점 경계, 배우자 통장 50% 가산, 미래 기준일.
 
         // Given: 무주택 기간은 확인되지만 통장 가입기간은 알 수 없는 회원
@@ -251,7 +251,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #192 세대원이 집을 가지면 무주택 세대가 아님")
     void familyOwnerBlocksConfirmedHomelessCondition() {
         // TODO(박상민, #192): 세대원이 집을 가지면 '무주택 세대'가 아니라고 판정하는지 확인합니다.
-        //   - 막는 버그: 본인만 보고 판정해 부모 집이 있는 세대를 무주택으로 안내하는 문제.
+        //   - 예방하려는 오류: 본인만 보고 판정해 부모 집이 있는 세대를 무주택으로 안내하는 문제.
 
         // Given: 본인은 무주택이지만 같은 세대의 세대원 1명이 예외에 해당하지 않는 집을 가진 회원
 
@@ -266,7 +266,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #193 지도에는 위치가 확인된 최신 공고만 표시")
     void mapPinsExcludeUnknownAndSupersededCoordinates() {
         // TODO(김동윤, #193): 위치가 확실한 최신 공고만 지도에 표시되는지 확인합니다.
-        //   - 막는 버그: 잘못된 위치의 핀이나 정정 전 공고 핀이 지도에 남는 문제.
+        //   - 예방하려는 오류: 잘못된 위치의 핀이나 정정 전 공고 핀이 지도에 남는 문제.
         //   - 함께 확인: 범위 경계 위 좌표는 포함, 상한 초과는 truncated=true, 뒤집힌 범위는 400.
 
         // Given: 같은 지도 범위에 검증 좌표 공고, 미검증 좌표 공고, 좌표 없는 공고, 정정으로 대체된 공고가 있음
@@ -281,7 +281,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #194 확정 후보와 예상 후보 건수 분리")
     void dashboardKeepsProjectedCandidatesSeparate() {
         // TODO(김동윤, #194): 확정 후보 수와 미래 예상 후보 수를 섞지 않는지 확인합니다.
-        //   - 막는 버그: 아직 공고일이 오지 않은 예상 결과까지 '지원 가능'으로 세거나, 비회원에게 회원 정보가 보이는 문제.
+        //   - 예방하려는 오류: 아직 공고일이 오지 않은 예상 결과까지 '지원 가능'으로 세거나, 비회원에게 회원 정보가 보이는 문제.
         //   - 방법: 하위 서비스를 대역으로 둔 단위 테스트로 작성할 수 있습니다.
 
         // Given: 확정 후보 공고와 미래 기준일 예상 후보 공고가 각각 있음
@@ -297,7 +297,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #195 가능성이 남은 공고는 추천에서 제외하지 않음")
     void oneDeferredSupplyPreventsExclusion() {
         // TODO(김한욱, #195): 지원할 가능성이 남은 공고를 추천에서 빼지 않는지 확인합니다.
-        //   - 막는 버그: 일반공급에서 탈락했다는 이유로, 확인이 더 필요한 특별공급이 있는 공고까지 사라지는 문제.
+        //   - 예방하려는 오류: 일반공급에서 탈락했다는 이유로, 확인이 더 필요한 특별공급이 있는 공고까지 사라지는 문제.
         //   - 함께 확인: 도보 확인 실패·좌표 없음도 제외 사유가 아닌지.
 
         // Given: 한 공고의 일반공급은 확정 미충족(NOT_MET), 특별공급은 근거 미확인
@@ -313,7 +313,7 @@ class MvpFeatureAcceptanceTest {
     @Disabled("미구현: #215 근거가 확인된 잔여세대 공고만 판정")
     void remainingSupplyKeepsUnverifiedRulePending() {
         // TODO(박상민, #215): 검증한 근거가 있는 잔여세대 공고만 판정하는지 확인합니다.
-        //   - 막는 버그: 공고마다 다른 임의공급 조건을 일반 규칙으로 판정해 '신청 가능'으로 잘못 안내하는 문제.
+        //   - 예방하려는 오류: 공고마다 다른 임의공급 조건을 일반 규칙으로 판정해 '신청 가능'으로 잘못 안내하는 문제.
         //   - 함께 확인: 잔여 특별공급은 UNSUPPORTED_SUPPLY인지.
 
         // Given: 서울·경기 임의공급 공고 표본 2건 중 하나는 검증 근거가 등록돼 있고, 다른 하나는 근거가 없음

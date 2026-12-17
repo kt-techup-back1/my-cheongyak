@@ -205,7 +205,7 @@ class MemberAuthIntegrationTest {
         assertThat(count("select count(*) from member_session")).isEqualTo(sessions);
     }
 
-    /** 긴 비밀번호의 뒷부분만 달라도 로그인에 실패하는지 확인합니다. 앞부분만 비교하는 버그를 막습니다. */
+    /** 긴 비밀번호의 뒷부분만 달라도 로그인에 실패하는지 확인합니다. 앞부분만 비교하는 오류를 예방합니다. */
     @Test
     void passwordsLongerThanBcryptLimitAreComparedInFull() throws Exception {
         String password = "긴".repeat(127) + "a";
