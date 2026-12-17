@@ -104,6 +104,11 @@ my-cheongyak:
   cheongyakhome:
     base-url: https://api.odcloud.kr/api
     service-key: ${DATA_GO_SERVICE_KEY:}
+  # 마이홈 수집(MyHomeClient). HWSPR02/rsdtRcritNtcList.
+  myhome:
+    base-url: https://apis.data.go.kr/1613000/HWSPR02
+    service-key: ${DATA_GO_SERVICE_KEY:}
+  # LH 일반·사전청약 Client가 같은 호스트(B552555)를 씁니다. 오퍼레이션만 패키지로 분리합니다.
   lh:
     base-url: https://apis.data.go.kr/B552555
     service-key: ${DATA_GO_SERVICE_KEY:}

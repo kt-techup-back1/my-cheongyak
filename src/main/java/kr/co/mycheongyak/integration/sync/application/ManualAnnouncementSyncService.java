@@ -3,7 +3,9 @@ package kr.co.mycheongyak.integration.sync.application;
 import kr.co.mycheongyak.common.ApiException;
 import org.springframework.stereotype.Service;
 
-/** 관리자 수동 수집 요청과 원천 실행의 시작점입니다. */
+/**
+ * 관리자 수동 수집 요청과 원천 실행의 시작점입니다.
+ */
 @Service
 public class ManualAnnouncementSyncService {
     public void request(long administratorId, SyncRequest request) {
@@ -16,6 +18,6 @@ public class ManualAnnouncementSyncService {
     }
 
     public enum Source {
-        APPLYHOME, MYHOME
+        APPLYHOME, LH, MYHOME
     }
 }
