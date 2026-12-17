@@ -482,8 +482,10 @@ public class AnnouncementImportService {
         //   - 대상은 전체 수집에서 확인된 일정·분양가·공급 세대수 변경이며, 같은 트랜잭션에서 정정 Outbox에 남깁니다.
         //   - 부분 수집은 기록하지 않습니다. 오탈자뿐인지는 현재 데이터로 판별할 수 없으므로 이를 추론하는 필터를 두지 않습니다(07 구현 명세 "오탈자 판별의 한계").
         //   - 지문만 바뀐 수집(제목·주소 등)을 분류 없는 사건으로 기록할지는 07 문서의 선택지(A·B·B′)가 확정된 뒤 정합니다.
-        //   - 사건의 evidenceAuthority·evidenceReference 규칙은 07 문서의 제안안을 확정한 뒤 정합니다. 같은 revision의 계보 정정과 겹치면 알림을 따로 만들지 않습니다.
-        //   - 처음 채워진 값은 07 문서의 "뒤늦게 채워진 핵심 정보"가 확정되기 전에는 기록하지 않습니다.
+        //   - 사건 근거는 evidenceAuthority=원천 구분, evidenceReference=`value-change:{공고ID}:{새 revision}`입니다. revision을 올린 같은 트랜잭션에서 한 건만 기록합니다(07 구현 명세 "정정 사건 식별 기준").
+        //   - 수집 배치 증거 ID는 공고별 쓰기가 끝난 뒤에 생겨 쓰지 않습니다.
+        //   - 값이 있던 항목의 변경과, 원천이 비워 둔 것으로 기록된 항목의 채움(최초 수집 제외)을 기록합니다. 먼저 MissingField에 구조화된 종류(SOURCE_OMITTED 등)를 추가해야 채움을 구분할 수 있습니다.
+        //   - 수집 보강(부분 수집·해석 불가였던 항목)과 원천 근거 없는 지문 변경은 기록하지 않습니다.
         if (contentChanged) {
             applyContent(announcement, notice, fingerprint);
             syncChildren(announcement, notice, outcome, authoritativeFacts);

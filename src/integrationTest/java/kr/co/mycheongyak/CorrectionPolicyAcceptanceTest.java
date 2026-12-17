@@ -22,6 +22,36 @@ class CorrectionPolicyAcceptanceTest {
         fail("기능 구현 후 활성화합니다.");
     }
 
+    /** 같은 수집을 다시 적용해도 사건이 늘지 않고, 값이 되돌아왔다가 다시 바뀌면 별개 사건이 되는지 확인합니다. */
+    @Test
+    @Disabled("미구현: #236 정정 사건 식별(재시도·되돌림 후 재변경)")
+    void incidentIdentityIsStableForRetriesAndDistinctAfterRevertingAndChangingAgain() {
+        // TODO(강영훈, #236): evidenceReference가 value-change:{공고ID}:{revision}인지와 사건 수를 correction_incident_outbox에서 확인합니다.
+        //   - 수집 배치 증거 ID는 쓰지 않으므로 수동 재실행으로 배치가 새로 생겨도 사건은 늘지 않아야 합니다.
+
+        // Given: 마감일이 A에서 B로 바뀐 전체 수집이 한 번 기록돼 있습니다.
+
+        // When: 같은 수집을 다시 적용한 뒤 마감일이 A로 되돌아오고, 다시 B로 바뀌는 수집을 적용합니다.
+
+        // Then: 재적용에서는 사건이 늘지 않고, 되돌림과 재변경은 revision이 달라 각각 별개의 사건으로 기록됩니다.
+        fail("기능 구현 후 활성화합니다.");
+    }
+
+    /** 원천이 비워 둔 것으로 기록된 핵심 항목이 후속 전체 수집에서 채워지면 사건으로 기록하고, 수집 보강은 기록하지 않는지 확인합니다. */
+    @Test
+    @Disabled("미구현: #236 뒤늦게 채워진 핵심 정보의 구분")
+    void lateFilledValuesAreRecordedOnlyWhenTheSourceHadLeftThemEmpty() {
+        // TODO(강영훈, #236): MissingField의 구조화된 종류(SOURCE_OMITTED·COLLECTION_INCOMPLETE·UNPARSEABLE) 추가 뒤 활성화합니다.
+        //   - 대기 시간 같은 임의 기준은 쓰지 않습니다(07 구현 명세).
+
+        // Given: 최초 수집에서 분양가가 원천 누락으로 기록된 공고와, 부분 수집(LH 상세 실패)으로 공급 세대수가 비어 있던 공고가 있습니다.
+
+        // When: 두 공고를 각각 후속 전체 수집하고 값이 채워집니다.
+
+        // Then: 분양가 채움은 PRICE 분류의 사건 한 건으로 기록되고, 공급 세대수 채움은 사건이 기록되지 않습니다. 최초 수집은 사건이 아닙니다.
+        fail("기능 구현 후 활성화합니다.");
+    }
+
     /** 부분 수집은 정정 사건으로 기록하지 않는지 확인합니다. */
     @Test
     @Disabled("미구현: #236 부분 수집의 사건 제외")
