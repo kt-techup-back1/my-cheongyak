@@ -44,7 +44,7 @@ class MvpFoundationMigrationTest {
         // Then: 기존 공고가 유지되고, 자기 참조·다른 지역 연결·세부 유형 누락은 거부됩니다.
         assertThat(jdbc.queryForList("""
                 select version from flyway_schema_history where version is not null order by installed_rank
-                """, String.class)).containsExactly("1", "2", "3");
+                """, String.class)).containsExactly("1", "2", "3", "4");
         assertThat(jdbc.queryForList("""
                 select checksum from flyway_schema_history where version in ('1', '2') order by installed_rank
                 """, Integer.class)).isEqualTo(baseChecksums);

@@ -58,7 +58,7 @@ public class MemberHouseholdMember {
     public record Facts(
             @Enumerated(EnumType.STRING) Relationship relationship,
             LocalDate birthDate, Boolean ownsHome, LocalDate joinedHouseholdOn,
-            Boolean ownedHomePreviously, LocalDate disposedHomeOn, Boolean sameResidentRegister,
+            Boolean ownsHomePreviously, LocalDate disposedHomeOn, Boolean sameResidentRegister,
             @Enumerated(EnumType.STRING) RegisteredWith registeredWith,
             Boolean actuallyResidingTogether, Boolean isUnmarried,
             @Enumerated(EnumType.STRING) ProfileResidence.OverseasStay overseasStayExceeded,
