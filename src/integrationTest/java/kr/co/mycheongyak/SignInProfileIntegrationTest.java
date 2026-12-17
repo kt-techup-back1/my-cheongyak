@@ -1,5 +1,6 @@
 package kr.co.mycheongyak;
 
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -20,6 +21,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /** 실행 환경별 JWT 설정 요구와 가입·로그인 노출 범위를 실제 앱으로 확인합니다(#81). */
 @Testcontainers
@@ -119,6 +121,21 @@ class SignInProfileIntegrationTest {
             assertThat(post(client, app, "/auth/login", "{" + credentials + "}").statusCode()).isEqualTo(200);
             assertThat(post(client, app, "/auth/reissue", "{}").statusCode()).isEqualTo(403);
         }
+    }
+
+    /** 가입·로그인이 켜진 demo의 Swagger에는 두 API가 보이고, 꺼진 demo에서는 보이지 않는지 확인합니다. */
+    @Test
+    @Disabled("미구현: #213 demo Swagger의 가입·로그인 표시")
+    void demoSwaggerListsSignInOnlyWhileItIsEnabled() {
+        // TODO(김한욱, #213): /dev/openapi 응답의 operation 목록을 설정별로 비교합니다.
+        //   - 호출 가능한 API와 문서의 API가 같은지 ScaffoldingProfileIntegrationTest의 demo 검사와 함께 확인합니다.
+
+        // Given: demo 프로필을 SIGN_IN_ENABLED=true와 false로 각각 실행합니다.
+
+        // When: /dev/openapi를 읽습니다.
+
+        // Then: true면 signUp·login이 있고, false면 없으며, 미구현(501) API는 어느 쪽에도 없습니다.
+        fail("기능 구현 후 활성화합니다.");
     }
 
     private static ConfigurableApplicationContext start(String profiles, String... extra) {

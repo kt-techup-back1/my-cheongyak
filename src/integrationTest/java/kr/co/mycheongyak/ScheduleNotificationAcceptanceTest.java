@@ -1,0 +1,71 @@
+package kr.co.mycheongyak;
+
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.fail;
+
+/**
+ * 일정 알림의 지연 발송·늦은 수집·중복 방지를 확인하는 테스트 골격입니다(담당: 심민승).
+ * <p>정책은 07 구현 명세의 "알림 시점과 사건 키"와 "지연·늦은 수집 시 일정 알림"입니다.
+ * 구현할 때 시계를 고정할 수 있는 테스트용 Clock과 DB를 쓰는 실제 검증으로 바꿉니다.
+ */
+class ScheduleNotificationAcceptanceTest {
+    /** 예정된 알림이 서버 지연으로 늦어져도 접수 마감 전이면 한 번 보내고, 문구는 보내는 시점의 남은 기간을 따르는지 확인합니다. */
+    @Test
+    @Disabled("미구현: #187 지연된 일정 알림의 발송과 문구")
+    void delayedAlertIsSentBeforeTheReceiptDeadlineWithTheCurrentWording() {
+        // TODO(심민승, #187): 테스트용 Clock으로 시각을 고정해 알림 행과 문구를 확인합니다.
+        //   - 마감 시각이 없는 공고의 "오늘 마감" 문구는 쓰지 않습니다(마감 시각 확보 전, 07 문서).
+
+        // Given: 접수 마감이 모레인 공고를 즐겨찾기한 회원이 있고, 마감 D-3 알림 실행이 하루 늦게 일어납니다.
+
+        // When: 알림 워커가 실행됩니다.
+
+        // Then: 마감 전이므로 알림이 한 건 만들어지고 문구는 실행 시점의 남은 기간을 기준으로 합니다.
+        fail("기능 구현 후 활성화합니다.");
+    }
+
+    /** 마감 시각이 없는 공고는 KST 마감일이 시작된 뒤에는 알림을 만들지 않는지 확인합니다. */
+    @Test
+    @Disabled("미구현: #187 마감일 시작 후 일정 알림 제외")
+    void noAlertIsCreatedAfterTheDeadlineDayHasStartedWhenNoDeadlineTimeExists() {
+        // TODO(심민승, #187): KST 기준 마감일 00:00 직전·직후의 두 실행에서 notification 행을 조회합니다.
+
+        // Given: 마감 시각이 없고 접수 마감이 오늘(KST)인 공고를 즐겨찾기한 회원이 있습니다.
+
+        // When: 오늘 00:00 이후에 알림 워커가 실행됩니다.
+
+        // Then: 알림이 만들어지지 않습니다. 같은 공고를 어제 23:59에 실행하면 한 건 만들어집니다.
+        fail("기능 구현 후 활성화합니다.");
+    }
+
+    /** 늦게 수집된 공고도 마감 전이면 즐겨찾기한 회원에게 알리고, 마감일 당일 첫 수집은 알리지 않는지 확인합니다. */
+    @Test
+    @Disabled("미구현: #187 늦게 수집한 공고의 일정 알림")
+    void lateCollectedNoticeNotifiesOnlyBeforeTheDeadlineDay() {
+        // TODO(심민승, #187): 수집 시각을 바꿔 두 공고의 알림 행 수를 비교합니다.
+
+        // Given: 접수 마감이 모레인 공고와 오늘인 공고가 각각 방금 처음 수집됐고 즐겨찾기한 회원이 있습니다.
+
+        // When: 알림 워커가 실행됩니다.
+
+        // Then: 모레 마감 공고는 현재 단계의 알림 한 건이 만들어지고, 오늘 마감 공고는 만들어지지 않습니다.
+        fail("기능 구현 후 활성화합니다.");
+    }
+
+    /** 이미 D-1 알림이 있으면 D-3을 다시 만들지 않고, 같은 실행을 반복해도 알림이 늘지 않는지 확인합니다. */
+    @Test
+    @Disabled("미구현: #187 D-3·D-1 알림의 중복 방지(제안 규칙)")
+    void deadlineAlertsDoNotDuplicateAcrossStagesAndReruns() {
+        // TODO(심민승, #187): 사건 키 deadline:{마감일}:D3|D1과 알림 고유 제약으로 한 건임을 확인합니다.
+        //   - 07 문서의 "중복 방지(제안)"가 확정되기 전에는 이 기대값을 바꿀 수 있습니다.
+
+        // Given: 마감 D-1이 된 공고에 D-1 알림이 이미 있고 D-3 알림은 만들어지지 않았습니다.
+
+        // When: 알림 워커를 두 번 실행합니다.
+
+        // Then: 회원·공고·마감일 기준으로 알림은 D-1 한 건뿐입니다.
+        fail("기능 구현 후 활성화합니다.");
+    }
+}

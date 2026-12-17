@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
-/** 청약 신청에 영향을 주는 변경만 정정 사건·알림이 되는지 확인하는 테스트 골격입니다. 구현할 때 DB를 쓰는 실제 검증으로 바꿉니다. */
+/** 신청에 영향을 주는 값 변경만 정정 사건으로 기록하고, 확인된 정정은 모두 알리는지 확인하는 테스트 골격입니다. 구현할 때 DB를 쓰는 실제 검증으로 바꿉니다. */
 class CorrectionPolicyAcceptanceTest {
     /** 접수 일정·분양가·공급 세대수가 바뀐 전체 수집은 바뀐 항목 분류로 정정 사건이 한 건 기록되는지 확인합니다. */
     @Test
@@ -22,14 +22,14 @@ class CorrectionPolicyAcceptanceTest {
         fail("기능 구현 후 활성화합니다.");
     }
 
-    /** 제목만 바뀌었거나 처음 채워진 값, 부분 수집은 정정 사건으로 기록하지 않는지 확인합니다. */
+    /** 제목·서식만 바뀐 수집과 부분 수집은 정정 사건으로 기록하지 않는지 확인합니다. */
     @Test
     @Disabled("미구현: #189 정정이 아닌 수집의 사건 제외")
     void editsAndIncompleteCollectionsAreNotCorrections() {
         // TODO(강영훈, #189): 정정 사건이 만들어지지 않았는지 확인합니다.
         //   - 각 수집 뒤 correction_incident_outbox가 0건인지 조회합니다.
 
-        // Given: 제목만 바뀐 수집, 처음 채워진 값, 부분 수집이 있습니다.
+        // Given: 제목·서식만 바뀐 수집과 부분 수집이 있습니다.
 
         // When: 각각 다시 수집합니다.
 
@@ -37,18 +37,33 @@ class CorrectionPolicyAcceptanceTest {
         fail("기능 구현 후 활성화합니다.");
     }
 
-    /** 분류가 OTHER뿐인 정정은 알림을 만들지 않고, 분류를 모르면(null) 알리는지 확인합니다. */
+    /** 분류가 빈 목록·OTHER뿐·null인 확정 정정도 변경 내용을 추측하지 않는 일반 안내 알림으로 보내는지 확인합니다. */
     @Test
-    @Disabled("미구현: #187 중요 변경이 없는 정정의 알림 제외")
-    void correctionWithoutAnApplicationRelevantChangeCreatesNoNotification() {
+    @Disabled("미구현: #187 분류를 알 수 없는 정정의 일반 안내 알림")
+    void unclassifiedCorrectionCreatesGenericNotification() {
         // TODO(심민승, #187): 정정 알림 소비자의 처리 결과를 확인합니다.
-        //   - 소비자가 돌려준 결과와 notification 행 수를 함께 조회합니다.
+        //   - 분류 3가지(빈 목록·OTHER뿐·null) 각각에 대해 notification 행과 안내 문구를 조회합니다.
 
-        // Given: 분류가 OTHER뿐인 확정 정정과 즐겨찾기 회원이 있습니다.
+        // Given: 분류가 빈 목록·OTHER뿐·null인 확정 정정 3건과 각 공고의 즐겨찾기 회원이 있습니다.
 
-        // When: 소비자가 처리합니다.
+        // When: 소비자가 각 정정을 처리합니다.
 
-        // Then: 알림을 만들지 않습니다. 분류를 모르면(null) 알립니다.
+        // Then: 회원마다 알림이 한 건씩 만들어지고, 문구는 "공고가 정정됐습니다. 정확한 변경 내용은 공식 공고 원문을 확인해 주세요."이며 변경 항목을 적지 않습니다.
+        fail("기능 구현 후 활성화합니다.");
+    }
+
+    /** 분류가 SCHEDULE이면 일정 정정 문구로 한 번만 알리고, 같은 사건을 다시 처리해도 늘지 않는지 확인합니다. */
+    @Test
+    @Disabled("미구현: #187 분류별 정정 알림과 중복 방지")
+    void classifiedCorrectionNotifiesOnceWithItsCategory() {
+        // TODO(심민승, #187): 같은 사건을 두 번 처리해 notification 행 수를 확인합니다.
+        //   - 알림 고유 제약(회원·correction_incident_key)이 중복을 막는지 함께 조회합니다.
+
+        // Given: 분류가 SCHEDULE인 확정 정정과 즐겨찾기 회원이 있습니다.
+
+        // When: 같은 정정 사건을 두 번 처리합니다.
+
+        // Then: 알림은 한 건이고 일정 정정 문구입니다.
         fail("기능 구현 후 활성화합니다.");
     }
 }

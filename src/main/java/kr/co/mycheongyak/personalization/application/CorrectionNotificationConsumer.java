@@ -54,9 +54,10 @@ public class CorrectionNotificationConsumer {
             return Result.NotCreated.NOT_BOOKMARKED;
         }
 
-        // TODO(심민승, #187): 청약 신청에 영향이 없는 정정은 알림을 만들지 않습니다.
-        //   - 분류가 OTHER뿐이거나 빈 것으로 확인된 정정은 건너뜁니다.
-        //   - 분류를 모르면(null) 알립니다.
+        // TODO(심민승, #187): 확인된 정정은 분류와 관계없이 알림을 만듭니다.
+        //   - 분류가 SCHEDULE·PRICE·SUPPLY_VOLUME·ELIGIBILITY면 항목별 문구를 씁니다.
+        //   - 분류가 빈 목록·OTHER뿐·null이면 변경 내용을 추측하지 않고 "공고가 정정됐습니다. 정확한 변경 내용은 공식 공고 원문을 확인해 주세요."로 안내합니다.
+        //   - 분류만으로 알림을 건너뛰지 않으며, 알림 대상을 줄이는 판단은 사건을 기록하는 단계(#189)에서 합니다.
         var channels = notifications.enabledChannels(memberId, Type.CORRECTED);
         var incident = Optional.of(new ConfirmedCorrectionIncident(event.evidenceAuthority(), event.evidenceReference()));
         var notice = new CorrectionNotificationStore.Notice(event.announcementId(), event.revision(),

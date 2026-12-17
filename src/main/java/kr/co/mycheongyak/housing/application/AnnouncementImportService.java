@@ -182,6 +182,8 @@ public class AnnouncementImportService {
         //   - applyCancellation과 V2 근거 제약(공식 URL·게시일)을 재사용합니다.
         //   - 게시일이 오늘(KST) 이후면 400, 공고가 없으면 404, 정정본으로 대체됐으면 409입니다.
         //   - 이미 취소가 확정된 공고는 바꾸지 않고 성공(204)입니다.
+        //   - 취소 알림 사건(canceled)을 같은 트랜잭션에서 남기는 방식은 #187 담당자와 정합니다. 정정 분류(ChangeCategory)에는 취소가 없습니다.
+        //   - 취소가 확정된 공고에는 이후 정정 사건을 만들지 않습니다.
         throw ApiException.notImplemented();
     }
 
@@ -478,7 +480,9 @@ public class AnnouncementImportService {
         boolean publicComplexChanged = false;
         // TODO(강영훈, #189): 청약 신청에 영향을 주는 값이 바뀌면 정정 사건을 기록합니다.
         //   - 대상은 전체 수집에서 확인된 일정·분양가·공급 세대수 변경이며, 같은 트랜잭션에서 정정 Outbox에 남깁니다.
-        //   - 처음 채워진 값, 제목·설명만 바뀐 수집, 부분 수집은 기록하지 않습니다(07 구현 명세).
+        //   - 제목·설명·서식만 바뀐 수집과 부분 수집은 기록하지 않습니다(07 구현 명세).
+        //   - 사건의 evidenceAuthority·evidenceReference 규칙은 07 문서의 제안안을 확정한 뒤 정합니다. 같은 revision의 계보 정정과 겹치면 알림을 따로 만들지 않습니다.
+        //   - 처음 채워진 값은 07 문서의 "뒤늦게 채워진 핵심 정보"가 확정되기 전에는 기록하지 않습니다.
         if (contentChanged) {
             applyContent(announcement, notice, fingerprint);
             syncChildren(announcement, notice, outcome, authoritativeFacts);
