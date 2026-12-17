@@ -25,7 +25,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.fail;
 
-/** 관리자 취소 확정 API를 HTTP로 확인하는 테스트입니다. 인증·입력 검증은 동작하고, 저장은 #189에서 구현합니다. */
+/** 관리자 취소 확정 API를 HTTP로 확인하는 테스트입니다. 인증·입력 검증은 동작하고, 저장은 #235에서 구현합니다. */
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "my-cheongyak.origin=http://localhost:8080",
@@ -54,9 +54,9 @@ class AnnouncementCancellationApiTest {
 
     /** 관리자가 취소를 확정하면 공고가 취소 상태가 되고 공식 근거가 남으며, 같은 요청을 반복해도 revision이 한 번만 오르는지 확인합니다. */
     @Test
-    @Disabled("미구현: #189 관리자 취소 확정의 저장과 반복 요청")
+    @Disabled("미구현: #235 관리자 취소 확정의 저장과 반복 요청")
     void administratorCancelsTheWholeNoticeOnceAndKeepsTheEvidence() {
-        // TODO(강영훈, #189): 취소 확정 결과를 DB에서 확인합니다.
+        // TODO(강영훈, #235): 취소 확정 결과를 DB에서 확인합니다.
         //   - 공고 상태(source_status), 저장된 공식 근거, revision 값을 조회합니다.
 
         // Given: ACTIVE 공고와 ADMIN 토큰, 공식 게시물 URL·게시일·전체 취소 확인이 있습니다.
@@ -93,9 +93,9 @@ class AnnouncementCancellationApiTest {
 
     /** 없는 공고, 정정본으로 대체된 공고, 게시일이 미래인 요청은 거절하고 공고 상태를 바꾸지 않는지 확인합니다. */
     @Test
-    @Disabled("미구현: #189 게시일·대상 공고 검증")
+    @Disabled("미구현: #235 게시일·대상 공고 검증")
     void reportsUnknownAndSupersededNotices() {
-        // TODO(강영훈, #189): 거절 응답과 DB 상태를 확인합니다.
+        // TODO(강영훈, #235): 거절 응답과 DB 상태를 확인합니다.
         //   - 응답 코드(404·409·400)와 공고 상태가 그대로인지 함께 확인합니다.
 
         // Given: 없는 공고, 정정본으로 대체된 공고, 게시일이 미래인 요청이 있습니다.

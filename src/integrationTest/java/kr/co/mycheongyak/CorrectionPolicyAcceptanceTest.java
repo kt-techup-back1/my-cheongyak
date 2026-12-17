@@ -9,9 +9,9 @@ import static org.junit.jupiter.api.Assertions.fail;
 class CorrectionPolicyAcceptanceTest {
     /** 접수 일정·분양가·공급 세대수가 바뀐 전체 수집은 바뀐 항목 분류로 정정 사건이 한 건 기록되는지 확인합니다. */
     @Test
-    @Disabled("미구현: #189 일정·분양가·공급 물량 변경의 정정 사건 기록")
+    @Disabled("미구현: #236 일정·분양가·공급 물량 변경의 정정 사건 기록")
     void relevantValueChangesAreRecordedAsCorrections() {
-        // TODO(강영훈, #189): 같은 공고를 두 번 수집해 정정 사건을 확인합니다.
+        // TODO(강영훈, #236): 같은 공고를 두 번 수집해 정정 사건을 확인합니다.
         //   - 두 번째 수집 뒤 correction_incident_outbox를 조회합니다.
 
         // Given: 전체 수집으로 저장한 공고의 접수일·분양가·공급 세대수가 원천에서 바뀝니다.
@@ -24,9 +24,9 @@ class CorrectionPolicyAcceptanceTest {
 
     /** 제목·서식만 바뀐 수집과 부분 수집은 정정 사건으로 기록하지 않는지 확인합니다. */
     @Test
-    @Disabled("미구현: #189 정정이 아닌 수집의 사건 제외")
+    @Disabled("미구현: #236 정정이 아닌 수집의 사건 제외")
     void editsAndIncompleteCollectionsAreNotCorrections() {
-        // TODO(강영훈, #189): 정정 사건이 만들어지지 않았는지 확인합니다.
+        // TODO(강영훈, #236): 정정 사건이 만들어지지 않았는지 확인합니다.
         //   - 각 수집 뒤 correction_incident_outbox가 0건인지 조회합니다.
 
         // Given: 제목·서식만 바뀐 수집과 부분 수집이 있습니다.

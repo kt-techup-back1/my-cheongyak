@@ -178,7 +178,7 @@ public class AnnouncementImportService {
 
     /** 관리자가 공식 근거로 확인한 공고 전체 취소를 반영합니다. */
     public void confirmCancellation(long administratorId, long announcementId, CancellationConfirmation evidence) {
-        // TODO(강영훈, #189): 관리자가 확인한 공고 전체 취소를 저장합니다.
+        // TODO(강영훈, #235): 관리자가 확인한 공고 전체 취소를 저장합니다.
         //   - applyCancellation과 V2 근거 제약(공식 URL·게시일)을 재사용합니다.
         //   - 게시일이 오늘(KST) 이후면 400, 공고가 없으면 404, 정정본으로 대체됐으면 409입니다.
         //   - 이미 취소가 확정된 공고는 바꾸지 않고 성공(204)입니다.
@@ -478,7 +478,7 @@ public class AnnouncementImportService {
         // 판정 지문이 같아도(재등장 포함) COMPLETE면 관계(빈 단지·0 수량·보존 일정 공급 연결)를 다시 맞추고,
         // 그 밖의 결과는 명시 단지만 반영함. 지문 밖 공개 단지·좌표 변경은 조회 revision만 올림(G4-CHATGPT-01·FINAL-01B).
         boolean publicComplexChanged = false;
-        // TODO(강영훈, #189): 청약 신청에 영향을 주는 값이 바뀌면 정정 사건을 기록합니다.
+        // TODO(강영훈, #236): 청약 신청에 영향을 주는 값이 바뀌면 정정 사건을 기록합니다.
         //   - 대상은 전체 수집에서 확인된 일정·분양가·공급 세대수 변경이며, 같은 트랜잭션에서 정정 Outbox에 남깁니다.
         //   - 제목·설명·서식만 바뀐 수집과 부분 수집은 기록하지 않습니다(07 구현 명세).
         //   - 사건의 evidenceAuthority·evidenceReference 규칙은 07 문서의 제안안을 확정한 뒤 정합니다. 같은 revision의 계보 정정과 겹치면 알림을 따로 만들지 않습니다.
