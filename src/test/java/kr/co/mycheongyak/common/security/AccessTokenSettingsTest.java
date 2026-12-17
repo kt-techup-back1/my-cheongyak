@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class AccessTokenSettingsTest {
     private static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
 
+    /** 개발 환경은 설정 없이도 켜지고, 토큰 서명 키를 실행마다 새로 만드는지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"local", "shared-dev", "development", "test"})
     void generatesAFreshKeyForEachDevelopmentRun(String profile) {
@@ -22,6 +23,7 @@ class AccessTokenSettingsTest {
         assertThat(first.key().getEncoded()).hasSize(32).isNotEqualTo(second.key().getEncoded());
     }
 
+    /** 운영에서 키 설정이 없으면 임시 키로 넘어가지 않고 시작에 실패하는지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"", "prod", "unknown"})
     void failsFastOutsideDevelopmentWithoutSettings(String profile) {
@@ -29,6 +31,7 @@ class AccessTokenSettingsTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("ACCESS_JWT_SECRET_BASE64");
     }
 
+    /** 시연 환경에서는 토큰 기능이 아예 꺼지는지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"demo", "development,demo"})
     void leavesDemoWithoutTokens(String profiles) {
@@ -38,6 +41,7 @@ class AccessTokenSettingsTest {
         assertThatThrownBy(settings::required).isInstanceOf(IllegalStateException.class);
     }
 
+    /** 설정한 키·발급자·대상을 그대로 쓰고, 문자열로 출력해도 키가 드러나지 않는지 확인합니다. */
     @Test
     void usesExplicitSettings() {
         var settings = new AccessTokenSettings(environment("local")
@@ -51,6 +55,7 @@ class AccessTokenSettingsTest {
         assertThat(settings.toString()).doesNotContain(KEY);
     }
 
+    /** 키 설정을 잘못 적으면(빈 값·형식 오류·짧은 키) 개발 환경에서도 시작에 실패하는지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"", "not-base64!", "c2hvcnQ="})
     void rejectsIncompleteOrInvalidSettingsEvenInDevelopment(String secret) {

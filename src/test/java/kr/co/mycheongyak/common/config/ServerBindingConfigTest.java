@@ -8,11 +8,9 @@ import org.springframework.core.io.DefaultResourceLoader;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * 개인 API와 Swagger를 여는 개발 프로필이 내 PC 밖에서 접속되지 않는지 application.yml을 읽어 검사합니다(Docker 불필요).
- * 실패하면 application.yml에서 해당 프로필의 server.address를 확인합니다.
- */
+/** 개발 프로필(개인 API·Swagger가 열림)이 내 PC 밖에서 접속되지 않는지 application.yml로 검사합니다. 실패하면 server.address를 확인합니다. */
 class ServerBindingConfigTest {
+    /** local·shared-dev 서버는 내 PC에서만 접속되는지 확인합니다. 같은 네트워크의 다른 사람이 개발 API를 열 수 없어야 합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"local", "shared-dev"})
     void developerProfilesListenOnlyOnLoopback(String profile) {

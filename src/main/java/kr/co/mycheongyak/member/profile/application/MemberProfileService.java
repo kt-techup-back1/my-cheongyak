@@ -34,15 +34,20 @@ public class MemberProfileService {
     }
 
     public JsonNode profile(long memberId) {
-        // TODO(심민승, #183): 미작성은 빈 객체로 표현하고 배우자·세대원·주택 귀속을 안정 키와 함께 반환합니다.
+        // TODO(심민승, #183): 로그인한 회원의 프로필을 OpenAPI 응답 형태로 돌려줍니다.
+        //   - 아직 작성하지 않은 회원은 빈 객체입니다.
+        //   - 배우자·세대원·보유 주택의 소유 관계는 memberKey·homeKey(저장 후에도 바뀌지 않는 식별값)와 함께 돌려줍니다.
         throw ApiException.notImplemented();
     }
 
     public JsonNode replaceProfile(long memberId, ProfileUpdate input) {
         preflight.check(memberId, input);
-        // TODO(심민승, #183): 최초 쓰기와 초안 이관은 회원 잠금 뒤 revision을 다시 읽어 경합을 409로 응답합니다.
-        // TODO(심민승, #183): revision으로 동시 수정을 차단하고 v1 생략과 v2 명시적 null을 구분합니다.
-        // TODO(심민승, #183): 키 소속을 검사한 뒤 혼인 종료와 공동 소유 재확인 처분까지 한 트랜잭션에서 저장합니다.
+        // TODO(심민승, #183): 프로필 전체를 교체합니다. 저장 규칙은 #184도 다시 쓰므로 한 곳에 모읍니다.
+        //   - 동시 수정: 회원 행을 잠근 뒤 revision(수정 번호)을 다시 읽습니다. 요청 값과 다르면 409이고, 같으면 저장 후 1 올립니다.
+        //   - 구버전(clientSchemaVersion=1)이 생략한 항목과 v2가 명시적으로 null을 보낸 항목을 구분합니다. 구버전 요청이 v2 데이터를 지우면 안 됩니다(409).
+        //   - 다른 회원·삭제된 memberKey를 참조하면 400입니다.
+        //   - 혼인 종료와 공동 소유 주택 재확인(reconfirmationResolution)까지 한 트랜잭션에 저장합니다. 하나라도 실패하면 전부 되돌립니다.
+        //   - 확인: #183 '상세 구현 기준'의 혼인·명의 조합과 06-1 '공동 소유 주택 재확인 해제 절차'.
         throw ApiException.notImplemented();
     }
 
@@ -52,11 +57,16 @@ public class MemberProfileService {
             if (!completed.get().matchesRequestHash(input.requestHash())) {
                 throw ApiException.stateConflict();
             }
-            // TODO(심민승, #184): 완료된 요청은 수정 없이 현재 프로필을 재응답합니다.
+            // TODO(심민승, #184): 같은 Idempotency-Key로 이미 끝난 이관을 다시 요청한 경우입니다.
+            //   - 아무것도 저장하지 않고 현재 프로필을 돌려줍니다. 임시 입력 쿠키도 만료시키지 않습니다(expireGuestCookie=false).
             throw ApiException.notImplemented();
         }
         privacy.requireAllowed(drafts.requireActiveAnswers(guestCookie).json());
-        // TODO(심민승, #184): 최초 이관은 회원 잠금 뒤 완료 기록과 초안·revision을 다시 확인하고 한 트랜잭션에 저장합니다.
+        // TODO(심민승, #184): 비회원 때 입력한 임시 답변을 회원 프로필로 처음 옮깁니다.
+        //   - 회원 행을 잠근 뒤 완료 기록·임시 답변·revision을 다시 확인합니다.
+        //   - 프로필 저장, 완료 기록, 임시 답변 삭제를 한 트랜잭션에 묶습니다. 하나라도 실패하면 셋 다 되돌립니다.
+        //   - 성공하면 임시 쿠키를 만료시킵니다. 거절하면 기존 프로필과 임시 답변을 그대로 둡니다.
+        //   - 사례별 상태·오류 코드는 fixtures/s07-profile-import.json과 07 명세 3절 '이관 판단표'를 따릅니다.
         throw ApiException.notImplemented();
     }
 
@@ -70,12 +80,13 @@ public class MemberProfileService {
     }
 
     public Preferences preferences(long memberId) {
-        // TODO(심민승, #183): 회원의 독립 선호 집합을 반환합니다.
+        // TODO(심민승, #183): 로그인한 회원의 선호(지역·생활시설·주택 유형)를 돌려줍니다. 프로필과 따로 저장되며, 저장값 읽기는 위 readPreferences에 있습니다.
         throw ApiException.notImplemented();
     }
 
     public Preferences replacePreferences(long memberId, Preferences input) {
-        // TODO(심민승, #183): 세 선호 목록을 원자 교체하고 프로필 revision과 그룹별 사실 확인일을 변경하지 않습니다.
+        // TODO(심민승, #183): 선호 목록 3개를 한 번에 교체합니다. 일부만 바뀐 상태가 남지 않아야 합니다.
+        //   - 프로필 revision과 사실 확인일(factConfirmationDates)은 바꾸지 않습니다. 선호 변경은 자격 사실을 다시 확인한 것이 아닙니다.
         throw ApiException.notImplemented();
     }
 

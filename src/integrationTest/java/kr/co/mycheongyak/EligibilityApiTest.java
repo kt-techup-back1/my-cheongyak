@@ -31,10 +31,9 @@ import java.nio.charset.StandardCharsets;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 자격 분석 API의 HTTP 인수 테스트(담당: 박상민). 초안·공고 조회 구현 뒤 실제 연결로 확인합니다.
- *
- * <p>공통 준비: {@code FirstIntegrationTest}처럼 fixtures/munrae.sql과 announcement-detail-variants.sql을 적재합니다.
- * 초안은 POST /api/v1/guest/draft로 만들고 응답 Set-Cookie의 이름=값 부분을 Cookie 헤더로 보냅니다.
+ * 자격 분석 API를 HTTP로 확인하는 테스트입니다(담당: 박상민).
+ * <p>{@code FirstIntegrationTest}처럼 fixtures/munrae.sql과 announcement-detail-variants.sql을 넣습니다.
+ * 초안은 POST /api/v1/guest/draft로 만들고, 응답 Set-Cookie의 이름=값을 Cookie 헤더로 보냅니다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -85,7 +84,7 @@ class EligibilityApiTest {
         jdbc.update("delete from guest_draft");
     }
 
-    /** Origin 통과 후 쿠키가 없거나 만료면 404 GUEST_DRAFT_NOT_FOUND. */
+    /** 입력한 초안이 없거나 만료된 사람에게는 공고를 읽기 전에 404 GUEST_DRAFT_NOT_FOUND를 주는지 확인합니다. */
     @Test
     void requiresActiveDraftBeforeReadingTheNotice() throws IOException, InterruptedException {
         assertNotFound(post(ELIGIBILITY, null, null), "missingDraft");
@@ -100,7 +99,7 @@ class EligibilityApiTest {
         assertNotFound(post(ELIGIBILITY, cookie, null), "missingDraft");
     }
 
-    /** 다른 공고의 공급·주택형은 404 RESOURCE_NOT_FOUND. */
+    /** 다른 공고의 공급·주택형으로 자격 분석을 요청하면 404인지 확인합니다. */
     @Test
     void rejectsSupplyOrHousingModelOutsideTheNotice() throws IOException, InterruptedException {
         String cookie = createDraft();
@@ -110,6 +109,7 @@ class EligibilityApiTest {
         assertNotFound(post(ELIGIBILITY + "?housingModelId=3109", cookie, null), "missingSupply");
     }
 
+    /** 주택형을 고르지 않은 분석 응답이 API 명세의 예시와 같은지 확인합니다. */
     @Test
     void returnsTheOpenApiExampleWithoutASelectedHousingModel() throws IOException, InterruptedException {
         var expected = contractResponses.requiredAt("/200/content/application~1json/example");
@@ -117,7 +117,7 @@ class EligibilityApiTest {
         assertContractResponse(post(ELIGIBILITY, createDraft(), null), 200, expected);
     }
 
-    /** [자격 2] 답변 수정 후 재분석 → 최신 답변, NEEDS_REVIEW, 빈 후보 배열. */
+    /** 답변을 고치고 다시 분석하면 옛 답변이 아닌 최신 답변이 반영되는지 확인합니다(예치금 충족 → 미충족). */
     @Test
     void returnsNeedsReviewWithLatestAnswers() throws IOException, InterruptedException {
         String cookie = createDraft();

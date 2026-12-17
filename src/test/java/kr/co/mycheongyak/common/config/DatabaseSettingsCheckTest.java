@@ -24,6 +24,7 @@ class DatabaseSettingsCheckTest {
     private static final String SESSION_POOLER =
             "jdbc:postgresql://aws-0-ap-northeast-2.pooler.supabase.com:5432/postgres?sslmode=require";
 
+    /** DB 설정 실수는 무엇이 틀렸는지 알려주되, 안내 문구에 비밀번호가 찍히지 않는지 확인합니다. */
     @ParameterizedTest
     @CsvSource(delimiter = ';', value = {
         "${DATABASE_URL}; app; pw; DATABASE_URL 값이 없습니다",
@@ -48,6 +49,7 @@ class DatabaseSettingsCheckTest {
         assertThat(String.join("\n", problems)).contains(hint).doesNotContain("s3cret");
     }
 
+    /** 지원하는 접속 주소(Supabase 등)를 잘못된 설정으로 거절하지 않는지 확인합니다. */
     @ParameterizedTest
     @CsvSource({
         LOCAL_URL + ", mycheongyak",
@@ -60,7 +62,7 @@ class DatabaseSettingsCheckTest {
         assertThat(DatabaseSettingsCheck.problems(environment(url, username, "p@ss/w?rd"))).isEmpty();
     }
 
-    /** local은 Flyway를 자동 실행하므로, 환경변수로 주소가 덮여 공용 DB를 가리키면 막아야 합니다. */
+    /** local로 켰는데 원격 DB 주소면 막는지 확인합니다. local은 마이그레이션을 자동 실행해 공용 DB를 바꿀 수 있습니다. */
     @ParameterizedTest
     @ValueSource(strings = {
         SESSION_POOLER,
@@ -74,6 +76,7 @@ class DatabaseSettingsCheckTest {
         assertThat(String.join("\n", DatabaseSettingsCheck.problems(environment))).contains("local 프로필");
     }
 
+    /** 기본 주소는 내 PC여도 다른 설정 키로 원격 주소를 덮어쓰면 막는지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"spring.flyway.url", "spring.datasource.hikari.jdbc-url"})
     void refusesARemoteOverrideEvenWhenTheDatasourceIsLocal(String property) {
@@ -85,6 +88,7 @@ class DatabaseSettingsCheckTest {
                 .contains(property).doesNotContain(SESSION_POOLER);
     }
 
+    /** local에서 localhost·127.0.0.1·[::1]은 허용하는지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {LOCAL_URL, "jdbc:postgresql://localhost/db", "jdbc:postgresql://[::1]:5432/db"})
     void acceptsLoopbackConnectionsInLocalProfile(String url) {
@@ -94,6 +98,7 @@ class DatabaseSettingsCheckTest {
         assertThat(DatabaseSettingsCheck.problems(environment)).isEmpty();
     }
 
+    /** 설정이 틀리면 DB에 접속하기 전에 읽을 수 있는 안내와 함께 서버가 멈추는지 확인합니다. */
     @Test
     void stopsTheApplicationWithAReadableReportBeforeConnecting(CapturedOutput output) {
         var application = new SpringApplicationBuilder(MyCheongyakApplication.class);
@@ -107,6 +112,7 @@ class DatabaseSettingsCheckTest {
                 .doesNotContain("s3cret", "HikariPool");
     }
 
+    /** Flyway 주소만 원격으로 덮어쓴 경우에도 마이그레이션 실행 전에 멈추는지 확인합니다. */
     @Test
     void stopsLocalStartupBeforeFlywayCanConnectToAnOverride(CapturedOutput output) {
         var application = new SpringApplicationBuilder(MyCheongyakApplication.class);

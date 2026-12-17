@@ -14,19 +14,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 /**
- * DB 연결이 끊겨 근본 원인이 {@link EOFException}인 예외도 200이 아닌 500 오류 디스패치로 이어지는지 검사합니다(#113).
- *
- * <p>배경: Spring MVC는 원인 사슬에 EOFException이 있으면 "클라이언트가 연결을 끊었다"고 보고 예외를 조용히 삼킨 채
- * 빈 본문의 200을 돌려줍니다. PostgreSQL 연결이 서버 쪽에서 닫히면 JDBC가 EOFException을 던지므로, 처리하지 않으면
- * DB 장애가 성공처럼 보입니다.
- *
- * <p>Given DB 연결 끊김 예외를 던지는 Controller → When 요청 → Then 500으로 응답하고, {@code /error}가 로그에 쓸 수 있도록
- * 원래 예외를 요청 속성에 남긴다.
+ * DB 연결 끊김이 성공(200)처럼 보이지 않는지 검사합니다(#113).
+ * <p>Spring MVC는 원인에 {@link EOFException}이 있으면 "사용자가 연결을 끊었다"고 보고 빈 200을 돌려줍니다.
+ * DB가 연결을 닫아도 같은 예외가 나므로, 500으로 처리하고 원래 예외를 로그용 요청 속성에 남겨야 합니다.
  */
 class ApiExceptionHandlerTest {
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new FailingController())
             .setControllerAdvice(new ApiExceptionHandler()).build();
 
+    /** DB 연결이 끊겼을 때 빈 200이 아니라 500이 나가는지 확인합니다(#113). */
     @Test
     void reportsDatabaseDisconnectAsServerError() throws Exception {
         var result = mvc.perform(get("/transaction")).andReturn();

@@ -66,6 +66,7 @@ class CorrectionOutboxIntegrationTest {
         jdbc.update("delete from correction_incident_outbox");
     }
 
+    /** 정정 사건은 공고 저장이 확정(commit)되면 처리기가 없어도 대기 목록에 남고, 저장이 취소되면 함께 사라지는지 확인합니다. */
     @Test
     void correctionSurvivesCommitWithoutAnEventListenerAndRollsBackWithSourceWork() {
         long id = announcement("durable");
@@ -81,6 +82,7 @@ class CorrectionOutboxIntegrationTest {
                 """, String.class, id)).containsExactly("committed");
     }
 
+    /** 알림을 보내다 멈춘 작업을 다시 처리할 때, 빠진 사람에게는 보내고 이미 받은 사람에게는 중복으로 보내지 않는지 확인합니다. */
     @Test
     void expiredWorkReplaysAllRecipientsWithoutRepeatingCommittedWrites() {
         long target = announcement("replay");
@@ -112,6 +114,7 @@ class CorrectionOutboxIntegrationTest {
         assertThat(emailCount(target)).isEqualTo(2);
     }
 
+    /** 두 작업이 동시에 같은 정정 사건을 가져가려 해도 하나만 성공하는지 확인합니다. */
     @Test
     void concurrentClaimsHaveOneWinnerBeforeOneEventIsProcessed() throws Exception {
         long id = announcement("concurrent");
@@ -132,6 +135,7 @@ class CorrectionOutboxIntegrationTest {
         }
     }
 
+    /** 처리 끝난 정정에 가격·일정 근거가 보강되면 기존 알림의 내용만 갱신하고, 새 알림·메일을 만들거나 화면 노출 여부를 바꾸지 않는지 확인합니다. */
     @Test
     void evidenceUpgradeReopensProcessedWorkAndKeepsOriginalNotificationVisibility() {
         long id = announcement("enrichment");
@@ -168,6 +172,7 @@ class CorrectionOutboxIntegrationTest {
         assertThat(notificationCount(id)).isEqualTo(1);
     }
 
+    /** 같은 정정 근거가 서로 다른 공고를 가리키면 따로 격리하고 알림·메일을 만들지 않는지 확인합니다. */
     @Test
     void targetConflictQuarantinesIncidentAndRejectsStaleMemberWrite() {
         long target = announcement("collision-first");
@@ -186,6 +191,7 @@ class CorrectionOutboxIntegrationTest {
         assertThat(emailCount(target)).isZero();
     }
 
+    /** 알림을 만드는 시점의 수신 설정과 즐겨찾기를 따르는지 확인합니다. 둘 다 끈 사람과 즐겨찾기를 푼 사람은 제외합니다. */
     @Test
     void processingTimePreferencesAndBookmarksControlEachNewNotification() {
         long target = announcement("channels");
@@ -218,6 +224,7 @@ class CorrectionOutboxIntegrationTest {
                 .isInstanceOf(kr.co.mycheongyak.common.ApiException.class);
     }
 
+    /** 일반 알림은 한 번만 만들어지고, 저장이 취소되면 알림과 메일 대기 항목이 함께 사라지는지 확인합니다. */
     @Test
     void regularNotificationsReturnFirstIdAndRollbackRowsAndQueueTogether() {
         long target = announcement("notification-atomic");

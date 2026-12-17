@@ -47,43 +47,41 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * #65 markMissing·applyCancellation 경계 분기 단위 테스트.
+ * 수집 결과에 따라 기존 공고를 "누락" 또는 "취소 확정"으로 바꾸는 조건의 경계를 확인하는 단위 테스트입니다(#65).
+ * COMPLETE는 조회 범위를 끝까지 받은 수집, PARTIAL은 일부만, FAILED는 실패입니다.
  */
 class AnnouncementImportApplyTest {
+    /** 일부만 받은 수집에서 안 보인다고 누락 처리하지 않는지 확인합니다. */
     @Test
     void markMissingDoesNothingWhenOutcomeIsPartial() {
-        // Given: PARTIAL이면 누락 판정 근거가 없음(ERD 4절)
         var announcements = mock(AnnouncementRepository.class);
         var service = newService(announcements);
         var batch = batch(Outcome.PARTIAL, List.of(new PageEvidence(1, 0, false)));
 
-        // When / Then
         assertThat(service.markMissing(batch)).isZero();
         verifyNoInteractions(announcements);
     }
 
+    /** 실패한 수집에서 안 보인다고 누락 처리하지 않는지 확인합니다. */
     @Test
     void markMissingDoesNothingWhenOutcomeIsFailed() {
-        // Given: FAILED도 COMPLETE가 아니므로 누락 처리하지 않음
         var announcements = mock(AnnouncementRepository.class);
         var service = newService(announcements);
         var batch = batch(Outcome.FAILED, List.of(new PageEvidence(1, 0, false)));
 
-        // When / Then
         assertThat(service.markMissing(batch)).isZero();
         verifyNoInteractions(announcements);
     }
 
+    /** 이미 누락·취소 상태인 공고는 다시 바꾸지 않는지 확인합니다. */
     @Test
     void markMissingSkipsAlreadyMissingOrCanceledNotices() {
-        // Given: COMPLETE 빈 배치지만 기존 공고가 MISSING·CANCELED면 ACTIVE만 누락 대상
         var announcements = mock(AnnouncementRepository.class);
         var missing = announcement("MISSING_UNCONFIRMED", 2L);
         var canceled = announcement("CANCELED_CONFIRMED", 5L);
         when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of(missing, canceled));
         var service = newService(announcements);
 
-        // When / Then
         assertThat(service.markMissing(batch(Outcome.COMPLETE, List.of(new PageEvidence(1, 0, true))))).isZero();
         verify(announcements, never()).save(any());
         assertThat(missing.sourceStatus()).isEqualTo("MISSING_UNCONFIRMED");
@@ -92,24 +90,23 @@ class AnnouncementImportApplyTest {
         assertThat(canceled.revision()).isEqualTo(5L);
     }
 
+    /** 공고일이 없어 조회 기간 안인지 알 수 없는 공고는 누락 처리하지 않는지 확인합니다. */
     @Test
     void markMissingSkipsWhenNoticeDateIsNull() {
-        // Given: 날짜 창이 있는데 공고일이 null이면 범위 포함을 입증할 수 없음
         var announcements = mock(AnnouncementRepository.class);
         var active = announcement("ACTIVE", 1L, null, "SEOUL");
         when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of(active));
         var service = newService(announcements);
 
-        // When / Then
         assertThat(service.markMissing(batch(Outcome.COMPLETE, List.of(new PageEvidence(1, 0, true))))).isZero();
         verify(announcements, never()).save(any());
         assertThat(active.sourceStatus()).isEqualTo("ACTIVE");
         assertThat(active.revision()).isEqualTo(1L);
     }
 
+    /** 이번 수집에 들어 있는 공고는 누락이 아닌지 확인합니다. */
     @Test
     void markMissingSkipsNoticeAlreadyPresentInBatch() {
-        // Given: COMPLETE 배치에 같은 원천 키가 있으면 누락이 아님
         var announcements = mock(AnnouncementRepository.class);
         var active = announcement("ACTIVE", 1L);
         when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of(active));
@@ -123,25 +120,22 @@ class AnnouncementImportApplyTest {
                 List.of(receivedNotice()),
                 List.of());
 
-        // When / Then
         assertThat(service.markMissing(batch)).isZero();
         verify(announcements, never()).save(any());
         assertThat(active.sourceStatus()).isEqualTo("ACTIVE");
     }
 
+    /** 조회 범위 안의 정상 공고가 전체 수집에서 빠지면 "누락(미확인)"이 되는지 확인합니다. */
     @Test
     void markMissingMarksActiveNoticeInScope() {
-        // Given: 범위 안 ACTIVE가 COMPLETE 빈 배치에 없음
         var announcements = mock(AnnouncementRepository.class);
         var active = announcement("ACTIVE", 1L);
         when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of(active));
         when(announcements.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         var service = newService(announcements);
 
-        // When
         int missing = service.markMissing(batch(Outcome.COMPLETE, List.of(new PageEvidence(1, 0, true))));
 
-        // Then
         assertThat(missing).isEqualTo(1);
         ArgumentCaptor<Announcement> saved = ArgumentCaptor.forClass(Announcement.class);
         verify(announcements).save(saved.capture());
@@ -149,20 +143,20 @@ class AnnouncementImportApplyTest {
         assertThat(saved.getValue().revision()).isEqualTo(2L);
     }
 
+    /** 조회 조건의 "서울"과 DB의 SEOUL을 같은 지역으로 보는지 확인합니다. */
     @Test
     void markMissingMatchesKoreanScopeRegionToStoredSeoul() {
-        // Given: DB region=SEOUL, Scope regions=["서울"] — 정규화 후 같은 키로 매칭
         var announcements = mock(AnnouncementRepository.class);
         var active = announcement("ACTIVE", 1L, LocalDate.of(2026, 11, 13), "SEOUL");
         when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of(active));
         when(announcements.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         var service = newService(announcements);
 
-        // When / Then
         assertThat(service.markMissing(batch(Outcome.COMPLETE, List.of(new PageEvidence(1, 0, true))))).isEqualTo(1);
         assertThat(active.sourceStatus()).isEqualTo("MISSING_UNCONFIRMED");
     }
 
+    /** 취소 정보가 없으면 아무것도 바꾸지 않는지 확인합니다. */
     @Test
     void applyCancellationIgnoresNullCancellation() {
         var announcements = mock(AnnouncementRepository.class);
@@ -172,9 +166,9 @@ class AnnouncementImportApplyTest {
         verifyNoInteractions(announcements);
     }
 
+    /** 일부 공급만의 취소로 공고 전체를 취소하지 않는지 확인합니다. */
     @Test
     void applyCancellationIgnoresPartialCancellation() {
-        // Given: entireNotice=false는 공고 전체 상태를 바꾸지 않음
         var announcements = mock(AnnouncementRepository.class);
         var service = newService(announcements);
         var cancellation = new Cancellation(
@@ -184,14 +178,13 @@ class AnnouncementImportApplyTest {
                 Instant.parse("2026-12-07T15:00:00Z"),
                 false);
 
-        // When / Then
         assertThat(service.applyCancellation("CHEONGYAKHOME", cancellation)).isFalse();
         verifyNoInteractions(announcements);
     }
 
+    /** 근거 URL·공고일·확인 시각·공고 식별값 중 하나라도 없으면 취소하지 않는지 확인합니다. */
     @Test
     void applyCancellationIgnoresIncompleteEvidence() {
-        // Given: officialUrl·publishedOn·verifiedAt·원천 키 중 하나라도 없으면 V2 근거 미충족
         var announcements = mock(AnnouncementRepository.class);
         var service = newService(announcements);
         var withoutUrl = new Cancellation(
@@ -231,7 +224,6 @@ class AnnouncementImportApplyTest {
                 Instant.parse("2026-12-08T15:00:00Z"),
                 true);
 
-        // When / Then
         assertThat(service.applyCancellation("CHEONGYAKHOME", withoutUrl)).isFalse();
         assertThat(service.applyCancellation("CHEONGYAKHOME", withoutPublishedOn)).isFalse();
         assertThat(service.applyCancellation("CHEONGYAKHOME", withoutVerifiedAt)).isFalse();
@@ -241,16 +233,15 @@ class AnnouncementImportApplyTest {
         verifyNoInteractions(announcements);
     }
 
+    /** http(s)가 아니거나 형식이 깨진 근거 URL은 DB에 보내기 전에 거르는지 확인합니다. */
     @Test
     void applyCancellationIgnoresUrlsThatViolateV2Check() {
-        // Given: V2는 ^https?://[^[:space:]]+$ 만 허용. 무효 URL은 DB 전에 false
         var announcements = mock(AnnouncementRepository.class);
         var service = newService(announcements);
         Instant verifiedAt = Instant.parse("2026-12-08T15:00:00Z");
         LocalDate publishedOn = LocalDate.of(2026, 12, 8);
         SourceKey key = new SourceKey("2026000560", "2026000560");
 
-        // When / Then
         assertThat(service.applyCancellation("CHEONGYAKHOME",
                 new Cancellation(key, "ftp://example.org/a", publishedOn, verifiedAt, true))).isFalse();
         assertThat(service.applyCancellation("CHEONGYAKHOME",
@@ -260,9 +251,9 @@ class AnnouncementImportApplyTest {
         verifyNoInteractions(announcements);
     }
 
+    /** 대문자 HTTPS:// 근거 URL도 인정하는지 확인합니다. */
     @Test
     void applyCancellationAcceptsHttpsUrlIgnoringCase() {
-        // Given: HTTPS:// 대문자도 V2 ~* 와 같이 허용
         var announcements = mock(AnnouncementRepository.class);
         var active = announcement("ACTIVE", 1L);
         when(announcements.findBySourceAndHouseManageNoAndNoticeNo("CHEONGYAKHOME", "2026000560", "2026000560"))
@@ -276,16 +267,15 @@ class AnnouncementImportApplyTest {
                 Instant.parse("2026-12-08T15:00:00Z"),
                 true);
 
-        // When / Then
         assertThat(service.applyCancellation("CHEONGYAKHOME", cancellation)).isTrue();
         assertThat(active.sourceStatus()).isEqualTo("CANCELED_CONFIRMED");
         assertThat(active.cancellationEvidence()).containsEntry("officialUrl",
                 "HTTPS://example.org/fixtures/cancellation");
     }
 
+    /** http:// 근거 URL도 인정하는지 확인합니다. */
     @Test
     void applyCancellationAcceptsPlainHttpUrl() {
-        // Given: V2 https? 패턴은 http:// 도 허용
         var announcements = mock(AnnouncementRepository.class);
         var active = announcement("ACTIVE", 1L);
         when(announcements.findBySourceAndHouseManageNoAndNoticeNo("CHEONGYAKHOME", "2026000560", "2026000560"))
@@ -299,15 +289,14 @@ class AnnouncementImportApplyTest {
                 Instant.parse("2026-12-08T15:00:00Z"),
                 true);
 
-        // When / Then
         assertThat(service.applyCancellation("CHEONGYAKHOME", cancellation)).isTrue();
         assertThat(active.cancellationEvidence()).containsEntry("officialUrl",
                 "http://example.org/fixtures/cancellation");
     }
 
+    /** 앞 공고의 취소 저장이 실패해도 뒤 공고의 취소는 처리하는지 확인합니다. */
     @Test
     void applyContinuesAfterCancellationTransactionFailure() {
-        // Given: 앞 취소 트랜잭션이 예외여도 뒤 정상 취소는 반영
         var announcements = mock(AnnouncementRepository.class);
         when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of());
         var batches = mock(AnnouncementImportBatchRepository.class);
@@ -352,18 +341,16 @@ class AnnouncementImportApplyTest {
                                 Instant.parse("2026-12-08T15:01:00Z"),
                                 true)));
 
-        // When
         var result = service.applyWithEvidence(batch);
 
-        // Then
         assertThat(result.importBatchId()).isEqualTo(42L);
         assertThat(result.counts().canceled()).isEqualTo(1);
         verify(batches).save(any());
     }
 
+    /** 조회 기간의 첫날·마지막 날 공고도 누락 대상인지 확인합니다. */
     @Test
     void markMissingIncludesNoticeDateOnScopeBoundaries() {
-        // Given: from·to 당일은 포함(isBefore/isAfter만 제외)
         var announcements = mock(AnnouncementRepository.class);
         var onFrom = announcementWithIdentity("2026000560", "2026000560",
                 "ACTIVE", 1L, LocalDate.of(2026, 11, 1), "SEOUL");
@@ -373,12 +360,12 @@ class AnnouncementImportApplyTest {
         when(announcements.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         var service = newService(announcements);
 
-        // When / Then
         assertThat(service.markMissing(batch(Outcome.COMPLETE, List.of(new PageEvidence(1, 0, true))))).isEqualTo(2);
         assertThat(onFrom.sourceStatus()).isEqualTo("MISSING_UNCONFIRMED");
         assertThat(onTo.sourceStatus()).isEqualTo("MISSING_UNCONFIRMED");
     }
 
+    /** 조회 기간 밖 공고는 누락 처리하지 않는지 확인합니다. */
     @Test
     void markMissingSkipsNoticeDateOutsideScopeBoundaries() {
         var announcements = mock(AnnouncementRepository.class);
@@ -393,9 +380,9 @@ class AnnouncementImportApplyTest {
         verify(announcements, never()).save(any());
     }
 
+    /** 지역 조건 없이 수집하면 모든 지역 공고가 대상인지 확인합니다. */
     @Test
     void markMissingWithEmptyRegionsMarksAnyMatchingDate() {
-        // Given: regions 빈 집합이면 지역 필터 없음
         var announcements = mock(AnnouncementRepository.class);
         var active = announcement("ACTIVE", 1L);
         when(announcements.findBySource("CHEONGYAKHOME")).thenReturn(List.of(active));
@@ -414,6 +401,7 @@ class AnnouncementImportApplyTest {
         assertThat(active.sourceStatus()).isEqualTo("MISSING_UNCONFIRMED");
     }
 
+    /** 지역을 지정한 수집에서 지역 정보 없는 공고는 누락 처리하지 않는지 확인합니다. */
     @Test
     void markMissingSkipsNullRegionWhenScopeHasRegions() {
         var announcements = mock(AnnouncementRepository.class);
@@ -426,9 +414,9 @@ class AnnouncementImportApplyTest {
         assertThat(active.sourceStatus()).isEqualTo("ACTIVE");
     }
 
+    /** 늦게 처리된 옛 배치가 그 뒤에 확인된 공고를 누락 처리하지 않는지 확인합니다. */
     @Test
     void markMissingSkipsNoticeSeenAfterBatchObservedAt() {
-        // Given: 배치 observedAt이 공고 lastSeenAt보다 이전(지연 COMPLETE)
         var announcements = mock(AnnouncementRepository.class);
         var active = announcement("ACTIVE", 1L);
         active.markSeen(OffsetDateTime.parse("2026-12-08T10:00:00Z"));
@@ -443,45 +431,42 @@ class AnnouncementImportApplyTest {
                 List.of(),
                 List.of());
 
-        // When / Then
         assertThat(service.markMissing(staleBatch)).isZero();
         verify(announcements, never()).save(any());
         assertThat(active.sourceStatus()).isEqualTo("ACTIVE");
         assertThat(active.revision()).isEqualTo(1L);
     }
 
+    /** 저장된 적 없는 공고의 취소 정보는 무시하는지 확인합니다. */
     @Test
     void applyCancellationReturnsFalseWhenAnnouncementIsAbsent() {
-        // Given: 원천 키에 해당하는 공고가 없음
         var announcements = mock(AnnouncementRepository.class);
         when(announcements.findBySourceAndHouseManageNoAndNoticeNo(anyString(), anyString(), anyString()))
                 .thenReturn(Optional.empty());
         var service = newService(announcements);
         var cancellation = officialCancellation();
 
-        // When / Then
         assertThat(service.applyCancellation("CHEONGYAKHOME", cancellation)).isFalse();
         verify(announcements, never()).save(any());
     }
 
+    /** 이미 취소된 공고에 취소가 또 와도 revision이 오르지 않는지 확인합니다. */
     @Test
     void applyCancellationDoesNotReviseAlreadyCanceledNotice() {
-        // Given: 이미 CANCELED_CONFIRMED면 revision·근거를 다시 올리지 않음
         var announcements = mock(AnnouncementRepository.class);
         var canceled = announcement("CANCELED_CONFIRMED", 5L);
         when(announcements.findBySourceAndHouseManageNoAndNoticeNo("CHEONGYAKHOME", "2026000560", "2026000560"))
                 .thenReturn(Optional.of(canceled));
         var service = newService(announcements);
 
-        // When / Then
         assertThat(service.applyCancellation("CHEONGYAKHOME", officialCancellation())).isFalse();
         verify(announcements, never()).save(any());
         assertThat(canceled.revision()).isEqualTo(5L);
     }
 
+    /** 공식 전체 취소 근거가 있으면 취소 확정하고 근거를 저장하는지 확인합니다. */
     @Test
     void applyCancellationCancelsActiveNoticeAndStoresEvidence() {
-        // Given: ACTIVE 공고 + 공식 전체 취소 근거
         var announcements = mock(AnnouncementRepository.class);
         var active = announcement("ACTIVE", 1L);
         when(announcements.findBySourceAndHouseManageNoAndNoticeNo("CHEONGYAKHOME", "2026000560", "2026000560"))
@@ -489,10 +474,8 @@ class AnnouncementImportApplyTest {
         when(announcements.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         var service = newService(announcements);
 
-        // When
         assertThat(service.applyCancellation("CHEONGYAKHOME", officialCancellation())).isTrue();
 
-        // Then
         assertThat(active.sourceStatus()).isEqualTo("CANCELED_CONFIRMED");
         assertThat(active.revision()).isEqualTo(2L);
         assertThat(active.cancellationEvidence())
@@ -506,9 +489,9 @@ class AnnouncementImportApplyTest {
         verify(announcements).save(active);
     }
 
+    /** 누락 상태 공고도 공식 전체 취소 근거가 있으면 취소 확정하는지 확인합니다. */
     @Test
     void applyCancellationCancelsMissingNotice() {
-        // Given: MISSING_UNCONFIRMED도 공식 전체 취소면 CANCELED로 바뀜
         var announcements = mock(AnnouncementRepository.class);
         var missing = announcement("MISSING_UNCONFIRMED", 2L);
         when(announcements.findBySourceAndHouseManageNoAndNoticeNo("CHEONGYAKHOME", "2026000560", "2026000560"))
@@ -516,7 +499,6 @@ class AnnouncementImportApplyTest {
         when(announcements.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         var service = newService(announcements);
 
-        // When / Then
         assertThat(service.applyCancellation("CHEONGYAKHOME", officialCancellation())).isTrue();
         assertThat(missing.sourceStatus()).isEqualTo("CANCELED_CONFIRMED");
         assertThat(missing.revision()).isEqualTo(3L);

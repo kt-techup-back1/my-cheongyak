@@ -15,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AnnouncementBatchTest {
+    /** 변환한 공고 데이터는 만든 뒤 원본 목록이 바뀌어도 그대로이고, 수정할 수 없는지 확인합니다. */
     @Test
     void normalizedNoticeKeepsItsOriginalEvidenceWhenTheMapperReusesItsBuffers() {
         var counts = new HashMap<String, Integer>();

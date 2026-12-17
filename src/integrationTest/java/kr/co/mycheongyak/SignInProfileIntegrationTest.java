@@ -29,6 +29,7 @@ class SignInProfileIntegrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
 
+    /** 운영·개발·테스트 환경 모두에서 가입·로그인이 되고 쿠키 보안 속성이 같은지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"", "local", "test"})
     void signsUpAndLogsInWithTheSameCookieAttributes(String profiles) throws Exception {
@@ -58,6 +59,7 @@ class SignInProfileIntegrationTest {
         }
     }
 
+    /** 운영에서는 구현된 인증 API만 열고, 미구현 API와 다른 Origin은 403인지 확인합니다. */
     @Test
     void productionOpensOnlyImplementedSignInOperations() throws Exception {
         try (var app = start("", "--my-cheongyak.jwt.issuer=production-like",
@@ -75,12 +77,14 @@ class SignInProfileIntegrationTest {
         }
     }
 
+    /** 운영에서 JWT 키 설정이 빠지면 서버가 아예 켜지지 않는지 확인합니다. */
     @Test
     void productionRefusesToStartWithoutJwtSettings() {
         assertThatThrownBy(() -> start("").close())
                 .hasStackTraceContaining("ACCESS_JWT_SECRET_BASE64");
     }
 
+    /** 시연 환경은 JWT 설정 없이 켜지고 가입·로그인은 닫혀 있는지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"demo", "development,demo"})
     void demoStartsWithoutJwtAndKeepsSignInClosed(String profiles) throws Exception {

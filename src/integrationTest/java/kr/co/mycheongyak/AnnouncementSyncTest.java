@@ -43,15 +43,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 수집·재수집 상태 전이의 인수 테스트(담당: 강영훈). 외부 API는 대역을 쓰고 {@code fixtures/s06.json}을 단계대로 적용합니다.
- * 기대값의 계약 일치는 {@code GuidedFixtureContractTest}가 검사하며 그 검사는 지우지 않습니다.
- *
- * <p>작성 방법: 구현하는 TODO 번호의 메서드에서 Given·When·Then 주석대로 코드를 쓴 뒤, 그 메서드의
- * 자세한 절차는 docs/GUIDE.md 11절을 봅니다.
- *
- * <p>공통 준비: {@code AnnouncementImportService.apply}에 넘길 AnnouncementBatch를 테스트에서 직접 만듭니다.
- * 빈 DB에서 최초 수집하면 ID가 새로 생기므로 s06의 1024·4103 대신 최초 수집에서 생긴 ID를 기억해 비교합니다.
- * 테스트끼리 DB를 공유하므로 시작할 때 announcement와 announcement_import_batch를 비웁니다.
+ * 공고를 수집·재수집할 때 저장 상태가 어떻게 바뀌는지 확인하는 테스트입니다(담당: 강영훈).
+ * 외부 API는 호출하지 않고, {@code AnnouncementImportService.apply}에 넘길 AnnouncementBatch를 테스트에서 직접 만듭니다.
+ * <p>용어: COMPLETE는 조회 범위를 끝까지 받은 수집, PARTIAL은 일부만 받은 수집, FAILED는 실패한 수집입니다.
+ * "누락"은 COMPLETE에서 안 보이는 기존 공고의 상태(MISSING_UNCONFIRMED)입니다.
+ * <p>단계별 시나리오 S06은 {@code fixtures/s06.json}에 있고, 그 기대값은 {@code GuidedFixtureContractTest}가 검사합니다.
+ * 빈 DB에서는 ID가 새로 생기므로 s06의 1024·4103 대신 최초 수집에서 생긴 ID를 기억해 비교합니다.
+ * 테스트끼리 DB를 함께 쓰므로 시작할 때 announcement와 announcement_import_batch를 비웁니다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -81,7 +79,7 @@ class AnnouncementSyncTest {
     @Autowired
     JdbcTemplate jdbc;
 
-    /** S06 initial → repeat: ID·revision 유지, lastSeenAt만 갱신. */
+    /** 같은 공고를 두 번 수집해도 새 행이 생기지 않고, ID·revision은 그대로이며 마지막 확인 시각만 바뀌는지 확인합니다. */
     @Test
     void repeatedImportKeepsIdsAndRevision() {
         // Given: 문래 원천 키(2026000560, 2026000560)의 Notice 1건을 담은 COMPLETE 배치를 만든다.
@@ -156,9 +154,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(2);
     }
 
-    /**
-     * 일정 날짜 정정: 지문 변경으로 REVISED, 같은 event_key의 일정 ID는 유지됨(#64).
-     */
+    /** 접수일이 정정되면 revision은 오르고 일정 ID는 그대로인지 확인합니다. ID가 바뀌면 그 일정을 가리키던 데이터가 끊깁니다(#64). */
     @Test
     void revisesWhenScheduleDateChangesButKeepsScheduleId() {
         // Given: 문래 Notice를 최초 저장한 뒤, 같은 일정 키의 날짜만 2026-11-25로 바꾼 배치를 준비한다.
@@ -196,9 +192,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(OffsetDateTime.parse("2026-12-08T02:00:00Z"));
     }
 
-    /**
-     * apply가 announcement_import_batch에 범위·완전성 증거 필드를 저장하는지 확인함(#64).
-     */
+    /** 수집 한 번마다 "어떤 범위를 끝까지 받았는지"가 실행 기록에 남는지 확인합니다(#64). 누락 판정의 근거가 됩니다. */
     @Test
     void savesExecutionEvidenceFields() {
         // Given: COMPLETE 증거와 명시적 Scope·PageEvidence를 담은 배치
@@ -254,9 +248,7 @@ class AnnouncementSyncTest {
         assertThat(pageEvidence.get(0).get("succeeded").asBoolean()).isTrue();
     }
 
-    /**
-     * 양수였던 공급량이 전량 0으로 정정돼도 기존 공급 ID를 유지하고 수량을 0(CONFIRMED)으로 갱신함(#64 리뷰).
-     */
+    /** 일반공급 51세대가 0세대로 정정되면 공급을 지우지 않고 수량 0(확정)으로 바꾸는지 확인합니다(#64). */
     @Test
     void updatesExistingSupplyQuantitiesWhenCorrectedToZero() {
         // Given: 일반공급 51세대로 최초 저장
@@ -302,9 +294,7 @@ class AnnouncementSyncTest {
                 .isEqualTo("CONFIRMED");
     }
 
-    /**
-     * 기존 공급의 원천이 null 또는 키 누락으로 바뀌면 공급 ID는 유지하고 상태만 SOURCE_EMPTY·UNVERIFIED_MAPPING으로 갱신함.
-     */
+    /** 정정본의 세대수가 비었거나 항목이 빠지면, 0세대로 오해하지 않고 "원천에 값 없음"·"확인 안 됨" 상태로 바꾸는지 확인합니다. */
     @Test
     void updatesExistingSupplyQuantitiesWhenSourceBecomesNullOrMissing() {
         // Given
@@ -356,9 +346,7 @@ class AnnouncementSyncTest {
                 .isEqualTo("UNVERIFIED_MAPPING");
     }
 
-    /**
-     * 일정에만 있는 공급 유형은 신규 등록하지 않음. 등록된 공급에만 일정을 연결함.
-     */
+    /** 접수 일정만 있고 세대수가 없는 공급 유형은 새 공급으로 만들지 않는지 확인합니다. */
     @Test
     void doesNotRegisterSupplyTypeFromScheduleAlone() {
         // Given: 원천 수량은 비어 있고, 일정만 GENERAL을 가리킴
@@ -389,9 +377,7 @@ class AnnouncementSyncTest {
                 .isNull();
     }
 
-    /**
-     * 신생아 검산 필수 필드가 하나라도 없으면, 나머지 합이 총계와 같아도 NEWBORN을 등록하지 않음.
-     */
+    /** 신생아 특별공급 검산에 필요한 항목이 하나라도 빠지면, 나머지 합이 총계와 같아도 신생아 공급을 등록하지 않는지 확인합니다. */
     @Test
     void doesNotRegisterNewbornWhenAuditFieldMissing() {
         // Given: TRANSR 키를 빼고 나머지 합은 specialHouseholdTotal(59)과 같음
@@ -417,9 +403,7 @@ class AnnouncementSyncTest {
                 .isZero();
     }
 
-    /**
-     * 지역 CHECK에 걸리는 공고가 있어도 뒤에 있는 정상 공고는 저장됨.
-     */
+    /** 지역 값이 잘못된 공고 하나 때문에 뒤의 정상 공고까지 저장에 실패하지 않는지 확인합니다. */
     @Test
     void continuesSavingAfterInvalidRegionNotice() {
         clearAnnouncementTables();
@@ -452,14 +436,12 @@ class AnnouncementSyncTest {
                 "select region from announcement where house_manage_no = ?",
                 String.class, "2026000560"))
                 .isEqualTo("SEOUL");
-        // 원천 수신은 COMPLETE여도 저장 실패가 있으면 실행 기록은 PARTIAL(#65 오인 방지).
+        // 받기는 다 했어도(COMPLETE) 저장에 실패한 공고가 있으면 실행 기록은 PARTIAL입니다. 누락 오판을 막습니다(#65).
         assertThat(jdbc.queryForObject("select outcome from announcement_import_batch", String.class))
                 .isEqualTo("PARTIAL");
     }
 
-    /**
-     * 중복 MODEL_NO가 있는 공고 뒤의 정상 공고도 저장됨. 중복 모델은 첫 행만 반영됨.
-     */
+    /** 주택형 번호가 중복된 공고가 있어도 뒤의 공고는 저장되고, 중복 주택형은 첫 값만 반영되는지 확인합니다. */
     @Test
     void continuesSavingAfterDuplicateModelNotice() {
         clearAnnouncementTables();
@@ -507,9 +489,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(1);
     }
 
-    /**
-     * 매퍼를 거치지 않아도 apply 직전 정규화로 서울·RANK1이 SEOUL·PRIORITY_1로 저장됨.
-     */
+    /** "서울"·"RANK1" 같은 원천 표기가 DB에는 SEOUL·PRIORITY_1로 통일돼 저장되는지 확인합니다. */
     @Test
     void normalizesKoreanRegionAndRankTypeBeforeStorage() {
         clearAnnouncementTables();
@@ -546,9 +526,7 @@ class AnnouncementSyncTest {
                 .isEqualTo("PRIORITY_1_RECEIPT");
     }
 
-    /**
-     * 원천 JSON → 매퍼 → apply → DB: 지역·순위 일정 type이 저장 계약 값으로 들어가고 재수집 시 ID·revision 유지.
-     */
+    /** 청약홈 응답 JSON이 변환을 거쳐 DB까지 올바른 값으로 저장되고, 다시 수집해도 ID·revision이 그대로인지 확인합니다. */
     @Test
     void mapsSourceJsonThroughApplyAndKeepsIdsOnRepeat() {
         clearAnnouncementTables();
@@ -626,9 +604,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(rank1ScheduleId);
     }
 
-    /**
-     * 정정본에서 빠진 일정은 삭제하고, 남은 일정의 ID·날짜 변경과 revision 1회 증가를 확인함.
-     */
+    /** 정정본에서 없어진 일정만 삭제되고 남은 일정은 ID를 유지하며, revision은 한 번만 오르는지 확인합니다. */
     @Test
     void removesDroppedScheduleOnCorrectionAndKeepsRemainingId() {
         clearAnnouncementTables();
@@ -680,9 +656,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(2L);
     }
 
-    /**
-     * COMPLETE에서 날짜 파싱 실패로 슬롯이 빠진 경우에는 기존 일정을 삭제하지 않음.
-     */
+    /** 원천 날짜를 읽지 못한 것뿐인데 기존 일정이 삭제되는 오류를 예방합니다. */
     @Test
     void keepsScheduleWhenSourceDateParseFails() {
         clearAnnouncementTables();
@@ -717,9 +691,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(scheduleAId);
     }
 
-    /**
-     * PARTIAL에서 종료일 파싱 실패·null 종료일이 와도 기존 종료일을 덮어쓰지 않음(JSON→매퍼→DB).
-     */
+    /** 일부만 받은 수집에서 종료일이 비었거나 못 읽어도, 이미 저장한 종료일을 지우지 않는지 확인합니다. */
     @Test
     void preservesScheduleEndDateOnPartialUnparseableEnd() {
         clearAnnouncementTables();
@@ -792,9 +764,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(1);
     }
 
-    /**
-     * COMPLETE 정정에서 빠진 주택형·수량은 삭제되고, 동일 정정 재수집에도 남지 않음.
-     */
+    /** 끝까지 받은 정정본에서 빠진 주택형은 삭제되고, 다시 수집해도 되살아나지 않는지 확인합니다. */
     @Test
     void removesDroppedHousingModelOnCompleteCorrection() {
         clearAnnouncementTables();
@@ -896,9 +866,7 @@ class AnnouncementSyncTest {
                 .isEqualTo("01");
     }
 
-    /**
-     * PARTIAL에서 빠진 주택형은 보존되고, 지문이 맞아 revision이 유지됨.
-     */
+    /** 일부만 받은 수집에서 안 보이는 주택형은 지우지 않고 revision도 올리지 않는지 확인합니다. */
     @Test
     void preservesHousingModelWhenPartialOmitsIt() {
         clearAnnouncementTables();
@@ -955,9 +923,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(33);
     }
 
-    /**
-     * COMPLETE → 주택형 없는 PARTIAL → 같은 주택형만 있는 COMPLETE면 보존됐던 형이 삭제됨.
-     */
+    /** 일부 수집 때문에 남겨 둔 주택형도, 이후 끝까지 받은 수집에 없으면 삭제되는지 확인합니다. */
     @Test
     void deletesPreservedHousingModelWhenLaterCompleteOmitsIt() {
         clearAnnouncementTables();
@@ -1014,8 +980,8 @@ class AnnouncementSyncTest {
     }
 
     /**
-     * COMPLETE(A·B) → PARTIAL(A) → FAILED(빈) → COMPLETE(A) → 동일 COMPLETE:
-     * PARTIAL에서 B 보존·지문 반영, 최종 COMPLETE에서 B 삭제, 재수집 unchanged.
+     * 전체(A·B) → 일부(A) → 실패 → 전체(A) → 같은 전체 순으로 수집합니다.
+     * B는 일부·실패 동안 남고 마지막 전체 수집에서 삭제되며, 그 뒤 재수집은 "변경 없음"이어야 합니다.
      */
     @Test
     void removesPreservedHousingModelAfterPartialFailedThenComplete() {
@@ -1076,9 +1042,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(2L);
     }
 
-    /**
-     * 일반공급 0→51 PARTIAL(일정 누락)에서 보존 일정 ID·기간을 유지한 채 새 공급에 연결함.
-     */
+    /** 일반공급이 0→51세대로 바뀌면, 남겨 둔 접수 일정이 ID·기간을 유지한 채 새 공급에 연결되는지 확인합니다. */
     @Test
     void linksPreservedScheduleToNewSupplyOnPartialQuantityIncrease() {
         clearAnnouncementTables();
@@ -1140,9 +1104,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(2L);
     }
 
-    /**
-     * 동일 키의 제목 A·B 중복 PARTIAL을 두 번 적용해도 최종 제목 B에서 revision이 더 이상 오르지 않음.
-     */
+    /** 같은 공고가 제목만 다르게 두 번 들어온 배치를 반복해도 revision이 계속 오르지 않는지 확인합니다. */
     @Test
     void doesNotKeepRevisingWhenDuplicateKeysRepeat() {
         clearAnnouncementTables();
@@ -1182,8 +1144,8 @@ class AnnouncementSyncTest {
     }
 
     /**
-     * 잘못된 수량·명시 null·키 누락을 구분하고, 잘못된 표기 1,2는 12로 확정하지 않음.
-     * 신생아 검산 필드 누락 사유는 missingFields에 남김.
+     * 잘못된 세대수, 빈 값, 빠진 항목을 구분해 사유를 남기는지 확인합니다.
+     * "1,2" 같은 표기를 12세대로 확정해 버리는 것을 막습니다.
      */
     @Test
     void preservesInvalidQuantityReasonsAndNewbornDeferral() {
@@ -1274,8 +1236,8 @@ class AnnouncementSyncTest {
     }
 
     /**
-     * 주택형 순서만 바뀌고 모델 번호 기준 missingFields면 revision이 유지됨.
-     * 주소 없는 COMPLETE 정정 후 빈 자동 생성 단지는 상세에서 제거됨.
+     * 주택형 순서만 바뀐 재수집은 revision을 올리지 않는지,
+     * 주소 없는 정정 뒤 주택형이 하나도 없는 자동 생성 단지가 상세에 남지 않는지 확인합니다.
      */
     @Test
     void keepsRevisionWhenModelOrderChangesAndClearsEmptyAutoComplex() {
@@ -1330,9 +1292,7 @@ class AnnouncementSyncTest {
         assertThat(queryService.getAnnouncement(announcementId).complexes()).isEmpty();
     }
 
-    /**
-     * 실제 매퍼로 수량 객체 오류가 오면 PARTIAL로 기록되고 기존 주택형이 삭제되지 않음.
-     */
+    /** 세대수 데이터를 읽지 못하면 그 수집을 "일부"로 기록하고 기존 주택형을 지우지 않는지 확인합니다. */
     @Test
     void preservesExistingModelsWhenQuantityMappingForcesPartial() {
         clearAnnouncementTables();
@@ -1393,9 +1353,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(2);
     }
 
-    /**
-     * 주소 있는 COMPLETE → 주소 없는 PARTIAL → 같은 내용 COMPLETE면 빈 자동 단지가 정리됨.
-     */
+    /** 주소 있음 → 주소 없는 일부 수집 → 전체 수집 순서에서 빈 자동 생성 단지가 정리되는지 확인합니다. */
     @Test
     void clearsEmptyAutoComplexOnCompleteAfterAddresslessPartial() {
         clearAnnouncementTables();
@@ -1420,7 +1378,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(1);
 
         Long beforeCleanup = jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId);
-        // 판정 지문은 같지만 상세의 단지 목록이 바뀌므로 공개 조회 revision을 올림(G4-CHATGPT-01).
+        // 주택형 내용 비교값(지문)은 같아도 상세에 보이는 단지 목록이 바뀌므로 revision을 올립니다.
         assertThat(importService.apply(completeBatch(noAddress, Instant.parse("2026-12-08T19:30:00Z"))).revised())
                 .isEqualTo(1);
         assertThat(jdbc.queryForObject(
@@ -1433,8 +1391,8 @@ class AnnouncementSyncTest {
     }
 
     /**
-     * A·B 일반공급 0 → A만 51 PARTIAL → A 51·B 0 COMPLETE면 B의 0 수량 관계가 생김.
-     * VERIFIED 단지는 자동 단지로 강등·삭제되지 않음.
+     * 남겨 둔 주택형 B에도 전체 수집 때 0세대 정보가 생기는지,
+     * 사람이 확인한(VERIFIED) 단지가 자동 단지로 바뀌거나 삭제되지 않는지 확인합니다.
      */
     @Test
     void createsZeroQuantityForPreservedModelOnCompleteAndKeepsVerifiedComplex() {
@@ -1511,9 +1469,7 @@ class AnnouncementSyncTest {
                 .anySatisfy(complex -> assertThat(complex.associationStatus()).isEqualTo("VERIFIED"));
     }
 
-    /**
-     * 공급 0→51 + 일정 종료일 파싱 실패 COMPLETE에서도 보존 일정의 공급 연결이 갱신됨.
-     */
+    /** 일정 종료일을 읽지 못해 일정이 빠진 전체 수집에서도, 남겨 둔 일정이 새 공급에 연결되는지 확인합니다. */
     @Test
     void linksPreservedScheduleWhenCompleteOmitsSlotForParseFailure() {
         clearAnnouncementTables();
@@ -1562,8 +1518,8 @@ class AnnouncementSyncTest {
     }
 
     /**
-     * 특별공급 총계만 있는 국민 공고는 보류 사유를 남기고 공고 단위 PARTIAL로 기존 관계를 보존함.
-     * 배치 증거는 COMPLETE를 유지할 수 있고, 세부 합이 맞는 공고는 사유가 없음.
+     * 특별공급 총계만 있고 세부 수가 없는 국민주택 공고는 그 공고만 보류(사유 기록, 기존 데이터 유지)하고,
+     * 수집 전체는 "전체 완료"로 남는지 확인합니다.
      */
     @Test
     void recordsSpecialTotalOnlyDeferralPerNoticeWithoutBatchPartial() {
@@ -1651,10 +1607,7 @@ class AnnouncementSyncTest {
                 .anyMatch(f -> f.field().contains("SPSPLY_HSHLDCO"));
     }
 
-    /**
-     * 같은 COMPLETE 배치에 정상 정정 공고와 총계 불일치 공고가 함께 오면
-     * 정상 공고만 빠진 주택형을 삭제하고, 총계 불일치 공고는 기존 주택형을 보존함.
-     */
+    /** 한 배치에 정상 공고와 총계 불일치 공고가 섞이면, 정상 공고만 빠진 주택형을 삭제하는지 확인합니다. */
     @Test
     void completeBatchDeletesOnlyOnNormalNoticeWhenSpecialTotalMismatchSharesBatch() {
         clearAnnouncementTables();
@@ -1728,9 +1681,7 @@ class AnnouncementSyncTest {
                 .anyMatch(f -> f.field().contains("SPSPLY_HSHLDCO"));
     }
 
-    /**
-     * 신생아 검산 필드 null·합계 불일치 시 보류 사유가 missingFields에 남음.
-     */
+    /** 신생아 특별공급을 확정하지 못한 이유(빈 항목·합계 불일치)가 공고의 missingFields에 남는지 확인합니다. */
     @Test
     void recordsNewbornDeferralForNullAuditFieldAndSumMismatch() {
         clearAnnouncementTables();
@@ -1751,9 +1702,7 @@ class AnnouncementSyncTest {
                 .anyMatch(f -> f.cause() != null && f.cause().contains("합계"));
     }
 
-    /**
-     * 더 최신 관측이 있으면 오래된 observedAt 배치는 내용을 덮지 않음.
-     */
+    /** 늦게 도착한 옛 수집 결과가 최신 내용을 덮어쓰지 않는지 확인합니다. */
     @Test
     void rejectsStaleObservationAgainstNewerLastSeen() {
         clearAnnouncementTables();
@@ -1780,9 +1729,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(revision);
     }
 
-    /**
-     * 일반공급 미등록(수량 0)으로 supply_id가 null인 GENERAL_ 일정은 PARTIAL 누락 보존 후에도 revision이 유지됨.
-     */
+    /** 공급에 연결되지 않은 일반공급 일정이 일부 수집에서 빠져도 revision이 오르지 않는지 확인합니다. */
     @Test
     void keepsRevisionWhenPartialOmitsUnlinkedGeneralSchedule() {
         clearAnnouncementTables();
@@ -1835,9 +1782,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(1);
     }
 
-    /**
-     * COMPLETE → 일정 없는 PARTIAL → 일정 없는 COMPLETE 순이면 마지막에 보존됐던 일정이 삭제됨.
-     */
+    /** 일부 수집 때 남겨 둔 일정도, 이후 전체 수집에 없으면 삭제되는지 확인합니다. */
     @Test
     void deletesPreservedScheduleWhenLaterCompleteOmitsIt() {
         clearAnnouncementTables();
@@ -1900,9 +1845,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(3L);
     }
 
-    /**
-     * PARTIAL에서 시작만 바뀌고 종료가 null이면 날짜 쌍을 합치지 않고 기존 일정을 유지함.
-     */
+    /** 일부 수집에 시작일만 있으면, 새 시작일과 옛 종료일을 섞지 않고 기존 기간을 유지하는지 확인합니다. */
     @Test
     void preservesExistingSchedulePairOnPartialIncompletePeriod() {
         clearAnnouncementTables();
@@ -1947,9 +1890,7 @@ class AnnouncementSyncTest {
                 .isEqualTo("ACTIVE");
     }
 
-    /**
-     * PARTIAL에서 시작·종료 키가 모두 없어도 기존 일정을 삭제하지 않음.
-     */
+    /** 일부 수집에 시작·종료일 항목이 아예 없어도 기존 일정을 삭제하지 않는지 확인합니다. */
     @Test
     void preservesScheduleWhenPartialOmitsDateKeys() {
         clearAnnouncementTables();
@@ -1987,9 +1928,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(scheduleAId);
     }
 
-    /**
-     * 기존 NEWBORN 공급의 명시적 0과 총계 정정을 함께 반영해도 CONFIRMED/0·공급·모델 ID를 유지함.
-     */
+    /** 신생아 공급 0세대가 확정된 공고를 정정해도 0(확정)과 공급·주택형 ID가 유지되는지 확인합니다. */
     @Test
     void preservesExistingNewbornExplicitZeroOnCorrection() {
         clearAnnouncementTables();
@@ -2035,9 +1974,7 @@ class AnnouncementSyncTest {
                 .isEqualTo("CONFIRMED");
     }
 
-    /**
-     * 최초 NWBB=0만으로는 NEWBORN을 등록하지 않음.
-     */
+    /** 처음부터 신생아 세대수가 0이면 신생아 공급을 만들지 않는지 확인합니다. */
     @Test
     void doesNotRegisterNewbornWhenInitialCountIsZero() {
         clearAnnouncementTables();
@@ -2055,9 +1992,7 @@ class AnnouncementSyncTest {
                 .isZero();
     }
 
-    /**
-     * 기존 NEWBORN의 명시 null·키 누락·합계 불일치는 CONFIRMED/0으로 바꾸지 않음.
-     */
+    /** 신생아 값이 비었거나 빠졌거나 합계가 안 맞으면 "0세대 확정"으로 바꾸지 않는지 확인합니다. */
     @Test
     void doesNotConfirmExistingNewbornForNullMissingOrSumMismatch() {
         clearAnnouncementTables();
@@ -2110,7 +2045,7 @@ class AnnouncementSyncTest {
                 .isNull();
     }
 
-    /** S06 partialFailure·duplicatePages·outsideScope: 상태 유지. */
+    /** 수집이 중간에 끊겼거나 중복·범위 밖 데이터가 있으면, 안 보이는 공고를 "누락"으로 바꾸지 않는지 확인합니다(S06). */
     @Test
     void incompleteEvidenceKeepsExistingState() {
         // Given: initial 배치를 적용해 둔다. 이어서 적용할 배치는 모두 공고 목록에서 문래 공고를 뺀다.
@@ -2166,7 +2101,7 @@ class AnnouncementSyncTest {
         assertThat(jdbc.queryForObject("select count(*) from announcement", Integer.class)).isEqualTo(1);
     }
 
-    /** FAILED 완전성 증거로는 누락 처리하지 않음(ERD 4절). */
+    /** 수집 실패를 "공고가 사라짐"으로 처리하지 않는지 확인합니다. */
     @Test
     void failedOutcomeKeepsExistingState() {
         clearAnnouncementTables();
@@ -2187,7 +2122,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(1L);
     }
 
-    /** 조회 지역 필터에 안 들어가는 공고는 COMPLETE여도 누락으로 바꾸지 않음. */
+    /** 서울만 조회한 수집에서 다른 지역 공고를 누락으로 바꾸지 않는지 확인합니다. */
     @Test
     void regionFilterMismatchKeepsActiveNotice() {
         clearAnnouncementTables();
@@ -2208,7 +2143,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(1L);
     }
 
-    /** 이미 MISSING인 공고는 두 번째 완전 누락 수집에서 revision을 다시 올리지 않음. */
+    /** 이미 누락 상태인 공고가 다음 수집에서도 없을 때 revision을 또 올리지 않는지 확인합니다. */
     @Test
     void alreadyMissingNoticeIsNotRevisedAgain() {
         clearAnnouncementTables();
@@ -2234,7 +2169,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(2L);
     }
 
-    /** 취소 확정 공고는 이후 완전 수집에서 빠져도 MISSING으로 바뀌지 않음. */
+    /** 취소 확정 공고가 원천에서 빠져도 "누락"으로 되돌리지 않는지 확인합니다. */
     @Test
     void canceledNoticeIsNotMarkedMissingOnCompleteImport() {
         clearAnnouncementTables();
@@ -2267,10 +2202,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(revisionAfterCancel);
     }
 
-    /**
-     * MISSING_UNCONFIRMED 상태에서도 공식 전체 취소 근거가 있으면 CANCELED_CONFIRMED로 바뀜.
-     * 공고 목록이 비어 있어도 cancellations만으로 적용됨(재등장 불필요).
-     */
+    /** 누락 상태 공고는 목록에 다시 나타나지 않아도 공식 전체 취소 근거만으로 취소 확정되는지 확인합니다. */
     @Test
     void cancelsMissingNoticeWithoutReappearance() {
         clearAnnouncementTables();
@@ -2308,7 +2240,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(3L);
     }
 
-    /** S06 completeMissing → reappears → dateCorrection. */
+    /** 전체 수집에서 빠지면 "누락(미확인)", 다시 나타나면 정상으로 돌아오는지 확인합니다(S06). */
     @Test
     void completeImportMarksMissingAndRestoresOnReappearance() {
         clearAnnouncementTables();
@@ -2360,7 +2292,7 @@ class AnnouncementSyncTest {
         assertThat(announcementId()).isEqualTo(announcementId);
     }
 
-    /** S06 partialCancellation·officialCancellation·재등장. */
+    /** 부분 취소로는 상태가 바뀌지 않고, 검토된 전체 취소만 "취소 확정"이 되는지 확인합니다(S06). */
     @Test
     void onlyReviewedEntireCancellationChangesNoticeState() {
         clearAnnouncementTables();
@@ -2430,9 +2362,7 @@ class AnnouncementSyncTest {
                 .isEqualTo("https://example.org/fixtures/cancellation");
     }
 
-    /**
-     * 저장 실패로 COMPLETE가 PARTIAL로 내려가면, 빠진 기존 공고를 누락으로 바꾸지 않음(#65 오인 방지).
-     */
+    /** DB 저장 실패가 있었던 수집은 "일부"로 낮추고, 빠진 기존 공고를 누락 처리하지 않는지 확인합니다(#65). */
     @Test
     void saveFailurePartialDoesNotMarkExistingNoticeMissing() {
         clearAnnouncementTables();
@@ -2467,9 +2397,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(1L);
     }
 
-    /**
-     * 같은 범위의 형제 공고 중 이번에 온 것만 남기고, 빠진 ACTIVE만 누락 처리함.
-     */
+    /** 같은 범위의 두 공고 중 이번에 안 온 공고만 누락 처리하는지 확인합니다. */
     @Test
     void marksOnlyAbsentSiblingMissingOnCompleteImport() {
         clearAnnouncementTables();
@@ -2508,10 +2436,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(1L);
     }
 
-    /**
-     * 무효 취소 URL은 건너뛰고, 뒤에 오는 정상(대문자 HTTPS 포함) 취소는 처리함.
-     * V2 CHECK 위반 예외로 취소 루프가 중단되지 않아야 함.
-     */
+    /** 잘못된 취소 URL 하나 때문에 뒤의 정상 취소까지 처리되지 않는 오류를 예방합니다. */
     @Test
     void invalidCancellationUrlDoesNotBlockFollowingCancellation() {
         clearAnnouncementTables();
@@ -2574,9 +2499,7 @@ class AnnouncementSyncTest {
                 .isEqualTo("HTTPS://example.org/fixtures/cancellation-b");
     }
 
-    /**
-     * 더 최근 last_seen_at이 있는 ACTIVE 공고는 지연 COMPLETE 빈 배치로 누락 처리하지 않음.
-     */
+    /** 늦게 처리된 옛 배치가 그 이후에 확인된 공고를 누락 처리하지 않는지 확인합니다. */
     @Test
     void delayedCompleteBatchDoesNotMarkNewerNoticeMissing() {
         clearAnnouncementTables();
@@ -2600,9 +2523,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(OffsetDateTime.parse("2026-12-08T10:00:00Z"));
     }
 
-    /**
-     * 취소에는 lastSeenAt 가드가 없어, 더 최근 관측 이후에도 공식 취소가 적용됨.
-     */
+    /** 공식 취소는 늦게 도착해도 적용되는지 확인합니다. 누락 판정과 달리 시각 비교로 버리지 않습니다. */
     @Test
     void delayedCancellationStillAppliesAfterNewerSighting() {
         clearAnnouncementTables();
@@ -2628,9 +2549,7 @@ class AnnouncementSyncTest {
                 .isEqualTo(2L);
     }
 
-    /**
-     * CANCELED 공고에 내용만 다른 재등장이 와도 상태는 유지하고 revision만 오른다.
-     */
+    /** 취소된 공고의 내용이 바뀌어 다시 와도 취소 상태는 유지하고 revision만 올리는지 확인합니다. */
     @Test
     void canceledNoticeContentChangeKeepsCanceledAndRevises() {
         clearAnnouncementTables();
@@ -2688,9 +2607,7 @@ class AnnouncementSyncTest {
                 .isEqualTo("https://example.org/fixtures/cancellation");
     }
 
-    /**
-     * Scope from·to 당일 공고는 누락 대상에 포함하고, 하루 벗어난 공고는 제외함.
-     */
+    /** 조회 기간의 첫날·마지막 날 공고는 누락 판정 대상이고, 하루 벗어난 공고는 아닌지 확인합니다. */
     @Test
     void markMissingUsesInclusiveScopeDateBoundaries() {
         clearAnnouncementTables();
@@ -2758,9 +2675,7 @@ class AnnouncementSyncTest {
                 .isEqualTo("ACTIVE");
     }
 
-    /**
-     * regions가 비어 있으면 지역과 무관하게 날짜 범위 안 ACTIVE를 누락 처리함.
-     */
+    /** 지역 조건 없이 수집했으면 모든 지역의 공고를 누락 판정 대상으로 삼는지 확인합니다. */
     @Test
     void emptyRegionScopeMarksMissingRegardlessOfRegion() {
         clearAnnouncementTables();
@@ -2779,9 +2694,7 @@ class AnnouncementSyncTest {
                 .isEqualTo("MISSING_UNCONFIRMED");
     }
 
-    /**
-     * 근거가 빠진 취소·부분 취소는 apply에서도 상태를 바꾸지 않음.
-     */
+    /** 근거가 부족한 취소나 부분 취소는 저장 단계에서도 공고 상태를 바꾸지 않는지 확인합니다. */
     @Test
     void incompleteCancellationEvidenceKeepsActiveOnApply() {
         clearAnnouncementTables();
@@ -2823,18 +2736,12 @@ class AnnouncementSyncTest {
                 .isNull();
     }
 
-    /**
-     * 문래 표본(fixtures/munrae.sql)을 참고한 Notice 1건.
-     * 주택형 01과 1순위 해당지역 일정만 넣어 [수집 2] 멱등성·ID 유지를 검증함.
-     */
+    /** 문래 표본(fixtures/munrae.sql) 공고 1건. 주택형 01과 1순위 해당지역 일정만 넣어, 재수집해도 ID가 유지되는지 볼 때 씁니다. */
     private static Notice munraeNotice() {
         return munraeNotice(LocalDate.of(2026, 11, 24));
     }
 
-    /**
-     * 문래 Notice에서 1순위 해당지역 일정 날짜만 바꾼 변형.
-     * 날짜 정정 시 같은 event_key로 ID가 유지되는지 확인할 때 씀.
-     */
+    /** 문래 공고에서 1순위 해당지역 일정 날짜만 바꾼 것. 날짜가 정정돼도 일정 ID가 유지되는지 볼 때 씁니다. */
     private static Notice munraeNotice(LocalDate priority1LocalOn) {
         return munraeNotice(
                 priority1LocalOn,
@@ -2871,9 +2778,7 @@ class AnnouncementSyncTest {
                 List.of());
     }
 
-    /**
-     * 문래 주택형 01의 원천 수량. 신생아 검산 필수 필드(이관기관 강제 포함)를 모두 넣음.
-     */
+    /** 문래 주택형 01의 세대수 원본. 신생아 검산에 필요한 항목을 모두 넣었습니다(이관기관 추천 포함). */
     private static Map<String, Integer> munraeSourceCounts() {
         Map<String, Integer> counts = new LinkedHashMap<>();
         counts.put("SUPLY_HSHLDCO", 51);

@@ -9,16 +9,15 @@ import org.springframework.core.io.DefaultResourceLoader;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 모든 프로필에서 DB 대기 시간 상한이 설정돼 있는지 application.yml을 읽어 검사합니다(Docker 불필요).
- *
- * <p>Given 프로필(없음·local·shared-dev) → When 설정 읽기 → Then 연결 획득 5초, 문장 실행 10초, 소켓 읽기 30초.
- * 소켓 상한이 문장 상한보다 커야 "취소 요청 → 취소 응답"이 소켓 타임아웃보다 먼저 일어납니다.
- * 실패하면 application.yml의 {@code spring.datasource.hikari} 아래 값을 확인합니다.
+ * application.yml의 DB 대기 시간 상한을 검사합니다(Docker 불필요).
+ * <p>연결 얻기 5초, SQL 실행 10초, 응답 읽기 30초입니다. 읽기 상한이 SQL 상한보다 커야 SQL 취소가 먼저 일어납니다.
+ * 실패하면 {@code spring.datasource.hikari} 아래 값을 확인합니다.
  */
 class DatabaseTimeoutConfigTest {
     private static final String HIKARI = "spring.datasource.hikari.";
     private static final String DRIVER = HIKARI + "data-source-properties.";
 
+    /** 모든 프로필에 DB 대기 상한이 있는지 확인합니다. 상한이 빠지면 DB 장애 때 요청이 계속 쌓입니다. */
     @ParameterizedTest
     @ValueSource(strings = {"", "local", "shared-dev"})
     void everyProfileBoundsDatabaseWaits(String profile) {
