@@ -20,12 +20,14 @@ class EnvExampleContractTest {
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{([A-Z][A-Z0-9_]*)");
     private static final Pattern ASSIGNMENT = Pattern.compile("(?m)^([A-Z][A-Z0-9_]*)=");
 
+    /** 설정에 환경변수를 추가하고 .env.example을 빠뜨리면 실패합니다. 다른 팀원 PC에서만 실행이 안 되는 문제를 막습니다. */
     @Test
     void envExampleListsExactlyTheVariablesTheApplicationReads() throws IOException {
         assertThat(names(ASSIGNMENT, ".env.example"))
                 .isEqualTo(names(PLACEHOLDER, "src/main/resources/application.yml"));
     }
 
+    /** .env.example에 실제 DB 비밀값이 들어가 커밋되는 것을 막습니다. */
     @Test
     void envExampleCarriesNoDatabaseSecrets() throws IOException {
         assertThat(Files.readString(Path.of(".env.example"), StandardCharsets.UTF_8).lines())

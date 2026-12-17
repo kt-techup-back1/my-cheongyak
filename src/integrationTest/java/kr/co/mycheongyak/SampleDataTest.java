@@ -52,6 +52,7 @@ class SampleDataTest {
     @LocalServerPort
     int port;
 
+    /** 로컬 서버를 켜면 지역별로 페이지를 넘겨 볼 만큼의 표본 60건이 들어가는지 확인합니다. */
     @Test
     void startupLoadsSixtyAnnouncementsAcrossRegions() {
         assertThat(count("select count(*) from announcement")).isEqualTo(60);
@@ -66,6 +67,7 @@ class SampleDataTest {
         }
     }
 
+    /** 표본에 접수 전·접수 중·마감, 취소, 공고일 없음 같은 상태가 모두 있는지 확인합니다. */
     @Test
     void samplesCoverReceiptPhasesAndSpecialCases() {
         String receipt = "select count(*) from announcement_schedule s join announcement a on a.id = s.announcement_id "
@@ -83,6 +85,7 @@ class SampleDataTest {
         assertThat(count("select count(*) from housing_model_supply where household_count = 0")).isPositive();
     }
 
+    /** 표본 60건 모두 상세 API가 정상 응답하는지 확인합니다. */
     @Test
     void everySampleSatisfiesTheDetailContract() throws Exception {
         var json = new JsonMapper();
@@ -99,6 +102,7 @@ class SampleDataTest {
         }
     }
 
+    /** 서버를 다시 켜도 표본이 중복되지 않고, 팀원이 고친 값을 덮어쓰지 않는지 확인합니다. */
     @Test
     void restartDoesNotDuplicateOrOverwrite() throws Exception {
         int rows = totalRows();
@@ -119,6 +123,7 @@ class SampleDataTest {
         }
     }
 
+    /** 수집으로 이미 들어온 문래 공고가 있으면 표본 문래를 중복해서 넣지 않는지 확인합니다. */
     @Test
     void skipsMunraeWhenTheSameSourceNoticeAlreadyExists() throws Exception {
         for (String table : List.of("announcement_schedule", "housing_model_supply", "housing_model",

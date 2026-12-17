@@ -78,6 +78,7 @@ class MemberAuthIntegrationTest {
     @LocalServerPort
     int port;
 
+    /** 가입하면 비밀번호는 해시로만, 알림 설정은 고른 대로 저장되는지 확인합니다. */
     @Test
     void signUpStoresHashedPasswordAndChosenNotificationSettings() throws Exception {
         var response = signUp("  New.Member@Example.TEST ", PASSWORD, true, false);
@@ -95,6 +96,7 @@ class MemberAuthIntegrationTest {
                         Map.of("channel", "IN_APP", "enabled", true, "total", 6L));
     }
 
+    /** 같은 이메일로 동시에 가입해도 계정은 하나만 생기고 나머지는 409인지 확인합니다. */
     @Test
     void duplicateEmailIsRejectedEvenWhenRequestsRace() throws Exception {
         var responses = IntStream.range(0, 4)
@@ -108,6 +110,7 @@ class MemberAuthIntegrationTest {
         assertThat(count("select count(*) from member where email = 'race@example.test'")).isEqualTo(1);
     }
 
+    /** 가입 요청에 role을 넣어 관리자 계정을 만들 수 없는지 확인합니다. */
     @Test
     void signUpCannotChooseARole() throws Exception {
         var body = JSON.writeValueAsString(Map.of("email", "role@example.test", "password", PASSWORD,
@@ -118,6 +121,7 @@ class MemberAuthIntegrationTest {
         assertThat(count("select count(*) from member where email = 'role@example.test'")).isZero();
     }
 
+    /** 알림 설정 저장에 실패하면 계정도 남지 않는지 확인합니다. */
     @Test
     void failingSettingRowRollsBackTheAccount() throws Exception {
         jdbc.execute("""
@@ -143,6 +147,7 @@ class MemberAuthIntegrationTest {
         }
     }
 
+    /** 로그인하면 15분짜리 접근 토큰과 14일짜리 재발급 쿠키가 나오고, 토큰에 정해진 항목만 담기는지 확인합니다. */
     @Test
     void loginStartsAPasswordSessionAndIssuesTokens() throws Exception {
         signUp("login@example.test", PASSWORD, true, true);
@@ -178,6 +183,7 @@ class MemberAuthIntegrationTest {
         assertThat(session.get("lifetime")).isEqualTo(Duration.ofDays(14).toSeconds());
     }
 
+    /** 없는 이메일과 틀린 비밀번호의 응답이 똑같은지 확인합니다. 가입 여부를 알아낼 수 없어야 합니다. */
     @Test
     void loginFailuresAreIndistinguishableAndStartNoSession() throws Exception {
         signUp("failure@example.test", PASSWORD, false, false);
@@ -199,6 +205,7 @@ class MemberAuthIntegrationTest {
         assertThat(count("select count(*) from member_session")).isEqualTo(sessions);
     }
 
+    /** 긴 비밀번호의 뒷부분만 달라도 로그인에 실패하는지 확인합니다. 앞부분만 비교하는 버그를 막습니다. */
     @Test
     void passwordsLongerThanBcryptLimitAreComparedInFull() throws Exception {
         String password = "긴".repeat(127) + "a";
@@ -209,6 +216,7 @@ class MemberAuthIntegrationTest {
         assertThat(login("long@example.test", "긴".repeat(127) + "b").statusCode()).isEqualTo(401);
     }
 
+    /** 비밀번호가 회원마다 다른 salt를 쓴 PBKDF2-SHA256으로 저장되는지 확인합니다. */
     @Test
     void storesPbkdf2HmacSha256WithARandomSaltPerMember() throws Exception {
         signUp("salt-a@example.test", PASSWORD, false, false);
@@ -225,6 +233,7 @@ class MemberAuthIntegrationTest {
         });
     }
 
+    /** 비밀번호 최대 길이를 글자 수(이모지도 1자)로 세고, 한 글자만 넘겨도 400인지 확인합니다. */
     @Test
     void acceptsTheContractMaximumInCodePointsAndRejectsOneMore() throws Exception {
         String longest = "\uD83D\uDD11".repeat(128);
@@ -235,6 +244,7 @@ class MemberAuthIntegrationTest {
         verifyError(login("emoji@example.test", longest + "a"), 400, "INVALID_REQUEST");
     }
 
+    /** 기기에 따라 한글이 다르게 입력(조합형/완성형)돼도 같은 비밀번호로 로그인되는지 확인합니다. */
     @Test
     void treatsComposedAndDecomposedHangulAsTheSamePassword() throws Exception {
         String composed = "비밀번호-안전한-문장";
@@ -247,12 +257,14 @@ class MemberAuthIntegrationTest {
         assertThat(login("hangul@example.test", decomposed).statusCode()).isEqualTo(200);
     }
 
+    /** 이메일에 제어 문자가 있으면 DB 오류(500)가 아니라 400을 주는지 확인합니다. */
     @Test
     void rejectsControlCharactersInEmailBeforeTheDatabase() throws Exception {
         verifyError(signUp("nul\u0000@example.test", PASSWORD, false, false), 400, "INVALID_REQUEST");
         verifyError(login("nul\u0000@example.test", PASSWORD), 400, "INVALID_REQUEST");
     }
 
+    /** 토큰의 권한이 일반·관리자를 구분하고, 세션이 끊기거나 위조된 토큰은 401인지 확인합니다. */
     @Test
     void issuedAccessTokenFollowsRoleAndSessionState() throws Exception {
         signUp("role-check@example.test", PASSWORD, false, false);
@@ -275,6 +287,7 @@ class MemberAuthIntegrationTest {
         verifyError(withBearer("GET", "/interests", admin + "x"), 401, "AUTHENTICATION_REQUIRED");
     }
 
+    /** 로그인 처리 중에 비밀번호가 바뀌면 옛 비밀번호로 세션이 열리지 않는지 확인합니다. */
     @Test
     void loginDoesNotOpenASessionWhenThePasswordChangesMeanwhile() throws Exception {
         signUp("changed@example.test", PASSWORD, false, false);

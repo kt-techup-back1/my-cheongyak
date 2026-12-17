@@ -57,26 +57,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 1차 통합 범위 전체를 실제 서버 + 실제 PostgreSQL로 검사하는 대표 통합 테스트입니다.
- *
+ * 실제 서버와 실제 PostgreSQL로 주요 API를 검사하는 대표 통합 테스트입니다.
  * <h2>무엇이 실제로 뜨나요?</h2>
  * <ul>
- *   <li>{@code @Testcontainers} + {@code @Container}: Docker로 postgres:17.12-alpine을 띄웁니다(운영과 같은 DB 종류·버전).
- *       공용 Supabase는 전혀 건드리지 않습니다.</li>
- *   <li>{@code @DynamicPropertySource}: 컨테이너가 정한 접속 주소를 Spring 설정에 주입하고 Flyway를 켜서 V1·V2 마이그레이션을 적용합니다.</li>
- *   <li>{@code @SpringBootTest(RANDOM_PORT)}: 빈 포트로 진짜 웹 서버를 띄우고, Java HttpClient로 실제 HTTP 요청을 보냅니다.
- *       그래서 보안 필터·오류 처리·JSON 변환까지 운영과 같은 경로를 통과합니다.</li>
- *   <li>{@code @BeforeAll}: 승인된 문래 표본(fixtures/munrae.sql)을 넣습니다. 일부러 두 번 실행해 Fixture가 반복 적용에도
- *       중복을 만들지 않는지 확인하고, 경계 사례용 변형 표본(announcement-detail-variants.sql)을 추가합니다.</li>
+ * <li>Docker로 postgres:17.12-alpine을 띄우고 Flyway 마이그레이션을 적용합니다. 공용 Supabase는 건드리지 않습니다.</li>
+ * <li>빈 포트에 웹 서버를 띄우고 실제 HTTP 요청을 보내므로 보안 필터·오류 처리·JSON 변환까지 거칩니다.</li>
+ * <li>문래 표본(fixtures/munrae.sql)을 일부러 두 번 넣어 중복이 생기지 않는지 확인하고, 경계 사례 표본을 추가합니다.</li>
  * </ul>
- *
- * <h2>이 테스트가 잡아낸 결함(1차 감사 Mutation)</h2>
- * M1 위험 링크 노출, M2 취소 URL 무조건 노출, M3 미배정 주택형 누락, M4 누락 필드 field/cause 뒤바뀜,
- * M6 공급 정렬 뒤집힘, M7 트랜잭션 제거(지연 로딩 실패로 500). 대부분 응답 JSON 전체를 기대값과 비교하기 때문에 잡힙니다.
- *
  * <h2>실패했을 때 확인 순서</h2>
- * Docker 실행 여부 → 실패한 메서드의 기대 상태 코드와 실제 값 → 응답 본문의 code → 관련 Controller·ApiSecurity·마이그레이션.
- * 보안·계약 기대값을 바꾸어 테스트를 통과시키지 마세요. 계약 변경은 OpenAPI와 담당자 합의가 먼저입니다.
+ * Docker 실행 여부 → 기대한 상태 코드와 실제 값 → 응답의 code → 관련 Controller·ApiSecurity·마이그레이션.
+ * 보안·API 계약의 기대값을 바꿔 통과시키지 않습니다. 계약 변경은 OpenAPI와 담당자 합의가 먼저입니다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -132,7 +122,7 @@ class FirstIntegrationTest {
     @LocalServerPort
     int port;
 
-    /** S01: DB에서 읽은 공고 1024 상세가 OpenAPI의 승인 예시 JSON과 같고 구조 계약(AnnouncementResponseContract)을 지키는지. */
+    /** DB에서 읽은 공고 1024 상세가 API 명세의 승인 예시와 같은지 확인합니다(S01). */
     @Test
     void s01ReturnsTheApprovedExampleThroughPostgres() throws Exception {
         assertThat(SpringBootVersion.getVersion()).isEqualTo(System.getProperty("my-cheongyak.expected-boot-version"));
@@ -148,12 +138,13 @@ class FirstIntegrationTest {
             JsonNode expected = yaml.readTree(input)
                     .at("/paths/~1announcements~1{announcementId}/get/responses/200/content/application~1json/example");
             assertThat(actual.statusCode()).isEqualTo(200);
-            // Round-trip the YAML tree so integer/decimal representations match the JSON decoder.
+            // YAML과 JSON의 숫자 표현(정수/소수)을 맞추려고 한 번 변환합니다.
             assertThat(JSON.readTree(actual.body())).isEqualTo(JSON.readTree(JSON.writeValueAsString(expected)));
             AnnouncementResponseContract.verify(JSON.readTree(actual.body()));
         }
     }
 
+    /** 로그인 없이 볼 수 있는 API라도 잘못된 토큰을 보내면 401인지, 로그아웃(세션 폐기) 직후 옛 토큰이 막히는지 확인합니다. */
     @Test
     void bearerHeaderIsVerifiedEvenOnPublicApiAndRevokedSessionStopsAccess() throws Exception {
         // Given: 격리 DB에 실제 세션을 저장하고 테스트 전용 키로 토큰을 서명합니다.
@@ -200,6 +191,7 @@ class FirstIntegrationTest {
         return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
+    /** 남의 알림 ID를 넣으면 없는 알림과 똑같이 404를 주는지 확인합니다. 알림 존재 여부가 새지 않아야 합니다. */
     @Test
     void notificationReadDoesNotRevealAnotherMembersNotification() throws Exception {
         String owner = newAccessToken("USER");
@@ -217,6 +209,7 @@ class FirstIntegrationTest {
                 notification)).isTrue();
     }
 
+    /** 모르는 쿼리, 같은 쿼리 두 번, TRUE처럼 정해진 표기가 아닌 값, 너무 긴 기간을 400으로 거절하는지 확인합니다. */
     @Test
     void mvpQueriesRejectUnknownDuplicateAndNoncanonicalValues() throws Exception {
         String token = newAccessToken("USER");
@@ -228,6 +221,7 @@ class FirstIntegrationTest {
                 400, "INVALID_REQUEST");
     }
 
+    /** 이미 쓴 재발급 토큰이 다시 오면 세션 폐기가 실제로 저장되고 쿠키가 지워지는지 확인합니다. 동시 요청의 패자는 쿠키를 지우지 않습니다. */
     @Test
     void reissueRejectionCommitsReuseRevocationAndExpiresKnownInvalidCookie() throws Exception {
         long member = jdbc.queryForObject(
@@ -260,6 +254,7 @@ class FirstIntegrationTest {
         assertThat(rejected.headers().firstValue("Set-Cookie")).isEmpty();
     }
 
+    /** 유효 기간이 끝난 세션으로 재발급하면 401과 함께 쿠키를 지우고 토큰을 교체하지 않는지 확인합니다. */
     @Test
     void reissueExpiresKnownAbsolutelyExpiredSessionCookie() throws Exception {
         String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(new SecureRandom().generateSeed(32));
@@ -313,20 +308,21 @@ class FirstIntegrationTest {
         return jwt.serialize();
     }
 
-    /** 형식이 틀린 공고 ID는 DB 조회 전에 400 INVALID_REQUEST. */
+    /** 0·음수·문자처럼 형식이 틀린 공고 ID는 400 INVALID_REQUEST인지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"0", "-1", "abc", "092", "9223372036854775808"})
     void invalidIdsReturnContractError(String id) throws Exception {
         verifyError(request("GET", "/api/v1/announcements/" + id, null, null), 400, "INVALID_REQUEST");
     }
 
-    /** 형식은 맞지만 없는 공고는 404 RESOURCE_NOT_FOUND. */
+    /** 형식은 맞지만 없는 공고는 404 RESOURCE_NOT_FOUND인지 확인합니다. */
     @Test
     void missingIdReturnsContractError() throws Exception {
         verifyError(request("GET", "/api/v1/announcements/9223372036854775807", null, null),
                 404, "RESOURCE_NOT_FOUND");
     }
 
+    /** 단지가 여러 개인 공고에서 주택형이 자기 단지 아래에만 나오고, 단지가 없는 주택형은 따로 나오는지 확인합니다. */
     @Test
     void detailSeparatesModelsAcrossComplexesAndUnassigned() throws Exception {
         var response = request("GET", "/api/v1/announcements/1027", null, null);
@@ -344,7 +340,7 @@ class FirstIntegrationTest {
         assertThat(body.at("/unassignedHousingModels/0/id").asString()).isEqualTo("3113");
     }
 
-    /** 목록 API의 입력 가드와 허용되는 최대 페이지 크기를 검증합니다. */
+    /** 목록 API가 최대 크기(50)는 받고, 잘못된 지역·페이지·크기는 400으로 거절하는지 확인합니다. */
     @Test
     void listValidatesAllowedFilters() throws Exception {
         String list = "/api/v1/announcements";
@@ -354,7 +350,7 @@ class FirstIntegrationTest {
             verifyError(request("GET", list + "?" + query, null, null), 400, "INVALID_REQUEST");
         }
     }
-    /** 잘못된 Origin과 입력을 거부합니다. */
+    /** 다른 사이트에서 보낸 것처럼 Origin이 틀리면 403, 입력이 틀리면 400이며 응답을 캐시하지 않는지 확인합니다. */
     @Test
     void rejectsInvalidOriginAndInput() throws Exception {
         for (String origin : Set.of("null", "https://other.example", ORIGIN + "/")) {
@@ -372,7 +368,7 @@ class FirstIntegrationTest {
         verifyError(request("POST", DETAIL + "/supplies/0/eligibility", ORIGIN, null), 400, "INVALID_REQUEST");
     }
 
-    /** Origin 헤더 중복은 403, 개인 경로 밖에서는 기본 CSRF 보호가 그대로인지. */
+    /** Origin 헤더를 두 개 보내면 403이고, 다른 경로의 기본 CSRF 보호가 꺼지지 않았는지 확인합니다. */
     @Test
     void rejectsDuplicateOriginAndKeepsDefaultCsrfOnOtherRoutes() throws Exception {
         var duplicate = HttpRequest.newBuilder(URI.create("http://localhost:" + port + GUEST))
@@ -384,7 +380,7 @@ class FirstIntegrationTest {
         assertThat(request("POST", DETAIL, ORIGIN, null).statusCode()).isEqualTo(403);
     }
 
-    /** 등록되지 않은 경로(/api/v1/unknown, 끝에 / 붙은 경로)는 404, 받을 수 없는 Accept(application/xml)는 406. 새 API를 ApiSecurity에 등록하지 않으면 이 404와 같은 결과가 납니다. */
+    /** 없는 경로는 404, 지원하지 않는 응답 형식 요청은 406인지 확인합니다. 새 API를 ApiSecurity에 등록하지 않아도 404가 나옵니다. */
     @Test
     void unknownAndUnacceptableRequestsKeepTheirStatus() throws Exception {
         verifyError(request("GET", "/api/v1/unknown", null, null), 404, "RESOURCE_NOT_FOUND");
@@ -395,7 +391,7 @@ class FirstIntegrationTest {
                 406, "NOT_ACCEPTABLE");
     }
 
-    /** 개인 경로의 지원하지 않는 HTTP 메서드는 405 + Allow + no-store. */
+    /** 개인 정보 경로에 지원하지 않는 메서드를 보내면 405와 허용 메서드를 알려주고 캐시하지 않는지 확인합니다. */
     @Test
     void unsupportedPersonalMethodsKeep405AndNoStore() throws Exception {
         var patch = request("PATCH", GUEST, ORIGIN, null);
@@ -407,7 +403,7 @@ class FirstIntegrationTest {
         assertPersonal(get);
     }
 
-    /** DB 장애 시 500이되 SQL·테이블 이름 같은 내부 정보가 응답에 없는지. */
+    /** DB 오류가 나도 응답에 SQL·테이블 이름 같은 내부 정보가 나오지 않는지 확인합니다. */
     @Test
     void databaseFailureDoesNotLeakInternalDetails() throws Exception {
         jdbc.execute("alter table announcement rename to temporarily_unavailable");
@@ -420,7 +416,7 @@ class FirstIntegrationTest {
         }
     }
 
-    /** 제약 위반 예외는 서버 로그에 그대로 남으므로, DB가 보낸 실패 행(임시 답변)이 메시지에 실리지 않는지. */
+    /** DB 제약 위반 메시지에 사용자의 답변 값이 실려 서버 로그에 남지 않는지 확인합니다. */
     @Test
     void databaseErrorsDoNotEchoStoredAnswers() {
         assertThatThrownBy(() -> jdbc.update("""
@@ -433,7 +429,7 @@ class FirstIntegrationTest {
                 .hasMessageNotContaining("1990-01-02");
     }
 
-    /** 변형 표본: 취소 공고 1025는 기대 JSON 전체와 비교(누락 필드·미배정 주택형·위험 링크 생략·취소 URL), 정상 공고 1026은 취소 URL이 null(M1~M4 탐지). */
+    /** 누락 항목·단지 없는 주택형은 그대로 보여 주되, 위험한 링크는 빼고 취소 공고에만 취소 URL을 주는지 확인합니다. */
     @Test
     void publishesMissingFieldsAndUnassignedModelsWithoutLeakingUnsafeLinks() throws Exception {
         var cancelled = request("GET", "/api/v1/announcements/1025", null, null);
@@ -447,13 +443,13 @@ class FirstIntegrationTest {
         assertThat(JSON.readTree(active.body()).path("cancellationNoticeUrl").isNull()).isTrue();
     }
 
-    /** /error를 직접 호출하면 403. */
+    /** /error를 직접 호출하면 403인지 확인합니다. */
     @Test
     void directErrorEndpointRemainsForbidden() throws Exception {
         assertThat(request("GET", "/error", null, null).statusCode()).isEqualTo(403);
     }
 
-    /** test 프로필에서 Swagger 문서와 확인 페이지가 열리는지. */
+    /** test 프로필에서 Swagger 문서와 확인 페이지가 열리는지 확인합니다. */
     @Test
     void servesSwaggerAndVerificationPageOnTheApiOrigin() throws Exception {
         var swagger = request("GET", "/swagger-ui/index.html", null, null);
@@ -468,6 +464,7 @@ class FirstIntegrationTest {
         assertThat(request("GET", "/dev/verify.js", null, null).body()).contains("credentials: 'omit'");
     }
 
+    /** 토큰과 비회원 쿠키가 함께 오면 회원으로 처리하고, 토큰이 틀리면 쿠키로 넘어가지 않고 401인지 확인합니다. */
     @Test
     void eligibilityUsesMemberTokenBeforeGuestDraft() throws Exception {
         var draft = request("POST", GUEST, ORIGIN, "{}");
@@ -502,6 +499,7 @@ class FirstIntegrationTest {
         return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    /** API 명세의 42개 API가 실제 Controller와 일대일로 맞고, 아직 구현하지 않은 API만 501인지 확인합니다. */
     @Test
     void allMvpOperationsMatchMvcAndOnlyUnimplementedOperationsReturn501() throws Exception {
         // Given: 개발 Swagger와 실제 Spring MVC 매핑, 회원/관리자 테스트 세션.
@@ -553,6 +551,7 @@ class FirstIntegrationTest {
         assertThat(skeletons).isEqualTo(listed);
     }
 
+    /** 지도 API가 잘못된 좌표 범위·필터·중복 쿼리를 400으로 거절하는지 확인합니다. */
     @Test
     void mapRejectsInvalidBoundsFiltersAndRepeatedParameters() throws Exception {
         // Given/When: 지도 요청에 계약과 다른 쿼리 또는 범위를 넣습니다.
@@ -572,6 +571,7 @@ class FirstIntegrationTest {
                 501, "NOT_IMPLEMENTED");
     }
 
+    /** 업무 로직이 아직 501이어도 카카오 콜백 위조와 잘못된 입력은 먼저 거절하는지 확인합니다. */
     @Test
     void kakaoAndInterestValidateInputBeforeUnimplementedBusinessFlow() throws Exception {
         // Given: 실제 테스트 세션과 가상 카카오 브라우저 결속 쿠키를 사용합니다.
@@ -615,6 +615,7 @@ class FirstIntegrationTest {
         return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    /** 가족 정보 수집을 꺼 두면 비회원·회원·초안 이관 어느 길로도 저장되지 않는지 확인합니다. */
     @Test
     void disabledCollectionRejectsGuestMemberAndDraftImportInputs() throws Exception {
         // Given: 두 수집 정책이 꺼져 있고, 과거에 수집된 가상 가족 데이터가 임시 DB에 있습니다.
@@ -652,6 +653,7 @@ class FirstIntegrationTest {
                 .isEqualTo(1);
     }
 
+    /** 요청 제한 통계는 관리자만 볼 수 있는지 확인합니다. */
     @Test
     void rateLimitMetricsAreAvailableToLocalAdministratorOnly() throws Exception {
         // Given: 거절 지표가 있는 테스트 앱과 일반·관리자 세션을 준비합니다.
@@ -755,7 +757,7 @@ class FirstIntegrationTest {
                 : HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    /** DB CHECK 제약: 수량 상태와 세대 수 불일치, 종료일 < 시작일을 DB가 거부하는지. */
+    /** "확정인데 세대수 없음", "종료일이 시작일보다 앞섬" 같은 데이터를 DB가 거부하는지 확인합니다. */
     @Test
     void rejectsInvalidQuantityAndScheduleDatesAtTheDatabase() {
         for (String update : Set.of("status = 'CONFIRMED', household_count = NULL",
@@ -770,7 +772,7 @@ class FirstIntegrationTest {
                 .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("schedule_dates");
     }
 
-    /** 복합 FK: 다른 공고의 공급·주택형·단지를 연결하는 데이터를 DB가 거부하는지. */
+    /** 다른 공고의 공급·주택형·단지를 연결한 데이터를 DB가 거부하는지 확인합니다. */
     @Test
     void rejectsCrossAnnouncementSupplyModelAndComplexReferences() {
         jdbc.update("""

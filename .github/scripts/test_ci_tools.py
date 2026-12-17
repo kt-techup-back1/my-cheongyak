@@ -93,7 +93,7 @@ class ChangesTest(unittest.TestCase):
             event = repo / "event.json"
             event.write_text(json.dumps({"before": base}), encoding="utf-8")
             with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push", "GITHUB_EVENT_PATH": str(event)}):
-                # Let detect use real Git output while keeping its working directory local to the fixture.
+                # detect에는 실제 Git 출력을 쓰되, 작업 디렉터리는 테스트용 임시 저장소로 한정합니다.
                 real_check_output = subprocess.check_output
                 with patch.object(
                     changes.subprocess,

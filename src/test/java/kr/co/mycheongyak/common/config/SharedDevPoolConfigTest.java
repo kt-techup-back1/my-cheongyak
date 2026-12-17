@@ -7,17 +7,12 @@ import org.springframework.core.io.DefaultResourceLoader;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * 공용 DB(shared-dev)에서만 연결 풀을 작게 두는지 application.yml을 읽어 검사합니다(Docker 불필요).
- *
- * <p>Given 프로필 → When 설정 읽기 → Then shared-dev는 최대 3개·최소 유휴 1개, 다른 프로필은 풀 크기를 정하지 않습니다.
- * 개인 계정은 DB에서 동시 접속 5개로 제한되므로 풀 최대값은 그 한도보다 작아야 합니다.
- * 실패하면 application.yml의 shared-dev 문서에 있는 {@code spring.datasource.hikari}를 확인합니다.
- */
+/** 공용 DB(shared-dev)에서만 DB 연결 수를 작게 두는지 application.yml로 검사합니다. 실패하면 shared-dev 구역의 {@code spring.datasource.hikari}를 확인합니다. */
 class SharedDevPoolConfigTest {
     private static final String HIKARI = "spring.datasource.hikari.";
     private static final int ROLE_CONNECTION_LIMIT = 5;
 
+    /** 공용 DB 접속 수가 개인 계정 한도(5개)를 넘지 않게 연결을 최대 3개로 두는지 확인합니다. */
     @Test
     void sharedDevKeepsSmallPoolBelowRoleConnectionLimit() {
         var environment = read("shared-dev");
@@ -30,6 +25,7 @@ class SharedDevPoolConfigTest {
         assertThat(environment.getProperty(HIKARI + "connection-timeout", Integer.class)).isEqualTo(5000);
     }
 
+    /** 공용 DB용 작은 연결 수 설정이 다른 환경에까지 적용되지 않는지 확인합니다. */
     @Test
     void otherProfilesDoNotOverridePoolSize() {
         for (String profile : new String[] {"local", "test"}) {

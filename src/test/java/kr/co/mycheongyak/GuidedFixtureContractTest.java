@@ -19,24 +19,15 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 팀원이 구현할 기능의 "정답 데이터(Fixture)"가 공개 계약(OpenAPI)과 어긋나지 않는지 미리 검사하는 안내용 테스트입니다.
- *
- * <h2>왜 구현도 없는데 테스트가 있나요?</h2>
- * 자격 분석(S03)·재수집(S06)의 기대값을 구현 전에 고정해 두면, 구현자는 "무엇이 정답인가"를 고민하지 않고
- * 그 값에 맞추는 데 집중할 수 있습니다. 또 Fixture에 계약에 없는 코드·ID가 들어가는 실수를 지금 잡습니다.
- *
+ * 구현에 쓰는 정답 데이터(fixtures)가 API 명세(OpenAPI)와 어긋나지 않는지 미리 검사합니다.
+ * <p>자격 분석(S03)과 재수집(S06)의 기대값을 미리 고정해, 구현자가 무엇이 정답인지 고민하지 않게 합니다.
  * <ul>
- *   <li>s03BoundaryInputsAndExpectedResultsMatchThePublicContract: S03 거주·통장 경계(서울 거주 시작일 2024-11-13과 다음 날,
- *       예치금 3,000,000원과 2,999,999원)와 기대 조건 상태가 계약의 열거값 안에 있는지 확인.
- *       시나리오 7개: 서울 경계일·다음 날, 예치금 1원 부족, 해외 체류 초과(YES)·모름(null)·미답변(생략), 인천 현재 주소만 있음.
- *       미답변과 모름을 구분하고 조건별 경계 시나리오의 상태·사유도 확인합니다.</li>
- *   <li>s06ExpectedTransitionsRetainPublicIdsAndCancellationEvidence: fixtures/s06.json 단계(steps)를 순서대로 확인합니다.
- *       0 최초 수집 → 1 반복·2 부분 실패·3 중복 페이지·4 범위 밖(revision 1·ACTIVE 그대로) → 5 완전 수집 누락(MISSING_UNCONFIRMED, revision 2) → 6 재등장(ACTIVE, 3)
- *       → 7 날짜 정정(4, 일정 ID 유지) → 8 특정 공급만 취소(entireNotice=false, 공고는 ACTIVE 유지)
- *       → 9 공고 전체 공식 취소(CANCELED_CONFIRMED, revision 5, 목록 제외) → 10 취소 후 재등장(취소 상태 유지).</li>
+ * <li>S03: 서울 거주 시작일 2024-11-13과 다음 날, 예치금 3,000,000원과 2,999,999원 같은 경계 7개 시나리오.
+ * "모름(null)"과 "미답변(항목 생략)"을 구분합니다.</li>
+ * <li>S06(fixtures/s06.json): 0 최초 → 1 반복·2 부분 실패·3 중복·4 범위 밖(변화 없음) → 5 누락 → 6 재등장 →
+ * 7 날짜 정정 → 8 일부 공급 취소(공고는 유지) → 9 전체 공식 취소 → 10 취소 후 재등장(취소 유지).</li>
  * </ul>
- * 실제 평가기·수집 서비스 연결은 {@code EligibilityEvaluatorTest}와 {@code AnnouncementSyncTest}에서 합니다.
- * 연결 후에도 이 검사는 지우지 않습니다.
+ * 실제 코드 연결은 {@code EligibilityEvaluatorTest}·{@code AnnouncementSyncTest}가 확인합니다. 이 검사는 지우지 않습니다.
  */
 class GuidedFixtureContractTest {
     private static JsonNode contract;
@@ -50,6 +41,7 @@ class GuidedFixtureContractTest {
         }
     }
 
+    /** 자격 분석 정답 데이터(S03)의 ID·상태 값이 API 명세에 있는 것인지 확인합니다. */
     @Test
     void s03BoundaryInputsAndExpectedResultsMatchThePublicContract() throws IOException {
         var fixture = fixture("s03.json");
@@ -150,6 +142,7 @@ class GuidedFixtureContractTest {
                 .as("gyeonggiAtNotice 지역 그룹 기대값").isEqualTo("METROPOLITAN_OTHER");
     }
 
+    /** 재수집 정답 데이터(S06)의 단계별 상태·revision·ID가 서로 모순되지 않는지 확인합니다. */
     @Test
     void s06ExpectedTransitionsRetainPublicIdsAndCancellationEvidence() throws IOException {
         var fixture = fixture("s06.json");

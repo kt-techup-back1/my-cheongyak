@@ -22,7 +22,9 @@ public class MemberNotificationService {
     }
 
     public NotificationPage list(long memberId, boolean unreadOnly, int page, int size) {
-        // TODO(심민승, #187): 인증 회원의 알림을 읽음 조건으로 필터링하고 생성 시각·ID 내림차순으로 조회합니다.
+        // TODO(심민승, #187): 로그인한 회원의 알림 목록을 돌려줍니다.
+        //   - unreadOnly=true면 안 읽은 알림만, 최신 생성 순(같은 시각이면 ID가 큰 것 먼저)으로 정렬합니다.
+        //   - #187에는 이 서비스 밖 작업도 있습니다(정정 알림 처리, 이메일 발송 워커, 일정·취소 알림). 이슈 본문을 먼저 확인합니다.
         throw ApiException.notImplemented();
     }
 
@@ -30,17 +32,21 @@ public class MemberNotificationService {
         if (!repository.existsByIdAndMemberId(notificationId, memberId)) {
             throw ApiException.notificationNotFound();
         }
-        // TODO(심민승, #187): 회원과 알림 ID로 원자 갱신하고 이미 기록된 읽음 시각을 보존합니다. 갱신이 0행이면 404입니다.
+        // TODO(심민승, #187): 알림을 읽음으로 표시합니다.
+        //   - 회원 ID와 알림 ID를 함께 조건으로 한 번에 갱신합니다. 바뀐 행이 없으면 404입니다.
+        //   - 이미 읽은 알림을 다시 읽어도 성공이며, 처음 읽은 시각을 유지합니다.
         throw ApiException.notImplemented();
     }
 
     public Settings settings(long memberId) {
-        // TODO(심민승, #187): 수신 유형·채널과 가입 이메일의 소유 확인 결과를 반환합니다.
+        // TODO(심민승, #187): 알림 종류·채널(앱/이메일)별 수신 설정과, 가입 이메일의 소유 확인 여부(emailVerified)를 돌려줍니다.
         throw ApiException.notImplemented();
     }
 
     public Settings replaceSettings(long memberId, List<Setting> settings) {
-        // TODO(심민승, #187): 가입 주소가 없으면 EMAIL 활성화를 409로 거부합니다. 주소 소유 확인 전에는 실제 발송을 차단합니다.
+        // TODO(심민승, #187): 수신 설정을 교체합니다.
+        //   - 가입 이메일이 없는 회원이 이메일 알림을 켜면 409(EMAIL_NOT_VERIFIED)입니다.
+        //   - 이메일이 있으면 소유 확인 전에도 설정은 저장합니다. 실제 발송만 확인 뒤에 합니다.
         throw ApiException.notImplemented();
     }
 

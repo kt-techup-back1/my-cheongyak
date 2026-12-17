@@ -14,13 +14,20 @@ import java.time.LocalDate;
 public class CalendarMvpService {
     public CalendarDays calendar(AnalysisIdentity identity, CalendarScope scope, LocalDate from, LocalDate to,
                                  ScheduleType eventType) {
-        // TODO(심민승, #186): KST 날짜 양 끝을 포함하고 일별 상세와 같은 일정 집합·정정 반영 기준으로 건수를 계산합니다.
+        // TODO(심민승, #186): 기간 안의 날짜별 청약 일정 건수를 돌려줍니다.
+        //   - 날짜는 한국 시간이며 from과 to 당일을 포함합니다.
+        //   - 일별 상세(calendarDay)와 같은 일정 조회를 써서 건수와 상세 항목 수가 같게 합니다. 일정은 findOfficialSchedules로 한 번만 조회합니다.
+        //   - 정정으로 대체됐거나 ACTIVE가 아닌 공고는 뺍니다.
+        //   - 지역(region) 필터는 2026-12-17 합의 사항이며 계약 문서 반영 뒤에 추가합니다(#186 본문).
         throw ApiException.notImplemented();
     }
 
     public CalendarEvents calendarDay(AnalysisIdentity identity, CalendarScope scope, LocalDate day,
                                       ScheduleType eventType) {
-        // TODO(심민승, #186): 공고·일정 공개 계약을 사용하고 후보·즐겨찾기 범위가 다른 회원에게 노출되지 않게 합니다.
+        // TODO(심민승, #186): 선택한 날짜의 일정 목록을 돌려줍니다.
+        //   - 다른 도메인은 공개 Service로만 조회합니다.
+        //   - CANDIDATE(맞춤 후보)·FAVORITES(즐겨찾기)는 본인 것만 보여 줍니다. 비회원의 FAVORITES 요청은 401입니다.
+        //   - 관심·추천(#185·#195)이 없으면 테스트용 대역으로 개발합니다.
         throw ApiException.notImplemented();
     }
 

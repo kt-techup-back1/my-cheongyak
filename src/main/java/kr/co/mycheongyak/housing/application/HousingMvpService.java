@@ -18,14 +18,20 @@ public class HousingMvpService {
     }
 
     public MapPins listMapPins(MapQuery query) {
-        // TODO(김동윤, #193): 공개 목록 필터에 경계 범위를 적용하고 검증된 단지 좌표만 정렬·상한 적용합니다.
+        // TODO(김동윤, #193): 지도에 표시할 공고 단지 핀을 돌려줍니다.
+        //   - 공고 목록과 같은 공개 조건에 지도 범위(서·남·동·북) 조건을 더합니다. 경계 위 좌표는 포함합니다.
+        //   - 검증된 좌표만 씁니다. 좌표가 없거나 미검증인 단지, 정정으로 대체된 공고는 뺍니다.
+        //   - 단지마다 핀 하나이며, 정렬 후 최대 개수를 넘으면 truncated=true입니다.
+        //   - 뒤집힌 범위나 좌표 범위를 벗어난 값은 400입니다.
         throw ApiException.notImplemented();
     }
 
     public FinanceResult estimateFinances(long announcementId, long modelId, FinanceAssumptions assumptions) {
         announcements.requireModelPrice(announcementId, modelId);
-        // TODO(김동윤, #188): 주택형 소속과 현재 공고 리비전을 확인해 공식 납부 조건과 사용자 가정을 구분합니다.
-        // TODO(김동윤, #188): 금액·날짜·리비전 중 미확인 정보를 보류하고 완전한 납부 일정에서만 합계를 검산합니다.
+        // TODO(김동윤, #188): 선택한 주택형의 필요 자금과 납부 일정을 계산합니다(식은 04 기능 정의서 3-4).
+        //   - 공식 값: 공고의 현재 revision(수정 번호)과 같은 납부 회차만 씁니다. 예전 revision 회차만 있으면 금액을 내지 않고 UNKNOWN입니다.
+        //   - 가정 값: 대출·보유 자금은 요청 값으로만 계산하고 DB에 저장하지 않습니다. 응답에서 공식 값·가정·미확인을 나눕니다.
+        //   - 일부 회차만 확인되면 paymentScheduleMatchesPrice=null(합계 대조 안 함), 정책값이 없으면 NEEDS_REVIEW입니다.
         throw ApiException.notImplemented();
     }
 

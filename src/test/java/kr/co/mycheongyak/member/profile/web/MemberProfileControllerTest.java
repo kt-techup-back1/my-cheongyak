@@ -23,10 +23,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** 최초 이관과 재응답이 서로 다른 쿠키 계약을 표현할 수 있게 HTTP 변환을 검증합니다. */
+/** 초안 이관 결과에 따라 응답 쿠키가 달라지는 HTTP 변환을 확인합니다. */
 class MemberProfileControllerTest {
     private static final JsonMapper JSON = new JsonMapper();
 
+    /** 처음 이관에 성공한 응답은 임시 초안 쿠키를 지우고, 재전송 응답은 정해진 시나리오대로 처리하는지 확인합니다(S07). */
     @ParameterizedTest(name = "{0}")
     @MethodSource("successfulImports")
     void importOutcomeControlsCookieHeader(String scenarioId, JsonNode scenario) throws IOException {

@@ -26,12 +26,8 @@ import java.time.ZoneOffset;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * 초안 저장 내용의 DB 인수 테스트(담당: 심민승). 새 매핑 자체의 저장 확인은 SkeletonPersistenceMappingTest가 합니다.
- *
- * <p>작성 방법: 구현하는 TODO 번호의 메서드에서 Given·When·Then 주석대로 코드를 쓴 뒤, 그 메서드의
- * {@code fail}·{@code @Disabled}·TODO 줄을 지웁니다. 자세한 절차는 docs/GUIDE.md 11절을 봅니다.
- *
- * <p>공통 준비: GuestDraftService·GuestAnswersValidator·JdbcTemplate을 주입받고, 시작할 때 guest_draft를 비웁니다.
+ * 초안이 DB에 어떻게 저장되는지 확인하는 테스트입니다(담당: 심민승). JPA 매핑 자체는 {@code SkeletonPersistenceMappingTest}가 확인합니다.
+ * <p>GuestDraftService·GuestAnswersValidator·JdbcTemplate을 주입받고, 시작할 때 guest_draft를 비웁니다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -49,9 +45,6 @@ class GuestDraftPersistenceTest {
         properties.add("my-cheongyak.origin", () -> "http://localhost:8080");
     }
 
-    /**
-     * 저장 행에 토큰 원문이 없고 token_hash만 있다.
-     */
     @Autowired
     GuestDraftService drafts;
 
@@ -61,6 +54,7 @@ class GuestDraftPersistenceTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    /** DB에는 쿠키 토큰 원문이 아닌 해시만 저장되는지 확인합니다. DB가 유출돼도 남의 초안을 열 수 없어야 합니다. */
     @Test
     void storesOnlyTheTokenHash() {
         jdbc.update("DELETE FROM guest_draft");
@@ -84,12 +78,10 @@ class GuestDraftPersistenceTest {
         assertThat(expiresIn168Hours).isTrue();
     }
 
-    /**
-     * 앱 재시작 뒤에도 같은 만료 시각으로 복원된다.
-     */
     @Autowired
     GuestDraftRepository repository;
 
+    /** 서버를 다시 켜도 초안이 같은 만료 시각으로 남고, 만료 뒤에는 404인지 확인합니다. */
     @Test
     void keepsDraftAcrossRestartUntilAbsoluteExpiry() {
         jdbc.update("DELETE FROM guest_draft");
@@ -116,6 +108,7 @@ class GuestDraftPersistenceTest {
         assertThat(error.error().code()).isEqualTo("GUEST_DRAFT_NOT_FOUND");
     }
 
+    /** 같은 토큰 해시가 두 행으로 저장되지 않는지 확인합니다. */
     @Test
     @org.springframework.transaction.annotation.Transactional
     void doesNotInsertDuplicateTokenHash() {

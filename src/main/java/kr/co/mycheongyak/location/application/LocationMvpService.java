@@ -37,14 +37,19 @@ public class LocationMvpService {
 
     public FacilityList listFacilities(long announcementId, long complexId, FacilityCategory category) {
         announcements.requireComplexLocation(announcementId, complexId);
-        // TODO(김한욱, #190): 공고에 속한 검증 단지 좌표로 범위 후보를 확인한 뒤 실제 직선거리와 조회 한계를 적용합니다.
+        // TODO(김한욱, #190): 단지 주변의 생활시설 목록을 돌려줍니다.
+        //   - 검증된 단지 좌표로 사각 범위 후보를 읽고(findCandidates), 직선거리(하버사인) 1,500m 안만 남깁니다.
+        //   - 좌표가 없는 단지는 LOCATION_UNCONFIRMED입니다. 동 중심점 같은 값으로 대신하지 않습니다.
         throw ApiException.notImplemented();
     }
 
     public WalkingResult walkingRoute(long announcementId, long complexId, long facilityId) {
         announcements.requireComplexLocation(announcementId, complexId);
-        // TODO(김한욱, #190): 소속·좌표 확인 이후 도보 공급자를 호출하고 실패·쿼터·정상 경로를 구분합니다.
-        // TODO(김한욱, #190): 저장이 허용된 경로만 캐시에 보존하고 검증된 600초 경계를 사용합니다.
+        // TODO(김한욱, #190): 단지에서 시설까지의 실제 도보 경로를 확인합니다.
+        //   - 공고·단지·시설 소속과 좌표를 확인한 뒤 카카오 도보 API를 호출합니다. 좌표가 없으면 호출하지 않습니다.
+        //   - 600초 이하는 MET, 601초부터 NOT_MET입니다.
+        //   - 타임아웃·오류·TOO_FAR_AWAY(HTTP 200)는 ROUTE_FAILED, 호출 한도 소진은 QUOTA_PARTIAL입니다. 실패를 NOT_MET으로 바꾸지 않습니다.
+        //   - 약관이 허용하지 않는 경로는 캐시에 저장하지 않습니다.
         throw ApiException.notImplemented();
     }
 }

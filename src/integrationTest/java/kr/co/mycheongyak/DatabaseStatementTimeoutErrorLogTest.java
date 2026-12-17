@@ -21,16 +21,11 @@ import java.time.Duration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 설정 파일 그대로의 문장 실행 상한(10초)이 실제 요청에서 동작하는지 Tomcat 경로까지 검사합니다.
- *
- * <p>Given 기본 설정으로 띄운 앱에서, 다른 DB 세션이 {@code announcement} 테이블에 배타 잠금을 건 상태 →
- * When 공고 상세 API를 호출(조회 SQL이 잠금 해제를 기다리며 멈춤) →
- * Then 약 10초 뒤 드라이버가 문장을 취소해 500 INTERNAL_ERROR로 끝나고, 로그에 요청 메서드·경로, 근본 원인
- * {@code PSQLException}, SQLState(57014), 이 앱의 호출 위치가 남습니다. SQL 문장과 DB 오류 메시지는 어느 로그에도 없습니다(#104).
- * 상한이 없으면 잠금이 풀릴 때까지 요청이 계속 묶입니다.
- *
- * <p>{@code DatabaseTimeoutIntegrationTest}는 상한을 1초로 덮어써 "설정이 드라이버에 전달되는 경로"만 보므로,
- * 이 테스트가 기본값 10초 자체와 요청·로그 흐름을 함께 보증합니다.
+ * SQL 실행 시간 상한(10초)이 실제 요청에서 동작하는지 검사합니다. 상한이 없으면 잠금이 풀릴 때까지 요청이 묶입니다.
+ * <p>Given 다른 DB 세션이 {@code announcement} 테이블을 잠금 → When 공고 상세 API 호출 →
+ * Then 약 10초 뒤 500 INTERNAL_ERROR. 로그에는 요청 메서드·경로, {@code PSQLException}, SQLState 57014, 이 앱의 호출 위치만 남고
+ * SQL 문장과 DB 오류 메시지는 남지 않습니다(#104).
+ * <p>{@code DatabaseTimeoutIntegrationTest}는 상한을 1초로 바꿔 "설정이 전달되는지"만 보므로, 기본값 10초는 여기서 확인합니다.
  */
 @Testcontainers
 @ExtendWith(OutputCaptureExtension.class)
@@ -38,6 +33,7 @@ class DatabaseStatementTimeoutErrorLogTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
 
+    /** 잠금에 걸린 SQL을 약 10초 뒤 취소하는지, 로그에 원인 위치는 남고 SQL 문장은 남지 않는지 확인합니다. */
     @Test
     void cancelsBlockedStatementAfterConfiguredLimit(CapturedOutput output) throws Exception {
         try (var app = new SpringApplicationBuilder(MyCheongyakApplication.class).run(

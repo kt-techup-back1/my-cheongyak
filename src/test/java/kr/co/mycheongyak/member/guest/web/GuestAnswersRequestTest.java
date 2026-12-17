@@ -19,17 +19,7 @@ import java.time.Clock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/**
- * 요청 본문 읽기 단계의 형식·크기 방어를 검사합니다(내용 규칙은 GuestAnswersValidatorTest 담당).
- *
- * <ul>
- *   <li>rejectsMalformedJson: 중복 키, JSON 두 개 연속({@code {}{}}), 깨진 JSON, 빈 본문 → 400.</li>
- *   <li>checksMediaTypeAndActualByteLimit: 상한을 1024바이트로 낮춰 경계를 확인합니다.
- *       text/plain → 400, 1025바이트 → 400, 정확히 1024바이트이고 charset이 붙은 JSON → 통과.
- *       "상한 이하/초과"의 바로 양옆 값을 고르는 것이 경계값 테스트의 기본입니다.</li>
- * </ul>
- * Mock 요청 객체에는 Content-Length가 실제 본문과 같게 들어가므로, 실제 읽은 바이트 검사까지 함께 거칩니다.
- */
+/** 요청 본문을 읽는 단계의 형식·크기 검사를 확인합니다. 답변 내용 규칙은 {@code GuestAnswersValidatorTest}가 봅니다. */
 class GuestAnswersRequestTest {
     private final GuestAnswersRequest reader;
 
@@ -39,12 +29,14 @@ class GuestAnswersRequestTest {
         reader = new GuestAnswersRequest(new GuestAnswersValidator(), new StrictJsonRequest(new JsonMapper(), 1024), extended);
     }
 
+    /** 같은 항목이 두 번 있거나 깨진 JSON, 빈 본문은 거절하는지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"{\"birthDate\":null,\"birthDate\":null}", "{}{}", "{", "", " "})
     void rejectsMalformedJson(String body) {
         assertThatThrownBy(() -> reader.read(request("application/json", body))).isInstanceOf(ApiException.class);
     }
 
+    /** JSON이 아닌 형식은 거절하고, 크기 상한은 1바이트 차이까지 정확한지 확인합니다. */
     @Test
     void checksMediaTypeAndActualByteLimit() {
         assertThatThrownBy(() -> reader.read(request("text/plain", "{}"))).isInstanceOf(ApiException.class);
@@ -54,6 +46,7 @@ class GuestAnswersRequestTest {
                 .json().isObject()).isTrue();
     }
 
+    /** 수집을 끈 가족 정보나 혼인 상태와 안 맞는 입력은 거절하는지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {
         "{\"unbornChildCount\":0}", "{\"spouse\":{\"ownsHome\":false}}",
@@ -64,6 +57,7 @@ class GuestAnswersRequestTest {
         assertThatThrownBy(() -> reader.read(request("application/json", body))).isInstanceOf(ApiException.class);
     }
 
+    /** 가족 정보 수집이 꺼져 있어도 본인 주택 정보는 받는지 확인합니다. */
     @Test
     void acceptsApprovedOwnedHomeCodesWithCollectionOffForSelf() {
         var body = """

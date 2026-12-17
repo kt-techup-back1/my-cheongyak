@@ -22,7 +22,10 @@ public class RuleSetCatalog {
     }
 
     static boolean supports(EligibilitySource source) {
-        // TODO(박상민, #215): recruitment()의 잔여세대 유형별로 검증된 공고 근거가 있을 때만 판정 대상으로 넓힙니다.
+        // TODO(박상민, #215): 지금은 민영 일반공급만 판정합니다. 잔여세대(무순위·임의공급·불법행위 재공급)도 판정하도록 넓힙니다.
+        //   - recruitment()의 잔여세대 유형별로 규칙을 고르고, 검증한 공고 근거가 없으면 계속 보류합니다.
+        //   - 잔여 특별공급은 UNSUPPORTED_SUPPLY입니다.
+        //   - 기준: 06-1 '잔여세대 판단표'. #192를 끝낸 뒤 착수합니다.
         return "PRIVATE".equals(source.housingClassification()) && "GENERAL".equals(source.supplyType());
     }
 
@@ -63,7 +66,9 @@ public class RuleSetCatalog {
 
     record LawRules(String key, LocalDate verifiedDate, int adultAge) {
         boolean matches(EligibilitySource source) {
-            // TODO(박상민, #122): 확인한 하루 대신 법령 시행 시작일~종료일 안의 공고일인지로 선택합니다.
+            // TODO(박상민, #122): 지금은 공고일이 2026-11-13인 공고만 통과합니다. 법령 시행 기간(시작일 ≤ 공고일 ≤ 종료일) 안이면 통과하게 바꿉니다.
+            //   - 경계: 2026-06-14 보류, 06-15 적용, 11-23 적용, 11-24 보류.
+            //   - 날짜만 넓힙니다. 공고별 지문·지역 근거 확인(NoticeRules)은 그대로 둡니다.
             return verifiedDate.equals(source.noticeDate());
         }
     }

@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AuthenticatedMemberSessionTest {
+    /** 검증된 토큰의 회원·세션 ID만 전달되고, 세션 ID 없는 로그인 객체는 만들 수 없는지 확인합니다. */
     @Test
     void propagatesOnlyVerifiedSessionIdentity() throws Exception {
         var now = Instant.parse("2026-12-16T00:00:00Z");

@@ -20,14 +20,11 @@ import java.time.Duration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 실제 Tomcat 오류 디스패치를 거친 500 로그와 DB 연결 대기 상한을 끝에서 끝까지 검사합니다.
- *
- * <p>Given 기본 설정으로 띄운 앱에서 PostgreSQL 컨테이너를 중지 → When 공고 상세 API를 호출 →
- * Then 응답은 고정 메시지의 500 INTERNAL_ERROR이고, 콘솔 로그에 요청 메서드·경로·근본 원인 타입이 한 줄로 남고,
- * 연결 획득 상한(5초)이 적용돼 기본값(30초)보다 훨씬 빨리 끝납니다. 로그에 예외 메시지(접속 주소 등)는 남지 않습니다.
- *
- * <p>단위 테스트({@code ApiErrorControllerTest})는 Tomcat이 채우는 요청 속성을 흉내 낸 것이라, 이 테스트가
- * 실제 속성({@code ERROR_REQUEST_URI}·{@code ERROR_EXCEPTION})이 기대대로 채워지는지 보증합니다.
+ * DB가 꺼졌을 때의 응답·로그·대기 시간을 실제 서버로 검사합니다.
+ * <p>Given 기본 설정으로 띄운 앱에서 PostgreSQL 컨테이너를 중지 → When 공고 상세 API 호출 →
+ * Then 고정 메시지의 500 INTERNAL_ERROR, 로그에는 요청 메서드·경로·근본 원인 타입 한 줄, 대기는 상한 5초(기본값 30초가 아님).
+ * <p>{@code ApiErrorControllerTest}는 Tomcat이 넣는 요청 속성을 흉내 낸 것이라,
+ * 실제 서버에서도 그 속성({@code ERROR_REQUEST_URI}·{@code ERROR_EXCEPTION})이 채워지는지는 이 테스트가 확인합니다.
  */
 @Testcontainers
 @ExtendWith(OutputCaptureExtension.class)
@@ -35,6 +32,7 @@ class DatabaseOutageErrorLogTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
 
+    /** DB가 꺼지면 30초씩 기다리지 않고 약 5초 만에 500을 주고, 원인을 추적할 로그를 남기되 접속 주소는 남기지 않는지 확인합니다. */
     @Test
     void logsFailedRequestAndFailsFastWhenDatabaseIsDown(CapturedOutput output) throws Exception {
         try (var app = new SpringApplicationBuilder(MyCheongyakApplication.class).run(

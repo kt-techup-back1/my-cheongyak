@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class WalkingEvaluationTest {
+    /** 도보 600초는 충족, 601초는 미충족이며, 경로 조회 실패를 "10분 초과"로 취급하지 않는지 확인합니다. */
     @Test
     void onlyConfirmedRoutesDecideWhetherTheTenMinuteConditionIsMet() {
         assertThat(LocationMvpContract.evaluateWalking(new Result.Route(500, 600)).evaluationState())

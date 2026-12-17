@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** 기존 관계·재확인 대기 데이터가 잘못된 교체 요청으로 유실되지 않게 보호합니다. */
+/** 잘못된 교체 요청 때문에 기존 세대원·주택 연결이나 재확인 대기 데이터가 사라지지 않게 지키는지 확인합니다. */
 class ProfileWritePreflightTest {
     private final JsonMapper json = new JsonMapper();
     private final MemberProfileRepository profiles = mock(MemberProfileRepository.class);
@@ -30,6 +30,7 @@ class ProfileWritePreflightTest {
     private final MemberWinningRecordRepository winnings = mock(MemberWinningRecordRepository.class);
     private final ProfileWritePreflight guard = new ProfileWritePreflight(profiles, households, homes, winnings);
 
+    /** 다른 화면에서 먼저 바뀐 프로필(옛 revision)은 덮어쓰지 못하는지 확인합니다. */
     @Test
     void checksRevisionBeforeChangingAProfile() {
         reject(1L, 1, "{}", 409);
@@ -39,6 +40,7 @@ class ProfileWritePreflightTest {
         assertThatCode(() -> guard.check(1L, update(3L, 1, "{}"))).doesNotThrowAnyException();
     }
 
+    /** 옛 형식 요청이 주택 소유자·당첨 이력 연결을 끊는 변경은 거절하는지 확인합니다. */
     @Test
     void preventsLegacyChangesThatLoseHomeOrWinningRelationships() {
         var linkedHome = new MemberOwnedHome(1, "home", (short) 0, MemberOwnedHome.OwnerRole.HOUSEHOLD_MEMBER,
@@ -61,6 +63,7 @@ class ProfileWritePreflightTest {
         assertThatCode(() -> guard.check(1L, update(null, 1, "{\"winningHistory\":[]}"))).doesNotThrowAnyException();
     }
 
+    /** 재확인 대기 주택은 지울 수 없고, 주택 소유자는 실제 있는 세대원이어야 하는지 확인합니다. */
     @Test
     void versionTwoCannotRemovePendingHomeAndReferencesRequireExistingOwnerKeys() {
         var pendingHome = mock(MemberOwnedHome.class);

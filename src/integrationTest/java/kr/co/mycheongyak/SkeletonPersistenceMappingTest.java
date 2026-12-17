@@ -105,8 +105,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 수집·임시 입력 담당자가 사용할 쓰기 매핑이 실제 PostgreSQL의 제약(CHECK·FK·jsonb·배열)을 통과하는지 확인합니다.
- * 업무 규칙(언제 저장·전이하는지)은 검사하지 않습니다.
+ * 수집·임시 입력 담당자가 사용할 저장·조회 코드가 실제 PostgreSQL의 제약(CHECK·FK·jsonb·배열)을 통과하는지 확인합니다.
+ * 언제 저장하고 상태를 바꿀지 같은 업무 규칙은 여기서 검사하지 않습니다.
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -171,6 +171,7 @@ class SkeletonPersistenceMappingTest {
     @Autowired MemberHouseholdMemberRepository householdMembers;
     @Autowired MemberWinningRecordRepository winningRecords;
 
+    /** 공고·단지·주택형·공급·일정이 저장되고 그대로 다시 읽히는지 확인합니다. */
     @Test
     void announcementGraphCanBeWrittenAndReadBack() {
         var now = OffsetDateTime.parse("2026-12-08T00:00:00Z");
@@ -233,6 +234,7 @@ class SkeletonPersistenceMappingTest {
         assertThat(schedules.findByAnnouncementId(id)).hasSize(1);
     }
 
+    /** 공고 수가 늘어도 후보·달력 조회의 SQL 수가 늘지 않는지 확인합니다. */
     @Test
     void candidateBatchAndCalendarTitlesUseFixedSelectCounts() {
         var date = LocalDate.of(2030, 1, 1);
@@ -264,6 +266,7 @@ class SkeletonPersistenceMappingTest {
         }
     }
 
+    /** 목록에서 공고마다 공급을 따로 조회(N+1)하지 않는지 확인합니다. */
     @Test
     void announcementPageDoesNotFetchSupplyForEachNotice() {
         // Given: 경기 지역 공고 12건에 공급이 각각 하나씩 있습니다.
@@ -290,9 +293,10 @@ class SkeletonPersistenceMappingTest {
         }
     }
 
+    /** 두 작업이 동시에 "A의 정정이 B", "B의 정정이 A"를 저장해 순환이 생기지 않는지 확인합니다. */
     @Test
     void concurrentLineageWritesCannotCreateCycle() throws Exception {
-        // Given: 같은 원천·지역의 두 공고가 있고, 같은 원천 공고번호의 경기 공고는 별도 행입니다.
+        // Given: 같은 원천·지역의 두 공고가 있고, 공고번호가 같은 경기 공고는 별도 행입니다.
         long first = insertNotice("MYHOME", "fixture-first", "SEOUL");
         long second = insertNotice("MYHOME", "fixture-second", "SEOUL");
         long otherRegion = insertNotice("MYHOME", "fixture-first", "GYEONGGI");
@@ -325,6 +329,7 @@ class SkeletonPersistenceMappingTest {
         }
     }
 
+    /** 공고가 정정되면 옛 개정의 납부 일정이 조회되지 않는지 확인합니다. */
     @Test
     void currentPaymentScheduleDoesNotReturnPreviousRevision() {
         // Given: 현재 공고와 그 주택형에 납부 일정 한 건을 저장합니다.
@@ -346,6 +351,7 @@ class SkeletonPersistenceMappingTest {
         assertThat(paymentSchedules.findForCurrentRevision(notice, modelId)).isEmpty();
     }
 
+    /** 남의 세션·만료 세션은 거부하고, 교체 직전 쿠키로 로그아웃해도 세션이 끊기는지 확인합니다. */
     @Test
     void memberSessionLookupRejectsWrongOwnerAndLogoutRevokesRotatedSession() {
         // Given: 유효한 회원 세션과 현재·교체할 해시를 준비합니다.
@@ -375,6 +381,7 @@ class SkeletonPersistenceMappingTest {
         assertThat(sessions.findActiveMemberRole(session.id(), account.id())).isEmpty();
     }
 
+    /** 재발급 20개가 동시에 와도 하나만 성공하고 세션 만료 시각은 늘지 않는지 확인합니다. */
     @Test
     void exactlyOneOfTwentyRefreshRequestsRotatesWithoutExtendingExpiry() throws Exception {
         var secret = refreshSecret();
@@ -414,6 +421,7 @@ class SkeletonPersistenceMappingTest {
                 .isEqualTo(hashRefresh(rotation.get().refresh()));
     }
 
+    /** 잠금을 기다리는 동안 만료된 세션은 재발급되지 않는지 확인합니다. */
     @Test
     void refreshBecomesInvalidWhileWaitingForSessionLock() throws Exception {
         var secret = refreshSecret();
@@ -458,6 +466,7 @@ class SkeletonPersistenceMappingTest {
         return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.US_ASCII));
     }
 
+    /** 일회용 토큰은 재발급하면 옛 것이 무효가 되고 한 번만 쓸 수 있는지, 카카오 계정은 한 회원에게만 연결되는지 확인합니다. */
     @Test
     void oneTimeTokenReplacementAndKakaoUniquenessUseAtomicQueries() {
         // Given: 로그인 계정 두 개와 서로 다른 일회성 토큰 해시를 준비합니다.
@@ -487,6 +496,7 @@ class SkeletonPersistenceMappingTest {
                 .get().extracting(MemberExternalAccount::memberId).isEqualTo(first.id());
     }
 
+    /** "재확인 필요"로 표시한 배우자 공동 주택이 일반 수정·삭제로 사라지지 않는지 확인합니다. */
     @Test
     void markedJointHomeKeepsStableKeyAndSurvivesOrdinaryUpdateAndDelete() {
         // Given: 회원의 본인·배우자 공동 소유 주택을 저장합니다.
@@ -508,6 +518,7 @@ class SkeletonPersistenceMappingTest {
                 .extracting(MemberOwnedHome::ownershipNeedsReconfirmation).isEqualTo(true);
     }
 
+    /** 두 화면에서 동시에 프로필을 고치면 늦은 저장은 거부되고 먼저 저장한 내용이 남는지 확인합니다. */
     @Test
     void profileRevisionConflictKeepsSpouseAndWinningWrite() {
         // Given: 기혼 회원의 프로필과 배우자 정보를 저장하고 두 편집자가 같은 revision을 읽습니다.
@@ -535,6 +546,7 @@ class SkeletonPersistenceMappingTest {
                 .extracting(MemberProfileSpouse::residence).isEqualTo(residence);
     }
 
+    /** 공동 주택 재확인 결과를 적용해도 다른 주택 기록이 사라지지 않는지 확인합니다. */
     @Test
     void resolvesJointHomeOwnershipWithoutDiscardingOtherHomes() {
         // Given: 같은 회원 프로필에 네 건의 재확인 대상과 기존 처분일을 저장합니다.
@@ -583,6 +595,7 @@ class SkeletonPersistenceMappingTest {
         assertThat(saved.disposedHomeOn()).isEqualTo(LocalDate.of(2026, 9, 15));
     }
 
+    /** 비회원 답변을 회원 프로필로 옮길 때 세대원·주택 키와 소유자 연결이 유지되는지 확인합니다. */
     @Test
     void firstImportStoragePreservesStableKeysAndOwnedReferences() {
         // Given: 임시 답변에서 검증한 세대원·주택 키와 동일 세대원 소유 이력이 있습니다.
@@ -613,6 +626,7 @@ class SkeletonPersistenceMappingTest {
                 .extracting(MemberWinningRecord::householdMemberId).isEqualTo(savedMember.id());
     }
 
+    /** 다른 저장 작업 안에서 읽어도 확정(커밋)된 회원 답변을 읽는지 확인합니다. */
     @Test
     void memberAnswerReaderUsesCommittedSnapshotInsideCallerWriteTransaction() {
         var now = sessions.databaseTime();
@@ -628,6 +642,7 @@ class SkeletonPersistenceMappingTest {
                 .isEqualTo(LocalDate.of(1991, 1, 1));
     }
 
+    /** 프로필 첫 이관이 동시에 두 번 실행되면 하나만 성공하는지 확인합니다. */
     @Test
     void simultaneousFirstProfileImportsYieldOneConflict() throws Exception {
         var now = sessions.databaseTime();
@@ -651,6 +666,7 @@ class SkeletonPersistenceMappingTest {
         }
     }
 
+    /** 옛 형식 요청이 세대원을 통째로 바꿔 주택 소유 연결이 끊기는 것을 409로 막는지 확인합니다. */
     @Test
     void preflightRejectsLegacyReplacementAndPreservesStoredRelations() {
         // Given: v2 세대원과 그 세대원에게 귀속된 주택이 저장됐습니다.
@@ -673,6 +689,7 @@ class SkeletonPersistenceMappingTest {
         assertThat(profiles.findById(member)).get().extracting(MemberProfile::revision).isEqualTo(0L);
     }
 
+    /** 배우자 정보는 기혼일 때만, 옛 확인일은 값이 있을 때만 저장하는지 확인합니다. */
     @Test
     void firstImportStoresSpouseAndLegacyConfirmationOnlyWhenApplicable() {
         // Given: 두 입력 모두 본인 명의지만 혼인 상태와 그룹 확인일의 명시 여부가 다릅니다.
@@ -705,6 +722,7 @@ class SkeletonPersistenceMappingTest {
         assertThat(profiles.findById(single).orElseThrow().confirmationDates()).isNull();
     }
 
+    /** 선호 설정과 지도 범위 안의 시설만 조회되는지 확인합니다. */
     @Test
     void preferenceAndFacilityQueriesReturnOnlyStoredSelectionsAndCandidates() {
         // Given: 세 종류의 회원 선호와 범위 안팎의 시설을 준비합니다.
@@ -740,6 +758,7 @@ class SkeletonPersistenceMappingTest {
                 });
     }
 
+    /** 신청 상태만 바꿀 때 기존 즐겨찾기 설정이 풀리지 않는지 확인합니다. */
     @Test
     void interestUpdateWithoutBookmarkPreservesExistingChoiceAndDefaultsNewRowToFalse() throws Exception {
         var now = sessions.databaseTime();
@@ -772,6 +791,7 @@ class SkeletonPersistenceMappingTest {
         });
     }
 
+    /** 즐겨찾기 해제와 알림 등록을 반복해도 결과가 같고 본인 것만 바뀌는지 확인합니다. */
     @Test
     void interestAndNotificationQueriesKeepMemberOwnershipAndAreIdempotent() {
         // Given: 회원과 공고, 인앱 수신 설정이 있습니다.
@@ -822,6 +842,7 @@ class SkeletonPersistenceMappingTest {
                 .singleElement().extracting(MemberNotification::readAt).isEqualTo(now);
     }
 
+    /** 같은 정정을 두 경로가 처리해도 알림과 메일이 한 번만 만들어지는지 확인합니다. */
     @Test
     void correctionPathsShareOneNotificationAndDeliveryAcrossTransactions() throws Exception {
         var now = sessions.databaseTime();
@@ -860,6 +881,7 @@ class SkeletonPersistenceMappingTest {
                 .singleElement().satisfies(delivery -> assertThat(delivery.attemptCount()).isZero());
     }
 
+    /** 취소(rollback)된 정정은 알림 대상이 아니고, 확정된 정정은 재처리해도 알림이 한 번인지 확인합니다. */
     @Test
     void committedCorrectionIsDeliveredInNewTransactionAndReplayUsesSameIncident() {
         var now = sessions.databaseTime();
@@ -883,6 +905,7 @@ class SkeletonPersistenceMappingTest {
         assertThat(notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.ofSize(1))).hasSize(1);
     }
 
+    /** 처리기가 없을 때 쌓인 정정 사건을 나중에 다시 처리해 알림을 만들 수 있는지 확인합니다. */
     @Test
     void eventCommittedWithoutConsumerRequiresReplayFromConfirmedEvidence() {
         var now = sessions.databaseTime();
@@ -909,6 +932,7 @@ class SkeletonPersistenceMappingTest {
                 """, member);
     }
 
+    /** 같은 원천의 수집 요청은 하나만 받고, 실패 처리하면 다시 요청할 수 있는지 확인합니다. */
     @Test
     void syncQueueAllowsOneStartAndReleasesSourceAfterFailure() throws Exception {
         var now = sessions.databaseTime();
@@ -981,8 +1005,8 @@ class SkeletonPersistenceMappingTest {
     }
 
     /**
-     * G4-FINAL-03: Java 선행 검사를 거치지 않고 SQL만 호출해, 청약홈 두 표기 중 어느 쪽이 먼저 있어도
-     * LH 승격 UPDATE가 0건인지 확인합니다(전환기 동시 삽입 방어).
+     * 청약홈 공고가 이미 있으면 같은 공고의 LH 행을 승격하지 않아 중복이 생기지 않는지 확인합니다.
+     * SQL만 직접 호출해 청약홈의 두 원천 표기 모두를 검사합니다.
      */
     @Test
     void promoteLhSqlRejectsBothCheongyakhomeAliases() {
@@ -1007,6 +1031,7 @@ class SkeletonPersistenceMappingTest {
         }
     }
 
+    /** LH 공고를 다른 원천으로 승격해도 공고 ID와 회원의 즐겨찾기가 유지되는지 확인합니다. */
     @Test
     void promotedLhPreservesInterestAndUsesPublicCandidateContract() {
         var now = sessions.databaseTime();
@@ -1032,6 +1057,7 @@ class SkeletonPersistenceMappingTest {
                 .extracting(AnnouncementQueryService.CandidateNotice::announcementId).isEqualTo(original);
     }
 
+    /** 다른 작업이 처리 중인 메일은 건너뛰고, 재시도 후 발송 완료가 저장되는지 확인합니다. */
     @Test
     void emailWorkerSkipsLockedRowsAndPersistsRetryThenSent() throws Exception {
         var now = sessions.databaseTime().minusDays(30);
@@ -1057,6 +1083,7 @@ class SkeletonPersistenceMappingTest {
                 """, String.class, notification)).isEqualTo("SENT:2");
     }
 
+    /** 인증한 이메일만 발송 대상이 되고, 주소가 로그 문자열에 드러나지 않는지 확인합니다. */
     @Test
     void mailRecipientLookupReturnsOnlyVerifiedAddress() {
         var now = sessions.databaseTime();
@@ -1069,6 +1096,7 @@ class SkeletonPersistenceMappingTest {
         assertThat(address.toString()).doesNotContain(address.address());
     }
 
+    /** 중간에 취소된 메일 작업은 다시 처리되고, 접수 여부를 모르는 메일은 자동 재발송하지 않는지 확인합니다. */
     @Test
     void rolledBackEmailClaimRemainsDueAndUnknownAcceptanceIsQuarantined() {
         var now = sessions.databaseTime().minusDays(60);
@@ -1110,6 +1138,7 @@ class SkeletonPersistenceMappingTest {
                 new kr.co.mycheongyak.member.notification.application.NotificationEmailQueue.Eligibility(true, Set.of()));
     }
 
+    /** 확인되지 않은 정정은 알림을 보류하고, 확정 뒤에만 만드는지 확인합니다. */
     @Test
     void unconfirmedCorrectionsAreHeldAndLaterSeparateLineageIsPreserved() {
         var now = sessions.databaseTime();
@@ -1154,6 +1183,7 @@ class SkeletonPersistenceMappingTest {
                 .isZero();
     }
 
+    /** 카카오 연결은 본인 브라우저의 유효한 요청 하나로만, 한 번만 되는지 확인합니다. */
     @Test
     void kakaoLinkRequiresUniqueLiveBoundTransactionAndOnlyOneWorkerLinks() throws Exception {
         var now = sessions.databaseTime();
@@ -1180,6 +1210,7 @@ class SkeletonPersistenceMappingTest {
         assertThat(kakaoLinks.complete(member, binding)).isEqualTo(noMatch);
     }
 
+    /** 잠금을 기다리는 동안 만료된 카카오 요청은 연결되지 않는지 확인합니다. */
     @Test
     void kakaoLinkRechecksExpiryAfterWaitingOnTransactionLock() throws Exception {
         var now = sessions.databaseTime();
@@ -1225,6 +1256,7 @@ class SkeletonPersistenceMappingTest {
         return id;
     }
 
+    /** 카카오 콜백은 요청을 시작한 브라우저에서 한 번만 처리되는지 확인합니다. */
     @Test
     void kakaoCallbackCanOnlyBeConsumedWithTheIssuedBinding() {
         // Given: 가입 화면에서 채널 선택과 결속 해시를 기록한 거래입니다.
@@ -1272,6 +1304,7 @@ class SkeletonPersistenceMappingTest {
                 """, Long.class, source, key, "MYHOME".equals(source) ? region : key, region);
     }
 
+    /** 수집 실행 기록이 DB에 저장되는지 확인합니다. */
     @Test
     void importBatchEvidenceCanBeWritten() {
         var saved = batches.save(new AnnouncementImportBatch("MAPPING", "scope", Map.of("from", "2026-11-01"),
@@ -1281,6 +1314,7 @@ class SkeletonPersistenceMappingTest {
         assertThat(saved.id()).isPositive();
     }
 
+    /** 초안의 null 값이 보존되고, 168시간 만료와 해시 기준 삭제가 동작하는지 확인합니다. */
     @Test
     void guestDraftKeepsExplicitNullAndDeletesByHash() {
         var created = OffsetDateTime.parse("2026-12-08T00:00:00Z");

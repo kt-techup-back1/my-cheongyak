@@ -68,6 +68,7 @@ class ManualImportContractTest {
     @Autowired TransactionTemplate transaction;
     @Autowired FinanceEvidenceReader finance;
 
+    /** 관리자 수동 수집의 최종 성공·실패는 필수 단계 결과로만 정하고, 보강 단계 실패와 섞지 않는지 확인합니다. */
     @Test
     void requiredAndEnrichmentStagesHaveSeparateTerminalMeaning() {
         OffsetDateTime now = OffsetDateTime.now();
@@ -95,6 +96,7 @@ class ManualImportContractTest {
         assertThat(queue.finish(missing, now)).contains(Completion.FAILED);
     }
 
+    /** 실행 기록 저장에 실패해도 저장된 공고는 남고, 수집이 "성공"으로 표시되지 않는지 확인합니다. */
     @Test
     void evidenceStoreFailureKeepsCommittedNoticeAndPreventsFalseCompletion() {
         OffsetDateTime now = OffsetDateTime.now();
@@ -130,6 +132,7 @@ class ManualImportContractTest {
         }
     }
 
+    /** 관리자가 수집을 실패 처리할 때 진행 중인 저장이 끝나길 기다리고, 그 뒤의 저장은 막는지 확인합니다. */
     @Test
     void operatorFailureWaitsForRealLineageWriteAndFencesFollowingWrite() throws Exception {
         OffsetDateTime now = OffsetDateTime.now();
@@ -184,6 +187,7 @@ class ManualImportContractTest {
         assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, previous)).isEqualTo(1);
     }
 
+    /** 주택형 번호가 같거나 단지가 없는 주택형도 원천 키로 구분해 따로 저장하는지 확인합니다. */
     @Test
     void explicitKeysKeepRepeatedAndUnassignedModelsSeparately() {
         OffsetDateTime now = OffsetDateTime.now();
@@ -237,6 +241,7 @@ class ManualImportContractTest {
                 """, String.class, leftId)).isEqualTo("complex-b");
     }
 
+    /** 납부 일정이 참조하는 주택형은 정정 수집에서 함부로 삭제하지 않고 그 공고를 실패 처리하는지 확인합니다. */
     @Test
     void historicalFinanceReferencesPreventUnsafeModelDeletion() {
         OffsetDateTime now = OffsetDateTime.now();
@@ -265,7 +270,10 @@ class ManualImportContractTest {
                 Long.class, installment)).isEqualTo(modelId);
     }
 
-    /** G4-CHATGPT-01: 판정 지문 밖의 공개 좌표 변경은 조회 revision·updated_at만 올리고 지문은 유지합니다. */
+    /**
+     * 확인된 단지 좌표가 바뀌면 화면용 revision은 올리되,
+     * 자격 판정에 쓰는 비교값(지문)은 그대로인지 확인합니다.
+     */
     @Test
     void verifiedCoordinateChangeRevisesPublicReadWithoutChangingRuleFingerprint() {
         OffsetDateTime now = OffsetDateTime.now();
@@ -293,11 +301,11 @@ class ManualImportContractTest {
         assertThat(updatedAt(id)).isAfter(firstUpdatedAt);
         assertThat(queries.findVerifiedComplexLocations(new BigDecimal("127.015"), new BigDecimal("37.59"),
                 new BigDecimal("127.03"), new BigDecimal("37.61"))).anyMatch(row -> row.announcementId() == id);
-        // 구 revision 납부 근거는 재확인 전까지 노출하지 않음(fail-safe, #188·#189 인계).
+        // 개정 전 납부 근거는 다시 확인하기 전까지 보여 주지 않습니다(#188·#189에서 이어받음).
         assertThat(finance.read(id, modelId).installments()).isEmpty();
     }
 
-    /** 같은 좌표의 스케일·7자리 입력과 검증 시각만 바뀐 재수집은 공개 조회 결과가 같아 UNCHANGED입니다. */
+    /** 좌표 표기 자릿수나 확인 시각만 달라진 재수집은 "변경 없음"인지 확인합니다. */
     @Test
     void sameStoredCoordinatesAndNewerVerificationTimeStayUnchanged() {
         // DB는 시각을 마이크로초로 반올림해 저장하므로 기준 시각을 같은 정밀도로 맞춰 시계 정밀도와 무관하게 비교합니다.
@@ -319,7 +327,7 @@ class ManualImportContractTest {
                 OffsetDateTime.class, id).toInstant()).isEqualTo(now.plusDays(1).toInstant());
     }
 
-    /** 오래된 좌표, 검증 해제 시도, 좌표 생략은 기존 VERIFIED 좌표를 바꾸지 않습니다(PARTIAL 포함). */
+    /** 옛 좌표, 확인 해제, 좌표 없는 수집이 이미 확인된 좌표를 덮어쓰지 않는지 확인합니다. */
     @Test
     void staleCoordinatesAndDowngradeAttemptsKeepVerifiedComplex() {
         OffsetDateTime now = OffsetDateTime.now();
@@ -347,7 +355,7 @@ class ManualImportContractTest {
                 .containsEntry("latitude", new BigDecimal("37.500000")).containsEntry("longitude", new BigDecimal("127.010000"));
     }
 
-    /** PARTIAL 보강의 좌표 추가·단지 이름·승격은 공개 정보 변경이라 revision을 올립니다. 주소가 바뀌면 이전 좌표를 내립니다. */
+    /** 단지 이름·좌표 보강은 revision을 올리고, 주소가 바뀌면 옛 주소의 좌표를 지우는지 확인합니다. */
     @Test
     void partialComplexEnrichmentRevisesAndAddressChangeDropsStaleCoordinates() {
         OffsetDateTime now = OffsetDateTime.now();
@@ -379,7 +387,7 @@ class ManualImportContractTest {
                 .containsEntry("coordinate_verified_at", null);
     }
 
-    /** G4-FINAL-01B: 같은 판정 지문으로 재등장해도 함께 온 단지·좌표 갱신을 저장합니다. */
+    /** 누락됐던 공고가 같은 내용으로 다시 나타날 때 함께 온 새 좌표도 저장하는지 확인합니다. */
     @Test
     void reappearanceWithSameFingerprintStoresNewCoordinates() {
         OffsetDateTime now = OffsetDateTime.now();

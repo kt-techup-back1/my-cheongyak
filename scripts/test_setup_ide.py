@@ -1,4 +1,4 @@
-"""Run with: python -B -m unittest discover -s scripts -p 'test_setup_ide.py'."""
+"""실행: python -B -m unittest discover -s scripts -p 'test_setup_ide.py'"""
 import importlib.util
 from pathlib import Path
 import re

@@ -13,17 +13,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 개발 문서(Swagger)용 OpenAPI 가공 결과를 검사합니다.
- *
- * <ul>
- *   <li>개발 프로필 문서의 501 응답은 계약에 미구현으로 선언한 operation에만 붙습니다.</li>
- *   <li>demo 테스트들: demo 문서에는 계약의 {@code x-scaffolding-contract.demo.operationIds}에 승인한 operation만 남고,
- *       메서드별로 따로 승인하며, 목록이 비면 아무것도 노출하지 않고, 잘못된 목록(없는 operationId·미구현 API)은 시작 단계에서 막습니다.</li>
- * </ul>
- * 새 API를 구현해 501을 없앴다면, 이 테스트의 기대 목록도 함께 갱신해야 합니다(docs/LEARNING_GUIDE.md "새 API 체크리스트").
- * 문서와 실제 접근 범위가 같은지는 {@code ScaffoldingProfileIntegrationTest}가 검사합니다.
+ * 개발용 Swagger 문서를 만드는 가공 결과를 검사합니다.
+ * <p>새 API를 구현해 501을 없앴다면 이 테스트의 기대 목록도 함께 고칩니다(docs/LEARNING_GUIDE.md "새 API 체크리스트").
+ * 문서와 실제 접근 범위가 같은지는 {@code ScaffoldingProfileIntegrationTest}가 확인합니다.
  */
 class DevelopmentDocsControllerTest {
+    /** 개발용 Swagger의 501(미구현) 표시가 아직 구현 안 한 API에만 붙는지 확인합니다. */
     @Test
     void developmentDocumentsExactlyTheDeclaredScaffoldingResponses() throws IOException {
         var source = contract();
@@ -45,12 +40,13 @@ class DevelopmentDocsControllerTest {
                 source.at("/paths/~1announcements~1{announcementId}"));
     }
 
+    /** 시연용 Swagger에는 승인한 API만 보이는지 확인합니다. */
     @Test
     void demoDocumentsOnlyTheApprovedOperations() throws IOException {
         var source = contract();
         JsonNode demo = DevelopmentDocsController.scaffold(contract(), true);
 
-        // 기대값은 계약의 승인 목록에서 읽습니다. 경로 문자열을 코드에 박아 두지 않았는지도 함께 확인됩니다.
+        // 기대값은 계약의 승인 목록에서 읽습니다.
         var approved = new TreeSet<String>();
         source.at("/x-scaffolding-contract/demo/operationIds").forEach(id -> approved.add(id.asString()));
         assertThat(approved).containsExactly("getAnnouncement");
@@ -59,7 +55,7 @@ class DevelopmentDocsControllerTest {
         assertThat(demo.has("x-scaffolding-contract")).isFalse();
     }
 
-    /** 같은 경로의 메서드는 따로 승인합니다. 경로째 열거나 닫으면 승인하지 않은 메서드까지 노출됩니다. */
+    /** 같은 주소라도 GET만 승인했으면 POST·PUT·DELETE는 보이지 않는지 확인합니다. */
     @Test
     void demoApprovesEachHttpMethodOfAPathSeparately() throws IOException {
         var source = contract();
@@ -72,7 +68,7 @@ class DevelopmentDocsControllerTest {
         assertThat(demo.at("/paths/~1guest~1draft").propertyNames()).isEqualTo(Set.of("get"));
     }
 
-    /** 허용 목록이 비어 있거나 없으면 아무것도 노출하지 않습니다(목록 누락이 노출로 이어지지 않게). */
+    /** 승인 목록이 비었거나 없으면 아무 API도 보이지 않는지 확인합니다. 목록 누락이 전체 공개가 되면 안 됩니다. */
     @Test
     void demoExposesNothingWhenNoOperationIsApproved() throws IOException {
         var withoutList = contract();
@@ -84,6 +80,7 @@ class DevelopmentDocsControllerTest {
         assertThat(DevelopmentDocsController.scaffold(emptyList, true).path("paths").size()).isZero();
     }
 
+    /** 승인 목록에 없는 API 이름(오타 등)이 있으면 바로 실패하는지 확인합니다. */
     @Test
     void rejectsApprovedOperationThatIsNotInTheContract() throws IOException {
         var source = contract();
@@ -93,7 +90,7 @@ class DevelopmentDocsControllerTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("noSuchOperation");
     }
 
-    /** 미구현(501) API를 시연 목록에 넣는 실수는 개발 환경 문서를 만들 때도 시작 단계에서 막습니다. */
+    /** 미구현 API를 시연 목록에 넣으면 개발 환경에서도 시작 단계에서 실패하는지 확인합니다. */
     @Test
     void rejectsApprovedOperationThatIsNotImplemented() throws IOException {
         var source = contract();
