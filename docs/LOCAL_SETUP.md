@@ -123,11 +123,10 @@ curl -i -X POST http://localhost:8080/api/v1/auth/login -H 'Origin: http://local
 
 | 실행 환경 | JWT 설정을 비웠을 때 |
 | --- | --- |
-| `local`·`shared-dev`·`development`·`test` | 실행마다 임의 키 생성 |
-| `demo` | 토큰을 쓰지 않음(가입·로그인 403) |
+| `local`·`shared-dev`·`development`·`test`·`demo` | 실행마다 임의 키 생성 |
 | 프로필 없음(운영) 및 그 밖의 프로필 | **시작 실패** |
 
-운영에서는 `ACCESS_JWT_ISSUER`, `ACCESS_JWT_AUDIENCE`, `ACCESS_JWT_SECRET_BASE64`(32바이트 이상 난수의 Base64, 예: `openssl rand -base64 32`)를 배포 환경의 비밀값 관리로 주입합니다. 파일이나 Git에 남기지 않고 환경마다 다른 값을 씁니다. 세 값 중 일부만 있거나 형식이 틀리면 어느 환경에서도 시작하지 않습니다. 가입·로그인을 받으려면 `SERVICE_ORIGIN`도 서비스 주소로 지정해야 합니다(비어 있으면 403).
+운영에서는 `ACCESS_JWT_ISSUER`, `ACCESS_JWT_AUDIENCE`, `ACCESS_JWT_SECRET_BASE64`(32바이트 이상 난수의 Base64, 예: `openssl rand -base64 32`)를 배포 환경의 비밀값 관리로 주입합니다. 파일이나 Git에 남기지 않고 환경마다 다른 값을 씁니다. 세 값 중 일부만 있거나 형식이 틀리면 어느 환경에서도 시작하지 않습니다. 운영의 가입·로그인은 기본으로 닫혀 있습니다. `demo` 검증을 마친 뒤 `SIGN_IN_ENABLED=true`와 `SERVICE_ORIGIN`(서비스 주소)을 함께 지정합니다(하나라도 없으면 403).
 
 ## 3. IntelliJ에서 실행하기
 

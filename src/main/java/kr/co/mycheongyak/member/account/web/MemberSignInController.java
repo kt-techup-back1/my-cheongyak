@@ -1,11 +1,10 @@
 package kr.co.mycheongyak.member.account.web;
 
 import jakarta.servlet.http.HttpServletRequest;
-import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
 import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
 import kr.co.mycheongyak.member.account.application.MemberAuthService;
 import kr.co.mycheongyak.member.account.application.MemberAuthService.AccessToken;
-import org.springframework.context.annotation.Profile;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -16,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** 구현이 끝난 이메일 가입·로그인입니다. 미구현 인증 API({@code MemberAuthController})와 노출 프로필이 다릅니다. */
 @RestController
 @RequestMapping("/api/v1")
-@Profile(ScaffoldingProfiles.SIGN_IN)
+@ConditionalOnProperty(name = "my-cheongyak.auth.sign-in-enabled", havingValue = "true")
 class MemberSignInController {
     private final MemberAuthService accounts;
     private final AuthHttp http;

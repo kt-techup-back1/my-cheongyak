@@ -25,6 +25,7 @@ public class MemberNotificationService {
         // TODO(심민승, #187): 로그인한 회원의 알림 목록을 돌려줍니다.
         //   - unreadOnly=true면 안 읽은 알림만, 최신 생성 순(같은 시각이면 ID가 큰 것 먼저)으로 정렬합니다.
         //   - #187에는 이 서비스 밖 작업도 있습니다(정정 알림 처리, 이메일 발송 워커, 일정·취소 알림). 이슈 본문을 먼저 확인합니다.
+        //   - 일정 알림은 해당일 09:00(KST), 취소·중요 정정은 확인 직후 만들며 같은 사건은 한 번만 만듭니다(07 구현 명세).
         throw ApiException.notImplemented();
     }
 

@@ -54,6 +54,9 @@ public class CorrectionNotificationConsumer {
             return Result.NotCreated.NOT_BOOKMARKED;
         }
 
+        // TODO(심민승, #187): 청약 신청에 영향이 없는 정정은 알림을 만들지 않습니다.
+        //   - 분류가 OTHER뿐이거나 빈 것으로 확인된 정정은 건너뜁니다.
+        //   - 분류를 모르면(null) 알립니다.
         var channels = notifications.enabledChannels(memberId, Type.CORRECTED);
         var incident = Optional.of(new ConfirmedCorrectionIncident(event.evidenceAuthority(), event.evidenceReference()));
         var notice = new CorrectionNotificationStore.Notice(event.announcementId(), event.revision(),

@@ -534,8 +534,9 @@ class FirstIntegrationTest {
                 if (definition.path("responses").has("501")) {
                     skeletons.add(operation);
                 }
-                var response = callOperation(verb, path.getKey(), operation, "requestAnnouncementSync".equals(operation)
-                        ? admin : user);
+                var response = callOperation(verb, path.getKey(), operation,
+                        Set.of("requestAnnouncementSync", "confirmAnnouncementCancellation").contains(operation)
+                                ? admin : user);
                 if (listed.contains(operation)) {
                     verifyError(response, 501, "NOT_IMPLEMENTED");
                 } else {
@@ -545,7 +546,7 @@ class FirstIntegrationTest {
         }
 
         // Then: 501 문서에는 미구현 operation 목록과 공급별 분석의 회원 분기가 포함됩니다.
-        assertThat(documented).hasSize(42).isEqualTo(mapped);
+        assertThat(documented).hasSize(43).isEqualTo(mapped);
         assertThat(listed).doesNotContain("analyzeGuestEligibility");
         listed.add("analyzeGuestEligibility");
         assertThat(skeletons).isEqualTo(listed);
@@ -714,6 +715,8 @@ class FirstIntegrationTest {
                 Map.entry("importGuestDraft", "{\"consent\":true,\"overwriteExisting\":false}"),
                 Map.entry("replaceMyPreferences", "{\"preferredRegions\":[],\"facilityCategories\":[]}"),
                 Map.entry("requestAnnouncementSync", "{\"source\":\"MYHOME\"}"),
+                Map.entry("confirmAnnouncementCancellation", "{\"officialUrl\":\"https://example.test/cancel\","
+                        + "\"publishedOn\":\"2026-12-01\",\"entireNotice\":true}"),
                 Map.entry("searchRecommendations", "{\"scope\":\"ALL\"}"),
                 Map.entry("estimateFinances", "{}"),
                 Map.entry("saveMyInterest", "{\"status\":\"PLANNED\"}"),
