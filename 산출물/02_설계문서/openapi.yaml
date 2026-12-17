@@ -3293,7 +3293,8 @@ components:
         별개의 정정 사건은 공고와 revision이 같아도 각각 처리합니다. 사건 동일 여부가 미확인이면 확인까지 알림을 보류합니다.
         CANCELED는 공식 근거로 공고 전체 취소가 확인됐을 때 만듭니다.
         RECEIPT_START·WINNER는 해당일 오전 9시(KST), RECEIPT_DEADLINE은 접수 마감 3일 전과 1일 전 오전 9시에 각각 한 번 만듭니다.
-        접수·발표 일정, 분양가, 공급 물량, 신청 자격 변경은 확인 직후 CORRECTED로 알리며, 오탈자·서식 수정으로 확인되면 만들지 않습니다.
+        지연되면 RECEIPT_START·RECEIPT_DEADLINE은 접수 마감 전까지, WINNER는 발표 예정일(KST) 당일에만 보냅니다.
+        공고 정정은 확인 직후 CORRECTED로 알리며, 오탈자만 수정된 것이 확실한 경우만 만들지 않습니다. 판별할 수 없으면 일반 정정 알림을 보냅니다.
         원천 응답에서 사라진 것만으로는 CANCELED를 만들지 않습니다.
       enum:
       - NEW_MATCH

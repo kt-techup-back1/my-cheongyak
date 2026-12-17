@@ -22,18 +22,34 @@ class CorrectionPolicyAcceptanceTest {
         fail("기능 구현 후 활성화합니다.");
     }
 
-    /** 제목·서식만 바뀐 수집과 부분 수집은 정정 사건으로 기록하지 않는지 확인합니다. */
+    /** 부분 수집은 정정 사건으로 기록하지 않는지 확인합니다. */
     @Test
-    @Disabled("미구현: #236 정정이 아닌 수집의 사건 제외")
-    void editsAndIncompleteCollectionsAreNotCorrections() {
+    @Disabled("미구현: #236 부분 수집의 사건 제외")
+    void incompleteCollectionsAreNotRecordedAsCorrections() {
         // TODO(강영훈, #236): 정정 사건이 만들어지지 않았는지 확인합니다.
-        //   - 각 수집 뒤 correction_incident_outbox가 0건인지 조회합니다.
+        //   - 수집 뒤 correction_incident_outbox가 0건인지 조회합니다.
+        //   - 오탈자뿐인 수집을 걸러 내는 기대값은 두지 않습니다(현재 데이터로 판별할 수 없음, 07 문서).
 
-        // Given: 제목·서식만 바뀐 수집과 부분 수집이 있습니다.
+        // Given: 일정·분양가·공급 세대수 값이 기존과 다른 부분 수집(PARTIAL)이 있습니다.
 
-        // When: 각각 다시 수집합니다.
+        // When: 부분 수집으로 다시 수집합니다.
 
         // Then: 정정 사건은 기록되지 않습니다.
+        fail("기능 구현 후 활성화합니다.");
+    }
+
+    /** 오탈자뿐이라는 근거가 없는 정정은 제외하지 않고 일반 정정 알림을 보내는지 확인합니다. */
+    @Test
+    @Disabled("미구현: #187 오탈자 근거가 없는 정정의 일반 알림 유지")
+    void correctionWithoutTypoOnlyEvidenceKeepsTheGeneralNotice() {
+        // TODO(심민승, #187): 확정된 정정 사건이 오탈자뿐이라는 근거 없이 소비될 때 알림 행을 조회합니다.
+        //   - 일정·분양가·공급 세대수가 그대로라는 사실만으로 오탈자뿐이라고 판단하지 않습니다.
+
+        // Given: 분류가 비어 있거나 OTHER뿐인 확정 정정 사건이 있고, 오탈자뿐이라는 근거는 없습니다.
+
+        // When: 정정 알림 소비자가 사건을 처리합니다.
+
+        // Then: 일반 정정 알림이 만들어집니다.
         fail("기능 구현 후 활성화합니다.");
     }
 
