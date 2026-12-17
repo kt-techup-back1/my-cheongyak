@@ -150,7 +150,7 @@ public class ProfileAnswerReader {
     private static HouseholdFacts convert(MemberHouseholdMember.Facts value) {
         return value == null ? null : new HouseholdFacts(
                 enumValue(value.relationship(), Relationship.class), value.birthDate(), value.ownsHome(),
-                value.joinedHouseholdOn(), value.ownedHomePreviously(), value.disposedHomeOn(),
+                value.joinedHouseholdOn(), value.ownsHomePreviously(), value.disposedHomeOn(),
                 value.sameResidentRegister(), enumValue(value.registeredWith(), RegisteredWith.class),
                 value.actuallyResidingTogether(), value.isUnmarried(), enumValue(value.overseasStayExceeded(),
                 OverseasStay.class), value.spouseOwnsHome(), value.isAdopted(), value.adoptedOn());
