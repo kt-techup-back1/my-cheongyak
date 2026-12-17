@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.housing.application;
 
+import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.housing.persistence.Announcement;
 import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatch;
 import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatchRepository;
@@ -173,6 +174,17 @@ public class AnnouncementImportService {
         this.quantities = quantities;
         this.schedules = schedules;
         this.transaction = transaction;
+    }
+
+    /** 관리자가 공식 근거로 확인한 공고 전체 취소를 반영합니다. */
+    public void confirmCancellation(long administratorId, long announcementId, CancellationConfirmation evidence) {
+        // TODO(강영훈, #235): 관리자가 확인한 공고 전체 취소를 저장합니다.
+        //   - applyCancellation과 V2 근거 제약(공식 URL·게시일)을 재사용합니다.
+        //   - 게시일이 오늘(KST) 이후면 400, 공고가 없으면 404, 정정본으로 대체됐으면 409입니다.
+        //   - 이미 취소가 확정된 공고는 바꾸지 않고 성공(204)입니다.
+        //   - 취소 알림 사건(canceled)을 같은 트랜잭션에서 남기는 방식은 #187 담당자와 정합니다. 정정 분류(ChangeCategory)에는 취소가 없습니다.
+        //   - 취소가 확정된 공고에는 이후 정정 사건을 만들지 않습니다.
+        throw ApiException.notImplemented();
     }
 
     /**
@@ -466,6 +478,14 @@ public class AnnouncementImportService {
         // 판정 지문이 같아도(재등장 포함) COMPLETE면 관계(빈 단지·0 수량·보존 일정 공급 연결)를 다시 맞추고,
         // 그 밖의 결과는 명시 단지만 반영함. 지문 밖 공개 단지·좌표 변경은 조회 revision만 올림(G4-CHATGPT-01·FINAL-01B).
         boolean publicComplexChanged = false;
+        // TODO(강영훈, #236): 청약 신청에 영향을 주는 값이 바뀌면 정정 사건을 기록합니다.
+        //   - 대상은 전체 수집에서 확인된 일정·분양가·공급 세대수 변경이며, 같은 트랜잭션에서 정정 Outbox에 남깁니다.
+        //   - 부분 수집은 기록하지 않습니다. 오탈자뿐인지는 현재 데이터로 판별할 수 없으므로 이를 추론하는 필터를 두지 않습니다(07 구현 명세 "오탈자 판별의 한계").
+        //   - 원천의 정정 근거 없이 지문만 바뀐 수집(제목·주소 등)은 기록하지 않습니다(07 구현 명세).
+        //   - 사건 근거는 evidenceAuthority=원천 구분, evidenceReference=`value-change:{공고ID}:{새 revision}`입니다. revision을 올린 같은 트랜잭션에서 한 건만 기록합니다(07 구현 명세 "정정 사건 식별 기준").
+        //   - 수집 배치 증거 ID는 공고별 쓰기가 끝난 뒤에 생겨 쓰지 않습니다.
+        //   - 값이 있던 항목의 변경과, 원천이 비워 둔 것으로 기록된 항목의 채움(최초 수집 제외)을 기록합니다. 먼저 MissingField에 구조화된 종류(SOURCE_OMITTED 등)를 추가해야 채움을 구분할 수 있습니다.
+        //   - 수집 보강(부분 수집·해석 불가였던 항목)과 원천 근거 없는 지문 변경은 기록하지 않습니다.
         if (contentChanged) {
             applyContent(announcement, notice, fingerprint);
             syncChildren(announcement, notice, outcome, authoritativeFacts);
@@ -1724,6 +1744,9 @@ public class AnnouncementImportService {
      */
     public record Cancellation(SourceKey key, String officialUrl, LocalDate publishedOn, Instant verifiedAt,
                                boolean entireNotice) {
+    }
+
+    public record CancellationConfirmation(String officialUrl, LocalDate publishedOn, boolean entireNotice) {
     }
 
     public record RecordedSync(long importBatchId, Outcome outcome, SyncResult counts, List<RecordedNotice> notices) {

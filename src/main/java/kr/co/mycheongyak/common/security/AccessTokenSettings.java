@@ -16,7 +16,7 @@ import java.util.Optional;
  *
  * <ul>
  *   <li>세 값을 모두 비운 개발 프로필: 실행마다 임의 키를 만듭니다. 저장소에 개발용 키가 없어 운영에서 쓸 수 없습니다.</li>
- *   <li>세 값을 모두 비운 demo: 로그인이 닫혀 있어 토큰을 쓰지 않습니다.</li>
+ *   <li>세 값을 모두 비운 demo: 로그인을 켜면 임의 키를 만들고, 끄면 토큰을 쓰지 않습니다.</li>
  *   <li>그 밖(프로필 없음 = 운영): 설정이 없거나 잘못되면 시작에 실패합니다.</li>
  * </ul>
  */
@@ -32,7 +32,8 @@ public final class AccessTokenSettings {
         String secret = environment.getProperty("my-cheongyak.jwt.secret-base64", "");
         if (!issuer.isBlank() || !audience.isBlank() || !secret.isBlank()) {
             values = configured(issuer, audience, secret);
-        } else if (environment.matchesProfiles(ScaffoldingProfiles.DEVELOPMENT)) {
+        } else if (environment.matchesProfiles(ScaffoldingProfiles.DEVELOPMENT) || environment.matchesProfiles("demo")
+                && environment.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class, false)) {
             values = generated();
         } else if (environment.matchesProfiles("demo")) {
             values = null;

@@ -8,6 +8,7 @@ import kr.co.mycheongyak.member.guest.application.AnalysisIdentityResolver;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CalendarDays;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CalendarEvents;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Region;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.ScheduleType;
 import kr.co.mycheongyak.personalization.application.CalendarMvpService;
 import kr.co.mycheongyak.personalization.application.CalendarMvpService.CalendarScope;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.util.List;
 
 /** 캘린더 요청의 날짜 범위와 인증을 검증합니다. */
 @RestController
@@ -42,12 +44,13 @@ class CalendarMvpController {
                                     @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                                     @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                                     @RequestParam(defaultValue = "ALL") CalendarScope scope,
+                                    @RequestParam(required = false) List<Region> region,
                                     @RequestParam(required = false) ScheduleType eventType) {
         var caller = calendarIdentity(member, cookie, scope);
         if (to.isBefore(from) || java.time.temporal.ChronoUnit.DAYS.between(from, to) >= 366) {
             throw ApiException.invalidRequest();
         }
-        return service.calendar(caller, scope, from, to, eventType);
+        return service.calendar(caller, scope, from, to, region, eventType);
     }
 
     @GetMapping("/announcements/calendar/{date}")
@@ -55,8 +58,9 @@ class CalendarMvpController {
                                   @CookieValue(name = GuestDraftService.COOKIE_NAME, required = false) String cookie,
                                   @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
                                   @RequestParam(defaultValue = "ALL") CalendarScope scope,
+                                  @RequestParam(required = false) List<Region> region,
                                   @RequestParam(required = false) ScheduleType eventType) {
-        return service.calendarDay(calendarIdentity(member, cookie, scope), scope, date, eventType);
+        return service.calendarDay(calendarIdentity(member, cookie, scope), scope, date, region, eventType);
     }
 
     private AnalysisIdentity calendarIdentity(AuthenticatedMember member, String cookie, CalendarScope scope) {

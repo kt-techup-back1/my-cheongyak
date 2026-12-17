@@ -17,7 +17,8 @@ package kr.co.mycheongyak.common.dev;
  *   <tr><td>demo</td><td>발표 시연</td><td>닫힘(403)</td><td>계약의 {@code demo.operationIds}에 승인한 API만 표시(현재 공고 상세)</td></tr>
  *   <tr><td>(지정 없음)</td><td>운영과 같은 가장 엄격한 기본값</td><td>닫힘(403)</td><td>닫힘(403)</td></tr>
  * </table>
- * <p>가입·로그인({@code SIGN_IN})은 예외로, demo를 뺀 모든 환경에서 열립니다.
+ * <p>가입·로그인은 프로필이 아니라 {@code my-cheongyak.auth.sign-in-enabled} 설정으로 엽니다. 개발·demo는 켜져 있고,
+ * 지정 없음(운영)은 demo에서 동작을 검증한 뒤 {@code SIGN_IN_ENABLED=true}로 켭니다.
  *
  * <h2>왜 문자열 상수로 한곳에 모았나요?</h2>
  * 예전에는 클래스마다 프로필 조건을 따로 적어서, 한 곳만 고치면 시연 환경에 미완성 API가 노출될 수
@@ -38,9 +39,6 @@ public final class ScaffoldingProfiles {
     public static final String DEVELOPMENT = "(local | shared-dev | development | test) & !demo";
     /** Swagger와 API 검증 화면을 여는 환경. 개발 환경 + demo(demo는 구현 완료된 상세 API만 표시). */
     public static final String DOCUMENTATION = "(" + DEVELOPMENT + ") | demo";
-
-    /** 구현과 검증이 끝난 가입·로그인을 여는 환경. 운영 기본값에서도 열고, 시연 허용 목록에는 없어 demo에서는 닫습니다. */
-    public static final String SIGN_IN = "!demo";
 
     private ScaffoldingProfiles() { }
 }

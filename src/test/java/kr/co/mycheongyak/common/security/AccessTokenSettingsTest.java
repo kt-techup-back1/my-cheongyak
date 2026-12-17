@@ -41,6 +41,16 @@ class AccessTokenSettingsTest {
         assertThatThrownBy(settings::required).isInstanceOf(IllegalStateException.class);
     }
 
+    /** 로그인을 연 시연 환경은 JWT 설정이 없어도 임시 키로 토큰을 발급하는지 확인합니다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"demo", "development,demo"})
+    void generatesTemporaryKeyForDemoWithSignInEnabled(String profiles) {
+        var settings = new AccessTokenSettings(environment(profiles.split(","))
+                .withProperty("my-cheongyak.auth.sign-in-enabled", "true"));
+
+        assertThat(settings.find()).isPresent();
+    }
+
     /** 설정한 키·발급자·대상을 그대로 쓰고, 문자열로 출력해도 키가 드러나지 않는지 확인합니다. */
     @Test
     void usesExplicitSettings() {

@@ -32,6 +32,7 @@ x-scaffolding-contract:
     - getCalendarSummary
     - getCalendarDay
     - requestAnnouncementSync
+    - confirmAnnouncementCancellation
     - summarizeEligibility
     - analyzeScore
     - searchRecommendations
@@ -1059,6 +1060,16 @@ paths:
           - CANDIDATE
           - FAVORITES
         description: 후보에는 프로필 또는 임시 입력, 즐겨찾기에는 회원 인증이 필요합니다.
+      - name: region
+        in: query
+        required: false
+        style: form
+        explode: true
+        schema:
+          type: array
+          uniqueItems: true
+          items: {type: string, enum: [SEOUL, GYEONGGI]}
+        description: 조회 지역(반복 전달 가능). 생략하면 회원의 선호 지역을 적용하고, 선호 지역이 없거나 비회원이면 지역 제한 없이 수집 대상 전체를 보여 줍니다. 프로필의 선호 지역은 바꾸지 않습니다.
       - name: eventType
         in: query
         schema:
@@ -1113,6 +1124,16 @@ paths:
           - CANDIDATE
           - FAVORITES
         description: 후보에는 프로필 또는 임시 입력, 즐겨찾기에는 회원 인증이 필요합니다.
+      - name: region
+        in: query
+        required: false
+        style: form
+        explode: true
+        schema:
+          type: array
+          uniqueItems: true
+          items: {type: string, enum: [SEOUL, GYEONGGI]}
+        description: 조회 지역(반복 전달 가능). 생략하면 회원의 선호 지역을 적용하고, 선호 지역이 없거나 비회원이면 지역 제한 없이 수집 대상 전체를 보여 줍니다. 프로필의 선호 지역은 바꾸지 않습니다.
       - name: eventType
         in: query
         schema:
@@ -1162,6 +1183,38 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /admin/announcements/{announcementId}/cancellation:
+    post:
+      tags:
+      - 공고·일정
+      operationId: confirmAnnouncementCancellation
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-03
+      x-role: ADMIN
+      summary: 공고 전체 취소 확정
+      description: 관리자가 공식 게시물로 공고 전체 취소를 확인한 뒤 등록합니다. 자동 감지는 하지 않으며 일부 공급만 취소된 경우에는 사용하지 않습니다. 이미 취소된 공고는 변경 없이 204입니다. 정정본으로 대체된 공고는 최신 공고를 대상으로 해야 하므로 409입니다.
+      security:
+      - bearerAuth: []
+      parameters:
+      - {$ref: '#/components/parameters/AnnouncementId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CancellationConfirmation'}
+      responses:
+        '204':
+          description: 취소 상태와 근거를 저장했습니다. 알림 발송 완료를 뜻하지 않습니다.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '503': {$ref: '#/components/responses/ServiceUnavailable'}
@@ -2672,6 +2725,29 @@ components:
               announcementId: {$ref: '#/components/schemas/ResourceId'}
               title: {type: string}
               schedule: {$ref: '#/components/schemas/Schedule'}
+    CancellationConfirmation:
+      type: object
+      required:
+      - officialUrl
+      - publishedOn
+      - entireNotice
+      properties:
+        officialUrl:
+          type: string
+          format: uri
+          maxLength: 2000
+          pattern: '^[Hh][Tt][Tt][Pp][Ss]?://\S+$'
+          description: 취소를 확인한 공식 게시물 URL입니다.
+        publishedOn:
+          type: string
+          format: date
+          description: 공식 게시일입니다. 오늘(KST) 이후는 400입니다.
+        entireNotice:
+          type: boolean
+          enum:
+          - true
+          description: 공고 전체 취소임을 확인했다는 표시입니다.
+      additionalProperties: false
     SyncRequest:
       type: object
       required:
@@ -2726,6 +2802,7 @@ components:
           - AVAILABLE
           - NEEDS_REVIEW
           - NOT_APPLICABLE
+        notApplicableReason: {type: string, nullable: true, maxLength: 300, description: 'status가 NOT_APPLICABLE이면 해당 공고·공급 유형에 가점제를 적용하지 않는 이유를 안내합니다. 그 밖에는 null입니다.'}
         rank: {type: string, nullable: true}
         totalPoints: {type: integer, minimum: 0, nullable: true, description: '모든 항목을 산정한 가점 총점입니다. 현재 사실을 가정한 그룹은 assumedCurrentStateGroups에 표시합니다. 미산정 항목이 있으면 null입니다(미입력 항목을 0점으로 합산하지 않음).'}
         assumedCurrentStateGroups:
@@ -2945,29 +3022,27 @@ components:
         score:
           type: object
           nullable: true
+          description: 저장된 프로필(비회원은 임시 입력)만으로 오늘(KST) 기준 산정한 기본 청약 가점입니다. 특정 공고의 가점제 적용 여부·지원 자격·순위가 아니며, 공고별 분석은 analyzeScore를 사용합니다. 입력이 없으면 null입니다.
           required:
           - status
-          - rank
           - totalPoints
           - items
           - ruleVersion
           - referenceDate
-          - officialUrl
           properties:
             status:
               type: string
               enum:
               - AVAILABLE
               - NEEDS_REVIEW
-              - NOT_APPLICABLE
-            rank: {type: string, nullable: true}
+              description: 필수 입력이 부족하면 NEEDS_REVIEW이며 총점을 임의로 산정하지 않습니다.
             totalPoints: {type: integer, minimum: 0, nullable: true, description: '전체 항목을 산정한 가점 총점입니다. 추정 그룹은 assumedCurrentStateGroups에 표시합니다. 미산정 항목이 있으면 null입니다.'}
             assumedCurrentStateGroups:
               type: array
               nullable: true
               uniqueItems: true
               items: {type: string, enum: [HOUSEHOLD, HOUSING, SUBSCRIPTION]}
-              description: 이 가점을 산정할 때 공고일 상태로 가정한 현재 사실의 그룹입니다.
+              description: 이 가점을 산정할 때 현재 사실로 가정한 그룹입니다.
             scoreCompleteness:
               type: string
               nullable: true
@@ -2977,6 +3052,7 @@ components:
               type: array
               nullable: true
               items: {type: string}
+              description: 추가 입력이 필요한 항목입니다.
             items:
               type: array
               items:
@@ -2991,7 +3067,6 @@ components:
                   reason: {type: string}
             ruleVersion: {type: string, nullable: true}
             referenceDate: {type: string, format: date, nullable: true}
-            officialUrl: {type: string, format: uri, nullable: true}
         newMatchCount: {type: integer, minimum: 0}
         upcomingEvents:
           type: array
@@ -3217,6 +3292,9 @@ components:
         계보 연결과 동일 공고 개정이 하나의 사건임이 확인되면 계보 연결 기준으로 알립니다.
         별개의 정정 사건은 공고와 revision이 같아도 각각 처리합니다. 사건 동일 여부가 미확인이면 확인까지 알림을 보류합니다.
         CANCELED는 공식 근거로 공고 전체 취소가 확인됐을 때 만듭니다.
+        RECEIPT_START·WINNER는 해당일 오전 9시(KST), RECEIPT_DEADLINE은 접수 마감 3일 전과 1일 전 오전 9시에 각각 한 번 만듭니다.
+        지연되면 RECEIPT_START·RECEIPT_DEADLINE은 접수 마감 전까지, WINNER는 발표 예정일(KST) 당일에만 보냅니다.
+        공고 정정은 확인 직후 CORRECTED로 알리며, 오탈자만 수정된 것이 확실한 경우만 만들지 않습니다. 판별할 수 없으면 일반 정정 알림을 보냅니다.
         원천 응답에서 사라진 것만으로는 CANCELED를 만들지 않습니다.
       enum:
       - NEW_MATCH
