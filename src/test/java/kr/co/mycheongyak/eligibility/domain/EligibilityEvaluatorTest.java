@@ -4,6 +4,8 @@ import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.member.guest.application.GuestAnswersValidator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.core.io.ClassPathResource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -23,7 +25,7 @@ class EligibilityEvaluatorTest {
 
     private final GuestAnswersValidator validator = new GuestAnswersValidator();
     private final RuleSetCatalog catalog = new RuleSetCatalog();
-    private final EligibilityEvaluator evaluator = new EligibilityEvaluator();
+    private final EligibilityEvaluator evaluator = new EligibilityEvaluator(catalog);
     private JsonNode fixture;
     private EligibilitySource.Model model;
     private EligibilitySource munrae;
@@ -211,6 +213,80 @@ class EligibilityEvaluatorTest {
         assertThat(result.checks()).extracting(ConditionCheck::conditionCode).containsExactly("MINIMUM_ADULT_AGE");
         assertThat(check(result, "MINIMUM_ADULT_AGE").status()).isEqualTo("MET");
         assertThat(evaluator.evaluate(revised, answers, originalRules)).isEqualTo(result);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2026-06-14,",
+            "2026-06-15, LAW:HSR:MOLIT-1592:PRIVATE_GENERAL",
+            "2026-11-23, LAW:HSR:MOLIT-1592:PRIVATE_GENERAL",
+            "2026-11-24,"
+    })
+    void selectsOnlyApplicableLawOutsideMunraeDate(LocalDate date, String expectedKey) {
+        var dated = withNoticeDate(date);
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var rules = catalog.select(dated);
+
+        assertThat(rules.lawRuleSetKey()).isEqualTo(expectedKey);
+        assertThat(rules.noticeRuleSetKey()).isNull();
+        var result = evaluator.evaluate(dated, answers, rules);
+        if (expectedKey == null) {
+            assertHeld(result, "RULE_NOT_VERIFIED");
+        } else {
+            assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+            assertThat(result.checks()).extracting(ConditionCheck::conditionCode).containsExactly("MINIMUM_ADULT_AGE");
+        }
+    }
+
+    @Test
+    void evaluatesAnotherDateOnlyWithMatchingNoticeEvidence() {
+        // 날짜에 따른 선택만 검증하기 위해 S03 조건을 테스트 전용 공고에 복사합니다.
+        var original = catalog.noticeRules(munrae, catalog.select(munrae));
+        var date = LocalDate.of(2026, 11, 23);
+        var registered = new RuleSetCatalog(new RuleSetCatalog.NoticeRules(date, "test:notice",
+                "test:fingerprint", original.region(), original.localYears(), original.deposit(), original.accountPeriod()));
+        var dated = new EligibilitySource(munrae.announcementId(), 2, "test:fingerprint", date,
+                OFFICIAL_URL, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var rules = registered.select(dated);
+
+        assertThat(rules.noticeRuleSetKey()).isEqualTo("test:notice");
+        var result = new EligibilityEvaluator(registered).evaluate(dated, answers, rules);
+        assertThat(check(result, ACCOUNT_AMOUNT).status()).isEqualTo("MET");
+        var unregistered = evaluator.evaluate(dated, answers, catalog.select(dated));
+        assertThat(unregistered.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(unregistered.checks()).extracting(ConditionCheck::conditionCode).containsExactly("MINIMUM_ADULT_AGE");
+    }
+
+    @Test
+    void holdsAnotherDateWithoutOfficialEvidence() {
+        var dated = new EligibilitySource(munrae.announcementId(), 2, "test:fingerprint", LocalDate.of(2026, 11, 23),
+                null, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        assertThat(catalog.select(dated)).isEqualTo(new RuleSetCatalog.Selection(null, null));
+        assertHeld(evaluator.evaluate(dated, answers, catalog.select(dated)), "MISSING_NOTICE_EVIDENCE");
+    }
+
+    @Test
+    void holdsMissingNoticeDateEvenWithPreviouslySelectedRules() {
+        var undated = withNoticeDate(null);
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+
+        assertThat(catalog.select(undated)).isEqualTo(new RuleSetCatalog.Selection(null, null));
+        assertHeld(evaluator.evaluate(undated, answers, catalog.select(munrae)), "MISSING_NOTICE_EVIDENCE");
+    }
+
+    @Test
+    void rejectsPreviousLawAfterAmendment() {
+        var amended = withNoticeDate(LocalDate.of(2026, 11, 24));
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+
+        assertHeld(evaluator.evaluate(amended, answers, catalog.select(munrae)), "RULE_NOT_VERIFIED");
+    }
+
+    private EligibilitySource withNoticeDate(LocalDate date) {
+        return new EligibilitySource(munrae.announcementId(), 1, munrae.noticeFingerprint(), date,
+                OFFICIAL_URL, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());
     }
 
     private EligibilitySource source(String classification, EligibilitySource.Model selectedModel, String officialUrl) {
