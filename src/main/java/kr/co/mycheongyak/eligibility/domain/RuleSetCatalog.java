@@ -7,16 +7,48 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Properties;
 
 /** 공고 기준일과 검증 범위에 맞는 규칙을 선택합니다. */
 @Component
 public class RuleSetCatalog {
-    private static final NoticeRules MUNRAE = loadMunrae();
+    // 등록된 시행 기간 밖에서는 직전 법령을 연장 적용하지 않습니다.
+    private static final List<LawRules> LAWS = validatedLaws(
+            new LawRules("LAW:HSR:MOLIT-1592:PRIVATE_GENERAL",
+                    LocalDate.of(2026, 6, 15), LocalDate.of(2026, 11, 23), 19));
+    private final NoticeRules notice;
+
+    public RuleSetCatalog() {
+        this(loadMunrae());
+    }
+
+    RuleSetCatalog(NoticeRules notice) {
+        this.notice = notice;
+    }
+
+    static List<LawRules> validatedLaws(LawRules... rules) {
+        var sorted = List.of(rules).stream().sorted(Comparator.comparing(LawRules::effectiveFrom)).toList();
+        var keys = new HashSet<String>();
+        LawRules previous = null;
+        for (LawRules rule : sorted) {
+            if (!keys.add(rule.key())) {
+                throw new IllegalArgumentException("중복 법령 키: " + rule.key());
+            }
+            if (previous != null && !rule.effectiveFrom().isAfter(previous.effectiveThrough())) {
+                throw new IllegalArgumentException("법령 시행 기간 중복: " + previous.key() + ", " + rule.key());
+            }
+            previous = rule;
+        }
+        return sorted;
+    }
 
     public Selection select(EligibilitySource source) {
-        if (supports(source) && hasNoticeEvidence(source) && MUNRAE.law().matches(source)) {
-            return new Selection(MUNRAE.law().key(), MUNRAE.matches(source) ? MUNRAE.noticeKey() : null);
+        LawRules law = applicableLaw(source);
+        if (law != null) {
+            return new Selection(law.key(), notice.matches(source) ? notice.noticeKey() : null);
         }
         return new Selection(null, null);
     }
@@ -34,16 +66,23 @@ public class RuleSetCatalog {
                 && source.officialUrl() != null && !source.officialUrl().isBlank();
     }
 
-    static LawRules lawRules(EligibilitySource source, Selection selection) {
-        LawRules law = MUNRAE.law();
-        return law.matches(source) && law.key().equals(selection.lawRuleSetKey()) ? law : null;
-    }
-
-    static NoticeRules noticeRules(EligibilitySource source, Selection selection) {
-        if (!MUNRAE.matches(source) || !MUNRAE.noticeKey().equals(selection.noticeRuleSetKey())) {
+    private static LawRules applicableLaw(EligibilitySource source) {
+        if (!supports(source) || !hasNoticeEvidence(source)) {
             return null;
         }
-        return MUNRAE;
+        return LAWS.stream().filter(law -> law.matches(source.noticeDate())).findFirst().orElse(null);
+    }
+
+    static LawRules lawRules(EligibilitySource source, Selection selection) {
+        LawRules law = applicableLaw(source);
+        return law != null && law.key().equals(selection.lawRuleSetKey()) ? law : null;
+    }
+
+    NoticeRules noticeRules(EligibilitySource source, Selection selection) {
+        if (!notice.matches(source) || !notice.noticeKey().equals(selection.noticeRuleSetKey())) {
+            return null;
+        }
+        return notice;
     }
 
     private static NoticeRules loadMunrae() {
@@ -56,29 +95,51 @@ public class RuleSetCatalog {
         } catch (IOException exception) {
             throw new IllegalStateException("문래 자격 규칙을 읽을 수 없습니다.", exception);
         }
-        LawRules law = new LawRules(fields.getProperty("lawKey"), LocalDate.parse(fields.getProperty("noticeDate")),
-                Integer.parseInt(fields.getProperty("adultAge")));
-        return new NoticeRules(law, fields.getProperty("noticeKey"), fields.getProperty("fingerprint"),
+        return new NoticeRules(LocalDate.parse(fields.getProperty("noticeDate")),
+                fields.getProperty("noticeKey"), fields.getProperty("fingerprint"), fields.getProperty("region"),
                 Integer.parseInt(fields.getProperty("localYears")),
-                new BigDecimal(fields.getProperty("depositAreaLimit")), Long.parseLong(fields.getProperty("seoulDeposit")),
-                fields.getProperty("accountType"), Integer.parseInt(fields.getProperty("accountMonths")));
+                new DepositRule(fields.getProperty("depositSido"), new BigDecimal(fields.getProperty("depositAreaLimit")),
+                        Long.parseLong(fields.getProperty("depositAmountWon"))),
+                new AccountPeriodRule(fields.getProperty("accountType"), Integer.parseInt(fields.getProperty("accountMonths"))));
     }
 
-    record LawRules(String key, LocalDate verifiedDate, int adultAge) {
-        boolean matches(EligibilitySource source) {
-            // TODO(박상민, #122): 지금은 공고일이 2026-11-13인 공고만 통과합니다. 법령 시행 기간(시작일 ≤ 공고일 ≤ 종료일) 안이면 통과하게 바꿉니다.
-            //   - 경계: 2026-06-14 보류, 06-15 적용, 11-23 적용, 11-24 보류.
-            //   - 날짜만 넓힙니다. 공고별 지문·지역 근거 확인(NoticeRules)은 그대로 둡니다.
-            return verifiedDate.equals(source.noticeDate());
+    record LawRules(String key, LocalDate effectiveFrom, LocalDate effectiveThrough, int adultAge) {
+        LawRules {
+            if (effectiveFrom.isAfter(effectiveThrough)) {
+                throw new IllegalArgumentException("법령 시행일이 종료일보다 늦습니다: " + key);
+            }
+        }
+
+        boolean matches(LocalDate date) {
+            return !date.isBefore(effectiveFrom) && !date.isAfter(effectiveThrough);
         }
     }
 
-    record NoticeRules(LawRules law, String noticeKey, String fingerprint, int localYears,
-                       BigDecimal depositAreaLimit, long seoulDeposit, String accountType,
-                       int accountMonths) {
+    record DepositRule(String sido, BigDecimal maxAreaInclusive, long minimumWon) {
+        boolean appliesTo(String residenceSido, BigDecimal area) {
+            return sido.equals(residenceSido) && area.compareTo(maxAreaInclusive) <= 0;
+        }
+
+        boolean isSatisfiedBy(long recognizedWon) {
+            return recognizedWon >= minimumWon;
+        }
+    }
+
+    record AccountPeriodRule(String accountType, int minimumMonths) {
+        boolean appliesTo(String type) {
+            return accountType.equals(type);
+        }
+
+        LocalDate latestJoinDate(LocalDate noticeDate) {
+            return noticeDate.minusMonths(minimumMonths);
+        }
+    }
+
+    record NoticeRules(LocalDate noticeDate, String noticeKey, String fingerprint, String region,
+                       int localYears, DepositRule deposit, AccountPeriodRule accountPeriod) {
         boolean matches(EligibilitySource source) {
-            return law.matches(source) && fingerprint.equals(source.noticeFingerprint())
-                    && "SEOUL".equals(source.region());
+            return noticeDate.equals(source.noticeDate()) && fingerprint.equals(source.noticeFingerprint())
+                    && region.equals(source.region());
         }
     }
 
