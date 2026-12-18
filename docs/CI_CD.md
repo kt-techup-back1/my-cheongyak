@@ -112,8 +112,18 @@ React 전환과 빌드 통합 PR에서 아래를 구현하고, 실제 실행 시
 
 ## 개발 보드 상태 자동화
 
-작업 브랜치를 원격에 처음 생성하면 해당 번호의 열린 이슈가 개발 보드의 '작업 예정'일 때만 '진행 중'으로 변경됩니다. 브랜치 이름 규칙은 기존 PR 검사와 동일합니다. PR 연결 및 종료에 따른 상태 전환은 기존 Projects 기본 워크플로가 담당합니다. 워크플로는 [project-status.yml](../.github/workflows/project-status.yml)입니다.
+이슈 상태를 세 단계로 자동 전환합니다. 로직은 [project_status.py](../.github/scripts/project_status.py), 트리거는 [project-status.yml](../.github/workflows/project-status.yml)이며 완료 처리(PR 병합·이슈 종료)는 기존 Projects 기본 워크플로가 담당합니다. 브랜치 이름 규칙은 PR 검사와 같고 브랜치 이름에서 이슈 번호를 찾습니다.
 
-- **인증**: 조직 Projects 쓰기 권한과 이 저장소의 Issues 읽기 권한을 가진 전용 fine-grained PAT를 발급해 저장소 Actions secret `PROJECT_STATUS_TOKEN`에 등록합니다. 가능하면 만료 기간을 짧게 설정하고, 개인 관리자 토큰이나 기존 CLI 로그인 토큰을 복사하지 않습니다. 토큰이 없으면 작업이 경고와 함께 건너뛰어집니다. 기본 `GITHUB_TOKEN`으로는 조직의 한국어 Projects 상태를 직접 변경할 수 없습니다.
-- **검증**: 등록 및 PR 병합 후 새 테스트 이슈와 유효한 원격 작업 브랜치로 확인합니다. 종료되거나 이미 진행 중 또는 리뷰 대기인 이슈는 변경하지 않습니다.
-- **주의**: 보드 상태 옵션을 삭제 후 재생성하면 ID가 바뀔 수 있으므로 워크플로를 갱신합니다.
+| 시점 | 전환 | 조건 |
+| --- | --- | --- |
+| 작업 브랜치 최초 생성 | 보드 작업 예정 → 진행 중 | 열린 이슈가 '작업 예정'일 때만 |
+| PR 생성·재오픈·Draft 해제 | 보드 작업 예정·진행 중 → 리뷰 대기 | Draft로 연 PR은 제외, 같은 저장소 PR만 |
+| PR을 Draft로 되돌림 또는 변경 요청 리뷰 | 보드 리뷰 대기 → 진행 중 | '리뷰 대기'일 때만 |
+| 선행 이슈 종료 | 이슈 상태 Backlog → Todo | 이 이슈의 선행 이슈(Blocked by)가 모두 닫혔고 상태가 Backlog일 때만 |
+
+마지막 행은 보드 Status가 아니라 GitHub 이슈 자체의 상태(Issue status)를 바꿉니다. Blocked by가 100개를 넘거나 상태가 Backlog가 아니면 건드리지 않습니다. 선행 이슈가 '계획 없음'으로 닫혀도 닫힌 것으로 봅니다. 기존 상태를 되돌리거나 건너뛰는 전환은 하지 않습니다.
+
+- **수동 점검**: Actions에서 '개발 보드 상태 자동화'를 `dry_run`(기본 켜짐)으로 실행하면 열린 전체 이슈 중 Backlog에서 Todo로 바뀔 이슈를 변경 없이 보여 줍니다. `dry_run`을 끄면 실제로 반영합니다.
+- **인증**: 보드 변경(진행 중·리뷰 대기)에는 조직 Projects 쓰기 권한과 이 저장소의 Issues 읽기 권한을 가진 전용 fine-grained PAT를 발급해 저장소 Actions secret `PROJECT_STATUS_TOKEN`에 등록합니다. Backlog → Todo 전환은 PAT 없이 워크플로 `GITHUB_TOKEN`의 `issues: write` 권한을 씁니다. 가능하면 만료 기간을 짧게 설정하고, 개인 관리자 토큰이나 기존 CLI 로그인 토큰을 복사하지 않습니다. 토큰이 없으면 작업이 경고와 함께 건너뛰어집니다. 기본 `GITHUB_TOKEN`으로는 조직의 한국어 Projects 상태를 직접 변경할 수 없습니다.
+- **검증**: 등록 및 PR 병합 후 새 테스트 이슈와 유효한 원격 작업 브랜치로 확인합니다. 종료된 이슈와 이미 목표 상태를 지난 이슈는 변경하지 않습니다.
+- **주의**: 보드 상태 옵션을 삭제 후 재생성하면 ID가 바뀔 수 있으므로 `project_status.py` 상단의 ID를 갱신합니다. 이슈 상태(Issue status)는 GitHub 공개 미리보기 기능이라 API가 바뀔 수 있습니다.
