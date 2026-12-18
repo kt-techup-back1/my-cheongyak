@@ -1,0 +1,168 @@
+package kr.co.mycheongyak.integration.sync.application;
+
+import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
+import kr.co.mycheongyak.housing.application.ManualImportRun;
+import kr.co.mycheongyak.housing.application.ManualImportRun.Stage;
+import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
+import kr.co.mycheongyak.integration.lh.LhAnnouncementSyncJob;
+import kr.co.mycheongyak.integration.lhpresubscription.LhPresubscriptionSyncJob;
+import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.Source;
+import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.SyncRequest;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.http.HttpStatus;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+/**
+ * {@link ManualAnnouncementSyncService}의 원천별 수동 수집 실행·중복 거절·장애 마감을 검증합니다.
+ */
+class ManualAnnouncementSyncServiceTest {
+    private static final Instant FIXED_INSTANT = Instant.parse("2026-12-18T07:00:00Z");
+    private static final Clock FIXED_CLOCK = Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC);
+
+    @Test
+    void applyHomeEnqueuesStartsRunsAndFinishes() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
+        LhPresubscriptionSyncJob presubJob = mock(LhPresubscriptionSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, lhJob, presubJob, FIXED_CLOCK);
+
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        ManualImportRun run = new ManualImportRun(10L, UUID.randomUUID());
+        when(queue.enqueue(Source.APPLYHOME, 1L, now)).thenReturn(Optional.of(10L));
+        when(queue.start(10L, Set.of(Stage.APPLYHOME_MAIN), now)).thenReturn(Optional.of(run));
+
+        service.request(1L, new SyncRequest(Source.APPLYHOME));
+
+        ArgumentCaptor<Scope> scopeCaptor = ArgumentCaptor.forClass(Scope.class);
+        verify(applyHomeJob).syncWithEvidence(eq(run), scopeCaptor.capture(), eq(List.of()));
+        assertEquals("수동-APPLYHOME", scopeCaptor.getValue().key());
+        assertEquals(Set.of("서울", "경기"), scopeCaptor.getValue().regions());
+        verify(queue).finish(run, now);
+        verify(queue, never()).fail(any(Long.class), any());
+        verifyNoInteractions(lhJob, presubJob);
+    }
+
+    @Test
+    void myHomeEnqueuesWithLhStageAndRunsLhJob() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
+        LhPresubscriptionSyncJob presubJob = mock(LhPresubscriptionSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, lhJob, presubJob, FIXED_CLOCK);
+
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        ManualImportRun run = new ManualImportRun(20L, UUID.randomUUID());
+        when(queue.enqueue(Source.MYHOME, 2L, now)).thenReturn(Optional.of(20L));
+        when(queue.start(20L, Set.of(Stage.MYHOME_MAIN, Stage.LH_NEW), now)).thenReturn(Optional.of(run));
+
+        service.request(2L, new SyncRequest(Source.MYHOME));
+
+        verify(lhJob).syncWithEvidence(eq(run), any(Scope.class), eq(List.of()));
+        verify(queue).finish(run, now);
+        verifyNoInteractions(applyHomeJob, presubJob);
+    }
+
+    @Test
+    void lhAndPresubscriptionRunDirectlyWithoutQueue() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
+        LhPresubscriptionSyncJob presubJob = mock(LhPresubscriptionSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, lhJob, presubJob, FIXED_CLOCK);
+
+        service.request(3L, new SyncRequest(Source.LH));
+        service.request(3L, new SyncRequest(Source.LH_PRESUBSCRIPTION));
+
+        verify(lhJob).syncWithEvidence(any(Scope.class), eq(List.of()));
+        verify(presubJob).syncWithEvidence(any(Scope.class), eq(List.of()));
+        verifyNoInteractions(queue, applyHomeJob);
+    }
+
+    @Test
+    void duplicateInProgressRequestThrowsConflict() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionSyncJob.class), FIXED_CLOCK);
+
+        when(queue.enqueue(eq(Source.APPLYHOME), eq(1L), any())).thenReturn(Optional.empty());
+
+        ApiException ex = assertThrows(ApiException.class,
+            () -> service.request(1L, new SyncRequest(Source.APPLYHOME)));
+        assertEquals(HttpStatus.CONFLICT.value(), ex.status());
+        verify(queue, never()).start(any(Long.class), any(), any());
+        verifyNoInteractions(applyHomeJob);
+    }
+
+    @Test
+    void startFailureThrowsConflictWithoutRunningJob() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionSyncJob.class), FIXED_CLOCK);
+
+        when(queue.enqueue(eq(Source.APPLYHOME), eq(1L), any())).thenReturn(Optional.of(10L));
+        when(queue.start(eq(10L), any(), any())).thenReturn(Optional.empty());
+
+        ApiException ex = assertThrows(ApiException.class,
+            () -> service.request(1L, new SyncRequest(Source.APPLYHOME)));
+        assertEquals(HttpStatus.CONFLICT.value(), ex.status());
+        verifyNoInteractions(applyHomeJob);
+    }
+
+    @Test
+    void jobExceptionMarksQueueFailedAndRethrows() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionSyncJob.class), FIXED_CLOCK);
+
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        ManualImportRun run = new ManualImportRun(30L, UUID.randomUUID());
+        when(queue.enqueue(Source.APPLYHOME, 1L, now)).thenReturn(Optional.of(30L));
+        when(queue.start(30L, Set.of(Stage.APPLYHOME_MAIN), now)).thenReturn(Optional.of(run));
+        when(applyHomeJob.syncWithEvidence(eq(run), any(Scope.class), eq(List.of())))
+            .thenThrow(new IllegalStateException("수집기 실패"));
+
+        assertThrows(IllegalStateException.class,
+            () -> service.request(1L, new SyncRequest(Source.APPLYHOME)));
+        verify(queue).fail(30L, now);
+        verify(queue, never()).finish(any(), any());
+    }
+
+    @Test
+    void rejectsNullRequestOrNullSource() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class),
+            mock(LhPresubscriptionSyncJob.class), FIXED_CLOCK);
+
+        assertThrows(IllegalArgumentException.class, () -> service.request(1L, null));
+        assertThrows(IllegalArgumentException.class, () -> service.request(1L, new SyncRequest(null)));
+        verifyNoInteractions(queue);
+    }
+}
