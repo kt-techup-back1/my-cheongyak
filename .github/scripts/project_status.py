@@ -5,8 +5,11 @@
   start    작업 브랜치 생성 -> 보드 '작업 예정'을 '진행 중'으로
   review   PR 준비 완료 -> '리뷰 대기', PR draft 전환·변경 요청 -> '진행 중' 복귀
   unblock  선행 이슈 종료 -> 선행 이슈가 모두 닫힌 이슈의 상태 Backlog를 Todo로
+  block    선행 이슈 재오픈 -> 막힌 이슈의 상태 Todo를 Backlog로(보드 '작업 예정'일 때만)
+  sync     열린 이슈 전체를 위 두 규칙으로 맞춤(선행 이슈 신규 추가 반영, 주기 실행)
 
-보드 변경은 PROJECT_STATUS_TOKEN(GH_TOKEN), 이슈 상태 변경은 이슈 쓰기 권한 토큰이 필요합니다.
+보드 변경은 PROJECT_STATUS_TOKEN(GH_TOKEN), 이슈 상태 변경은 이슈 쓰기 권한 토큰(GH_TOKEN),
+block·sync의 보드 조회는 BOARD_TOKEN(없으면 Backlog 전환을 건너뜀)이 필요합니다.
 """
 import json
 import os
@@ -134,17 +137,18 @@ def unblocked(issue):
     )
 
 
-def run_gh(args, payload=None):
+def run_gh(args, payload=None, token=None):
+    env = {**os.environ, "GH_TOKEN": token} if token else None
     result = subprocess.run(
-        ["gh", "api", *args], input=payload, text=True,
+        ["gh", "api", *args], input=payload, text=True, env=env,
         capture_output=True, check=True, timeout=25,
     )
     return json.loads(result.stdout)
 
 
-def graphql(query, variables):
+def graphql(query, variables, token=None):
     response = run_gh(
-        ["graphql", "--input", "-"], json.dumps({"query": query, "variables": variables})
+        ["graphql", "--input", "-"], json.dumps({"query": query, "variables": variables}), token
     )
     if response.get("errors"):
         raise RuntimeError("GitHub GraphQL returned errors.")
@@ -186,6 +190,42 @@ def release_backlog(owner, repo, candidates, dry_run=False):
     return moved
 
 
+def blocked(issue):
+    """열린 이슈이고 선행 이슈 중 열린 것이 하나라도 있으면 True입니다."""
+    nodes = (issue.get("blockedBy") or {"nodes": []})["nodes"]
+    return issue["state"] == "OPEN" and any(node["state"] == "OPEN" for node in nodes)
+
+
+def hold_backlog(owner, repo, candidates, dry_run=False, board_token=None):
+    """열린 선행 이슈가 있는 후보 중 이슈 상태가 Todo이고 보드가 '작업 예정'인 것만 Backlog로 되돌립니다.
+
+    이미 진행 중이거나 리뷰 대기인 이슈를 되돌리지 않도록 보드 상태를 확인하며, 토큰이 없으면 건너뜁니다.
+    """
+    moved = []
+    for issue in candidates:
+        if not blocked(issue):
+            continue
+        number = issue["number"]
+        current = (run_gh([f"repos/{owner}/{repo}/issues/{number}"]).get("status") or {}).get("name")
+        if current != "Todo":
+            print(f"Issue #{number}: status is {current!r}, not Todo; skipped.")
+            continue
+        if not board_token:
+            print(f"::warning::BOARD_TOKEN is not configured. Issue #{number} skipped.")
+            continue
+        data = graphql(BOARD_QUERY, {"owner": owner, "repo": repo, "number": number}, board_token)
+        if not eligible_item(data["repository"]["issue"], (TODO,)):
+            print(f"Issue #{number}: board status is not planned; skipped.")
+            continue
+        if dry_run:
+            print(f"Issue #{number}: would move Todo -> Backlog.")
+        else:
+            run_gh(["-X", "PATCH", f"repos/{owner}/{repo}/issues/{number}", "-f", "status=Backlog"])
+            print(f"Issue #{number}: Todo -> Backlog (open blocking issue exists).")
+        moved.append(number)
+    return moved
+
+
 def open_issues(owner, repo):
     after = None
     while True:
@@ -218,19 +258,25 @@ def main(argv):
             print("::warning::PROJECT_STATUS_TOKEN is not configured. Project update skipped.")
             return
         move_board(owner, repo, *target)
-    elif mode == "unblock":
+    elif mode in ("unblock", "block", "sync"):
         dry_run = os.environ.get("DRY_RUN") == "true"
-        if event_name == "issues":
+        board_token = os.environ.get("BOARD_TOKEN")
+        if mode == "sync":
+            candidates = list(open_issues(owner, repo))
+        else:
             data = graphql(BLOCKING_QUERY, {
                 "owner": owner, "repo": repo, "number": event["issue"]["number"],
             })
             candidates = data["repository"]["issue"]["blocking"]["nodes"]
-        else:
-            candidates = open_issues(owner, repo)
-        if not release_backlog(owner, repo, candidates, dry_run):
-            print("No Backlog issue to release.")
+        changed = []
+        if mode in ("unblock", "sync"):
+            changed += release_backlog(owner, repo, candidates, dry_run)
+        if mode in ("block", "sync"):
+            changed += hold_backlog(owner, repo, candidates, dry_run, board_token)
+        if not changed:
+            print("No issue status to change.")
     else:
-        raise SystemExit("usage: project_status.py start|review|unblock")
+        raise SystemExit("usage: project_status.py start|review|unblock|block|sync")
 
 
 if __name__ == "__main__":

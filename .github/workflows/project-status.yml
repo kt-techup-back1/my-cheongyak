@@ -6,11 +6,13 @@ on:
   pull_request_review:
     types: [submitted]
   issues:
-    types: [closed]
+    types: [closed, reopened]
+  schedule:
+    - cron: '*/30 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 변경 없이 Backlog에서 Todo로 바뀔 이슈만 출력
+        description: 변경 없이 Backlog와 Todo 사이에서 바뀔 이슈만 출력
         type: boolean
         default: true
 permissions: {}
@@ -50,15 +52,19 @@ jobs:
       - name: Move issue between in progress and review
         run: python3 -B .github/scripts/project_status.py review
 
-  release-backlog:
-    if: github.event_name == 'issues' || github.event_name == 'workflow_dispatch'
+  sync-backlog:
+    if: github.event_name == 'issues' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: sync-backlog
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
+      BOARD_TOKEN: ${{ secrets.PROJECT_STATUS_TOKEN }}
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,4 +73,11 @@ jobs:
           sparse-checkout: .github/scripts
           persist-credentials: false
       - name: Move unblocked Backlog issues to Todo
+        if: github.event_name == 'issues' && github.event.action == 'closed'
         run: python3 -B .github/scripts/project_status.py unblock
+      - name: Move re-blocked Todo issues back to Backlog
+        if: github.event_name == 'issues' && github.event.action == 'reopened'
+        run: python3 -B .github/scripts/project_status.py block
+      - name: Reconcile all open issues
+        if: github.event_name != 'issues'
+        run: python3 -B .github/scripts/project_status.py sync

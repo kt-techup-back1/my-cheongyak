@@ -115,7 +115,7 @@ class ReleaseBacklogTest(unittest.TestCase):
     def release(self, candidates, statuses, dry_run=False):
         calls = []
 
-        def fake(args, payload=None):
+        def fake(args, payload=None, token=None):
             calls.append(args)
             if args[0].startswith("repos/") and "PATCH" not in args:
                 number = int(args[0].rsplit("/", 1)[1])
@@ -138,6 +138,59 @@ class ReleaseBacklogTest(unittest.TestCase):
         moved, patches = self.release([self.issue(1, ["CLOSED"])], {1: "Backlog"}, dry_run=True)
         self.assertEqual(moved, [1])
         self.assertEqual(patches, [])
+
+
+class HoldBacklogTest(unittest.TestCase):
+    def issue(self, number, states, state="OPEN"):
+        return {"number": number, "state": state,
+                "blockedBy": {"totalCount": len(states), "nodes": [{"state": s} for s in states]}}
+
+    def board(self, status):
+        item = {"id": "x", "isArchived": False, "project": {"id": ps.PROJECT_ID},
+                "fieldValueByName": {"optionId": status}}
+        return {"repository": {"issue": {"state": "OPEN", "projectItems": {"nodes": [item]}}}}
+
+    def hold(self, candidates, statuses, boards, token="t", dry_run=False):
+        calls = []
+
+        def fake(args, payload=None, token=None):
+            calls.append(args)
+            if "PATCH" in args:
+                return {}
+            return {"status": {"name": statuses[int(args[0].rsplit("/", 1)[1])]}}
+
+        with mock.patch.object(ps, "run_gh", side_effect=fake), \
+                mock.patch.object(ps, "graphql", side_effect=lambda q, v, t=None: self.board(boards[v["number"]])):
+            moved = ps.hold_backlog("o", "r", candidates, dry_run, token)
+        return moved, [c for c in calls if "PATCH" in c]
+
+    def test_blocked_requires_open_blocker(self):
+        self.assertTrue(ps.blocked(self.issue(1, ["CLOSED", "OPEN"])))
+        self.assertFalse(ps.blocked(self.issue(1, ["CLOSED"])))
+        self.assertFalse(ps.blocked(self.issue(1, [])))
+        self.assertFalse(ps.blocked(self.issue(1, ["OPEN"], state="CLOSED")))
+
+    def test_only_planned_todo_with_open_blocker_returns_to_backlog(self):
+        moved, patches = self.hold(
+            [self.issue(1, ["OPEN"]), self.issue(2, ["OPEN"]), self.issue(3, ["OPEN"]), self.issue(4, ["CLOSED"])],
+            {1: "Todo", 2: "Todo", 3: "In progress", 4: "Todo"},
+            {1: ps.TODO, 2: ps.IN_PROGRESS, 3: ps.TODO, 4: ps.TODO})
+        self.assertEqual(moved, [1])
+        self.assertEqual(patches, [["-X", "PATCH", "repos/o/r/issues/1", "-f", "status=Backlog"]])
+
+    def test_review_or_done_board_status_is_kept(self):
+        for board in [ps.IN_REVIEW, ps.DONE]:
+            with self.subTest(board=board):
+                moved, _ = self.hold([self.issue(1, ["OPEN"])], {1: "Todo"}, {1: board})
+                self.assertEqual(moved, [])
+
+    def test_without_board_token_nothing_changes(self):
+        moved, patches = self.hold([self.issue(1, ["OPEN"])], {1: "Todo"}, {1: ps.TODO}, token=None)
+        self.assertEqual((moved, patches), ([], []))
+
+    def test_dry_run_changes_nothing(self):
+        moved, patches = self.hold([self.issue(1, ["OPEN"])], {1: "Todo"}, {1: ps.TODO}, dry_run=True)
+        self.assertEqual((moved, patches), ([1], []))
 
 
 if __name__ == "__main__":
