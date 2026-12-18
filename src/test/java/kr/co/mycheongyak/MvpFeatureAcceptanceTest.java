@@ -248,21 +248,6 @@ class MvpFeatureAcceptanceTest {
     }
 
     @Test
-    @Disabled("미구현: #192 세대원이 집을 가지면 무주택 세대가 아님")
-    void familyOwnerBlocksConfirmedHomelessCondition() {
-        // TODO(박상민, #192): 세대원이 집을 가지면 '무주택 세대'가 아니라고 판정하는지 확인합니다.
-        //   - 예방하려는 오류: 본인만 보고 판정해 부모 집이 있는 세대를 무주택으로 안내하는 문제.
-
-        // Given: 본인은 무주택이지만 같은 세대의 세대원 1명이 예외에 해당하지 않는 집을 가진 회원
-
-        // When: 회원 토큰으로 POST /announcements/{announcementId}/supplies/{supplyId}/eligibility 호출
-
-        // Then: 세대 무주택 조건은 NOT_MET
-        //   세대원 목록이 미완성인 경우는 NOT_MET이 아니라 확인 보류
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 세대 무주택 조건이 NOT_MET");
-    }
-
-    @Test
     @Disabled("미구현: #193 지도에는 위치가 확인된 최신 공고만 표시")
     void mapPinsExcludeUnknownAndSupersededCoordinates() {
         // TODO(김동윤, #193): 위치가 확실한 최신 공고만 지도에 표시되는지 확인합니다.

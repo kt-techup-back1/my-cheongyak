@@ -30,6 +30,25 @@ class EligibilityEvaluatorTest {
     private EligibilitySource.Model model;
     private EligibilitySource munrae;
 
+    // 06-3 §7 공고표 원 단위 상한 30개를 계산식과 독립적으로 비교한다.
+    @ParameterizedTest
+    @CsvSource({
+            "3, 7533763, 9040516, 9793892, 10547268, 12054021",
+            "4, 8802202, 10562642, 11442863, 12323083, 14083523",
+            "5, 9326985, 11192382, 12125081, 13057779, 14923176",
+            "6, 9906263, 11887516, 12878142, 13868768, 15850021",
+            "7, 10485541, 12582649, 13631203, 14679757, 16776866",
+            "8, 11064819, 13277783, 14384265, 15490747, 17703710"
+    })
+    void incomeMatchesPublishedThresholds(int persons, long base, long dual, long first, long single, long general) {
+        var rules = catalog.incomeRules(munrae, catalog.selectMember(munrae));
+        assertThat(rules.limit(persons, 100)).isEqualTo(base);
+        assertThat(rules.limit(persons, 120)).isEqualTo(dual);
+        assertThat(rules.limit(persons, 130)).isEqualTo(first);
+        assertThat(rules.limit(persons, 140)).isEqualTo(single);
+        assertThat(rules.limit(persons, 160)).isEqualTo(general);
+    }
+
     @BeforeEach
     void loadMunraeFixture() throws IOException {
         try (var input = new ClassPathResource("fixtures/s03.json").getInputStream()) {
@@ -244,7 +263,7 @@ class EligibilityEvaluatorTest {
         var original = catalog.noticeRules(munrae, catalog.select(munrae));
         var date = LocalDate.of(2026, 11, 23);
         var registered = new RuleSetCatalog(new RuleSetCatalog.NoticeRules(date, "test:notice",
-                "test:fingerprint", original.region(), original.localYears(), original.deposit(), original.accountPeriod()));
+                "test:fingerprint", original.region(), original.localYears(), original.deposit(), original.accountPeriod(), null, null, null));
         var dated = new EligibilitySource(munrae.announcementId(), 2, "test:fingerprint", date,
                 OFFICIAL_URL, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());
         var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));

@@ -4,6 +4,8 @@ import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ProfileS
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreItem;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultScoreCompleteness;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultStatus;
+import kr.co.mycheongyak.eligibility.domain.EligibilityEvaluator;
+import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.AccountType;
@@ -50,7 +52,7 @@ class ProfileScoreTest {
         ProfileAnswerReader answers = mock(ProfileAnswerReader.class);
         AnnouncementQueryService announcements = mock(AnnouncementQueryService.class);
         when(answers.findMemberAnswers(member.memberId())).thenReturn(Optional.of(marriedApplicantWithChild(today)));
-        MemberEligibilityService service = new MemberEligibilityService(announcements, answers, KST_MIDNIGHT);
+        MemberEligibilityService service = scoreService(announcements, answers);
 
         // When: 공고 없이 프로필만으로 기본 가점을 계산한다.
         ProfileScore result = service.profileScore(member);
@@ -75,7 +77,7 @@ class ProfileScoreTest {
                 dependentCount - 1, today.minusYears(accountYears), today.minusYears(2));
         ProfileAnswerReader answers = mock(ProfileAnswerReader.class);
         when(answers.findMemberAnswers(1L)).thenReturn(Optional.of(profile));
-        var service = new MemberEligibilityService(mock(AnnouncementQueryService.class), answers, KST_MIDNIGHT);
+        var service = scoreService(mock(AnnouncementQueryService.class), answers);
 
         // When: 한국 시간 기준으로 기본 가점을 계산한다.
         ProfileScore result = service.profileScore(new AnalysisIdentity.Member(1L));
@@ -107,7 +109,7 @@ class ProfileScoreTest {
         assertThat(profile.maritalStatus()).isEqualTo(MaritalStatus.MARRIED);
         ProfileAnswerReader answers = mock(ProfileAnswerReader.class);
         when(answers.findMemberAnswers(1L)).thenReturn(Optional.of(profile));
-        var service = new MemberEligibilityService(mock(AnnouncementQueryService.class), answers, KST_MIDNIGHT);
+        var service = scoreService(mock(AnnouncementQueryService.class), answers);
 
         // When: 단독 신청자의 기본 가점을 계산한다.
         ProfileScore result = service.profileScore(new AnalysisIdentity.Member(1L));
@@ -148,7 +150,7 @@ class ProfileScoreTest {
         var profile = singleApplicant(today, start.minusYears(30), true);
         ProfileAnswerReader answers = mock(ProfileAnswerReader.class);
         when(answers.findMemberAnswers(1L)).thenReturn(Optional.of(profile));
-        var service = new MemberEligibilityService(mock(AnnouncementQueryService.class), answers, KST_MIDNIGHT);
+        var service = scoreService(mock(AnnouncementQueryService.class), answers);
 
         // When: 한국 시간 기준으로 기본 가점을 계산한다.
         ProfileScore result = service.profileScore(new AnalysisIdentity.Member(1L));
@@ -248,7 +250,7 @@ class ProfileScoreTest {
                 profile.spouse(), profile.household(), profile.homes(), profile.winnings());
         ProfileAnswerReader answers = mock(ProfileAnswerReader.class);
         when(answers.findMemberAnswers(1L)).thenReturn(Optional.of(incomplete));
-        var service = new MemberEligibilityService(mock(AnnouncementQueryService.class), answers, KST_MIDNIGHT);
+        var service = scoreService(mock(AnnouncementQueryService.class), answers);
 
         ProfileScore result = service.profileScore(new AnalysisIdentity.Member(1L));
 
@@ -262,7 +264,7 @@ class ProfileScoreTest {
     void doesNotInventPointsWithoutProfile() {
         ProfileAnswerReader answers = mock(ProfileAnswerReader.class);
         when(answers.findMemberAnswers(1L)).thenReturn(Optional.empty());
-        var service = new MemberEligibilityService(mock(AnnouncementQueryService.class), answers, KST_MIDNIGHT);
+        var service = scoreService(mock(AnnouncementQueryService.class), answers);
 
         ProfileScore result = service.profileScore(new AnalysisIdentity.Member(1L));
 
@@ -272,10 +274,15 @@ class ProfileScoreTest {
         assertThat(result.missingItemCodes()).hasSize(3);
     }
 
+    private static MemberEligibilityService scoreService(AnnouncementQueryService announcements, ProfileAnswerReader answers) {
+        var rules = new RuleSetCatalog();
+        return new MemberEligibilityService(announcements, answers, rules, new EligibilityEvaluator(rules), KST_MIDNIGHT);
+    }
+
     private static ProfileScore scoreFor(ProfileAnswersSnapshot profile) {
         ProfileAnswerReader answers = mock(ProfileAnswerReader.class);
         when(answers.findMemberAnswers(1L)).thenReturn(Optional.of(profile));
-        var service = new MemberEligibilityService(mock(AnnouncementQueryService.class), answers, KST_MIDNIGHT);
+        var service = scoreService(mock(AnnouncementQueryService.class), answers);
         return service.profileScore(new AnalysisIdentity.Member(1L));
     }
 
