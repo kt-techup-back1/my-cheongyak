@@ -6,14 +6,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * LH 공고 API(일반·사전청약) 응답 본문에서 성공 코드·목록 행·전체 건수를 꺼내는 공용 함수 모음입니다.
+ * LH 공고 API(일반·사전청약) 응답 본문에서 성공 코드·데이터셋 행·전체 건수를 꺼내는 공용 함수 모음입니다.
  *
  * <h2>왜 필요한가</h2>
  * LH 응답은 최상위가 배열이고 그 안에 {@code dsSch}·{@code dsList}·{@code resHeader} 같은 데이터셋이 중첩됩니다.
  * HTTP 200이어도 {@code SS_CODE}로 실패를 알리므로(07 MVP 구현명세 §5) 일반·사전청약 Client가 같은 판정을 써야 합니다.
  *
  * <h2>호출 관계와 하지 않는 일</h2>
- * {@link LhClient}와 {@code integration.lhpresubscription.LhPresubscriptionClient}만 호출합니다.
+ * {@link LhClient}·{@code integration.lhpresubscription.LhPresubscriptionClient}와
+ * {@link LhMapper}·{@code integration.lhpresubscription.LhPresubscriptionMapper}가 호출합니다.
  * 필드 값의 의미 해석·정규화는 하지 않습니다(각 Mapper 책임).
  *
  * <h2>주의</h2>
@@ -43,19 +44,34 @@ public final class LhResponses {
      * @return 목록 행. 없으면 빈 목록(범위를 넘는 페이지 등)
      */
     public static List<JsonNode> listRows(JsonNode root) {
+        return dataset(root, LIST_DATASET);
+    }
+
+    /**
+     * 이름이 같은 데이터셋 배열의 행을 모두 모읍니다. 상세·공급 응답의 {@code dsSbd}·{@code dsSplScdl}·
+     * {@code dsList01} 같은 데이터셋을 Mapper가 읽을 때 씁니다.
+     *
+     * @param root 응답 본문. null 허용
+     * @param name 데이터셋 이름(예: {@code dsList01})
+     * @return 데이터셋 행. 없으면 빈 목록
+     */
+    public static List<JsonNode> dataset(JsonNode root, String name) {
         List<JsonNode> rows = new ArrayList<>();
-        collectArray(root, LIST_DATASET, rows);
+        collectArray(root, name, rows);
         return rows;
     }
 
     /**
-     * 목록 행의 {@code ALL_CNT}(전체 건수)를 읽습니다.
+     * 목록 행의 {@code ALL_CNT}(전체 건수)를 읽습니다. 사전청약 목록은 {@code TOTALCOUNT}를 쓰므로 없으면 그것도 봅니다.
      *
      * @param root 응답 본문
      * @return 전체 건수. 없거나 숫자가 아니면 null
      */
     public static Integer allCount(JsonNode root) {
         String text = findText(root, "ALL_CNT");
+        if (text == null) {
+            text = findText(root, "TOTALCOUNT");
+        }
         if (text == null || text.isBlank()) {
             return null;
         }
