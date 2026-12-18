@@ -286,6 +286,7 @@ DB 테이블 구조 변경을 `V번호__설명.sql` 파일로 기록하고, DB�
 
 - `V1__first_integration.sql` · 공고, 단지, 주택형, 공급, 주택형별 수량, 일정, 수집 배치, 비회원 초안 테이블. 수량 상태와 세대 수의 일치(CHECK), 일정 종료일 ≥ 시작일, 같은 공고 안에서만 연결되는 복합 FK를 DB가 직접 지킵니다.
 - `V2__protect_announcement_source_evidence.sql` · 원천 키의 공백 금지, 그리고 `CANCELED_CONFIRMED`이면 원천 키가 일치하는 완전한 취소 근거(JSON)를 요구하는 제약. 규칙을 어기는 기존 행이 있으면 V2 전체가 실패하고 아무것도 바뀌지 않습니다(`AnnouncementMigrationTest`).
+- `V4__profile_replace_persistence_support.sql` · 프로필 전체 교체용 영속성 지원(#246). 세대원 `owns_home_previously` 이름 통일과 세대원·보유 주택 정렬 UNIQUE의 `DEFERRABLE INITIALLY IMMEDIATE` 전환(`ProfileReplaceMigrationTest`).
 
 ### 누가 바꾸나요? (2026-12-15 결정)
 
