@@ -5,11 +5,12 @@
   start    작업 브랜치 생성 -> 보드 '작업 예정'을 '진행 중'으로
   review   PR 준비 완료 -> '리뷰 대기', PR draft 전환·변경 요청 -> '진행 중' 복귀
   unblock  선행 이슈 종료 -> 선행 이슈가 모두 닫힌 이슈의 상태 Backlog를 Todo로
-  block    선행 이슈 재오픈 -> 막힌 이슈의 상태 Todo를 Backlog로(보드 '작업 예정'일 때만)
+  block    선행 이슈 재오픈 -> 막힌 이슈의 상태 Todo를 Backlog로
   sync     열린 이슈 전체를 위 두 규칙으로 맞춤(선행 이슈 신규 추가 반영, 주기 실행)
 
-보드 변경은 PROJECT_STATUS_TOKEN(GH_TOKEN), 이슈 상태 변경은 이슈 쓰기 권한 토큰(GH_TOKEN),
-block·sync의 보드 조회는 BOARD_TOKEN(없으면 Backlog 전환을 건너뜀)이 필요합니다.
+보드 변경(start·review)은 PROJECT_STATUS_TOKEN(GH_TOKEN)이 필요합니다. 보드 변경 때 이슈 상태도 함께 바꾸며
+(ISSUE_TOKEN), unblock·block·sync의 이슈 상태 변경은 이슈 쓰기 권한 토큰(GH_TOKEN)만 씁니다.
+이슈 상태가 Todo이면 '아직 시작하지 않은 이슈'로 보고, 그래서 보드를 조회하지 않습니다.
 """
 import json
 import os
@@ -37,6 +38,9 @@ TRANSITIONS = {
     "review": ((TODO, IN_PROGRESS), IN_REVIEW),
     "rework": ((IN_REVIEW,), IN_PROGRESS),
 }
+
+# 보드 전환에 맞춰 함께 바꾸는 이슈 상태. Todo는 '아직 시작하지 않음'을 뜻하도록 유지합니다.
+ISSUE_STATUS = {"start": "In progress", "review": "In review", "rework": "In progress"}
 
 BOARD_QUERY = """
 query($owner: String!, $repo: String!, $number: Int!) {
@@ -168,6 +172,13 @@ def move_board(owner, repo, number, transition):
     if result["updateProjectV2ItemFieldValue"]["projectV2Item"]["id"] != item:
         raise RuntimeError("Unexpected project item response.")
     print(f"Issue #{number}: board status moved by '{transition}'.")
+    issue_token = os.environ.get("ISSUE_TOKEN")
+    if not issue_token:
+        print(f"::warning::ISSUE_TOKEN is not configured. Issue #{number} status not updated.")
+        return
+    run_gh(["-X", "PATCH", f"repos/{owner}/{repo}/issues/{number}", "-f", f"status={ISSUE_STATUS[transition]}"],
+           token=issue_token)
+    print(f"Issue #{number}: issue status set to {ISSUE_STATUS[transition]}.")
 
 
 def release_backlog(owner, repo, candidates, dry_run=False):
@@ -196,10 +207,10 @@ def blocked(issue):
     return issue["state"] == "OPEN" and any(node["state"] == "OPEN" for node in nodes)
 
 
-def hold_backlog(owner, repo, candidates, dry_run=False, board_token=None):
-    """열린 선행 이슈가 있는 후보 중 이슈 상태가 Todo이고 보드가 '작업 예정'인 것만 Backlog로 되돌립니다.
+def hold_backlog(owner, repo, candidates, dry_run=False):
+    """열린 선행 이슈가 있는 후보 중 이슈 상태가 Todo인 것만 Backlog로 되돌립니다.
 
-    이미 진행 중이거나 리뷰 대기인 이슈를 되돌리지 않도록 보드 상태를 확인하며, 토큰이 없으면 건너뜁니다.
+    작업을 시작하면 이슈 상태가 In progress 이상으로 바뀌므로(move_board), Todo는 시작 전 이슈입니다.
     """
     moved = []
     for issue in candidates:
@@ -209,13 +220,6 @@ def hold_backlog(owner, repo, candidates, dry_run=False, board_token=None):
         current = (run_gh([f"repos/{owner}/{repo}/issues/{number}"]).get("status") or {}).get("name")
         if current != "Todo":
             print(f"Issue #{number}: status is {current!r}, not Todo; skipped.")
-            continue
-        if not board_token:
-            print(f"::warning::BOARD_TOKEN is not configured. Issue #{number} skipped.")
-            continue
-        data = graphql(BOARD_QUERY, {"owner": owner, "repo": repo, "number": number}, board_token)
-        if not eligible_item(data["repository"]["issue"], (TODO,)):
-            print(f"Issue #{number}: board status is not planned; skipped.")
             continue
         if dry_run:
             print(f"Issue #{number}: would move Todo -> Backlog.")
@@ -260,7 +264,6 @@ def main(argv):
         move_board(owner, repo, *target)
     elif mode in ("unblock", "block", "sync"):
         dry_run = os.environ.get("DRY_RUN") == "true"
-        board_token = os.environ.get("BOARD_TOKEN")
         if mode == "sync":
             candidates = list(open_issues(owner, repo))
         else:
@@ -272,7 +275,7 @@ def main(argv):
         if mode in ("unblock", "sync"):
             changed += release_backlog(owner, repo, candidates, dry_run)
         if mode in ("block", "sync"):
-            changed += hold_backlog(owner, repo, candidates, dry_run, board_token)
+            changed += hold_backlog(owner, repo, candidates, dry_run)
         if not changed:
             print("No issue status to change.")
     else:

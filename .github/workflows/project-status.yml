@@ -23,8 +23,10 @@ jobs:
     timeout-minutes: 2
     permissions:
       contents: read
+      issues: write
     env:
       GH_TOKEN: ${{ secrets.PROJECT_STATUS_TOKEN }}
+      ISSUE_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,8 +44,10 @@ jobs:
     timeout-minutes: 2
     permissions:
       contents: read
+      issues: write
     env:
       GH_TOKEN: ${{ secrets.PROJECT_STATUS_TOKEN }}
+      ISSUE_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,7 +68,6 @@ jobs:
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
-      BOARD_TOKEN: ${{ secrets.PROJECT_STATUS_TOKEN }}
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
