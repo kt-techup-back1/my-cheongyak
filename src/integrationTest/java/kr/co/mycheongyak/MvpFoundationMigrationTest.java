@@ -36,8 +36,8 @@ class MvpFoundationMigrationTest {
                 "select checksum from flyway_schema_history where version is not null order by installed_rank", Integer.class);
 
 
-        // When: V3를 적용하고 마이그레이션 이력을 검증합니다.
-        var flyway = Flyway.configure().dataSource(dataSource).defaultSchema("v3_upgrade").load();
+        // When: V3~V4를 적용하고 마이그레이션 이력을 검증합니다.
+        var flyway = Flyway.configure().dataSource(dataSource).defaultSchema("v3_upgrade").target("4").load();
         flyway.migrate();
         flyway.validate();
 

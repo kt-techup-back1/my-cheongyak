@@ -52,8 +52,8 @@ class ProfileReplaceMigrationTest {
                 "select checksum from flyway_schema_history where version is not null order by installed_rank",
                 Integer.class);
 
-        // When: 최신 migration을 적용하고 이력을 검증합니다.
-        var flyway = Flyway.configure().dataSource(dataSource).defaultSchema("v4_upgrade").load();
+        // When: V4를 적용하고 이력을 검증합니다.
+        var flyway = Flyway.configure().dataSource(dataSource).defaultSchema("v4_upgrade").target("4").load();
         flyway.migrate();
         flyway.validate();
 

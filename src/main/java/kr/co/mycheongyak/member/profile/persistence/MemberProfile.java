@@ -27,6 +27,8 @@ public class MemberProfile {
     private MaritalStatus maritalStatus;
     @Embedded
     private Facts facts;
+    private Boolean hasDisqualifiedWinCancellation;
+    private LocalDate disqualifiedWonOn;
     @Embedded
     private ConfirmationDates confirmationDates;
     @Embedded

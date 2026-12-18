@@ -16,6 +16,8 @@ public class MemberProfileSpouse {
     private Long memberId;
     @Embedded
     private Facts facts;
+    private Boolean hasDisqualifiedWinCancellation;
+    private LocalDate disqualifiedWonOn;
     @Embedded
     private ProfileResidence residence;
     @Embedded
