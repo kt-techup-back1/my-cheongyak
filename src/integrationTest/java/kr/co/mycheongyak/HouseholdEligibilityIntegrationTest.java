@@ -1,0 +1,703 @@
+package kr.co.mycheongyak;
+
+import kr.co.mycheongyak.eligibility.application.EligibilityResult;
+import kr.co.mycheongyak.eligibility.application.MemberEligibilityService;
+import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
+import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+
+import javax.sql.DataSource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+@Testcontainers
+class HouseholdEligibilityIntegrationTest {
+    private static final String ORIGIN = "http://localhost:8080";
+    private static final String GENERAL = "1024/supplies/2050/eligibility";
+    private static final String BEFORE_NOTICE = "2026-11-12T14:59:59Z";
+    private static final String NOTICE_MIDNIGHT = "2026-11-12T15:00:00Z";
+
+    @MockitoSpyBean
+    Clock clock;
+
+    @Container
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry properties) {
+        FirstIntegrationTest.configure(properties, POSTGRES, true);
+    }
+
+    @BeforeAll
+    static void seed(@Autowired DataSource dataSource) {
+        FirstIntegrationTest.setupFixture(dataSource);
+        new JdbcTemplate(dataSource).update("update announcement set housing_type = 'PRIVATE_APT' where id = 1024");
+    }
+
+    @LocalServerPort
+    int port;
+
+    @Test
+    void familyOwnerBlocksConfirmedHomelessCondition(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
+                Long.class);
+        String token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        jdbc.update("""
+                insert into member_profile (member_id, revision, updated_at, marital_status, owns_home,
+                    owned_home_previously, household_members_complete, household_owned_home_count, owned_homes_complete,
+                    household_confirmed_on, housing_confirmed_on, household_size)
+                values (?, 0, now(), 'SINGLE', false, false, true, 1, true, '2026-11-13', '2026-11-13', 2)
+                """, id);
+        long parent = jdbc.queryForObject("""
+                insert into member_household_member (member_id, member_key, sort_order, relationship, birth_date,
+                    owns_home, owns_home_previously, joined_household_on, same_resident_register, registered_with, actually_residing_together, is_unmarried)
+                values (?, 'parent', 0, 'LINEAL_ASCENDANT', '1966-11-14', true, false, '2020-01-01', true, 'APPLICANT', true, true)
+                returning id
+                """, Long.class, id);
+        jdbc.update("""
+                insert into member_owned_home (member_id, home_key, sort_order, owner_role, household_member_id,
+                    asset_kind, housing_kind, exclusive_area_m2, acquisition_reason, acquired_on)
+                values (?, 'parent-home', 0, 'HOUSEHOLD_MEMBER', ?, 'HOUSE', 'APARTMENT', 90, 'PURCHASE', '2020-01-01')
+                """, id, parent);
+
+        assertThat(status(token)).isEqualTo("NOT_MET");
+        jdbc.update("update member_profile set household_members_complete=false where member_id=?", id);
+        assertThat(status(token)).isEqualTo("NOT_ANSWERED");
+        jdbc.update("update member_profile set household_members_complete=true where member_id=?", id);
+        jdbc.update("update member_household_member set birth_date='1966-11-13' where id=?", parent);
+        assertThat(status(token)).isEqualTo("MET");
+    }
+
+    @Test
+    void sameFamilyIsEvaluatedAgainstEachSupply(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
+                Long.class);
+        String token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        jdbc.update("""
+                insert into member_profile (member_id, revision, updated_at, marital_status, owns_home, is_householder,
+                    owned_home_previously, household_members_complete, household_owned_home_count, owned_homes_complete,
+                    household_confirmed_on, housing_confirmed_on, household_size, child_count)
+                values (?, 0, now(), 'SINGLE', false, true, false, true, 1, true, '2026-11-13', '2026-11-13', 4, 2)
+                """, id);
+        jdbc.update("""
+                insert into member_household_member (member_id, member_key, sort_order, relationship, birth_date,
+                    owns_home, owns_home_previously, joined_household_on, same_resident_register, registered_with,
+                    actually_residing_together, is_unmarried, spouse_owns_home, is_adopted)
+                values (?, 'parent', 0, 'LINEAL_ASCENDANT', '1961-11-13', true, false, '2023-11-13',
+                        true, 'APPLICANT', true, true, false, null),
+                       (?, 'older', 1, 'LINEAL_DESCENDANT', '2007-11-14', false, false, '2010-01-01',
+                        true, 'APPLICANT', true, true, null, false),
+                       (?, 'younger', 2, 'LINEAL_DESCENDANT', '2024-11-13', false, false, '2024-11-13',
+                        true, 'APPLICANT', true, true, null, false)
+                """, id, id, id);
+        jdbc.update("""
+                insert into member_owned_home (member_id, home_key, sort_order, owner_role, household_member_id,
+                    asset_kind, housing_kind, exclusive_area_m2, acquisition_reason, acquired_on)
+                select member_id, 'home', 0, 'HOUSEHOLD_MEMBER', id, 'HOUSE', 'APARTMENT', 90, 'PURCHASE', '2020-01-01'
+                from member_household_member where member_id=? and member_key='parent'
+                """, id);
+
+        var elder = analyze(token, 2054, "", "NOT_MET");
+        assertThat(status(elder, "SP-ELDER")).isEqualTo("MET");
+        assertThat(status(elder, "HOUSEHOLDER")).isEqualTo("MET");
+        assertThat(status(elder, "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+
+        var multiple = analyze(token, 2052);
+        assertThat(status(multiple, "SP-MULTI")).isEqualTo("MET");
+        assertThat(status(multiple, "HOUSEHOLD_HOMELESS")).isEqualTo("MET");
+        assertThat(multiple.path("checks").size()).isEqualTo(11);
+        assertThat(status(multiple, "SUBSCRIPTION_ACCOUNT_AVAILABLE")).isEqualTo("NOT_ANSWERED");
+        assertThat(status(multiple, "SUBSCRIPTION_ACCOUNT_PERIOD")).isEqualTo("NOT_ANSWERED");
+
+        var newborn = analyze(token, 2056);
+        assertThat(status(newborn, "SP-NEW")).isEqualTo("MET");
+        assertThat(status(newborn, "HOUSEHOLDER")).isEqualTo("MET");
+        assertThat(status(newborn, "HOUSEHOLD_HOMELESS")).isEqualTo("MET");
+        assertThat(newborn.path("noticeRuleSetKey").asString()).contains("NEWBORN");
+    }
+
+    @Test
+    void separatedApplicantsUseTheirOwnAccountsAndShareLegalOwnership(@Autowired JdbcTemplate jdbc,
+                                                                       @Autowired MemberEligibilityService service) throws Exception {
+        long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
+                Long.class);
+        jdbc.update("""
+                insert into member_profile (member_id, revision, updated_at, marital_status, applying_with,
+                    birth_date, is_householder, owns_home, owned_home_previously, household_members_complete,
+                    household_owned_home_count, owned_homes_complete, household_confirmed_on, housing_confirmed_on,
+                    subscription_confirmed_on, current_sido_code, continuous_sido_code, continuous_sido_since,
+                    overseas_stay_exceeded, account_has_account, account_type, account_qualifying_joined_on,
+                    account_opened_on, account_deposit_won)
+                values (?, 0, now(), 'MARRIED', 'ALONE', '1990-01-01', true, false, false, true, 1, true,
+                        '2026-11-13', '2026-11-13', '2026-11-13', '11', '11', '2020-01-01', 'NO', true,
+                        'HOUSING_SUBSCRIPTION_SAVINGS', '2020-01-01', '2020-01-01', 3000000)
+                """, id);
+        jdbc.update("""
+                insert into member_profile_spouse (member_id, married_on, same_resident_register_as_applicant,
+                    birth_date, is_householder, owns_home, owned_home_previously, current_sido_code,
+                    continuous_sido_code, continuous_sido_since, overseas_stay_exceeded, account_has_account,
+                    account_type, account_qualifying_joined_on, account_opened_on, account_deposit_won)
+                values (?, '2020-01-01', false, '1991-01-01', false, true, false, '11', '11', '2026-01-01',
+                        'NO', true, 'HOUSING_SUBSCRIPTION_SAVINGS', '2026-01-01', '2026-01-01', 2999999)
+                """, id);
+        jdbc.update("""
+                insert into member_owned_home (member_id, home_key, sort_order, owner_role, asset_kind, housing_kind,
+                    exclusive_area_m2, acquisition_reason, acquired_on)
+                values (?, 'partner-home', 0, 'SPOUSE', 'HOUSE', 'APARTMENT', 90, 'PURCHASE', '2023-01-01')
+                """, id);
+
+        var results = service.analyzeByApplicant(new AnalysisIdentity.Member(id), 1024, 2050, 3101L);
+        var self = results.get(ApplicantRole.SELF);
+        var spouse = results.get(ApplicantRole.SPOUSE);
+        for (String code : java.util.List.of("HOUSEHOLDER", "SUBSCRIPTION_ACCOUNT_PERIOD", "SUBSCRIPTION_ACCOUNT_AMOUNT")) {
+            assertThat(status(self, code)).as(code).isEqualTo("MET");
+            assertThat(status(spouse, code)).as(code).isEqualTo("NOT_MET");
+        }
+        assertThat(status(self, "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+        assertThat(status(spouse, "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+        assertThat(self.priorityGroup()).isEqualTo("LOCAL");
+        assertThat(spouse.priorityGroup()).isEqualTo("METROPOLITAN_OTHER");
+
+        String token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        var defaultResult = analyze(token, 2050);
+        var explicitSelf = analyze(token, 2050, "&applicant=SELF");
+        var partner = analyze(token, 2050, "&applicant=SPOUSE");
+        assertThat(defaultResult).isEqualTo(explicitSelf);
+        assertThat(defaultResult.path("applicant").asString()).isEqualTo("SELF");
+        assertThat(partner.path("applicant").asString()).isEqualTo("SPOUSE");
+        assertThat(status(explicitSelf, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("MET");
+        assertThat(status(partner, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_MET");
+        assertThat(analyze(token, 2050)).isEqualTo(explicitSelf);
+
+        jdbc.update("""
+                insert into member_household_member (member_id, member_key, sort_order, relationship, birth_date,
+                    owns_home, owns_home_previously, joined_household_on, same_resident_register, registered_with,
+                    actually_residing_together, is_unmarried, spouse_owns_home)
+                values (?, 'relative', 0, 'SPOUSE_LINEAL_ASCENDANT', '1955-01-01', false, false, '2020-01-01',
+                        false, 'SPOUSE', true, true, false)
+                """, id);
+        var selfNewlywed = analyze(token, 2053, "&applicant=SELF");
+        var spouseNewlywed = analyze(token, 2053, "&applicant=SPOUSE", "NOT_MET");
+        assertThat(status(selfNewlywed, "SP-MARRY")).isEqualTo("MET");
+        assertThat(status(spouseNewlywed, "SP-MARRY")).isEqualTo("MET");
+        assertThat(status(spouseNewlywed, "SUBSCRIPTION_ACCOUNT_PERIOD")).isEqualTo("MET");
+        assertThat(status(selfNewlywed, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("MET");
+        assertThat(status(spouseNewlywed, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_MET");
+
+        var selfElder = analyze(token, 2054, "&applicant=SELF", "NOT_MET");
+        var spouseElder = analyze(token, 2054, "&applicant=SPOUSE", "NOT_MET");
+        assertThat(status(spouseElder, "SUBSCRIPTION_ACCOUNT_PERIOD")).isEqualTo("NOT_MET");
+        assertThat(status(spouseElder, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_MET");
+        assertThat(status(selfElder, "SP-ELDER")).isEqualTo("NOT_MET");
+        assertThat(status(spouseElder, "SP-ELDER")).isEqualTo("UNKNOWN");
+        assertThat(status(spouseElder, "HOUSEHOLDER")).isEqualTo("NOT_MET");
+    }
+
+    @Test
+    void firstPurchaseUsesApplicantsTaxAndOnlyPartnersPremaritalException(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
+                Long.class);
+        jdbc.update("""
+                insert into member_profile (member_id, revision, updated_at, marital_status, applying_with,
+                    birth_date, is_householder, owns_home, owned_home_previously, household_members_complete,
+                    household_owned_home_count, owned_homes_complete, household_confirmed_on, housing_confirmed_on,
+                    income_asset_confirmed_on, paid_income_tax_five_years, has_winning_history)
+                values (?, 0, now(), 'MARRIED', 'ALONE', '1990-01-01', true, false, false, true, 0, true,
+                        '2026-11-13', '2026-11-13', '2026-11-13', true, false)
+                """, id);
+        jdbc.update("""
+                insert into member_profile_spouse (member_id, married_on, same_resident_register_as_applicant,
+                    birth_date, is_householder, owns_home, owned_home_previously, disposed_home_on,
+                    paid_income_tax_five_years, has_winning_history)
+                values (?, '2023-11-13', false, '1991-01-01', true, false, true, '2023-11-12', false, false)
+                """, id);
+
+        String token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        var self = analyze(token, 2055);
+        assertThat(status(self, "SP-FIRST")).isEqualTo("MET");
+        assertThat(status(self, "FIRST_INCOME_TAX")).isEqualTo("MET");
+        var spouse = analyze(token, 2055, "&applicant=SPOUSE", "NOT_MET");
+        assertThat(status(spouse, "SP-FIRST")).isEqualTo("NOT_MET");
+        assertThat(status(spouse, "FIRST_INCOME_TAX")).isEqualTo("NOT_MET");
+
+        jdbc.update("update member_profile_spouse set disposed_home_on=married_on where member_id=?", id);
+        var onWedding = analyze(token, 2055, "", "NOT_MET");
+        assertThat(status(onWedding, "SP-FIRST")).isEqualTo("NOT_MET");
+        assertThat(status(onWedding, "HOUSEHOLD_HOMELESS")).isEqualTo("MET");
+    }
+
+    @Test
+    void newlywedAssetCeilingIsSharedByBothApplicants(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
+                Long.class);
+        jdbc.update("""
+                insert into member_profile (member_id, revision, updated_at, marital_status, applying_with,
+                    household_size, monthly_household_income_won, dual_income, real_estate_assets_won,
+                    income_reference_year, asset_reference_year, income_asset_confirmed_on)
+                values (?, 0, now(), 'MARRIED', 'ALONE', 2, 10622606, false, 331000000, 2025, 2026, '2026-11-13')
+                """, id);
+        jdbc.update("insert into member_profile_spouse (member_id, married_on) values (?, '2023-11-13')", id);
+        String token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        for (String role : java.util.List.of("SELF", "SPOUSE")) {
+            assertThat(status(analyze(token, 2053, "&applicant=" + role), "INCOME_OR_REAL_ESTATE")).isEqualTo("MET");
+        }
+        jdbc.update("update member_profile set real_estate_assets_won=331000001 where member_id=?", id);
+        var failed = analyze(token, 2053, "", "NOT_MET");
+        assertThat(status(failed, "INCOME_OR_REAL_ESTATE")).isEqualTo("NOT_MET");
+        assertThat(failed.path("reason").asString()).isEqualTo("REQUIRED_CONDITION_NOT_MET");
+    }
+
+    @Test
+    void specialSupplyChecksWinningRecordEndAndCategoryIndependently(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
+                Long.class);
+        jdbc.update("""
+                insert into member_profile (member_id, revision, updated_at, marital_status, applying_with,
+                    household_members_complete, household_confirmed_on, has_winning_history, is_householder)
+                values (?, 0, now(), 'SINGLE', 'ALONE', true, '2026-11-13', true, true)
+                """, id);
+        jdbc.update("""
+                insert into member_winning_record (member_id, owner_role, won_on, supply_category,
+                    special_supply_exemption_type, rewinning_restriction_until)
+                values (?, 'APPLICANT', '2020-11-13', 'GENERAL_LOTTERY', 'NONE', '2026-11-13')
+                """, id);
+        String token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        var general = analyze(token, 2050, "", "NOT_MET");
+        assertThat(status(general, "REWINNING_RESTRICTION")).isEqualTo("NOT_MET");
+        assertThat(general.path("reason").asString()).isEqualTo("REQUIRED_CONDITION_NOT_MET");
+        assertThat(general.path("deferralCauses").size()).isZero();
+        var active = analyze(token, 2055, "", "NOT_MET");
+        assertThat(status(active, "REWINNING_RESTRICTION")).isEqualTo("NOT_MET");
+        assertThat(status(active, "SPECIAL_SUPPLY_ONCE")).isEqualTo("MET");
+        jdbc.update("update member_winning_record set rewinning_restriction_until='2026-11-12' where member_id=?", id);
+        var generalExpired = analyze(token, 2050);
+        assertThat(status(generalExpired, "REWINNING_RESTRICTION")).isEqualTo("MET");
+        assertThat(status(generalExpired, "DISQUALIFIED_WIN")).isEqualTo("UNKNOWN");
+        assertThat(generalExpired.path("reason").asString()).isEqualTo("MORE_INPUT_REQUIRED");
+        var expired = analyze(token, 2055);
+        assertThat(status(expired, "REWINNING_RESTRICTION")).isEqualTo("MET");
+        assertThat(status(expired, "DISQUALIFIED_WIN")).isEqualTo("UNKNOWN");
+        jdbc.update("update member_winning_record set supply_category='SP_MULTI' where member_id=?", id);
+        var prior = analyze(token, 2055, "", "NOT_MET");
+        assertThat(status(prior, "SPECIAL_SUPPLY_ONCE")).isEqualTo("NOT_MET");
+    }
+
+    @Test
+    void generalRankAndPriorityFollowApplicantWithoutChangingDefault(@Autowired JdbcTemplate jdbc) throws Exception {
+        String token = coupleToken(jdbc);
+        var implicit = analyze(token, 2050);
+        var spouse = analyze(token, 2050, "&applicant=SPOUSE");
+        var self = analyze(token, 2050, "&applicant=SELF");
+
+        assertThat(self).isEqualTo(implicit);
+        for (var result : java.util.List.of(self, spouse)) {
+            assertThat(status(result, "SUBSCRIPTION_ACCOUNT_AVAILABLE")).isEqualTo("MET");
+            assertThat(status(result, "REWINNING_RESTRICTION")).isEqualTo("MET");
+        }
+        assertFinal(self, "SELF", "PARTIAL_RULES", "FIRST", "LOCAL");
+        assertFinal(spouse, "SPOUSE", "PARTIAL_RULES", "SECOND", "METROPOLITAN_OTHER");
+        assertThat(self.required("receiptRouteScheduleIds").toString()).isEqualTo("[\"4103\"]");
+        assertThat(spouse.required("receiptRouteScheduleIds").toString()).isEqualTo("[\"4106\"]");
+        assertThat(status(self, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("MET");
+        assertThat(status(spouse, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_MET");
+        assertThat(status(self, "DISQUALIFIED_WIN")).isEqualTo("UNKNOWN");
+        assertThat(status(spouse, "DISQUALIFIED_WIN")).isEqualTo("UNKNOWN");
+    }
+
+    @Test
+    void newlywedDepositFailureOnlyBlocksSpouse(@Autowired JdbcTemplate jdbc) throws Exception {
+        String token = coupleToken(jdbc);
+        var spouse = analyze(token, 2053, "&applicant=SPOUSE", "NOT_MET");
+        var self = analyze(token, 2053, "&applicant=SELF");
+
+        assertFinal(spouse, "SPOUSE", "REQUIRED_CONDITION_NOT_MET", "UNKNOWN", "UNKNOWN");
+        assertFinal(self, "SELF", "MORE_INPUT_REQUIRED", "UNKNOWN", "UNKNOWN", "USER_INPUT_MISSING");
+        for (var result : java.util.List.of(self, spouse)) {
+            assertThat(status(result, "SP-MARRY")).isEqualTo("MET");
+            assertThat(status(result, "INCOME_OR_REAL_ESTATE")).isEqualTo("NOT_ANSWERED");
+        }
+        assertThat(status(spouse, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_MET");
+        assertThat(status(self, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("MET");
+    }
+
+    @Test
+    void newbornMissingEvidenceAndIncomeAreRetainedOnlyForDeferredApplicant(@Autowired JdbcTemplate jdbc) throws Exception {
+        String token = coupleToken(jdbc);
+        var self = analyze(token, 2056, "&applicant=SELF");
+        var spouse = analyze(token, 2056, "&applicant=SPOUSE", "NOT_MET");
+
+        assertFinal(self, "SELF", "RULE_NOT_VERIFIED", "UNKNOWN", "UNKNOWN",
+                "USER_INPUT_MISSING", "RULE_UNVERIFIED");
+        assertFinal(spouse, "SPOUSE", "REQUIRED_CONDITION_NOT_MET", "UNKNOWN", "UNKNOWN");
+        assertThat(status(self, "SP-NEW")).isEqualTo("UNKNOWN");
+        assertThat(condition(self, "SP-NEW").required("reason").asString())
+                .contains("임신진단서").doesNotContain("청약통장", "제53조");
+        assertThat(status(self, "INCOME_OR_REAL_ESTATE")).isEqualTo("NOT_ANSWERED");
+        assertThat(status(spouse, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_MET");
+        assertThat(analyze(token, 2056)).isEqualTo(self);
+    }
+
+    // 분리 세대의 두 세대주가 같은 가족·소득 정보를 공유하되 예치금과 전입일은 다르다.
+    private static String coupleToken(JdbcTemplate jdbc) throws Exception {
+        return FirstIntegrationTest.sessionToken(jdbc, insertCouple(jdbc), "USER");
+    }
+
+    private static long insertCouple(JdbcTemplate jdbc) {
+        long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
+                Long.class);
+        jdbc.update("""
+                insert into member_profile (member_id, revision, updated_at, marital_status, applying_with,
+                    birth_date, is_householder, owns_home, owned_home_previously, household_members_complete,
+                    household_owned_home_count, owned_homes_complete, household_confirmed_on, housing_confirmed_on,
+                    subscription_confirmed_on, current_sido_code, continuous_sido_code, continuous_sido_since,
+                    overseas_stay_exceeded, account_has_account, account_type, account_qualifying_joined_on,
+                    account_opened_on, account_deposit_won, account_was_used_for_winning, has_winning_history, unborn_child_count)
+                values (?, 0, now(), 'MARRIED', 'ALONE', '1990-01-01', true, false, false, true, 0, true,
+                        '2026-11-13', '2026-11-13', '2026-11-13', '11', '11', '2020-01-01', 'NO', true,
+                        'HOUSING_SUBSCRIPTION_SAVINGS', '2020-01-01', '2020-01-01', 3000000, false, false, 1)
+                """, id);
+        jdbc.update("""
+                insert into member_profile_spouse (member_id, married_on, same_resident_register_as_applicant,
+                    birth_date, is_householder, owns_home, owned_home_previously, current_sido_code,
+                    continuous_sido_code, continuous_sido_since, overseas_stay_exceeded, account_has_account,
+                    account_type, account_qualifying_joined_on, account_opened_on, account_deposit_won, account_was_used_for_winning, has_winning_history)
+                values (?, '2023-11-13', false, '1991-01-01', true, false, false, '11', '11', '2024-11-14',
+                        'NO', true, 'HOUSING_SUBSCRIPTION_SAVINGS', '2020-01-01', '2020-01-01', 2999999, false, false)
+                """, id);
+        return id;
+    }
+
+    // 서울 기준일만 고정하고 JWT와 세션 만료 검증에는 실제 시각을 사용한다.
+    private void atSeoulTime(String instant) {
+        var seoul = ZoneId.of("Asia/Seoul");
+        doReturn(Clock.fixed(Instant.parse(instant), seoul)).when(clock).withZone(seoul);
+    }
+
+    private static void assertProjected(JsonNode result) {
+        assertThat(result.required("referenceDate").asString()).isEqualTo("2026-11-13");
+        assertThat(result.required("evaluationBasis").asString()).isEqualTo("PROJECTED_FUTURE");
+        assertThat(result.required("status").asString()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.required("receiptRouteScheduleIds").toString()).isEqualTo("[]");
+    }
+
+    @Test
+    void receiptCandidatesAppearForEachApplicantAtSeoulNoticeMidnight(@Autowired JdbcTemplate jdbc) throws Exception {
+        var token = coupleToken(jdbc);
+        atSeoulTime(BEFORE_NOTICE);
+        for (var role : ApplicantRole.values()) {
+            var future = analyze(token, 2050, "&applicant=" + role);
+            assertProjected(future);
+            assertFinal(future, role.name(), "PARTIAL_RULES", "UNKNOWN",
+                    role == ApplicantRole.SELF ? "LOCAL" : "METROPOLITAN_OTHER", "FUTURE_REFERENCE_DATE");
+            assertThat(future.required("assumedCurrentStateGroups").toString()).isEqualTo("[]");
+        }
+
+        atSeoulTime(NOTICE_MIDNIGHT);
+        var self = analyze(token, 2050);
+        var spouse = analyze(token, 2050, "&applicant=SPOUSE");
+        for (var current : java.util.List.of(self, spouse)) {
+            assertThat(current.required("evaluationBasis").asString()).isEqualTo("CONFIRMED");
+            assertThat(current.required("deferralCauses").toString()).isEqualTo("[]");
+        }
+        assertThat(self.required("receiptRouteScheduleIds").toString()).isEqualTo("[\"4103\"]");
+        assertThat(spouse.required("receiptRouteScheduleIds").toString()).isEqualTo("[\"4106\"]");
+    }
+
+    @Test
+    void futureNoticeKeepsMissingProfileAndUnsupportedSupplyCauses(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
+                Long.class);
+        var token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        atSeoulTime(BEFORE_NOTICE);
+        var general = analyze(token, 2050);
+        assertProjected(general);
+        assertFinal(general, "SELF", "MORE_INPUT_REQUIRED", "UNKNOWN", "UNKNOWN",
+                "USER_INPUT_MISSING", "FUTURE_REFERENCE_DATE");
+        var unsupported = analyze(token, 2051, "&applicant=SPOUSE");
+        assertProjected(unsupported);
+        assertFinal(unsupported, "SPOUSE", "UNSUPPORTED_SUPPLY", "UNKNOWN", "UNKNOWN",
+                "UNSUPPORTED_SUPPLY", "USER_INPUT_MISSING", "FUTURE_REFERENCE_DATE");
+    }
+
+    @Test
+    void usedAccountGuidanceIsLimitedToItsOwner(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = insertCouple(jdbc);
+        var token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        jdbc.update("update member_profile set account_was_used_for_winning = true where member_id = ?", id);
+        atSeoulTime(NOTICE_MIDNIGHT);
+
+        var self = analyze(token, 2050);
+        var spouse = analyze(token, 2050, "&applicant=SPOUSE");
+        String code = "SUBSCRIPTION_ACCOUNT_AVAILABLE";
+        assertThat(status(self, code)).isEqualTo("UNKNOWN");
+        assertThat(condition(self, code).required("unknownCause").asString()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(condition(self, code).required("reason").asString()).contains("청약통장", "재사용")
+                .doesNotContain("자녀");
+        assertThat(status(spouse, code)).isEqualTo("MET");
+    }
+
+    @Test
+    void missingHomePriceKeepsExemptionGuidance(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = insertCouple(jdbc);
+        var token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        jdbc.update("update member_profile set owns_home = true, household_owned_home_count = 1 where member_id = ?", id);
+        jdbc.update("""
+                insert into member_owned_home (member_id, home_key, sort_order, owner_role, asset_kind, housing_kind,
+                    exclusive_area_m2, acquisition_reason, acquired_on)
+                values (?, 'small', 0, 'APPLICANT', 'HOUSE', 'APARTMENT', 59, 'PURCHASE', '2023-01-01')
+                """, id);
+        atSeoulTime(NOTICE_MIDNIGHT);
+
+        var result = analyze(token, 2050);
+        for (String code : java.util.List.of("HOUSEHOLD_HOMELESS", "HOUSEHOLD_UNDER_TWO_HOMES")) {
+            assertThat(status(result, code)).as(code).isEqualTo("UNKNOWN");
+            var home = condition(result, code);
+            assertThat(home.required("unknownCause").asString()).isEqualTo("RULE_NOT_VERIFIED");
+            assertThat(home.required("reason").asString()).contains("제53조").doesNotContain("자녀");
+        }
+    }
+
+    @Test
+    void assumedGroupsSurviveProjectionAndClearWhenConfirmed(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = insertCouple(jdbc);
+        var token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        jdbc.update("""
+                update member_profile set household_confirmed_on = '2026-11-12',
+                    subscription_confirmed_on = '2026-11-12' where member_id = ?
+                """, id);
+        for (String time : java.util.List.of(BEFORE_NOTICE, NOTICE_MIDNIGHT)) {
+            atSeoulTime(time);
+            var result = analyze(token, 2050);
+            assertThat(result.required("assumedCurrentStateGroups").values()).extracting(n -> n.asString())
+                    .containsExactlyInAnyOrder("HOUSEHOLD", "SUBSCRIPTION");
+            for (String code : java.util.List.of("HOUSEHOLDER", "SUBSCRIPTION_ACCOUNT_AMOUNT")) {
+                var assumed = condition(result, code);
+                assertThat(assumed.required("status").asString()).isEqualTo("MET");
+                assertThat(assumed.required("assumedCurrentState").asBoolean()).isTrue();
+            }
+            assertThat(condition(result, "APPLICANT_HOMELESS").required("assumedCurrentState").asBoolean()).isFalse();
+            assertThat(result.required("rankGroup").asString()).isEqualTo("UNKNOWN");
+            assertThat(result.required("receiptRouteScheduleIds").toString()).isEqualTo("[]");
+            if (time.equals(BEFORE_NOTICE)) {
+                assertProjected(result);
+            } else {
+                assertThat(result.required("evaluationBasis").asString()).isEqualTo("CONFIRMED");
+            }
+        }
+        jdbc.update("""
+                update member_profile set household_confirmed_on = '2026-11-13',
+                    subscription_confirmed_on = '2026-11-13' where member_id = ?
+                """, id);
+        var confirmed = analyze(token, 2050);
+        assertThat(confirmed.required("assumedCurrentStateGroups").toString()).isEqualTo("[]");
+        assertThat(confirmed.required("rankGroup").asString()).isEqualTo("FIRST");
+    }
+
+    @Test
+    void disposalAfterNoticeDefersOnlyAffectedFacts(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = insertCouple(jdbc);
+        jdbc.update("""
+                update member_profile set owned_home_previously = true, disposed_home_on = '2026-11-14',
+                    housing_confirmed_on = '2026-11-15' where member_id = ?
+                """, id);
+        atSeoulTime("2026-11-15T00:00:00Z");
+        var result = analyze(FirstIntegrationTest.sessionToken(jdbc, id, "USER"), 2050);
+        var home = condition(result, "APPLICANT_HOMELESS");
+        assertThat(home.required("status").asString()).isEqualTo("UNKNOWN");
+        assertThat(home.required("unknownCause").asString()).isEqualTo("CHANGED_AFTER_REFERENCE_DATE");
+        assertThat(home.required("assumedCurrentState").asBoolean()).isFalse();
+        assertThat(status(result, "HOUSEHOLDER")).isEqualTo("MET");
+        assertThat(status(result, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("MET");
+    }
+
+    @Test
+    void confirmedSpouseHomeOutweighsUnresolvedDisposalForSpecialSupply(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = insertCouple(jdbc);
+        jdbc.update("""
+                update member_profile set owned_home_previously = true, disposed_home_on = '2026-11-14',
+                    housing_confirmed_on = '2026-11-15', household_owned_home_count = 1 where member_id = ?
+                """, id);
+        jdbc.update("update member_profile_spouse set owns_home = true where member_id = ?", id);
+        jdbc.update("""
+                insert into member_owned_home (member_id, home_key, sort_order, owner_role, asset_kind, housing_kind,
+                    exclusive_area_m2, acquisition_reason, acquired_on)
+                values (?, 'partner-home', 0, 'SPOUSE', 'HOUSE', 'APARTMENT', 90, 'PURCHASE', '2023-01-01')
+                """, id);
+        atSeoulTime("2026-11-15T00:00:00Z");
+        var token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        for (var role : ApplicantRole.values()) {
+            var result = analyze(token, 2053, "&applicant=" + role, "NOT_MET");
+            assertFinal(result, role.name(), "REQUIRED_CONDITION_NOT_MET", "UNKNOWN", "UNKNOWN");
+            var household = condition(result, "HOUSEHOLD_HOMELESS");
+            assertThat(household.required("status").asString()).isEqualTo("NOT_MET");
+            assertThat(household.required("assumedCurrentState").asBoolean()).isFalse();
+            assertThat(status(result, "DISQUALIFIED_WIN")).isEqualTo("UNKNOWN");
+            assertThat(result.required("receiptRouteScheduleIds").toString()).isEqualTo("[]");
+        }
+    }
+
+    private static void assertFinal(JsonNode result, String applicant, String reason, String rank,
+                                    String priority, String... causes) {
+        assertThat(result.path("applicant").asString()).isEqualTo(applicant);
+        assertThat(result.path("reason").asString()).as(applicant).isEqualTo(reason);
+        assertThat(result.path("rankGroup").asString()).as(applicant).isEqualTo(rank);
+        assertThat(result.path("priorityGroup").asString()).as(applicant).isEqualTo(priority);
+        var actual = result.path("deferralCauses");
+        assertThat(actual.isArray()).as(applicant).isTrue();
+        assertThat(actual.values()).extracting(node -> node.asString()).containsExactlyInAnyOrder(causes);
+    }
+
+    @Test
+    void recommendationLinksToPublishedNoticeWithoutUsingEitherApplicantsAccount(@Autowired JdbcTemplate jdbc)
+            throws Exception {
+        String token = coupleToken(jdbc);
+        String url = jdbc.queryForObject("select official_url from announcement where id = 1024", String.class);
+        assertThat(url).isNotBlank();
+        for (var role : ApplicantRole.values()) {
+            var result = analyze(token, 2051, "&applicant=" + role);
+            assertFinal(result, role.name(), "UNSUPPORTED_SUPPLY", "UNKNOWN", "UNKNOWN", "UNSUPPORTED_SUPPLY");
+            assertThat(result.path("officialUrl").asString()).isEqualTo(url);
+            assertThat(result.path("supplyId").asString()).isEqualTo("2051");
+            for (String field : java.util.List.of("checks", "receiptRouteScheduleIds")) {
+                assertThat(result.path(field).isArray()).as(field).isTrue();
+                assertThat(result.path(field).size()).as(field).isZero();
+            }
+        }
+    }
+
+    private HttpResponse<String> post(String token, String path, String origin) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/announcements/" + path))
+                .header("Authorization", "Bearer " + token).header("Origin", origin)
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void omittedModelKeepsExplicitNullAndNoPersonalRoute(@Autowired JdbcTemplate jdbc) throws Exception {
+        var token = coupleToken(jdbc);
+        for (var role : ApplicantRole.values()) {
+            var response = post(token, GENERAL + "?applicant=" + role, ORIGIN);
+            var result = MemberEligibilityResponseContract.success(response);
+            assertThat(result.required("applicant").asString()).isEqualTo(role.name());
+            assertThat(result.required("housingModelId").isNull()).isTrue();
+            assertThat(result.required("receiptRouteScheduleIds").toString()).isEqualTo("[]");
+            assertThat(result.required("rankGroup").asString()).isEqualTo("UNKNOWN");
+            assertThat(status(result, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_ANSWERED");
+        }
+    }
+
+    @Test
+    void invalidOrAmbiguousParametersReturnOnlyPublicError(@Autowired JdbcTemplate jdbc) throws Exception {
+        var token = coupleToken(jdbc);
+        for (String query : java.util.List.of("housingModelId=", "housingModelId=03101", "housingModelId=-1",
+                "housingModelId=9223372036854775808", "housingModelId=3101&housingModelId=3101",
+                "applicant=self", "applicant=SELF&applicant=SELF", "applicant=SPOUSE&memberId=1")) {
+            MemberEligibilityResponseContract.error(post(token, GENERAL + "?" + query, ORIGIN), 400, "INVALID_REQUEST");
+        }
+        for (String path : java.util.List.of("0/supplies/2050/eligibility", "1024/supplies/abc/eligibility",
+                "1024/supplies/9223372036854775808/eligibility")) {
+            MemberEligibilityResponseContract.error(post(token, path, ORIGIN), 400, "INVALID_REQUEST");
+        }
+    }
+
+    @Test
+    void invalidAuthenticationAndForeignOriginCannotReturnAnalysis(@Autowired JdbcTemplate jdbc) throws Exception {
+        MemberEligibilityResponseContract.error(post("invalid", GENERAL, ORIGIN), 401, "AUTHENTICATION_REQUIRED");
+        var token = coupleToken(jdbc);
+        MemberEligibilityResponseContract.error(post(token, GENERAL, "https://other.example.com"),
+                403, "REQUEST_ORIGIN_REJECTED");
+    }
+
+    @Test
+    void authenticatedMemberCannotMixNoticeSupplyOrModel(@Autowired JdbcTemplate jdbc) throws Exception {
+        String token = coupleToken(jdbc);
+        for (var role : ApplicantRole.values()) {
+            for (String path : java.util.List.of("2059/eligibility?housingModelId=3101", "2050/eligibility?housingModelId=3109")) {
+                var response = post(token, "1024/supplies/" + path + "&applicant=" + role, ORIGIN);
+                MemberEligibilityResponseContract.error(response, 404, "RESOURCE_NOT_FOUND");
+            }
+        }
+    }
+
+    @Test
+    void tokensSelectOnlyTheirOwnHouseholdsOnAlternatingRequests(@Autowired JdbcTemplate jdbc) throws Exception {
+        String first = coupleToken(jdbc);
+        long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
+                Long.class);
+        jdbc.update("""
+                insert into member_profile (member_id, revision, updated_at, marital_status, applying_with,
+                    account_has_account, subscription_confirmed_on)
+                values (?, 0, now(), 'SINGLE', 'ALONE', false, '2026-11-13')
+                """, id);
+        String second = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        var before = analyze(first, 2050);
+        var other = analyze(second, 2050, "&applicant=SELF", "NOT_MET");
+        assertThat(status(before, "SUBSCRIPTION_ACCOUNT_TYPE")).isEqualTo("MET");
+        assertThat(status(other, "SUBSCRIPTION_ACCOUNT_TYPE")).isEqualTo("NOT_MET");
+        assertThat(analyze(first, 2050)).isEqualTo(before);
+    }
+
+    private static String status(EligibilityResult result, String code) {
+        return result.checks().stream().filter(c -> c.conditionCode().equals(code)).findFirst().orElseThrow().status();
+    }
+
+    private String status(String token) throws Exception {
+        return status(analyze(token, 2050), "HOUSEHOLD_HOMELESS");
+    }
+
+    private JsonNode analyze(String token, long supplyId) throws Exception {
+        return analyze(token, supplyId, "");
+    }
+
+    private JsonNode analyze(String token, long supplyId, String query) throws Exception {
+        return analyze(token, supplyId, query, "NEEDS_REVIEW");
+    }
+
+    private JsonNode analyze(String token, long supplyId, String query, String expectedStatus) throws Exception {
+        var response = post(token, "1024/supplies/" + supplyId + "/eligibility?housingModelId=3101" + query, ORIGIN);
+        var result = MemberEligibilityResponseContract.success(response);
+        assertThat(result.required("announcementId").asString()).isEqualTo("1024");
+        assertThat(result.required("supplyId").asString()).isEqualTo(Long.toString(supplyId));
+        assertThat(result.required("housingModelId").asString()).isEqualTo("3101");
+        assertThat(result.required("applicant").asString()).isEqualTo(query.contains("applicant=SPOUSE") ? "SPOUSE" : "SELF");
+        assertThat(result.path("status").asString()).isEqualTo(expectedStatus);
+        return result;
+    }
+
+    private static String status(JsonNode result, String code) {
+        return condition(result, code).required("status").asString();
+    }
+
+    private static JsonNode condition(JsonNode result, String code) {
+        for (var check : result.path("checks")) {
+            if (code.equals(check.path("conditionCode").asString())) {
+                return check;
+            }
+        }
+        throw new AssertionError(code + " 조건 누락: " + result.path("reason"));
+    }
+}
