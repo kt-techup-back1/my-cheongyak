@@ -39,6 +39,7 @@ import kr.co.mycheongyak.member.profile.persistence.MemberProfileSpouseRepositor
 import kr.co.mycheongyak.member.profile.persistence.MemberHouseholdMemberRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHomeRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberWinningRecordRepository;
+import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -103,7 +104,11 @@ public class ProfileAnswerReader {
     }
 
     public ProfileAnswersSnapshot requireGuestAnswers(String cookie) {
-        var draft = mapper.map(guests.requireActiveAnswers(cookie).json());
+        return fromGuestAnswers(guests.requireActiveAnswers(cookie));
+    }
+
+    public ProfileAnswersSnapshot fromGuestAnswers(GuestAnswers answers) {
+        var draft = mapper.map(answers.json());
         var spouse = draft.spouse();
         return new ProfileAnswersSnapshot(enumValue(draft.applyingWith(), ApplyingWith.class),
                 enumValue(draft.maritalStatus(), MaritalStatus.class), convert(draft.facts()), convert(draft.dates()),

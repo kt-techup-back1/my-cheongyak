@@ -33,7 +33,6 @@ x-scaffolding-contract:
     - getCalendarDay
     - requestAnnouncementSync
     - confirmAnnouncementCancellation
-    - summarizeEligibility
     - analyzeScore
     - searchRecommendations
     - getDashboard
@@ -1229,7 +1228,7 @@ paths:
       - FR-05
       - FR-11
       summary: 입력에 따른 공고별 자격 분류 건수
-      description: 공고 내 여러 공급 방식의 집계 규칙은 검토 중입니다. 미검증 결과를 충족으로 포함하지 않습니다. 배우자 답변이 있으면 본인 명의와 배우자 명의 중 하나라도 후보인 공고를 한 건으로 집계하며, 명의별 내역 표시 방식은 검토 중입니다.
+      description: 접수 마감이 확인된 공고를 제외하고 모집 유형별로 공고당 한 번 집계합니다. 본인 및 답변이 있는 배우자의 공급·주택형 중 확정 충족이 하나라도 있으면 met, 모두 확정 미충족이면 notMet, 미래 기준일과 그 밖의 보류는 needsReview에 포함합니다.
       security:
       - bearerAuth: []
       - guestDraft: []

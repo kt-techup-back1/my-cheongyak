@@ -4,6 +4,7 @@ import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.AnalysisCounts;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ProfileScore;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResult;
+import kr.co.mycheongyak.eligibility.application.EligibilitySummary.Outcome;
 import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 import kr.co.mycheongyak.eligibility.domain.EligibilityEvaluator;
@@ -11,6 +12,7 @@ import kr.co.mycheongyak.eligibility.domain.FamilySupply;
 import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
+import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateNotice;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
@@ -288,11 +290,52 @@ public class MemberEligibilityService {
     }
 
     public AnalysisCounts summarize(AnalysisIdentity identity) {
-        // TODO(박상민, #191): 지원할 수 있는 공고 수를 요약합니다.
-        //   - 활성 공고를 나눠 읽고 본인·배우자 명의와 공급별 결과를 모읍니다. 공급이 여러 개여도 같은 공고는 한 번만 셉니다.
-        //   - 미래 기준일 공고(PROJECTED_FUTURE)는 확정 후보와 따로 셉니다.
-        //   - 판정 규칙은 #192를 다시 씁니다. 공고일 이후 처분은 보류, 현재 상태로 가정한 값은 '추정' 표시, 잔여세대 등 모집 유형과 가족 요건은 확인된 범위까지만 판정합니다.
-        throw ApiException.notImplemented();
+        var profile = switch (identity) {
+            case AnalysisIdentity.Member member -> profiles.findMemberAnswers(member.memberId()).orElse(null);
+            case AnalysisIdentity.Guest guest -> profiles.fromGuestAnswers(guest.answers());
+            case AnalysisIdentity.Anonymous ignored -> throw ApiException.authenticationRequired();
+        };
+        LocalDate today = today();
+        var summary = new EligibilitySummary();
+        long cursor = 0;
+        int batchSize = 100;
+        while (true) {
+            var batch = announcements.findActiveCandidates(cursor, batchSize);
+            for (var notice : batch) {
+                if (!notice.receiptsClosed(today)) {
+                    summary.add(notice, summarizeNotice(notice, profile, today));
+                }
+            }
+            if (batch.size() < batchSize) {
+                return summary.counts();
+            }
+            cursor = batch.getLast().announcementId();
+        }
+    }
+
+    private Outcome summarizeNotice(CandidateNotice notice, ProfileAnswersSnapshot profile, LocalDate today) {
+        var roles = profile != null && profile.spouse() != null
+                ? List.of(ApplicantRole.SELF, ApplicantRole.SPOUSE) : List.of(ApplicantRole.SELF);
+        var sources = notice.eligibilitySources();
+        if (sources.isEmpty()) {
+            return Outcome.NEEDS_REVIEW;
+        }
+        Outcome outcome = Outcome.NOT_MET;
+        for (var source : sources) {
+            var model = source.model();
+            if (model == null || !"CONFIRMED".equals(model.quantityStatus())
+                    || model.householdCount() == null || model.householdCount() <= 0) {
+                outcome = Outcome.NEEDS_REVIEW;
+                continue;
+            }
+            for (var role : roles) {
+                outcome = outcome.include(evaluate(source, profile, role, today));
+                if (outcome == Outcome.MET) {
+                    return outcome;
+                }
+            }
+        }
+        return outcome;
     }
 
     /** 대시보드(#194)가 쓰는 기본 가점의 공개 계약입니다. 공고를 읽지 않습니다. */
