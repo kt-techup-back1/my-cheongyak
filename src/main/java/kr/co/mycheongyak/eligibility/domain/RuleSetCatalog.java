@@ -16,9 +16,9 @@ import java.util.Properties;
 @Component
 public class RuleSetCatalog {
     // 등록된 시행 기간 밖에서는 직전 법령을 연장 적용하지 않습니다.
-    private static final List<LawRules> LAWS = validatedLaws(
-            new LawRules("LAW:HSR:MOLIT-1592:PRIVATE_GENERAL",
-                    LocalDate.of(2026, 6, 15), LocalDate.of(2026, 11, 23), 19));
+    private static final LawRules MOLIT_1592 = new LawRules("LAW:HSR:MOLIT-1592:PRIVATE_GENERAL",
+            LocalDate.of(2026, 6, 15), LocalDate.of(2026, 11, 23), 19);
+    private static final List<LawRules> LAWS = validatedLaws(MOLIT_1592);
     private final NoticeRules notice;
 
     public RuleSetCatalog() {
@@ -53,6 +53,23 @@ public class RuleSetCatalog {
         return new Selection(null, null);
     }
 
+    /** 일반공급의 통장·순위 규칙을 특별공급에 재사용하지 않는다. */
+    public Selection selectMember(EligibilitySource source) {
+        var family = FamilySupply.from(source.supplyType());
+        if (family == null) {
+            return select(source);
+        }
+        if (!hasNoticeEvidence(source) || !"PRIVATE".equals(source.housingClassification())
+                || !notice.matches(source) || notice.familyNoticePrefix() == null) {
+            return new Selection(null, null);
+        }
+        if (!MOLIT_1592.matches(source.noticeDate())) {
+            return new Selection(null, null);
+        }
+        return new Selection("LAW:HSR:MOLIT-1592:" + family.name(),
+                notice.familyNoticePrefix() + family.name() + "@v1");
+    }
+
     static boolean supports(EligibilitySource source) {
         // TODO(박상민, #215): 지금은 민영 일반공급만 판정합니다. 잔여세대(무순위·임의공급·불법행위 재공급)도 판정하도록 넓힙니다.
         //   - recruitment()의 잔여세대 유형별로 규칙을 고르고, 검증한 공고 근거가 없으면 계속 보류합니다.
@@ -78,11 +95,28 @@ public class RuleSetCatalog {
         return law != null && law.key().equals(selection.lawRuleSetKey()) ? law : null;
     }
 
+    int familyAdultAge() {
+        return MOLIT_1592.adultAge();
+    }
+
+    NoticeRules memberNotice(EligibilitySource source, Selection selection) {
+        return selection.noticeRuleSetKey() != null && selection.equals(selectMember(source)) ? notice : null;
+    }
+
     NoticeRules noticeRules(EligibilitySource source, Selection selection) {
         if (!notice.matches(source) || !notice.noticeKey().equals(selection.noticeRuleSetKey())) {
             return null;
         }
         return notice;
+    }
+
+    public IncomeRules incomeRules(EligibilitySource source, Selection selection) {
+        var verified = memberNotice(source, selection);
+        return verified == null ? null : verified.income();
+    }
+
+    public Integer officialPriceBaseYear(EligibilitySource source, Selection selection) {
+        return memberNotice(source, selection) != null ? notice.priceYear() : null;
     }
 
     private static NoticeRules loadMunrae() {
@@ -100,7 +134,12 @@ public class RuleSetCatalog {
                 Integer.parseInt(fields.getProperty("localYears")),
                 new DepositRule(fields.getProperty("depositSido"), new BigDecimal(fields.getProperty("depositAreaLimit")),
                         Long.parseLong(fields.getProperty("depositAmountWon"))),
-                new AccountPeriodRule(fields.getProperty("accountType"), Integer.parseInt(fields.getProperty("accountMonths"))));
+                new AccountPeriodRule(fields.getProperty("accountType"), Integer.parseInt(fields.getProperty("accountMonths"))),
+                Integer.valueOf(fields.getProperty("officialPriceBaseYear")), fields.getProperty("familyNoticePrefix"),
+                new IncomeRules(Integer.parseInt(fields.getProperty("incomeYear")),
+                        Long.parseLong(fields.getProperty("incomeUpToThree")), Long.parseLong(fields.getProperty("incomeFour")),
+                        Long.parseLong(fields.getProperty("incomeFive")), Long.parseLong(fields.getProperty("incomeAdditionalPerson")),
+                        Integer.parseInt(fields.getProperty("assetYear")), Long.parseLong(fields.getProperty("realEstateLimitWon"))));
     }
 
     record LawRules(String key, LocalDate effectiveFrom, LocalDate effectiveThrough, int adultAge) {
@@ -135,8 +174,21 @@ public class RuleSetCatalog {
         }
     }
 
+    public record IncomeRules(int incomeYear, long upToThree, long four, long five, long additionalPerson,
+                              int assetYear, long realEstateLimitWon) {
+        public long limit(int persons, int percent) {
+            if (persons < 1) {
+                throw new IllegalArgumentException("가구원 수가 필요합니다.");
+            }
+            long base = persons <= 3 ? upToThree : persons == 4 ? four : five + (persons - 5L) * additionalPerson;
+            // 공고표와 동일하게 100% 기준액에 비율을 적용한 뒤 원 단위로 반올림한다.
+            return (base * percent + 50) / 100;
+        }
+    }
+
     record NoticeRules(LocalDate noticeDate, String noticeKey, String fingerprint, String region,
-                       int localYears, DepositRule deposit, AccountPeriodRule accountPeriod) {
+                       int localYears, DepositRule deposit, AccountPeriodRule accountPeriod, Integer priceYear,
+                       String familyNoticePrefix, IncomeRules income) {
         boolean matches(EligibilitySource source) {
             return noticeDate.equals(source.noticeDate()) && fingerprint.equals(source.noticeFingerprint())
                     && region.equals(source.region());
