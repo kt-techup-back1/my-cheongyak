@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** MVP의 정형 DTO와 OpenAPI의 JSON 필드·하위 타입·enum이 함께 변경되는지 검사합니다. */
+/** Java 요청·응답 객체(DTO)와 API 명세(OpenAPI)의 필드·하위 타입·enum이 함께 바뀌는지 검사합니다. */
 class MvpDtoContractTest {
     private static final JsonMapper JSON = new JsonMapper();
     private static final Set<String> SCHEMA_VALIDATED_STRINGS = Set.of(
@@ -38,6 +38,7 @@ class MvpDtoContractTest {
             "EligibilityResult.priorityGroup", "EligibilityResult.checks[].scope", "EligibilityResult.checks[].status",
             "EligibilityResult.checks[].unknownCause");
 
+    /** API 명세의 어떤 요청에도 회원 ID 입력이 없는지 확인합니다. 남의 ID를 보내는 통로를 막습니다. */
     @Test
     void openApiRequestsDoNotAcceptMemberIds() throws Exception {
         try (var input = getClass().getResourceAsStream("/contracts/openapi.yaml")) {
@@ -64,6 +65,7 @@ class MvpDtoContractTest {
         node.forEach(child -> verifyRequestFields(contract, child, seenReferences));
     }
 
+    /** Java 응답·요청 객체의 필드 이름과 enum 값이 API 명세와 같은지 확인합니다. 한쪽만 바꾸면 실패합니다. */
     @Test
     void typedDtosFollowOpenApiPropertyNamesAndEnums() throws Exception {
         try (var input = getClass().getResourceAsStream("/contracts/openapi.yaml")) {

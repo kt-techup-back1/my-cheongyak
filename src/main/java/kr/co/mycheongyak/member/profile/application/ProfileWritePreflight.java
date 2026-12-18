@@ -93,7 +93,7 @@ class ProfileWritePreflight {
 
     private static boolean hasExtendedFacts(MemberHouseholdMember member) {
         var facts = member.facts();
-        return facts != null && Stream.of(facts.ownedHomePreviously(), facts.disposedHomeOn(),
+        return facts != null && Stream.of(facts.ownsHomePreviously(), facts.disposedHomeOn(),
                 facts.sameResidentRegister(), facts.registeredWith(), facts.actuallyResidingTogether(),
                 facts.isUnmarried(), facts.overseasStayExceeded(), facts.spouseOwnsHome(),
                 facts.isAdopted(), facts.adoptedOn()).anyMatch(Objects::nonNull);

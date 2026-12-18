@@ -33,11 +33,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 공고 목록과 자격 분석용 공고 조회의 인수 테스트(담당: 김동윤). 격리 PostgreSQL에 표본을 넣고 확인합니다.
+ * 공고 목록과, 자격 분석이 읽는 공고 데이터의 테스트입니다(담당: 김동윤). 빈 테스트용 PostgreSQL에 표본을 넣고 확인합니다.
  * 근거: docs/TEAM_PREPARATION.md "공고 목록", OpenAPI listAnnouncements.
- *
- * <p>공통 준비: HTTP 호출·표본 적재는 {@code FirstIntegrationTest}의 request·setupFixture를 참고합니다.
- * 테스트끼리 DB를 공유하므로 시작할 때 announcement를 CASCADE로 비우고 필요한 표본만 넣습니다.
+ * <p>HTTP 호출·표본 넣기는 {@code FirstIntegrationTest}의 request·setupFixture를 참고합니다.
+ * 테스트끼리 DB를 함께 쓰므로 시작할 때 announcement를 CASCADE로 비우고 필요한 표본만 넣습니다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -67,6 +66,7 @@ class AnnouncementListTest {
         jdbc.execute("TRUNCATE announcement CASCADE");
     }
 
+    /** 지역을 고르면 그 지역 공고만 나오고, 취소가 확정된 공고가 목록에 섞이지 않는지 확인합니다. */
     @Test
     void filtersByRegionAndExcludesCanceledNotices() throws Exception {
         // Given: 서울 공고 표본과 원천 누락이 확정되지 않은 경기 공고.
@@ -88,6 +88,7 @@ class AnnouncementListTest {
         assertThat(all.path("totalElements").asLong()).isEqualTo(4);
     }
 
+    /** 목록 응답과 잘못된 지역 오류가 API 명세(OpenAPI)의 예시와 같은지 확인합니다. 필드 이름·형식이 명세와 어긋나는 것을 막습니다. */
     @Test
     void matchesOpenApiExamplesForListAndInvalidRegion() throws Exception {
         loadFixtures();
@@ -103,7 +104,7 @@ class AnnouncementListTest {
         }
     }
 
-    /** Given 같은 날짜·null 날짜, Then 날짜 DESC(null 마지막), ID DESC. */
+    /** 최신 공고일이 먼저, 같은 날짜면 ID가 큰 공고가 먼저, 공고일이 없으면 맨 뒤에 나오는지 확인합니다. 페이지를 넘길 때 순서가 뒤섞이는 것을 막습니다. */
     @Test
     void ordersByNoticeDateThenIdWithNullDatesLast() throws Exception {
         // Given: 날짜 순서와 ID 순서가 다른 공고들.
@@ -125,7 +126,7 @@ class AnnouncementListTest {
         assertThat(second.path("totalElements").asLong()).isEqualTo(4);
     }
 
-    /** When 범위를 넘은 page, Then 200 빈 items와 실제 totalElements. */
+    /** 마지막 페이지를 넘겨 요청해도 오류 없이 빈 목록을 주고, 전체 건수는 0이 아닌 실제 값인지 확인합니다. */
     @Test
     void returnsEmptyPageWithRealTotalBeyondRange() throws Exception {
         // Given: 공급 7종인 문래와 공급 행이 없는 서울 공고.
@@ -185,6 +186,7 @@ class AnnouncementListTest {
         assertThat(items).extracting(item -> item.path("id").asString()).containsExactly(ids);
     }
 
+    /** 자격 분석이 읽는 공고·공급·주택형이 상세 화면과 같은 개정(revision)이고, 다른 공급의 접수 일정이 섞이지 않는지 확인합니다. */
     @Test
     void returnsEligibilitySourceFromOneRevision() throws Exception {
         // Given: 문래 표본과 선택 공급의 당첨 일정, 다른 공급의 접수 일정.
@@ -234,6 +236,7 @@ class AnnouncementListTest {
         assertThat(withoutQuantity.officialUrl()).isNull();
     }
 
+    /** 다른 공고의 공급·주택형을 섞어 요청하면 404인지 확인합니다. 남의 공고 조건으로 자격을 분석하는 것을 막습니다. */
     @Test
     void rejectsSupplyOrModelOfAnotherNotice() {
         // Given: 다른 공고에 속한 공급·주택형과 연결이 없는 문래 주택형.

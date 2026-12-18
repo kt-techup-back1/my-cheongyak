@@ -11,10 +11,11 @@ import java.io.IOException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 검사 도우미가 진짜로 틀린 응답을 잡아내는지 확인하는 "테스트의 테스트"입니다.
- * 잘못된 공급 집합·존재하지 않는 참조·중복 주택형을 넣고 검사가 실패하는지 봅니다. 검사기가 항상 통과하는 결함을 막습니다.
+ * 검사 도우미({@code AnnouncementResponseContract})가 틀린 응답을 정말 잡아내는지 확인하는 "테스트의 테스트"입니다.
+ * 검사기가 무조건 통과시켜 다른 테스트가 의미를 잃는 것을 막습니다.
  */
 class AnnouncementResponseContractTest {
+    /** 공급 목록 불일치, 없는 공급을 가리키는 주택형, 중복 주택형 ID를 검사 도우미가 실제로 실패시키는지 확인합니다. */
     @Test
     void rejectsWrongSupplySetDanglingReferenceAndDuplicateModel() throws IOException {
         ObjectNode sample;

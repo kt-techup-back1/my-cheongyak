@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'setup-ide.ps1')
 function Assert-True($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
-# Exercise the production guard with synthetic process query results.
+# 가짜 프로세스 조회 결과로 실제 보호 로직을 확인합니다.
 function Get-CimInstance { [pscustomobject]@{Name='idea64.exe';CommandLine='"C:\Program Files\IntelliJ IDEA\bin\idea64.exe" project'} }
 $blocked = $false
 try { Assert-IdeaClosed } catch { $blocked = $_.Exception.Message -like '*Close IntelliJ*' }

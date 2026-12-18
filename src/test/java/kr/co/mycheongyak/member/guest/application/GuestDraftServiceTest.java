@@ -19,18 +19,13 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
-/**
- * 초안 서비스의 단위 테스트(담당: 심민승). Repository는 Mock, 시각은 {@code Clock.fixed}를 씁니다.
- *
- * <p>작성 방법: 구현하는 TODO 번호의 메서드에서 Given·When·Then 주석대로 코드를 쓴 뒤, 그 메서드의
- * {@code fail}·{@code @Disabled}·TODO 줄을 지웁니다. 자세한 절차는 docs/GUIDE.md 11절을 봅니다.
- */
+/** 초안 서비스의 단위 테스트입니다(담당: 심민승). Repository는 Mock, 시각은 {@code Clock.fixed}로 고정합니다. */
 @ExtendWith(MockitoExtension.class)
 class GuestDraftServiceTest {
     @Mock
     GuestDraftRepository repository;
 
-    /** 만료 1초 전은 유효, 만료 정각부터 GUEST_DRAFT_NOT_FOUND. */
+    /** 초안은 만료 1초 전까지만 읽히고, 만료 시각부터는 404 GUEST_DRAFT_NOT_FOUND인지 확인합니다. */
     @Test
     void expiresExactlyAt168Hours() {
         OffsetDateTime createdAt = OffsetDateTime.parse("2026-12-01T00:00:00Z");
@@ -58,7 +53,7 @@ class GuestDraftServiceTest {
         assertThat(error.status()).isEqualTo(404);
         assertThat(error.error().code()).isEqualTo("GUEST_DRAFT_NOT_FOUND");
     }
-    /** requireActiveAnswers는 최신 답변의 사본을 돌려준다. */
+    /** 자격 분석에 넘긴 답변을 고쳐도 저장본이 안 바뀌고, 조회는 항상 최신 답변인지 확인합니다. */
     @Test
     void returnsDefensiveCopyOfLatestAnswers() {
         OffsetDateTime createdAt = OffsetDateTime.parse("2026-12-01T00:00:00Z");
@@ -91,6 +86,7 @@ class GuestDraftServiceTest {
         var latest = service.requireActiveAnswers("test-token").json();
         assertThat(latest.get("birthDate").asText()).isEqualTo("1995-01-01");
     }
+    /** 같은 토큰의 초안이 이미 있으면 409 GUEST_DRAFT_EXISTS인지 확인합니다. */
     @Test
     void returnsConflictWhenInsertFindsDuplicateHash() {
         var json = tools.jackson.databind.json.JsonMapper.builder().build();
@@ -109,6 +105,7 @@ class GuestDraftServiceTest {
         assertThat(error.status()).isEqualTo(409);
         assertThat(error.error().code()).isEqualTo("GUEST_DRAFT_EXISTS");
     }
+    /** 수정하는 사이 만료·삭제된 초안은 성공으로 처리하지 않고 404인지 확인합니다. */
     @Test
     void rejectsReplacementWhenNoActiveRowWasUpdated() {
         var now = OffsetDateTime.parse("2026-12-08T00:00:00Z");
@@ -127,6 +124,7 @@ class GuestDraftServiceTest {
         verifyNoMoreInteractions(repository);
     }
 
+    /** 객체를 로그에 찍어도 초안 토큰이 노출되지 않는지 확인합니다. */
     @Test
     void createdDraftNeverPrintsTheToken() {
         var created = new GuestDraftService.CreatedDraft("secret-token", null);

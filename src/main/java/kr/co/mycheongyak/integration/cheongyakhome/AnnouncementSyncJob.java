@@ -128,7 +128,10 @@ public class AnnouncementSyncJob {
     }
 
     public RecordedSync syncWithEvidence(ManualImportRun run, Scope scope, List<Cancellation> reviewedCancellations) {
-        // TODO(강영훈, #209): 잔여세대·임의공급을 각각 정규화해 실행 범위의 하위 배치로 기록합니다.
+        // TODO(강영훈, #209): 지금은 본청약만 수집합니다. 잔여세대(무순위·불법행위 재공급)와 임의공급도 수집합니다.
+        //   - 착수 첫날 실제 API 응답을 확인하고 표본을 fixtures/에 저장해 #215 담당자에게 공유합니다.
+        //   - 지역 조건을 지원하지 않으므로 공고일 범위로 조회한 뒤 서울·경기만 남깁니다.
+        //   - 원천별 하위 배치로 따로 기록합니다. 다시 수집해도 행이 늘지 않고, 본청약과 번호가 같아도 다른 공고입니다.
         return sync(scope, reviewedCancellations,
             batch -> importService.applyWithEvidence(run, ManualImportRun.Stage.APPLYHOME_MAIN, batch));
     }

@@ -1,7 +1,6 @@
 package kr.co.mycheongyak.integration.sync.application;
 
 import kr.co.mycheongyak.common.ApiException;
-import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.ManualImportRun.Stage;
 import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
@@ -11,7 +10,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.OffsetDateTime;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -79,17 +77,9 @@ public class ManualAnnouncementSyncService {
      * @throws ApiException             같은 원천의 수집 요청이 이미 진행 중일 때(409)
      */
     public void request(long administratorId, SyncRequest request) {
-        if (request == null || request.source() == null) {
-            throw new IllegalArgumentException("수집 원천이 필요합니다.");
-        }
-        Source source = request.source();
-        Scope scope = new Scope("수동-" + source.name(), null, null, DEFAULT_REGIONS);
-        switch (source) {
-            case APPLYHOME -> runQueued(source, administratorId, Set.of(Stage.APPLYHOME_MAIN),
-                run -> cheongyakHomeSyncJob.syncWithEvidence(run, scope, List.of()));
-            case MYHOME -> runQueued(source, administratorId, Set.of(Stage.MYHOME_MAIN, Stage.LH_NEW),
-                run -> lhSyncJob.syncWithEvidence(run, scope, List.of()));
-        }
+        // TODO(강영훈, #189): 원천별 진행 중 요청을 409로 거절하고 등록을 커밋한 뒤 기존 수집기를 실행합니다.
+        // TODO(강영훈, #189): MYHOME 처리에서 LH 상세 보강 장애를 격리하고 기존 공고 식별자와 정정 이력을 보존합니다.
+        throw ApiException.notImplemented();
     }
 
     /**

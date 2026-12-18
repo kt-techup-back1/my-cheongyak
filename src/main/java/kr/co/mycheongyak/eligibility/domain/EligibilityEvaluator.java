@@ -12,6 +12,12 @@ import java.util.List;
 /** 공고일과 검증된 규칙을 기준으로 조건별 결과를 계산합니다. */
 @Component
 public class EligibilityEvaluator {
+    private final RuleSetCatalog catalog;
+
+    public EligibilityEvaluator(RuleSetCatalog catalog) {
+        this.catalog = catalog;
+    }
+
     public Evaluation evaluate(EligibilitySource source, GuestAnswers answers, RuleSetCatalog.Selection rules) {
         if (!RuleSetCatalog.supports(source)) {
             return held("UNSUPPORTED_SUPPLY");
@@ -35,7 +41,7 @@ public class EligibilityEvaluator {
         }
         String url = source.officialUrl();
         ConditionCheck adult = check("MINIMUM_ADULT_AGE", "성년", "APPLICATION", age, url);
-        RuleSetCatalog.NoticeRules notice = RuleSetCatalog.noticeRules(source, rules);
+        RuleSetCatalog.NoticeRules notice = catalog.noticeRules(source, rules);
         if (notice == null) {
             return new Evaluation(List.of(adult), reason(missingModelArea, List.of(adult)), "UNKNOWN");
         }
@@ -135,18 +141,19 @@ public class EligibilityEvaluator {
         JsonNode type = account.path("type");
         Outcome accountType = accountInput(account, type);
         if (accountType == null) {
-            accountType = notice.accountType().equals(type.asString()) ? Outcome.MET : Outcome.UNVERIFIED;
+            accountType = notice.accountPeriod().appliesTo(type.asString()) ? Outcome.MET : Outcome.UNVERIFIED;
         }
         JsonNode joined = account.path("qualifyingJoinedOn");
         Outcome period = accountInput(account, joined);
         if (period == null) {
             period = accountType == Outcome.MET
-                    ? Outcome.from(onOrBefore(joined, date.minusMonths(notice.accountMonths()))) : accountType;
+                    ? Outcome.from(onOrBefore(joined, notice.accountPeriod().latestJoinDate(date))) : accountType;
         }
-        return new AccountEvaluation(accountType, period, deposit(model, notice, account, residence, sido, accountType));
+        return new AccountEvaluation(accountType, period,
+                deposit(model, notice.deposit(), account, residence, sido, accountType));
     }
 
-    private static Outcome deposit(EligibilitySource.Model model, RuleSetCatalog.NoticeRules notice,
+    private static Outcome deposit(EligibilitySource.Model model, RuleSetCatalog.DepositRule rule,
                                    JsonNode account, Outcome residence, JsonNode sido, Outcome accountType) {
         if (model.exclusiveAreaM2() == null) {
             return Outcome.SOURCE_MISSING;
@@ -162,10 +169,10 @@ public class EligibilityEvaluator {
         if (residence != Outcome.MET) {
             return residence;
         }
-        if (!"11".equals(sido.asString()) || model.exclusiveAreaM2().compareTo(notice.depositAreaLimit()) > 0) {
+        if (!rule.appliesTo(sido.asString(), model.exclusiveAreaM2())) {
             return Outcome.UNVERIFIED;
         }
-        return Outcome.from(amount.longValue() >= notice.seoulDeposit());
+        return Outcome.from(rule.isSatisfiedBy(amount.longValue()));
     }
 
     private record AccountEvaluation(Outcome type, Outcome period, Outcome amount) { }

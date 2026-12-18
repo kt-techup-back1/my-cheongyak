@@ -15,7 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** 승인 OpenAPI 구조 제약이 바인딩 전 JSON에서 시그널을 잃지 않는지 확인합니다. */
+/** API 명세의 요청 형식 제약이 Java 객체로 바꾸기 전 JSON 단계에서 빠짐없이 검사되는지 확인합니다. */
 class RequestSchemaValidatorTest {
     private final RequestSchemaValidator validator = new RequestSchemaValidator();
     private final JsonMapper json = new JsonMapper();
@@ -23,6 +23,7 @@ class RequestSchemaValidatorTest {
     RequestSchemaValidatorTest() throws IOException {
     }
 
+    /** 값이 null인 항목과 읽기 전용 표시가 있는 프로필 응답을 정상으로 받는지 확인합니다. */
     @Test
     void acceptsDynamicProfileResponsesWithNullableFactsAndReadOnlyFlags() {
         var profile = json.readTree("""
@@ -32,6 +33,7 @@ class RequestSchemaValidatorTest {
         assertThat(validator.validateResponse("Profile", json.createObjectNode()).isEmpty()).isTrue();
     }
 
+    /** 프로필 응답에 회원 ID나 요청 전용 항목이 섞여 나가면 실패하는지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {
         "{\"memberId\":42}",
@@ -44,6 +46,7 @@ class RequestSchemaValidatorTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("Profile");
     }
 
+    /** 초안 이관 시나리오(S07)의 요청 본문이 API 명세 검사를 통과하는지 확인합니다. */
     @Test
     void validatesOriginalS07DraftImportPayloads() throws IOException {
         try (var input = getClass().getResourceAsStream("/fixtures/s07-profile-import.json")) {
@@ -60,6 +63,7 @@ class RequestSchemaValidatorTest {
         }
     }
 
+    /** 타입이나 범위가 틀린 요청을 400 INVALID_REQUEST로 거절하는지 확인합니다. */
     @ParameterizedTest
     @MethodSource("invalidRequests")
     void rejectsMalformedTypesAndBoundaryValues(String schema, String body) {
@@ -100,6 +104,7 @@ class RequestSchemaValidatorTest {
         );
     }
 
+    /** 명세대로 만든 정상 요청을 거절하지 않는지 확인합니다. */
     @ParameterizedTest
     @MethodSource("validRequests")
     void acceptsCanonicalPayloads(String schema, String body) {

@@ -25,10 +25,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * 처리 순서의 단위 테스트(담당: 박상민). 두 제공자 서비스는 Mock으로 둡니다.
- *
- * <p>공통 준비: RuleSetCatalog·EligibilityEvaluator도 {@code @Mock}으로 선언해 서비스를 직접 만듭니다.
- * MockitoExtension은 쓰지 않은 stub이 있으면 실패하므로 그 시나리오에서 호출되는 것만 설정합니다.
+ * 자격 분석 서비스의 처리 순서를 확인하는 단위 테스트입니다(담당: 박상민). 초안·공고 서비스는 Mock입니다.
+ * <p>RuleSetCatalog·EligibilityEvaluator도 {@code @Mock}으로 두고 서비스를 직접 만듭니다.
+ * MockitoExtension은 안 쓰는 stub이 있으면 실패하므로 그 시나리오에서 호출되는 것만 설정합니다.
  */
 @ExtendWith(MockitoExtension.class)
 class EligibilityServiceTest {
@@ -44,7 +43,7 @@ class EligibilityServiceTest {
     @Mock
     EligibilityEvaluator evaluator;
 
-    /** 초안이 없으면 공고를 조회하지 않는다. */
+    /** 입력한 초안이 없으면 공고 조회·판정을 시작하지 않는지 확인합니다. */
     @Test
     void skipsNoticeWhenDraftIsMissing() {
         var service = new EligibilityService(drafts, announcements, rules, evaluator);
@@ -57,6 +56,7 @@ class EligibilityServiceTest {
         verifyNoInteractions(announcements, rules, evaluator);
     }
 
+    /** 초안을 먼저 확인한 뒤에 "다른 공고의 공급·주택형" 오류를 주는지 확인합니다. */
     @ParameterizedTest
     @CsvSource({"2059,", "2050, 3109"})
     void checksDraftBeforeRejectingSupplyOrHousingModelOutsideTheNotice(long supplyId, Long housingModelId) {
@@ -75,7 +75,7 @@ class EligibilityServiceTest {
         verifyNoInteractions(rules, evaluator);
     }
 
-    /** 취소는 NOTICE_CANCELED, 미확인은 MISSING_NOTICE_EVIDENCE와 빈 checks. */
+    /** 취소됐거나 원천에서 확인 안 되는 공고는 판정하지 않고 "확인 필요"와 그 사유만 주는지 확인합니다. */
     @ParameterizedTest
     @CsvSource({"CANCELED_CONFIRMED, NOTICE_CANCELED", "MISSING_UNCONFIRMED, MISSING_NOTICE_EVIDENCE"})
     void skipsEvaluationForCanceledOrUnconfirmedNotice(String sourceStatus, String expectedReason) {
@@ -100,6 +100,7 @@ class EligibilityServiceTest {
         verifyNoInteractions(rules, evaluator);
     }
 
+    /** 없는 공고면 판정을 시작하지 않고 그대로 404를 주는지 확인합니다. */
     @Test
     void skipsEvaluationWhenNoticeDoesNotExist() {
         var service = new EligibilityService(drafts, announcements, rules, evaluator);

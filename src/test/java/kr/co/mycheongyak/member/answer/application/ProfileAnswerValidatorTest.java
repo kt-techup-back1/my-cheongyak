@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** 가족 허용 프로필의 관계, 거주 코드, 기준일과 보유 주택 명령을 확인합니다. */
+/** 회원 프로필 입력의 가족 관계, 거주 지역 코드, 기준일, 보유 주택 처리 값을 확인합니다. */
 class ProfileAnswerValidatorTest {
     private final JsonMapper json = new JsonMapper();
     private final ProfileAnswerValidator validator = new ProfileAnswerValidator(new RequestSchemaValidator(),
@@ -25,6 +25,7 @@ class ProfileAnswerValidatorTest {
     ProfileAnswerValidatorTest() throws IOException {
     }
 
+    /** 서로 모순되는 가족·거주·주택 정보는 400으로 거절하는지 확인합니다. */
     @ParameterizedTest
     @MethodSource("invalidProfiles")
     void rejectsInconsistentProfileFacts(String value) {
@@ -57,6 +58,7 @@ class ProfileAnswerValidatorTest {
         );
     }
 
+    /** 재확인 답변과 "모름" 값이 있는 정상 입력을 거절하지 않는지 확인합니다. */
     @ParameterizedTest
     @MethodSource("validProfiles")
     void acceptsExplicitResolutionsAndPreservesUnknownValues(String value) {

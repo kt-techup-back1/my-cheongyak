@@ -27,24 +27,10 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 /**
- * 패키지 사이의 "누가 누구를 불러도 되는가" 규칙을 자동으로 검사하는 ArchUnit 테스트입니다.
- *
- * <h2>왜 필요한가요?</h2>
- * 규칙을 문서로만 적어 두면, 바쁠 때 Controller에서 Repository를 바로 부르는 지름길이 생기고 곧 모두가 따라 합니다.
- * ArchUnit은 컴파일된 클래스의 import·호출 관계를 읽어 규칙 위반을 테스트 실패로 만듭니다(DB·Spring 없이 수 초 내 실행).
- *
- * <h2>검사하는 규칙</h2>
- * <ol>
- *   <li>application(업무 로직)은 web·서블릿·Spring MVC를 모른다 → 업무 로직을 HTTP 없이 테스트·재사용할 수 있게.</li>
- *   <li>web은 persistence(Entity·Repository)를 직접 쓰지 않고, 다른 도메인은 application 계약을 사용한다
- *       → 예: eligibility가 공고 DB 구조를 직접 읽으면, 공고 테이블 변경 한 번에 자격 기능이 깨진다. 반드시 상대 Service를 통한다.</li>
- *   <li>persistence는 application·web을 호출하지 않는다.</li>
- *   <li>최상위 패키지(common, housing, member, eligibility, integration) 사이에 순환 의존이 없다.</li>
- * </ol>
- * 1차 감사에서 위반 코드 5종을 일부러 넣어 보았고 모두 이 테스트가 실패로 잡아냈습니다.
- *
- * <p>실패했다면: 메시지에 나온 "어떤 클래스가 어떤 클래스에 의존"을 확인하고, 규칙을 끄지 말고 호출 경로를 Service 경유로 바꾸세요.
- * 규칙 자체를 바꿔야 한다면 공통 담당(김한욱)과 먼저 합의합니다.
+ * 패키지끼리 "누가 누구를 불러도 되는가" 규칙을 자동으로 검사합니다(ArchUnit, DB 없이 실행).
+ * <p>문서에만 적어 두면 Controller에서 Repository를 바로 부르는 지름길이 생기기 쉬워, 위반을 테스트 실패로 만듭니다.
+ * <p>실패하면 메시지의 "어떤 클래스가 어떤 클래스에 의존"을 보고 Service를 거치도록 호출 경로를 바꿉니다.
+ * 규칙을 끄지 않으며, 규칙 자체를 바꾸려면 공통 담당(김한욱)과 먼저 합의합니다.
  */
 class ArchitectureTest {
     private static final String ROOT = "kr.co.mycheongyak";
@@ -64,6 +50,7 @@ class ArchitectureTest {
     private static final com.tngtech.archunit.core.domain.JavaClasses CLASSES = new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages(ROOT);
 
+    /** 업무 로직(application)이 HTTP·웹 기술에 기대지 않는지 확인합니다. 그래야 HTTP 없이 테스트하고 재사용할 수 있습니다. */
     @Test
     void applicationHasNoWebDependency() {
         noClasses().that().resideInAPackage("..application..").should().dependOnClassesThat()
@@ -71,12 +58,14 @@ class ArchitectureTest {
                 .check(CLASSES);
     }
 
+    /** Controller가 Service를 건너뛰고 DB 코드(persistence)를 직접 쓰지 못하게 합니다. */
     @Test
     void webDoesNotReachIntoPersistence() {
         noClasses().that().resideInAPackage("..web..").should().dependOnClassesThat()
                 .resideInAPackage("..persistence..").check(CLASSES);
     }
 
+    /** 다른 도메인의 내부(web·persistence)를 직접 쓰지 못하게 합니다. 그 도메인의 Service를 거쳐야 합니다. */
     @Test
     void otherDomainsDoNotReachIntoInternalLayers() {
         for (String owner : DOMAIN_DEPENDENCIES.keySet()) {
@@ -92,12 +81,14 @@ class ArchitectureTest {
         }
     }
 
+    /** DB 코드가 업무 로직·웹 코드를 거꾸로 호출하지 못하게 합니다. */
     @Test
     void persistenceDoesNotDependOnHigherLayers() {
         noClasses().that().resideInAPackage("..persistence..").should().dependOnClassesThat()
                 .resideInAnyPackage("..application..", "..web..").check(CLASSES);
     }
 
+    /** 최상위 패키지끼리 아키텍처 문서에서 허용한 방향으로만 호출하는지 확인합니다. */
     @Test
     void topLevelDependenciesFollowArchitecture() {
         for (var entry : DOMAIN_DEPENDENCIES.entrySet()) {
@@ -112,6 +103,7 @@ class ArchitectureTest {
         }
     }
 
+    /** member 하위 모듈끼리는 application으로만 연결되게 합니다. */
     @Test
     void memberModulesExposeOnlyApplication() {
         for (String module : MEMBER_MODULES) {
@@ -123,6 +115,7 @@ class ArchitectureTest {
         }
     }
 
+    /** 외부 연동 모듈끼리는 application으로만 연결되게 합니다. */
     @Test
     void integrationModulesExposeOnlyApplication() {
         String root = ROOT + ".integration.";
@@ -137,6 +130,7 @@ class ArchitectureTest {
         }
     }
 
+    /** Entity·Repository를 persistence 패키지 밖에 만들지 못하게 합니다. */
     @Test
     void persistenceTypesStayInPersistence() {
         noClasses().that().resideOutsideOfPackage("..persistence..").should()
@@ -144,12 +138,14 @@ class ArchitectureTest {
                 .orShould().beAssignableTo(Repository.class).check(CLASSES);
     }
 
+    /** 로그인 정보를 보안 코드 밖에서 직접 꺼내지 못하게 합니다. */
     @Test
     void onlySecurityReadsTheSecurityContext() {
         noClasses().that().resideOutsideOfPackage(ROOT + ".common.security..").should().dependOnClassesThat()
                 .areAssignableTo(SecurityContextHolder.class).check(CLASSES);
     }
 
+    /** Controller가 쿼리 문자열을 직접 해석해 공통 입력 검사를 건너뛰지 못하게 합니다. */
     @Test
     void controllersReadRawQueryThroughApiInput() {
         var rawMethods = Set.of("getParameter", "getParameterValues", "getParameterNames", "getParameterMap", "getQueryString");
@@ -161,6 +157,7 @@ class ArchitectureTest {
                 .forEach(call -> org.assertj.core.api.Assertions.fail(call.getDescription()));
     }
 
+    /** 회원 ID는 로그인 정보에서만 받고 요청 값(memberId)으로 받지 않는지 확인합니다. 남의 ID를 넣는 공격을 막습니다. */
     @Test
     void controllerUsesSpringSecurityPrincipal() {
         for (var controller : CLASSES) {
@@ -224,11 +221,13 @@ class ArchitectureTest {
         }
     }
 
+    /** 최상위 패키지가 서로를 순환 호출하지 않는지 확인합니다. */
     @Test
     void topLevelPackagesDoNotFormCycles() {
         slices().matching(ROOT + ".(*)..").should().beFreeOfCycles().check(CLASSES);
     }
 
+    /** member·integration 하위 모듈이 서로를 순환 호출하지 않는지 확인합니다. */
     @Test
     void memberAndIntegrationModulesDoNotFormCycles() {
         for (String domain : List.of("member", "integration")) {

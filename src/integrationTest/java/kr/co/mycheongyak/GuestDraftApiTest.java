@@ -31,14 +31,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 
 /**
- * 비회원 초안 API 4개의 HTTP 인수 테스트(담당: 심민승).
- *
- * <p>작성 방법: 구현하는 TODO 번호의 메서드에서 Given·When·Then 주석대로 코드를 쓴 뒤, 그 메서드의
- * {@code fail}·{@code @Disabled}·TODO 줄을 지웁니다. 자세한 절차는 docs/GUIDE.md 11절을 봅니다.
- *
- * <p>공통 준비: HTTP 호출은 {@code FirstIntegrationTest}의 request·verifyError를 참고합니다.
- * 쓰기 요청에는 Origin 헤더(위 설정의 http://localhost:8080)를 넣고, 응답 Set-Cookie의 이름=값 부분을
- * 다음 요청의 Cookie 헤더로 보냅니다. 시작할 때 guest_draft를 비웁니다. 답변은 가상 값만 씁니다.
+ * 비회원 초안 API 4개를 HTTP로 확인하는 테스트입니다(담당: 심민승).
+ * <p>HTTP 호출은 {@code FirstIntegrationTest}의 request·verifyError를 참고합니다.
+ * 쓰기 요청에는 Origin 헤더(위 설정의 http://localhost:8080)를 넣고, 응답 Set-Cookie의 이름=값을 다음 요청의 Cookie 헤더로 보냅니다.
+ * 시작할 때 guest_draft를 비우며, 답변은 가상 값만 씁니다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -67,13 +63,13 @@ class GuestDraftApiTest {
         properties.add("my-cheongyak.origin", () -> "http://localhost:8080");
     }
 
-    /** POST → 201 + 쿠키, 같은 쿠키로 다시 POST → 409 GUEST_DRAFT_EXISTS. */
     @LocalServerPort
     int port;
 
     @Autowired
     JdbcTemplate jdbc;
 
+    /** 첫 저장은 201과 쿠키를 주고, 같은 브라우저가 또 만들면 409 GUEST_DRAFT_EXISTS인지 확인합니다. */
     @Test
     void createsDraftOnceAndIssuesCookie() throws Exception {
         jdbc.update("DELETE FROM guest_draft");
@@ -124,6 +120,7 @@ class GuestDraftApiTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM guest_draft", Long.class))
                 .isEqualTo(1L);
     }
+    /** 만료된 쿠키를 가진 사람은 409에 막히지 않고 새 초안을 만들 수 있는지 확인합니다. */
     @Test
     void createsDraftAgainWhenCookieHasExpired() throws Exception {
         jdbc.update("DELETE FROM guest_draft");
@@ -164,6 +161,7 @@ class GuestDraftApiTest {
         var newCookie = HttpCookie.parse(secondSetCookie).get(0);
         assertThat(newCookie.getValue()).isNotEqualTo(cookie.getValue());
     }
+    /** 두 브라우저가 각자 자기 답변만 불러오는지 확인합니다. */
     @Test
     void restoresOnlyTheDraftMatchingEachCookie() throws Exception {
         jdbc.update("DELETE FROM guest_draft");
@@ -218,6 +216,7 @@ class GuestDraftApiTest {
             .isEqualTo("1995-01-01");
     } // 두 브라우저 격리 테스트 끝
 
+        /** "모름(null)"으로 보낸 값과 아예 안 보낸 값이 저장 후에도 구분되는지 확인합니다. */
         @Test
         void preservesOmittedAndExplicitNullAnswers() throws Exception {
             jdbc.update("DELETE FROM guest_draft");
@@ -253,7 +252,7 @@ class GuestDraftApiTest {
             assertThat(restoredAnswers.path("birthDate").isNull()).isTrue();
         }
 
-    /** [임시 2·3] GET·PUT → 200, 만료 시각 유지, 생략/null 보존. */
+    /** 불러오기·전체 교체를 해도 만료 시각이 늘어나지 않고, 교체 뒤 옛 답변이 남지 않는지 확인합니다. */
     @Test
     void restoresAndReplacesWithoutExtendingExpiry() throws Exception {
 
@@ -346,7 +345,7 @@ class GuestDraftApiTest {
         assertThat(missingDraftBody.path("message").asText()).isEqualTo("임시 입력을 찾을 수 없습니다.");
     }
 
-    /** [임시 2] 쿠키 없음·다른 브라우저·만료는 모두 404 GUEST_DRAFT_NOT_FOUND. */
+    /** 초안이 없거나, 남의 것이거나, 만료됐으면 구분 없이 404 GUEST_DRAFT_NOT_FOUND인지 확인합니다. */
     @Test
     void hidesMissingForeignAndExpiredDrafts() throws Exception {
         jdbc.update("DELETE FROM guest_draft");
@@ -399,6 +398,7 @@ class GuestDraftApiTest {
         }
     }
 
+    /** 만료되었거나 모르는 쿠키로는 초안을 수정할 수 없는지 확인합니다. */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void rejectsPutForExpiredOrUnknownCookie(boolean expiresAtRequestTime) throws Exception {
@@ -443,7 +443,7 @@ class GuestDraftApiTest {
         assertThat(storedExpiry).isEqualTo(expectedExpiry);
     }
 
-    /** [임시 4] DELETE → 204와 만료 쿠키. 반복·쿠키 없음도 204. */
+    /** 삭제를 여러 번 하거나 쿠키 없이 해도 204이고, 다른 사람의 초안은 남는지 확인합니다. */
     @Test
     void deletesIdempotently() throws Exception {
 

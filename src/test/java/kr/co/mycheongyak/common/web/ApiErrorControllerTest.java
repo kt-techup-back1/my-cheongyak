@@ -19,21 +19,12 @@ import java.util.logging.SimpleFormatter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * {@code /error} 처리기의 상태 코드 → 공개 오류 코드 변환과 정보 비노출을 검사합니다.
- *
- * <ul>
- *   <li>rejectsNonErrorDirectDispatch: 사용자가 /error를 직접 호출하면(오류 전달이 아닌 일반 요청) 403.</li>
- *   <li>mapsErrorStatusCodesWithoutLeakingDetails: 400·403·404·405·406·415·422·503이 각각 정해진 코드로 바뀌고,
- *       응답에 예외 메시지·경로 같은 내부 정보가 없는지 확인. 표에 없는 5xx(예: 503)는 INTERNAL_ERROR로 묶입니다.</li>
- *   <li>fallsBackToInternalErrorWhenStatusMissingOrOutOfRange: 상태가 없거나 범위를 벗어나면 500 INTERNAL_ERROR.</li>
- * </ul>
- * 실패했다면 ApiErrorController의 상태 표와 ApiErrorResponse의 본문 형식을 확인하세요.
- */
+/** 공통 오류 처리({@code /error})가 상태 코드를 공개 오류 코드로 바꾸고 내부 정보를 숨기는지 검사합니다. 실패하면 ApiErrorController의 상태 표를 봅니다. */
 class ApiErrorControllerTest {
     private final JsonMapper json = new JsonMapper();
     private final ApiErrorController controller = new ApiErrorController(new ApiErrorResponse(json));
 
+    /** 사용자가 /error를 직접 호출하면 403인지 확인합니다. */
     @Test
     void rejectsNonErrorDirectDispatch() throws Exception {
         var request = new MockHttpServletRequest("GET", "/error");
@@ -46,6 +37,7 @@ class ApiErrorControllerTest {
         assertThat(json.readTree(response.getContentAsByteArray()).path("code").asString()).isEqualTo("FORBIDDEN");
     }
 
+    /** 상태 코드마다 정해진 오류 코드를 주고, 응답에 예외 메시지·클래스 이름이 새지 않는지 확인합니다. */
     @ParameterizedTest
     @CsvSource({
             "400, INVALID_REQUEST",
@@ -73,10 +65,7 @@ class ApiErrorControllerTest {
         assertThat(json.readTree(body).path("code").asString()).isEqualTo(code);
     }
 
-    /**
-     * Given 감싼 예외(근본 원인 SQLTimeoutException)와 쿼리 문자열이 있는 500 요청 → When 처리 → Then 로그에 메서드·경로·
-     * 근본 원인 타입은 있고, 예외 메시지와 쿼리 문자열(입력값)은 없다.
-     */
+    /** 500 로그에 메서드·경로·원인 종류는 남고, 예외 메시지와 쿼리(입력값)는 남지 않는지 확인합니다. */
     @Test
     void logsRequestAndRootCauseTypeWithoutMessageOrQuery() throws Exception {
         var line = logOf(new IllegalStateException("wrapper secret",
@@ -88,10 +77,7 @@ class ApiErrorControllerTest {
         assertThat(line).doesNotContain("secret", "name=");
     }
 
-    /**
-     * Given 근본 원인이 SQLState를 가진 DB 예외 → When 처리 → Then 로그에 SQLState와 이 앱의 호출 위치(메서드·줄)가 있고,
-     * 어느 예외의 메시지도 없다(#104). DB 메시지 대신 SQLState로 원인을 구분하고, 메시지 없이 위치만 남겨 추적합니다.
-     */
+    /** DB 오류 로그에 SQLState와 이 앱의 호출 위치만 남고 DB 메시지는 남지 않는지 확인합니다(#104). */
     @Test
     void logsSqlStateAndApplicationFramesWithoutAnyMessage() throws Exception {
         var line = logOf(new IllegalStateException("wrapper secret",
@@ -105,7 +91,7 @@ class ApiErrorControllerTest {
         assertThat(line).doesNotContain("secret", "uk_secret", "wrapper");
     }
 
-    /** SQLState가 없는 예외는 근본 원인 타입만 남기고, 스택 프레임 수가 로그를 무한정 키우지 않는지 확인합니다. */
+    /** DB 오류가 아니면 원인 종류만 남기고, 호출 위치 줄 수를 제한해 로그가 끝없이 길어지지 않는지 확인합니다. */
     @Test
     void omitsSqlStateWhenAbsentAndBoundsFrames() throws Exception {
         var line = logOf(deepFailure(40), null);
@@ -146,7 +132,7 @@ class ApiErrorControllerTest {
         return new SimpleFormatter().formatMessage(records.get(0));
     }
 
-    /** 원인 사슬이 서로를 가리키는 순환이어도 근본 원인을 찾다가 멈추지 않고 로그를 남기는지 확인합니다. */
+    /** 예외 원인이 서로를 가리켜도 무한 반복에 빠지지 않는지 확인합니다. */
     @Test
     void logsEvenWhenCauseChainIsCircular() throws Exception {
         var first = new IllegalStateException("a");
@@ -163,6 +149,7 @@ class ApiErrorControllerTest {
         assertThat(response.getStatus()).isEqualTo(500);
     }
 
+    /** 상태 코드가 없거나 이상하면 500 INTERNAL_ERROR로 응답하는지 확인합니다. */
     @Test
     void fallsBackToInternalErrorWhenStatusMissingOrOutOfRange() throws Exception {
         var request = new MockHttpServletRequest("GET", "/error");

@@ -108,7 +108,7 @@ JUnit + Mockito 단위 테스트는 DB 없이 검증·서비스 분기·DTO 변�
 
 개발·테스트 환경에서 미완성 API는 HTTP `501 Not Implemented`와 오류 코드 `NOT_IMPLEMENTED`를 반환합니다. 적용되는 미구현 대역에도 설정된 요청 크기·형식 검사와 쿠키 사용 경로의 Origin 검사를 적용하고, 가드가 거절한 요청에는 해당 오류를 먼저 반환합니다. 실제 쿠키 만료·소유권·자원 소속 조회는 해당 기능이 구현됐을 때 적용하며, 대역이 DB 동작을 흉내 내지 않습니다. 최종 OpenAPI 계약에는 임시 501을 추가하지 않으며 기능을 구현할 때 해당 API의 임시 응답을 제거합니다. 첫 통합 OpenAPI의 `x-scaffolding-contract`는 해당 여섯 operation과 개발 전용 컴포넌트를 연결하는 계약입니다. Swagger의 개발용 표시는 이 선언을 사용하고 배포 시연 경로에서는 검증을 완료한 operation만 노출합니다. 두 정적 OpenAPI를 계약 원본으로 두고 런타임 Swagger 및 HTTP 예시가 일치하는지 확인합니다.
 
-미구현 operation을 완성한 PR에서 해당 스캐폴딩 프로필 제약(`ScaffoldingProfiles`), 501 매핑과 기대값을 함께 갱신합니다. 공고 수집·자격 평가 계약 Fixture에는 가상 변형을 사용합니다.
+미구현 operation을 완성한 PR에서 해당 스캐폴딩 프로필 제약(`ScaffoldingProfiles`), 501 매핑과 기대값을 함께 갱신합니다. 활성화 순서는 [아키텍처의 API 활성화와 배포 순서](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md#api-활성화와-배포-순서-2026-12-17-결정)를 따릅니다(`demo` 검증 후 운영 반영). 공고 수집·자격 평가 계약 Fixture에는 가상 변형을 사용합니다.
 
 ### 공급 유형 계약
 
@@ -282,5 +282,5 @@ DB·영속성 계층은 김한욱님이 #178에서 먼저 만들고 실제 Postg
 | 첫 흐름 통합과 Postman E2E | 12/14 통합 검증에서 첫 통합 7개 API의 Postman 컬렉션·실행 결과 1차를 확보하고, 12/24~01/04 전체 흐름으로 확장(전원 공동, 결과는 `산출물/03_테스트결과/`) | [#78](https://github.com/kt-techup-back1/my-cheongyak/issues/78) |
 | 전체 MVP 착수 전 (회원·JWT) | 실제 JWT 인증·인가는 중간 발표 직후 최우선으로 착수해 12/24 전 완료(김한욱, 카카오 로그인 포함). F-07 Access/Refresh 폐기·만료·재발급·카카오 연결 만료를 확정 | [#80](https://github.com/kt-techup-back1/my-cheongyak/issues/80), [#81](https://github.com/kt-techup-back1/my-cheongyak/issues/81), [#82](https://github.com/kt-techup-back1/my-cheongyak/issues/82) |
 | 전체 MVP 착수 전 (외부 API) | API 이용 권한·데이터 원천 확정. 조사 이슈 #33·#39는 종료됐고 팀 앱 권한, 시설 운영 상태·출입구, 메일 수신, 공고 정정·취소 등 운영 인수가 남음 | [외부 API 검증 및 연동 권장안](MVP_EXTERNAL_API_RESEARCH.md) |
-| 전체 MVP 목표 | 42개 API(2026-12-15 카카오 연결 완료 추가, 공통 신청 안내 API는 화면 정적 콘텐츠로 이전해 제거)와 KT 필수·선택 과업 6개의 완료 증거·담당 연결. F-10 응답 enum 확장은 소비자 호환 테스트로 확인 | [산출물 안내의 체크리스트](../산출물/README.md), [#87](https://github.com/kt-techup-back1/my-cheongyak/issues/87) |
+| 전체 MVP 목표 | 43개 API(2026-12-17 관리자 취소 확정 추가, 2026-12-15 카카오 연결 완료 추가, 공통 신청 안내 API는 화면 정적 콘텐츠로 이전해 제거)와 KT 필수·선택 과업 6개의 완료 증거·담당 연결. F-10 응답 enum 확장은 소비자 호환 테스트로 확인 | [산출물 안내의 체크리스트](../산출물/README.md), [#87](https://github.com/kt-techup-back1/my-cheongyak/issues/87) |
 | 팀 확인 | 서버 출처·쿠키·요청 제한·정기 파기 주기 / 경기 공고의 원문·정정본과 특례 대조 범위, 후속 MVP 착수 조건 | [보안 요구사항](../산출물/02_설계문서/03_보안요구사항.md), [청약 규칙](../산출물/02_설계문서/06_청약규칙.md) |

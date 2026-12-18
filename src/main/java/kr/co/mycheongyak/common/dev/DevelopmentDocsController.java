@@ -51,6 +51,9 @@ class DevelopmentDocsController {
      * {@code Environment}는 Spring이 생성자 주입으로 넘겨 주는 "현재 설정·프로필 조회 도구"입니다.
      */
     DevelopmentDocsController(Environment environment) throws IOException {
+        // TODO(김한욱, #213): 가입·로그인이 켜진 demo에서는 Swagger에도 signUp·login을 보여 줍니다.
+        //   - 지금 demo는 첫 통합 계약만 읽어 가입·로그인이 호출은 되지만 문서에는 없습니다(05 문서 "demo Swagger와 가입·로그인").
+        //   - my-cheongyak.auth.sign-in-enabled가 꺼져 있으면 보이지 않아야 하고, 미구현(501) API는 계속 숨깁니다.
         boolean demo = environment.matchesProfiles("demo");
         var resource = new ClassPathResource(demo ? "contracts/openapi-first-integration.yaml" : "contracts/openapi.yaml");
         try (var input = resource.getInputStream()) {

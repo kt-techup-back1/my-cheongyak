@@ -61,6 +61,7 @@ class NotificationEmailQueueIntegrationTest {
         jdbc.execute("truncate notification_email_delivery");
     }
 
+    /** 두 발송 작업이 동시에 가져가도 메일 한 통은 하나만 처리하고, 밀려난 작업은 결과를 덮어쓰지 못하는지 확인합니다. */
     @Test
     void twoConcurrentWorkersClaimOnePendingMailAndStaleTokenCannotWriteAfterRecovery() throws Exception {
         var fixture = seed("NEW_MATCH");
@@ -90,6 +91,7 @@ class NotificationEmailQueueIntegrationTest {
         assertThat(queue.cancelPendingForAnnouncement(fixture.announcement(), Type.NEW_MATCH)).isZero();
     }
 
+    /** 메일 업체가 접수한 직후 서버가 죽어도, 같은 요청 키로 재시도해 메일이 두 번 가지 않는지 확인합니다. */
     @Test
     void providerAcceptedBeforeProcessDeathIsRecoveredWithSamePayloadAndProviderId() {
         var fixture = seed("NEW_MATCH");
@@ -120,6 +122,7 @@ class NotificationEmailQueueIntegrationTest {
         assertThat(row(fixture)).containsEntry("provider_message_id", "provider-recovered");
     }
 
+    /** 재시도 때 메일 내용이 처음과 달라졌으면 보내지 않고 따로 격리하는지 확인합니다. */
     @Test
     void recoveredRequestWithChangedPayloadIsQuarantinedAndNeverApprovedForSend() {
         var fixture = seed("NEW_MATCH");
@@ -134,6 +137,7 @@ class NotificationEmailQueueIntegrationTest {
         assertThat(queue.claimNextDue()).isEmpty();
     }
 
+    /** 재시도 기한과 횟수를 넘긴 메일은 더 보내지 않는지 확인합니다. */
     @Test
     void deadlineAndAttemptCapsCoverBothPendingAndAbandonedSending() {
         var pending = seed("NEW_MATCH");
@@ -158,6 +162,7 @@ class NotificationEmailQueueIntegrationTest {
                 .containsEntry("lease_token", null);
     }
 
+    /** 보내기 직전에 수신 설정·이메일 인증·즐겨찾기를 다시 확인해, 그새 끈 사람에게 보내지 않는지 확인합니다. */
     @Test
     void rechecksPreferenceVerifiedRecipientAndAncestorBookmarkImmediatelyBeforeAuthorization() {
         var fixture = seed("RECEIPT_START");

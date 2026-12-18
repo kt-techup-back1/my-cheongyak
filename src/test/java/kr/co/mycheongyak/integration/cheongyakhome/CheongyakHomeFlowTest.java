@@ -46,24 +46,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/**
- * 외부 HTTP·정규화·수집 증거를 DB 없이 검증하는 시작점입니다. 구현한 시나리오부터 활성화합니다.
- *
- * <p>작성 방법: 구현하는 TODO 번호의 메서드에서 Given·When·Then 주석대로 코드를 쓴 뒤, 그 메서드의
- * {@code fail}·{@code @Disabled}·TODO 줄을 지웁니다. 자세한 절차는 docs/GUIDE.md 11절을 봅니다.
- */
+/** 청약홈 API 호출 → 데이터 변환 → 수집 결과 기록을 DB 없이 확인합니다. 외부 API는 로컬 HTTP 대역이나 Mock을 씁니다. */
 class CheongyakHomeFlowTest {
     private static final String DETAIL_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail";
     private static final int EMPTY_PORT = 0; // 비어있는 포트 아무거나
     private static final String MODEL_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl";
 
+    /** "검색 결과 0건"은 성공, 서버 오류·타임아웃·깨진 JSON은 실패로 구분하는지 확인합니다. 장애를 "공고 없음"으로 오해하지 않아야 합니다. */
     @Test
     void usesFilteredCountAndDistinguishesFailureFromAnEmptyPage() throws IOException {
-        // Given: 127.0.0.1의 빈 포트에 HTTP 대역(예: JDK HttpServer)을 띄우고, 그 주소와 가짜 서비스 키로
-        //   CheongyakHomeClient를 만든다. 응답 필드 이름은 공식 API 명세를 확인해 작성한다.
-        //   - matchCount=0, totalCount>0인 정상 응답
-        //   - 500 응답, 늦은 응답(타임아웃), 깨진 JSON
-        //   타임아웃 설정은 아직 생성자에 없으므로 구현할 때 테스트에서 짧게 줄 방법을 함께 만든다.
+        // Given: 내 PC에 띄운 가짜 청약홈 서버가 빈 결과, 500, 늦은 응답, 깨진 JSON을 차례로 돌려줍니다.
         List<String> detailQueries = new CopyOnWriteArrayList<>();
         List<String> modelQueries = new CopyOnWriteArrayList<>();
         AtomicReference<String> mode = new AtomicReference<>("EMPTY_OK");
@@ -103,8 +95,7 @@ class CheongyakHomeFlowTest {
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
             CheongyakHomeClient client = new CheongyakHomeClient(baseUrl, "fake-key", Duration.ofMillis(150), 1);
 
-            // When: fetchAnnouncements(기간, 지역, 페이지)와 fetchModels(2026000560, 2026000560, 1)을 호출한다.
-            //   지역 인자의 값 형식은 공식 명세로 확인한다.
+            // When: 공고 목록과 주택형(2026000560)을 조회합니다.
             CheongyakHomeClient.RawPage emptyNotice = client.fetchAnnouncements(
                     LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), "서울", 1);
             CheongyakHomeClient.RawPage emptyModels = client.fetchModels("2026000560", "2026000560", 1);
@@ -121,10 +112,9 @@ class CheongyakHomeFlowTest {
             CheongyakHomeClient.RawPage brokenJson = client.fetchModels("2026000560", "2026000560", 1);
 
             // Then:
-            //   - 정상 빈 페이지: succeeded=true, matchCount 0, rows 빈 목록.
-            //   - 실패 응답: succeeded=false(빈 성공으로 바뀌지 않는다).
-            //   - 대역이 받은 쿼리를 URL 디코딩해 보면 공고 조회에는 cond[RCRIT_PBLANC_DE::GTE]·cond[RCRIT_PBLANC_DE::LTE] 일자와 지역,
-            //     주택형 조회에는 HOUSE_MANAGE_NO·PBLANC_NO 값이 있다.
+            // - 빈 결과는 성공(matchCount 0, 빈 목록)
+            // - 500·타임아웃·깨진 JSON은 실패(빈 성공으로 바뀌지 않음)
+            // - 요청 쿼리에 조회 기간·지역, 주택형 조회에는 공고 식별 번호 두 개가 들어감
             assertTrue(emptyNotice.succeeded());
             assertEquals(0, emptyNotice.matchCount());
             assertTrue(emptyNotice.rows().isEmpty());
@@ -168,13 +158,10 @@ class CheongyakHomeFlowTest {
         }
     }
 
+    /** 공고번호의 앞자리 0과 주소 원문을 그대로 두고, "0세대"와 "값 없음"을 구분해 변환하는지 확인합니다. */
     @Test
     void preservesSourceIdentityAndDistinguishesZeroFromUnknownQuantity() {
-        // Given: 가상 공고 JSON과 주택형 JSON을 만든다. 필드 이름은 ERD 2~3절과 공식 명세를 따른다.
-        //   - HOUSE_MANAGE_NO·PBLANC_NO에 앞자리 0이 있는 문자열, HSSPLY_ADRES 주소 원문
-        //   - 주택형 MODEL_NO, SUPLY_HSHLDCO는 0, LFE_FRST_HSHLDCO는 null
-        //   - HOUSE_DTL_SECD는 01, 03, 알 수 없는 값 세 경우
-        //   - 종료일이 시작일보다 앞선 일정 1개
+        // Given: 앞자리 0이 있는 공고번호, 0세대와 빈 값, 주택 구분 코드 01·03·모름, 종료일이 시작일보다 앞선 일정이 있는 응답입니다.
         ObjectMapper mapper = new ObjectMapper();
         String baseNoticeJson = """
                 {
@@ -209,16 +196,16 @@ class CheongyakHomeFlowTest {
 
         CheongyakHomeMapper cheongyakHomeMapper = new CheongyakHomeMapper();
 
-        // When: CheongyakHomeMapper.toNotice(공고, 주택형 목록)을 호출한다.
+        // When: 공고 응답을 내부 공고 데이터로 변환합니다.
         Notice privateNotice = cheongyakHomeMapper.toNotice(privateJson, List.of(modelJson));
         Notice nationalNotice = cheongyakHomeMapper.toNotice(nationalJson, List.of(modelJson));
         Notice unknownNotice = cheongyakHomeMapper.toNotice(unknownJson, List.of(modelJson));
 
         // Then:
-        //   - key의 두 번호가 앞자리 0까지 그대로이고 sourceAddress가 원문과 같다.
-        //   - sourceSupplyCounts에서 0은 0, null은 키가 남은 null이다.
-        //   - 01 → PRIVATE, 03 → NATIONAL, 그 밖 → UNKNOWN.
-        //   - 역전된 일정은 schedules에 없고 missingFields에 사유가 남는다.
+        // - 공고번호의 앞자리 0과 주소 원문이 그대로
+        // - 0은 0, 빈 값은 null
+        // - 01은 PRIVATE, 03은 NATIONAL, 그 밖은 UNKNOWN
+        // - 날짜가 뒤바뀐 일정은 빼고 사유를 missingFields에 남김
         assertEquals("0026000560", privateNotice.key().houseManageNo());
         assertEquals("0026000560", privateNotice.key().noticeNo());
         assertEquals("SEOUL", privateNotice.region());
@@ -244,13 +231,10 @@ class CheongyakHomeFlowTest {
         assertTrue(privateNotice.missingFields().stream().anyMatch(mf -> mf.field().contains("RCEPT")));
     }
 
+    /** 빠짐·중복·범위 밖 데이터가 있는 수집을 "전체 완료"로 기록하지 않는지 확인합니다. 잘못 완료 처리하면 멀쩡한 공고가 누락됩니다. */
     @Test
     void marksOnlyCompleteInScopeCollectionAsComplete() {
-        // Given: CheongyakHomeClient·CheongyakHomeMapper·AnnouncementImportService를 Mock으로 만든다.
-        //   정상 경우는 matchCount와 같은 수의 고유 공고가 모든 페이지 성공으로 오고, 주택형 페이지도 성공한다.
-        //   Scope는 문래 공고일 2026-11-13과 SEOUL을 포함하게 둔다.
-        //   실패 경우는 하나씩만 어긋나게 만든다: 페이지 간 중복 키, 범위 밖 행, 페이지마다 다른 matchCount,
-        //   주택형 페이지 succeeded=false.
+        // Given: 정상 수집 하나와, 한 가지만 어긋난 실패 수집(중복, 범위 밖, 건수 불일치, 주택형 실패)을 Mock으로 준비합니다.
         ObjectMapper json = new ObjectMapper();
         Scope scope = new Scope("seoul-2026-11", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("SEOUL"));
         JsonNode row1 = json.readTree("""
@@ -273,10 +257,8 @@ class CheongyakHomeFlowTest {
                 LocalDate.of(2026, 12, 5), "https://example.com/3", "서울 영등포구", "PRIVATE",
                 null, List.of(), List.of(), List.of());
 
-        // When: AnnouncementSyncJob.sync(scope, 빈 취소 목록)를 호출한다.
-        // Then: ArgumentCaptor로 importService.apply에 넘어간 배치를 꺼낸다.
-        //   - 정상: evidence.outcome COMPLETE, expectedRows·receivedRows·distinctKeys가 일치한다.
-        //   - 각 실패: outcome이 COMPLETE가 아니다. PARTIAL과 FAILED의 구분 기준은 문서에 없으므로 합의 후 고정한다.
+        // When: 같은 조회 범위로 수집을 실행합니다.
+        // Then: 정상만 COMPLETE이고 나머지는 COMPLETE가 아닙니다.
 
         // 1) 정상: matchCount=2, 고유 공고 2건, 주택형 페이지 모두 성공
         AnnouncementBatch completeBatch = runSyncScenario(scope,
@@ -345,6 +327,7 @@ class CheongyakHomeFlowTest {
         return captor.getValue();
     }
 
+    /** 수동 수집이 실패해도 결과 근거(FAILED)를 호출자에게 돌려주는지 확인합니다. */
     @Test
     void manualSyncReturnsEvidenceForFailedLegacySourceBatch() {
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
@@ -362,6 +345,7 @@ class CheongyakHomeFlowTest {
         assertEquals(Outcome.FAILED, captured.getValue().evidence().outcome());
     }
 
+    /** 관리자 수동 수집이 실행 정보·단계·원천 이름을 저장 서비스에 그대로 넘기는지 확인합니다. */
     @Test
     void runOwnedManualSyncPassesMainStageAndOriginalSourceToImporter() {
         var client = mock(CheongyakHomeClient.class);
@@ -380,6 +364,7 @@ class CheongyakHomeFlowTest {
         assertEquals("청약홈", captured.getValue().source());
     }
 
+    /** 자동 수집을 끄면 외부를 호출하지 않고, 켜면 한국 날짜 기준 기간으로 수집하는지 확인합니다. */
     @Test
     void syncScheduledSkipsWhenDisabledAndRunsWhenEnabled() {
         // Given: 고정 Clock(UTC 2026-11-30 16:00 = 한국 2026-12-01 01:00)을 주입한 수집 작업.
@@ -427,6 +412,7 @@ class CheongyakHomeFlowTest {
         assertEquals(Set.of("서울", "경기"), fullBatch.scope().regions());
     }
 
+    /** 수집이 겹쳐 실행되는 것을 막고, 첫 페이지부터 실패하면 FAILED로 기록하는지 확인합니다. */
     @Test
     void rejectsConcurrentSyncAndMarksFailedWhenAnnouncementPageFails() {
         // Given: 첫 공고 페이지가 실패하고, apply 실행 중 같은 job.sync가 중복 호출되는 상황.
@@ -452,6 +438,7 @@ class CheongyakHomeFlowTest {
         assertEquals(Outcome.FAILED, captor.getValue().evidence().outcome());
     }
 
+    /** 날짜·세대수 형식이 깨졌거나 빠졌으면 지어내지 않고 null과 사유(missingFields)로 남기는지 확인합니다. */
     @Test
     void handlesMalformedAndMissingFieldsInMapper() throws Exception {
         // Given: 시작일 누락·날짜 형식 오류 공고와 공백·형식 오류·키 누락 주택형 3건.
@@ -534,6 +521,7 @@ class CheongyakHomeFlowTest {
         assertTrue(third.sourceSupplyCounts().isEmpty());
     }
 
+    /** 원천이 페이지를 끝없이 돌려줘도 100쪽에서 멈추고 "완료"로 기록하지 않는지 확인합니다. */
     @Test
     void stopsAtPageLimitAndDoesNotMarkCompleteWhenPagesNeverEnd() throws Exception {
         // Given: matchCount 없이 행이 끝없이 돌아오는 응답.
@@ -564,6 +552,7 @@ class CheongyakHomeFlowTest {
         assertNotEquals(Outcome.COMPLETE, captor.getValue().evidence().outcome());
     }
 
+    /** 서버 오류(500)는 3회까지 재시도하고, 인증 오류(401)는 재시도하지 않는지 확인합니다. */
     @Test
     void retriesServerErrorsButNotClientErrors() throws Exception {
         // Given: 상태 코드를 바꿀 수 있는 로컬 HTTP 대역과 최대 3회 시도 클라이언트.
@@ -598,6 +587,7 @@ class CheongyakHomeFlowTest {
         }
     }
 
+    /** 인증키의 '+'가 공백으로 바뀌어 인증에 실패하지 않는지 확인합니다. */
     @Test
     void encodesPlusSignInServiceKey() throws Exception {
         // Given: raw 쿼리를 기록하는 로컬 HTTP 대역과 '+', '/', '='가 포함된 인증키.
@@ -627,6 +617,7 @@ class CheongyakHomeFlowTest {
         }
     }
 
+    /** 다른 공고의 주택형이 섞여 오면 제외하고, 그 수집을 "완료"로 보지 않는지 확인합니다. */
     @Test
     void excludesForeignModelsAndRejectsBlankNoticeKey() throws Exception {
         // Given: 공고 A 주택형 응답에 다른 공고(B)의 주택형 행이 섞여 있는 상황.
@@ -694,6 +685,7 @@ class CheongyakHomeFlowTest {
         assertNotEquals(Outcome.COMPLETE, batchCaptor2.getValue().evidence().outcome());
     }
 
+    /** 주택형이 덜 왔거나 중복됐거나 총 건수가 도중에 바뀌면 "완료"가 아닌지 확인합니다. */
     @Test
     void doesNotMarkCompleteWhenModelCountIsIncompleteOrDrifted() throws Exception {
         // Given: 공고 1건과 주택형 응답 시나리오(누락·중복·건수 변동).
@@ -750,6 +742,7 @@ class CheongyakHomeFlowTest {
         return captor.getValue().evidence().outcome();
     }
 
+    /** 전체 합계가 맞아도 지역별 건수나 지역이 어긋나면 "완료"가 아닌지 확인합니다. */
     @Test
     void verifiesCountAndRegionPerRequestedRegion() throws Exception {
         // Given: 서울·경기 2개 지역 조회 범위와 경기 공고 2건.
@@ -809,6 +802,7 @@ class CheongyakHomeFlowTest {
         assertNotEquals(Outcome.COMPLETE, captor2.getValue().evidence().outcome());
     }
 
+    /** 공고 하나의 변환이 실패해도 다음 공고는 저장하고, 수집은 "일부"로 기록하는지 확인합니다. */
     @Test
     void isolatesMappingFailureAndKeepsFollowingNotice() throws Exception {
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
@@ -842,6 +836,7 @@ class CheongyakHomeFlowTest {
         assertEquals("GOOD", captor.getValue().announcements().getFirst().key().houseManageNo());
     }
 
+    /** 공고번호 자리에 엉뚱한 구조가 와도 그 공고만 건너뛰는지 확인합니다. */
     @Test
     void isolatesObjectHouseManageNoAndKeepsFollowingNoticeWithRealMapper() throws Exception {
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
@@ -885,6 +880,7 @@ class CheongyakHomeFlowTest {
         assertEquals("GOOD", captor.getValue().announcements().getFirst().key().houseManageNo());
     }
 
+    /** 세대수를 읽지 못하면 수집을 "일부"로 낮춰 기존 주택형이 삭제되지 않게 하는지 확인합니다. */
     @Test
     void marksPartialWhenQuantityMappingFailsWithRealMapper() throws Exception {
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
@@ -928,6 +924,7 @@ class CheongyakHomeFlowTest {
         assertTrue(AnnouncementSyncJob.hasQuantityMappingFailure(captor.getValue().announcements().getFirst()));
     }
 
+    /** 특별공급 총계만 안 맞는 경우는 수집 전체를 "일부"로 낮추지 않는지 확인합니다. */
     @Test
     void keepsBatchCompleteWhenOnlySpecialTotalMismatchesWithRealMapper() throws Exception {
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
@@ -979,6 +976,7 @@ class CheongyakHomeFlowTest {
         assertTrue(AnnouncementImportService.hasSpecialTotalMismatch(captor.getValue().announcements().getFirst()));
     }
 
+    /** 잘못된 세대수 표기에 예외 없이 값을 비우고 사유를 남기는지 확인합니다. */
     @Test
     void rejectsMalformedQuantityTokensWithoutThrowing() throws Exception {
         CheongyakHomeMapper mapper = new CheongyakHomeMapper();

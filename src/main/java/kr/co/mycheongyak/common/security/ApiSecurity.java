@@ -118,11 +118,11 @@ class ApiSecurity {
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/kakao/link"),
                 paths.matcher(HttpMethod.DELETE, "/api/v1/members/me"));
         RequestMatcher memberApi = new OrRequestMatcher(memberReads, memberWrites);
-        // signIn: 구현이 끝난 가입·로그인. 개발 프로필 밖(운영)에서도 열고 demo에서만 닫습니다.
+        // signIn: 구현이 끝난 가입·로그인. 개발·demo에서는 열고, 운영은 demo 검증 뒤 설정으로 켭니다.
         RequestMatcher signIn = new OrRequestMatcher(
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/signup"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/login"));
-        boolean signInOpen = environment.matchesProfiles(ScaffoldingProfiles.SIGN_IN);
+        boolean signInOpen = environment.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class, false);
         RequestMatcher authWrites = new OrRequestMatcher(signIn,
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/reissue"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/logout"),
@@ -134,7 +134,9 @@ class ApiSecurity {
                 paths.matcher(HttpMethod.GET, "/api/v1/auth/kakao/callback"));
         RequestMatcher rateMetric = paths.matcher(HttpMethod.GET, "/actuator/metrics/mycheongyak.rate_limit.rejected");
         RequestMatcher adminSync = paths.matcher(HttpMethod.POST, "/api/v1/admin/announcements/sync");
-        RequestMatcher adminApi = new OrRequestMatcher(rateMetric, adminSync);
+        RequestMatcher adminCancel = paths.matcher(HttpMethod.POST,
+                "/api/v1/admin/announcements/{announcementId}/cancellation");
+        RequestMatcher adminApi = new OrRequestMatcher(rateMetric, adminSync, adminCancel);
         RequestMatcher finance = paths.matcher(HttpMethod.POST,
                 "/api/v1/announcements/{announcementId}/housing-models/{modelId}/finance");
         RequestMatcher analysisWrites = new OrRequestMatcher(
@@ -153,7 +155,7 @@ class ApiSecurity {
         RequestMatcher originRequired = new OrRequestMatcher(authWrites, analysisWrites,
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/kakao/link"),
                 paths.matcher(HttpMethod.POST, "/api/v1/members/me/profile/import-draft"));
-        RequestMatcher cookieFreeWrites = new OrRequestMatcher(memberWrites, adminSync, finance);
+        RequestMatcher cookieFreeWrites = new OrRequestMatcher(memberWrites, adminSync, adminCancel, finance);
         var restricted = new OrRequestMatcher(personal, list, error, documentation, mvpApi);
         // 브라우저가 보내는 Origin과 비교할 서비스 주소(예: http://localhost:8080). application.yml 참고.
         var origin = environment.getProperty("my-cheongyak.origin", "");

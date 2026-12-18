@@ -23,6 +23,7 @@ class MvpFoundationMigrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
 
+    /** V3를 적용해도 기존 공고가 남고, 잘못된 정정 연결이 거부되는지 확인합니다. */
     @Test
     void upgradeKeepsExistingNoticeAndEnforcesLineageAndRecruitmentConstraints() {
         // Given: V2까지만 적용된 DB에 서울·경기 공고가 있습니다.
@@ -35,15 +36,15 @@ class MvpFoundationMigrationTest {
                 "select checksum from flyway_schema_history where version is not null order by installed_rank", Integer.class);
 
 
-        // When: V3를 적용하고 마이그레이션 이력을 검증합니다.
-        var flyway = Flyway.configure().dataSource(dataSource).defaultSchema("v3_upgrade").load();
+        // When: V3~V4를 적용하고 마이그레이션 이력을 검증합니다.
+        var flyway = Flyway.configure().dataSource(dataSource).defaultSchema("v3_upgrade").target("4").load();
         flyway.migrate();
         flyway.validate();
 
         // Then: 기존 공고가 유지되고, 자기 참조·다른 지역 연결·세부 유형 누락은 거부됩니다.
         assertThat(jdbc.queryForList("""
                 select version from flyway_schema_history where version is not null order by installed_rank
-                """, String.class)).containsExactly("1", "2", "3");
+                """, String.class)).containsExactly("1", "2", "3", "4");
         assertThat(jdbc.queryForList("""
                 select checksum from flyway_schema_history where version in ('1', '2') order by installed_rank
                 """, Integer.class)).isEqualTo(baseChecksums);
@@ -67,6 +68,7 @@ class MvpFoundationMigrationTest {
                 """)).isEqualTo(1);
     }
 
+    /** 남의 세대원을 내 프로필에 연결할 수 없고, 탈퇴해도 공개 공고는 남는지 확인합니다. */
     @Test
     void freshInstallEnforcesProfileOwnershipAndPreservesPublicNoticeOnWithdrawal() {
         // Given: 빈 DB에 V1부터 적용한 뒤 회원 2명과 공고, 세대원을 저장합니다.
@@ -109,9 +111,10 @@ class MvpFoundationMigrationTest {
         assertThat(jdbc.queryForObject("select count(*) from announcement", Long.class)).isEqualTo(1L);
     }
 
+    /** 같은 정정 사건을 여러 번 처리해도 알림이 한 번만 생기는지 확인합니다. */
     @Test
     void correctionEventInsertIsIdempotentForConcurrentWritersAndReplay() throws Exception {
-        // Given: A → B → C 계보의 두 이전 공고를 같은 회원이 즐겨찾습니다.
+        // Given: 정정 전후로 이어진 공고 A → B → C 중 이전 두 공고를 같은 회원이 즐겨찾기했습니다.
         var dataSource = dataSource("v3_corrections");
         Flyway.configure().dataSource(dataSource).defaultSchema("v3_corrections").load().migrate();
         var jdbc = new JdbcTemplate(dataSource);
@@ -129,7 +132,7 @@ class MvpFoundationMigrationTest {
 
         String sharedKey = "a".repeat(64);
         var start = new CyclicBarrier(3);
-        // When: 두 이전 공고의 계보 경로와 같은 사건의 개정 경로가 각각 저장합니다.
+        // When: 두 이전 공고에서 따라간 저장과, 같은 사건의 개정 기준 저장을 각각 실행합니다.
         try (var writers = Executors.newFixedThreadPool(3)) {
             var futures = List.of("superseded:3", "superseded:3", "revision:2").stream()
                     .map(key -> writers.submit(() -> {
@@ -161,6 +164,7 @@ class MvpFoundationMigrationTest {
                 .hasMessageContaining("notification_correction_incident_check");
     }
 
+    /** 회원을 삭제하면 그 회원의 데이터가 어떤 테이블에도 남지 않는지 확인합니다. */
     @Test
     void deletingMemberCascadesThroughEveryOwnedV3Table() {
         // Given: 가입·프로필·알림·이관 및 수집 요청 데이터를 가진 가상 회원입니다.
@@ -221,6 +225,7 @@ class MvpFoundationMigrationTest {
                 Long.class)).isEqualTo(1L);
     }
 
+    /** 알림 목록·관심 공고·시설 검색이 전체를 훑지 않고 인덱스를 쓰는지 확인합니다. */
     @Test
     void selectiveFeedInterestAndFacilitySearchesUseIndexes() {
         // Given: 여러 회원·공고의 활동과 다양한 시설 좌표가 있는 실제 PostgreSQL입니다.

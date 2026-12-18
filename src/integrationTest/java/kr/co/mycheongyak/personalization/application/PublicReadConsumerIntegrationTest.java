@@ -70,6 +70,7 @@ class PublicReadConsumerIntegrationTest {
         fixture.execute(dataSource);
     }
 
+    /** 달력·대시보드·추천·자격 분석이 쓸 공고 데이터(일정 8건·주택형 3건)가 빠짐없이 읽히는지 확인합니다. */
     @Test
     void publicReadsComposeCalendarDashboardRecommendationAndEligibilityInputs() {
         var jdbc = fixtures;
@@ -107,7 +108,7 @@ class PublicReadConsumerIntegrationTest {
                 .isEqualTo(LocalDate.of(1990, 1, 1));
         assertThat(announcements.requireEligibilitySource(1024, 2050, 3101L).housingType())
                 .isEqualTo(AnnouncementImportService.HousingType.UNKNOWN);
-        // G4-FINAL-02: 8유형 분석(#192)은 단건 분석 재료에서 공고의 실제 주택 유형을 받습니다.
+        // 8개 유형 분석(#192)은 단건 분석 데이터에서 공고의 실제 주택 유형을 받습니다.
         jdbc.update("update announcement set housing_type = 'HAPPY_RENTAL' where id = 1024");
         try {
             assertThat(announcements.requireEligibilitySource(1024, 2050, 3101L).housingType())
@@ -119,6 +120,7 @@ class PublicReadConsumerIntegrationTest {
                 .isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.status()).isEqualTo(404));
     }
 
+    /** 지도에는 확인된 좌표만, 납부 금액에는 현재 개정의 회차만 나오는지 확인합니다. */
     @Test
     void mapAndFinanceUseVerifiedCoordinatesAndCurrentInstallments() {
         fixtures.update("""

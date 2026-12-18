@@ -4,6 +4,8 @@ import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.member.guest.application.GuestAnswersValidator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.core.io.ClassPathResource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -14,7 +16,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 문래 S03 픽스처로 자격 평가 경계와 보류 사유를 검증합니다. */
+/** 문래 공고의 S03 정답 데이터로 자격 판정의 경계값과 보류 사유를 확인합니다. */
 class EligibilityEvaluatorTest {
     private static final String REGIONAL_PRIORITY = "REGIONAL_RESIDENCE_PRIORITY";
     private static final String ACCOUNT_AMOUNT = "SUBSCRIPTION_ACCOUNT_AMOUNT";
@@ -23,7 +25,7 @@ class EligibilityEvaluatorTest {
 
     private final GuestAnswersValidator validator = new GuestAnswersValidator();
     private final RuleSetCatalog catalog = new RuleSetCatalog();
-    private final EligibilityEvaluator evaluator = new EligibilityEvaluator();
+    private final EligibilityEvaluator evaluator = new EligibilityEvaluator(catalog);
     private JsonNode fixture;
     private EligibilitySource.Model model;
     private EligibilitySource munrae;
@@ -38,6 +40,7 @@ class EligibilityEvaluatorTest {
         munrae = source("PRIVATE", model, OFFICIAL_URL);
     }
 
+    /** 서울 거주 기간이 딱 기준일이면 지역 우선, 하루 모자라면 아닌지 확인합니다. 지역 우선이 아니어도 신청은 가능해야 합니다. */
     @Test
     void appliesSeoulResidenceBoundary() {
         for (String name : List.of("seoulAtBoundary", "seoulNextDay")) {
@@ -52,6 +55,7 @@ class EligibilityEvaluatorTest {
         }
     }
 
+    /** 예치금 300만 원은 충족, 299만 9,999원은 미충족인지 확인합니다. */
     @Test
     void appliesDepositBoundary() {
         JsonNode boundary = scenario("seoulAtBoundary");
@@ -64,24 +68,28 @@ class EligibilityEvaluatorTest {
         assertThat(check(belowBoundary, REGIONAL_PRIORITY)).isEqualTo(check(atBoundary, REGIONAL_PRIORITY));
     }
 
+    /** 청약통장 가입 기간이 딱 채워진 날은 충족, 하루 모자라면 미충족인지 확인합니다. */
     @Test
     void appliesAccountPeriodBoundary() {
         assertConditionBoundary("accountPeriodAtBoundary");
         assertConditionBoundary("accountPeriodOneDayShort");
     }
 
+    /** 성년 생일 당일과 하루 전을 구분하고, 확인하지 않은 미성년 예외 규칙은 단정하지 않는지 확인합니다. */
     @Test
     void appliesAdultAgeBoundaryAndHoldsUnverifiedMinorException() {
         assertConditionBoundary("adultAtBoundary");
         assertConditionBoundary("adultOneDayShort");
     }
 
+    /** 예치금 규칙을 확인한 면적을 넘는 주택형은 추측하지 않고 보류하는지 확인합니다. */
     @Test
     void holdsDepositAboveVerifiedAreaLimit() {
         assertConditionBoundary("depositAreaAtLimit");
         assertConditionBoundary("depositAreaAboveLimit");
     }
 
+    /** 경기 거주자를 서울 공고의 "수도권 기타"로 분류하는지 확인합니다. */
     @Test
     void classifiesVerifiedGyeonggiResidenceAsMetropolitanOther() {
         JsonNode gyeonggi = scenario("conditionBoundaryScenarios", "gyeonggiAtNotice");
@@ -90,12 +98,14 @@ class EligibilityEvaluatorTest {
         assertConditionBoundary(gyeonggi);
     }
 
+    /** 규칙에서 확인하지 않은 통장 종류는 충족·미충족을 단정하지 않는지 확인합니다. */
     @Test
     void holdsAccountTypeOutsideVerifiedRule() {
         assertConditionBoundary("verifiedAccountType");
         assertConditionBoundary("unverifiedAccountType");
     }
 
+    /** "모르겠어요(UNKNOWN)"와 "답하지 않음(NOT_ANSWERED)"을 구분하는지 확인합니다. */
     @Test
     void separatesUnknownFromNotAnswered() {
         for (String name : List.of("overseasStayExceeded", "overseasStayUnknown", "overseasStayNotAnswered",
@@ -122,6 +132,7 @@ class EligibilityEvaluatorTest {
         }
     }
 
+    /** 지원하지 않는 공급, 검증 안 한 규칙, 공고 근거가 없는 경우는 판정 대신 이유를 달아 보류하는지 확인합니다. */
     @Test
     void holdsUnsupportedOrUnverifiedConditions() {
         var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
@@ -140,6 +151,7 @@ class EligibilityEvaluatorTest {
         assertHeld(evaluator.evaluate(withoutModel, answers, noRules), "RULE_NOT_VERIFIED");
     }
 
+    /** 주택형을 안 골랐으면 통장 조건을 임의로 판정하지 않고 "입력 필요"로 두는지 확인합니다. */
     @Test
     void leavesAllAccountConditionsUnansweredWithoutSelectedModel() {
         var source = source("PRIVATE", null, OFFICIAL_URL);
@@ -153,6 +165,7 @@ class EligibilityEvaluatorTest {
         assertThat(check(result, ACCOUNT_AMOUNT).status()).isEqualTo("NOT_ANSWERED");
     }
 
+    /** 공고에 면적 정보가 없으면 "답변 필요"보다 "공고 근거 없음"을 먼저 알려주는지 확인합니다. */
     @Test
     void givesMissingModelAreaPrecedenceOverUnansweredAccount() {
         var modelWithoutArea = new EligibilitySource.Model(model.id(), null, model.householdCount(),
@@ -168,6 +181,7 @@ class EligibilityEvaluatorTest {
         assertThat(check(result, "SUBSCRIPTION_ACCOUNT_TYPE").status()).isEqualTo("NOT_ANSWERED");
     }
 
+    /** 공고에 면적 정보가 없으면 "규칙 미검증"보다 "공고 근거 없음"을 먼저 알려주는지 확인합니다. */
     @Test
     void givesMissingModelAreaPrecedenceOverMissingRules() {
         var modelWithoutArea = new EligibilitySource.Model(model.id(), null, model.householdCount(),
@@ -182,6 +196,7 @@ class EligibilityEvaluatorTest {
         assertThat(check(withLawOnly, "MINIMUM_ADULT_AGE").status()).isEqualTo("MET");
     }
 
+    /** 공고 내용이 바뀌면 공고별 규칙은 버리되, 법령 공통 조건(성년)은 계속 판정하는지 확인합니다. */
     @Test
     void keepsVerifiedLawWhenNoticeFingerprintChanges() {
         var revised = source("PRIVATE", model, OFFICIAL_URL, "fixture:2026000560:revised", 2);
@@ -198,6 +213,80 @@ class EligibilityEvaluatorTest {
         assertThat(result.checks()).extracting(ConditionCheck::conditionCode).containsExactly("MINIMUM_ADULT_AGE");
         assertThat(check(result, "MINIMUM_ADULT_AGE").status()).isEqualTo("MET");
         assertThat(evaluator.evaluate(revised, answers, originalRules)).isEqualTo(result);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2026-06-14,",
+            "2026-06-15, LAW:HSR:MOLIT-1592:PRIVATE_GENERAL",
+            "2026-11-23, LAW:HSR:MOLIT-1592:PRIVATE_GENERAL",
+            "2026-11-24,"
+    })
+    void selectsOnlyApplicableLawOutsideMunraeDate(LocalDate date, String expectedKey) {
+        var dated = withNoticeDate(date);
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var rules = catalog.select(dated);
+
+        assertThat(rules.lawRuleSetKey()).isEqualTo(expectedKey);
+        assertThat(rules.noticeRuleSetKey()).isNull();
+        var result = evaluator.evaluate(dated, answers, rules);
+        if (expectedKey == null) {
+            assertHeld(result, "RULE_NOT_VERIFIED");
+        } else {
+            assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+            assertThat(result.checks()).extracting(ConditionCheck::conditionCode).containsExactly("MINIMUM_ADULT_AGE");
+        }
+    }
+
+    @Test
+    void evaluatesAnotherDateOnlyWithMatchingNoticeEvidence() {
+        // 날짜에 따른 선택만 검증하기 위해 S03 조건을 테스트 전용 공고에 복사합니다.
+        var original = catalog.noticeRules(munrae, catalog.select(munrae));
+        var date = LocalDate.of(2026, 11, 23);
+        var registered = new RuleSetCatalog(new RuleSetCatalog.NoticeRules(date, "test:notice",
+                "test:fingerprint", original.region(), original.localYears(), original.deposit(), original.accountPeriod()));
+        var dated = new EligibilitySource(munrae.announcementId(), 2, "test:fingerprint", date,
+                OFFICIAL_URL, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var rules = registered.select(dated);
+
+        assertThat(rules.noticeRuleSetKey()).isEqualTo("test:notice");
+        var result = new EligibilityEvaluator(registered).evaluate(dated, answers, rules);
+        assertThat(check(result, ACCOUNT_AMOUNT).status()).isEqualTo("MET");
+        var unregistered = evaluator.evaluate(dated, answers, catalog.select(dated));
+        assertThat(unregistered.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(unregistered.checks()).extracting(ConditionCheck::conditionCode).containsExactly("MINIMUM_ADULT_AGE");
+    }
+
+    @Test
+    void holdsAnotherDateWithoutOfficialEvidence() {
+        var dated = new EligibilitySource(munrae.announcementId(), 2, "test:fingerprint", LocalDate.of(2026, 11, 23),
+                null, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        assertThat(catalog.select(dated)).isEqualTo(new RuleSetCatalog.Selection(null, null));
+        assertHeld(evaluator.evaluate(dated, answers, catalog.select(dated)), "MISSING_NOTICE_EVIDENCE");
+    }
+
+    @Test
+    void holdsMissingNoticeDateEvenWithPreviouslySelectedRules() {
+        var undated = withNoticeDate(null);
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+
+        assertThat(catalog.select(undated)).isEqualTo(new RuleSetCatalog.Selection(null, null));
+        assertHeld(evaluator.evaluate(undated, answers, catalog.select(munrae)), "MISSING_NOTICE_EVIDENCE");
+    }
+
+    @Test
+    void rejectsPreviousLawAfterAmendment() {
+        var amended = withNoticeDate(LocalDate.of(2026, 11, 24));
+        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+
+        assertHeld(evaluator.evaluate(amended, answers, catalog.select(munrae)), "RULE_NOT_VERIFIED");
+    }
+
+    private EligibilitySource withNoticeDate(LocalDate date) {
+        return new EligibilitySource(munrae.announcementId(), 1, munrae.noticeFingerprint(), date,
+                OFFICIAL_URL, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());
     }
 
     private EligibilitySource source(String classification, EligibilitySource.Model selectedModel, String officialUrl) {

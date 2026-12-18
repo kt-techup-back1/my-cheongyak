@@ -26,17 +26,23 @@ public class MemberInterestService {
     }
 
     public InterestPage list(long memberId, View view, int page, int size) {
-        // TODO(심민승, #185): 회원 범위에서 view 조건을 먼저 적용한 뒤 안정 정렬하고 전체 건수 및 페이지를 반환합니다.
+        // TODO(심민승, #185): 로그인한 회원의 관심 공고 목록을 돌려줍니다.
+        //   - view(즐겨찾기/신청 기록)로 먼저 거른 뒤 정렬하고 페이지를 자릅니다. 순서를 바꾸면 전체 건수가 틀립니다.
+        //   - 새로고침해도 순서가 바뀌지 않게 같은 값끼리의 순서까지 정합니다. 다른 회원의 행은 보이지 않아야 합니다.
         throw ApiException.notImplemented();
     }
 
     public Interest save(long memberId, long announcementId, InterestUpdate update) {
-        // TODO(심민승, #185): 공고가 없으면 404로 응답하고, 즐겨찾기와 신청 상태의 의미를 구분해 단일 회원·공고 행을 갱신합니다.
+        // TODO(심민승, #185): 관심 공고의 즐겨찾기 여부와 신청 상태를 저장합니다.
+        //   - 없는 공고는 404이고 행을 만들지 않습니다.
+        //   - 즐겨찾기(bookmarked)와 신청 상태(status)는 서로 다른 값입니다.
+        //   - 같은 회원·공고는 반복하거나 동시에 저장해도 한 행입니다.
         throw ApiException.notImplemented();
     }
 
     public void removeBookmark(long memberId, long announcementId) {
-        // TODO(심민승, #185): 신청 기록을 유지하면서 해당 회원의 즐겨찾기만 멱등하게 해제합니다.
+        // TODO(심민승, #185): 즐겨찾기만 끕니다. 예: '신청함(APPLIED)' 기록이 있으면 해제 뒤에도 남습니다.
+        //   - 여러 번 호출해도 결과가 같아야 하고, 다른 회원의 행은 바꾸지 않습니다.
         throw ApiException.notImplemented();
     }
 

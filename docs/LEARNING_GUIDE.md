@@ -92,7 +92,7 @@ sequenceDiagram
 
 **의존성 주입(DI)이 필요한 이유** · Controller가 `new AnnouncementQueryService(new ...Repository())`처럼 직접 만들면, 테스트에서 가짜 Repository로 바꿀 방법이 없고 객체 생성 순서도 직접 관리해야 합니다. Spring은 시작할 때 필요한 객체(Bean)를 한 번 만들어 두고, 생성자의 매개변수 타입을 보고 알맞은 Bean을 넣어 줍니다. 이 프로젝트는 모든 곳에서 **생성자 주입**을 씁니다. 필드를 `final`로 둘 수 있고, 테스트에서는 `new AnnouncementQueryService(mock(AnnouncementRepository.class))`처럼 가짜를 직접 넣을 수 있습니다(`AnnouncementQueryServiceTest` 참고).
 
-**프로필** · 같은 코드를 상황별로 다르게 띄우는 스위치입니다. 정확한 의미는 `ScaffoldingProfiles.java` 주석에 표로 정리되어 있습니다. 요약하면 `local`·`shared-dev`·`development`·`test`에서만 비회원 임시 답변·자격 분석 같은 개발 프로필 한정 경로가 켜지고, `demo`가 섞이거나 프로필이 없으면 더 엄격하게 동작합니다. 구현이 끝난 가입·로그인은 `demo`를 뺀 모든 환경에서 열립니다. 단, 개발용 `gradlew bootRun`은 프로필을 지정하지 않으면 `local`로 실행합니다(`build.gradle`).
+**프로필** · 같은 코드를 상황별로 다르게 띄우는 스위치입니다. 정확한 의미는 `ScaffoldingProfiles.java` 주석에 표로 정리되어 있습니다. 요약하면 `local`·`shared-dev`·`development`·`test`에서만 비회원 임시 답변·자격 분석 같은 개발 프로필 한정 경로가 켜지고, `demo`가 섞이거나 프로필이 없으면 더 엄격하게 동작합니다. 구현이 끝난 가입·로그인은 개발·`demo`에서 열리고, 운영은 `SIGN_IN_ENABLED=true`를 설정해야 열립니다. 단, 개발용 `gradlew bootRun`은 프로필을 지정하지 않으면 `local`로 실행합니다(`build.gradle`).
 
 **DB 설정 검사** · DB에 연결하기 전에 `common/config/DatabaseSettingsCheck`가 접속 주소·계정의 흔한 실수를 확인하고, 문제가 있으면 원인과 해결 방법을 알려 주며 시작을 멈춥니다.
 
@@ -286,6 +286,7 @@ DB 테이블 구조 변경을 `V번호__설명.sql` 파일로 기록하고, DB�
 
 - `V1__first_integration.sql` · 공고, 단지, 주택형, 공급, 주택형별 수량, 일정, 수집 배치, 비회원 초안 테이블. 수량 상태와 세대 수의 일치(CHECK), 일정 종료일 ≥ 시작일, 같은 공고 안에서만 연결되는 복합 FK를 DB가 직접 지킵니다.
 - `V2__protect_announcement_source_evidence.sql` · 원천 키의 공백 금지, 그리고 `CANCELED_CONFIRMED`이면 원천 키가 일치하는 완전한 취소 근거(JSON)를 요구하는 제약. 규칙을 어기는 기존 행이 있으면 V2 전체가 실패하고 아무것도 바뀌지 않습니다(`AnnouncementMigrationTest`).
+- `V4__profile_replace_persistence_support.sql` · 프로필 전체 교체용 영속성 지원(#246). 세대원 `owns_home_previously` 이름 통일과 세대원·보유 주택 정렬 UNIQUE의 `DEFERRABLE INITIALLY IMMEDIATE` 전환(`ProfileReplaceMigrationTest`).
 
 ### 누가 바꾸나요? (2026-12-15 결정)
 
