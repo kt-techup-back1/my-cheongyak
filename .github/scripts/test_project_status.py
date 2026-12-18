@@ -115,7 +115,7 @@ class ReleaseBacklogTest(unittest.TestCase):
     def release(self, candidates, statuses, dry_run=False):
         calls = []
 
-        def fake(args, payload=None):
+        def fake(args, payload=None, token=None):
             calls.append(args)
             if args[0].startswith("repos/") and "PATCH" not in args:
                 number = int(args[0].rsplit("/", 1)[1])
@@ -138,6 +138,82 @@ class ReleaseBacklogTest(unittest.TestCase):
         moved, patches = self.release([self.issue(1, ["CLOSED"])], {1: "Backlog"}, dry_run=True)
         self.assertEqual(moved, [1])
         self.assertEqual(patches, [])
+
+
+class HoldBacklogTest(unittest.TestCase):
+    def issue(self, number, states, state="OPEN"):
+        return {"number": number, "state": state,
+                "blockedBy": {"totalCount": len(states), "nodes": [{"state": s} for s in states]}}
+
+    def hold(self, candidates, statuses, dry_run=False):
+        calls = []
+
+        def fake(args, payload=None, token=None):
+            calls.append(args)
+            if "PATCH" in args:
+                return {}
+            return {"status": {"name": statuses[int(args[0].rsplit("/", 1)[1])]}}
+
+        with mock.patch.object(ps, "run_gh", side_effect=fake):
+            moved = ps.hold_backlog("o", "r", candidates, dry_run)
+        return moved, [c for c in calls if "PATCH" in c]
+
+    def test_blocked_requires_open_blocker(self):
+        self.assertTrue(ps.blocked(self.issue(1, ["CLOSED", "OPEN"])))
+        self.assertFalse(ps.blocked(self.issue(1, ["CLOSED"])))
+        self.assertFalse(ps.blocked(self.issue(1, [])))
+        self.assertFalse(ps.blocked(self.issue(1, ["OPEN"], state="CLOSED")))
+
+    def test_only_todo_with_open_blocker_returns_to_backlog(self):
+        moved, patches = self.hold(
+            [self.issue(1, ["OPEN"]), self.issue(2, ["OPEN"]), self.issue(3, ["OPEN"]), self.issue(4, ["CLOSED"])],
+            {1: "Todo", 2: "In progress", 3: "In review", 4: "Todo"})
+        self.assertEqual(moved, [1])
+        self.assertEqual(patches, [["-X", "PATCH", "repos/o/r/issues/1", "-f", "status=Backlog"]])
+
+    def test_dry_run_changes_nothing(self):
+        moved, patches = self.hold([self.issue(1, ["OPEN"])], {1: "Todo"}, dry_run=True)
+        self.assertEqual((moved, patches), ([1], []))
+
+
+class MoveBoardTest(unittest.TestCase):
+    def board(self, status):
+        item = {"id": "x", "isArchived": False, "project": {"id": ps.PROJECT_ID},
+                "fieldValueByName": {"optionId": status}}
+        return {"repository": {"issue": {"state": "OPEN", "projectItems": {"nodes": [item]}}}}
+
+    def move(self, transition, status, env):
+        patches = []
+
+        def fake_graphql(query, variables, token=None):
+            if "mutation" in query:
+                return {"updateProjectV2ItemFieldValue": {"projectV2Item": {"id": "x"}}}
+            return self.board(status)
+
+        def fake_gh(args, payload=None, token=None):
+            patches.append((args, token))
+            return {}
+
+        with mock.patch.dict(ps.os.environ, env, clear=False), \
+                mock.patch.object(ps, "graphql", side_effect=fake_graphql), \
+                mock.patch.object(ps, "run_gh", side_effect=fake_gh):
+            ps.move_board("o", "r", 5, transition)
+        return patches
+
+    def test_issue_status_follows_board(self):
+        for transition, status, expected in [("start", ps.TODO, "In progress"), ("review", ps.IN_PROGRESS, "In review"),
+                                             ("rework", ps.IN_REVIEW, "In progress")]:
+            with self.subTest(transition=transition):
+                patches = self.move(transition, status, {"ISSUE_TOKEN": "t"})
+                self.assertEqual(patches, [(["-X", "PATCH", "repos/o/r/issues/5", "-f", f"status={expected}"], "t")])
+
+    def test_ineligible_board_status_changes_nothing(self):
+        self.assertEqual(self.move("start", ps.IN_PROGRESS, {"ISSUE_TOKEN": "t"}), [])
+
+    def test_missing_issue_token_skips_issue_status(self):
+        with mock.patch.dict(ps.os.environ, {}, clear=False):
+            ps.os.environ.pop("ISSUE_TOKEN", None)
+            self.assertEqual(self.move("start", ps.TODO, {}), [])
 
 
 if __name__ == "__main__":
