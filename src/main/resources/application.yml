@@ -68,21 +68,21 @@ mycheongyak:
     maximum-buckets: 10000
     bucket-expiry: 2h
     policies:
-      global: {requests: 300, period: 1m}
-      read: {requests: 120, period: 1m}
-      write: {requests: 30, period: 1m}
-      auth: {requests: 10, period: 1m}
-      reissue: {requests: 30, period: 1m}
-      account: {requests: 5, period: 15m}
-      signup: {requests: 5, period: 10m}
-      email: {requests: 10, period: 1h}
-      email-target: {requests: 3, period: 1h}
-      token: {requests: 10, period: 10m}
-      compute: {requests: 60, period: 1m}
-      external: {requests: 20, period: 1m}
-      walking-service: {requests: 1000, period: 1d}
-      kakao-service: {requests: 120, period: 1m}
-      admin-service: {requests: 1, period: 5m}
+      global: { requests: 300, period: 1m }
+      read: { requests: 120, period: 1m }
+      write: { requests: 30, period: 1m }
+      auth: { requests: 10, period: 1m }
+      reissue: { requests: 30, period: 1m }
+      account: { requests: 5, period: 15m }
+      signup: { requests: 5, period: 10m }
+      email: { requests: 10, period: 1h }
+      email-target: { requests: 3, period: 1h }
+      token: { requests: 10, period: 10m }
+      compute: { requests: 60, period: 1m }
+      external: { requests: 20, period: 1m }
+      walking-service: { requests: 1000, period: 1d }
+      kakao-service: { requests: 120, period: 1m }
+      admin-service: { requests: 1, period: 5m }
     overrides:
       # 재발급은 로그인보다 자주 호출되므로 보안 요구사항의 별도 IP 한도를 적용합니다.
       "[reissue]": reissue
@@ -106,6 +106,14 @@ my-cheongyak:
   # 청약홈 수집(CheongyakHomeClient). 키가 비어 있어도 앱은 시작합니다. 키는 파일에 쓰지 않습니다.
   cheongyakhome:
     base-url: https://api.odcloud.kr/api
+    service-key: ${DATA_GO_SERVICE_KEY:}
+  # 마이홈 수집(MyHomeClient). HWSPR02/rsdtRcritNtcList.
+  myhome:
+    base-url: https://apis.data.go.kr/1613000/HWSPR02
+    service-key: ${DATA_GO_SERVICE_KEY:}
+  # LH 일반·사전청약 Client가 같은 호스트(B552555)를 씁니다. 오퍼레이션만 패키지로 분리합니다.
+  lh:
+    base-url: https://apis.data.go.kr/B552555
     service-key: ${DATA_GO_SERVICE_KEY:}
 ---
 # [local] 내 PC의 Docker DB(compose.yaml, 포트 15432)에 붙는 개발용 설정. 공용 DB와 완전히 분리됩니다.
@@ -172,7 +180,7 @@ springdoc:
     url: /dev/openapi
     disable-swagger-default-url: true
     persist-authorization: false
-    supported-submit-methods: []
+    supported-submit-methods: [ ]
 
 ---
 spring:
