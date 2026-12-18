@@ -167,19 +167,6 @@ class MvpFeatureAcceptanceTest {
     }
 
     @Test
-    @Disabled("미구현: #189 담당 기능의 종단 동작")
-    void ambiguousLhCandidateDoesNotReplaceOriginalNotice() {
-        // TODO(강영훈, #189): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
-
-        // Given: 동일 지구·공고일의 공공분양과 행복주택이 발견되지만 동일 공식 식별 근거가 없습니다.
-
-        // When: 개발 API에서 해당 기능을 실행합니다.
-
-        // Then: 원천별 공고를 유지하고 자동 통합은 보류합니다.
-        fail("기능 구현 후 활성화합니다.");
-    }
-
-    @Test
     @Disabled("미구현: #190 담당 기능의 종단 동작")
     void walkingRouteDoesNotTurnProviderFailureIntoIneligibility() {
         // TODO(김한욱, #190): 구현 이슈의 정상·실패 결과와 저장 상태를 확인합니다.
