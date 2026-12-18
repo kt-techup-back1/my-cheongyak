@@ -115,6 +115,14 @@ public class RuleSetCatalog {
         return verified == null ? null : verified.income();
     }
 
+    public Long memberDepositMinimum(EligibilitySource source, String sido) {
+        var verified = memberNotice(source, selectMember(source));
+        if (verified == null || source.model() == null || source.model().exclusiveAreaM2() == null) {
+            return null;
+        }
+        return verified.deposit().minimumFor(sido, source.model().exclusiveAreaM2(), true);
+    }
+
     public Integer officialPriceBaseYear(EligibilitySource source, Selection selection) {
         return memberNotice(source, selection) != null ? notice.priceYear() : null;
     }
@@ -155,12 +163,17 @@ public class RuleSetCatalog {
     }
 
     record DepositRule(String sido, BigDecimal maxAreaInclusive, long minimumWon) {
-        boolean appliesTo(String residenceSido, BigDecimal area) {
-            return sido.equals(residenceSido) && area.compareTo(maxAreaInclusive) <= 0;
-        }
-
-        boolean isSatisfiedBy(long recognizedWon) {
-            return recognizedWon >= minimumWon;
+        Long minimumFor(String residenceSido, BigDecimal area, boolean member) {
+            if (area.compareTo(maxAreaInclusive) > 0) {
+                return null;
+            }
+            if (member && "41".equals(residenceSido)) {
+                return 2_000_000L;
+            }
+            if (member && "28".equals(residenceSido)) {
+                return 2_500_000L;
+            }
+            return sido.equals(residenceSido) ? minimumWon : null;
         }
     }
 

@@ -274,6 +274,40 @@ class ProfileScoreTest {
         assertThat(result.missingItemCodes()).hasSize(3);
     }
 
+    @Test
+    void excludesSpouseBonusOnlyForElderlyParentSupply() {
+        LocalDate date = LocalDate.of(2026, 11, 13);
+        var profile = marriedApplicant(date, date.minusYears(45), 0, date.minusYears(10), date.minusYears(2));
+
+        // 06-1 §4: 32 + 10 + 12에 일반공급만 배우자 통장 3점을 더한다.
+        assertThat(ProfileScoreCalculator.calculate(profile, date, false).totalPoints()).isEqualTo(57);
+        assertThat(ProfileScoreCalculator.calculate(profile, date, true).totalPoints()).isEqualTo(54);
+    }
+
+    @Test
+    void ignoresMarriageAndChildRegistrationAfterNotice() {
+        LocalDate date = LocalDate.of(2013, 12, 18);
+        var profile = marriedApplicant(date, date.minusYears(45), 1, date.minusYears(10), date.minusYears(2));
+
+        // 공고일에는 미혼이고 자녀도 세대 편입 전이다.
+        assertThat(ProfileScoreCalculator.calculate(profile, date).items()).extracting(ScoreItem::name, ScoreItem::points)
+                .containsExactlyInAnyOrder(tuple("POINT-HOME", 32), tuple("POINT-DEP", 5), tuple("POINT-ACCOUNT", 12));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2027-11-24, 15", "2027-11-25, 10"})
+    void usesRegistrationPeriodInForceForAdultDescendants(LocalDate date, int expectedPoints) {
+        var family = marriedApplicant(date, date.minusYears(60), 1, date.minusYears(5), date.minusYears(2));
+        var child = new HouseholdMember("adult", new HouseholdFacts(Relationship.LINEAL_DESCENDANT, date.minusYears(31),
+                false, date.minusYears(2), false, null, true, RegisteredWith.APPLICANT, true, true, OverseasStay.NO,
+                null, false, null));
+        var profile = new ProfileAnswersSnapshot(family.applyingWith(), family.maritalStatus(), family.applicant(),
+                family.confirmationDates(), null, family.subscription(), family.spouse(), List.of(child), List.of(), List.of());
+
+        assertThat(ProfileScoreCalculator.calculate(profile, date).items()).extracting(ScoreItem::name, ScoreItem::points)
+                .contains(tuple("POINT-DEP", expectedPoints));
+    }
+
     private static MemberEligibilityService scoreService(AnnouncementQueryService announcements, ProfileAnswerReader answers) {
         var rules = new RuleSetCatalog();
         return new MemberEligibilityService(announcements, answers, rules, new EligibilityEvaluator(rules), KST_MIDNIGHT);

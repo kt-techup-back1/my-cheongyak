@@ -4,9 +4,12 @@ import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ProfileS
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreItem;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultScoreCompleteness;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultStatus;
+import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.AccountType;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.HouseholdFacts;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.MaritalStatus;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.RegisteredWith;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.OverseasStay;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Relationship;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Subscription;
@@ -21,12 +24,19 @@ final class ProfileScoreCalculator {
     }
 
     static ProfileScore calculate(ProfileAnswersSnapshot profile, LocalDate date) {
+        return calculate(profile, date, false);
+    }
+
+    static ProfileScore calculate(ProfileAnswersSnapshot profile, LocalDate date, boolean elderlyParentSupply) {
         boolean usable = profile != null && profile.applicant() != null
                 && (profile.maritalStatus() == MaritalStatus.SINGLE || profile.maritalStatus() == MaritalStatus.MARRIED);
+        boolean marriageKnown = usable && (profile.maritalStatus() == MaritalStatus.SINGLE
+                || profile.spouse() != null && profile.spouse().facts() != null && profile.spouse().facts().marriedOn() != null);
+        boolean canCheckAccount = marriageKnown || usable && elderlyParentSupply;
         List<ScoreItem> items = List.of(
-                item("POINT-HOME", usable ? home(profile, date) : null, "무주택 기간"),
-                item("POINT-DEP", usable ? dependents(profile, date) : null, "부양가족 수"),
-                item("POINT-ACCOUNT", usable ? account(profile, date) : null, "청약통장 가입기간"));
+                item("POINT-HOME", marriageKnown ? home(profile, date) : null, "무주택 기간"),
+                item("POINT-DEP", marriageKnown ? dependents(profile, date) : null, "부양가족 수"),
+                item("POINT-ACCOUNT", canCheckAccount ? account(profile, date, elderlyParentSupply) : null, "청약통장 가입기간"));
         var missing = items.stream().filter(item -> item.points() == null).map(ScoreItem::name).toList();
         int sum = items.stream().filter(item -> item.points() != null).mapToInt(ScoreItem::points).sum();
         boolean complete = missing.isEmpty();
@@ -42,24 +52,36 @@ final class ProfileScoreCalculator {
         return new ScoreItem(code, points, label + (points == null ? " 확인 필요" : " 기준 " + points + "점"));
     }
 
+    private static boolean marriedAt(ProfileAnswersSnapshot profile, LocalDate date) {
+        return ApplicantRole.SPOUSE.sharesHousehold(profile, date);
+    }
+
     private static Integer home(ProfileAnswersSnapshot profile, LocalDate date) {
         var applicant = profile.applicant();
         if (applicant.birthDate() == null || !Boolean.FALSE.equals(applicant.ownsHome())
                 || !Boolean.TRUE.equals(applicant.ownedHomesComplete()) || !profile.homes().isEmpty()
                 || !Boolean.TRUE.equals(applicant.householdMembersComplete())
                 || applicant.householdOwnedHomeCount() == null || applicant.householdOwnedHomeCount() != 0
-                || profile.household().stream().anyMatch(m -> m.facts() == null || !Boolean.FALSE.equals(m.facts().ownsHome()))) {
+                || profile.household().stream().anyMatch(m -> !confirmedWithoutHome(m.facts(), date))) {
             return null;
         }
         LocalDate start = applicant.birthDate().plusYears(30);
-        if (profile.maritalStatus() == MaritalStatus.MARRIED) {
-            var spouse = profile.spouse() == null ? null : profile.spouse().facts();
-            if (spouse == null || spouse.marriedOn() == null || spouse.marriedOn().isAfter(date)
-                    || !Boolean.FALSE.equals(spouse.ownsHome()) || !Boolean.FALSE.equals(spouse.ownedHomePreviously())) {
+        if (marriedAt(profile, date)) {
+            var spouse = profile.spouse().facts();
+            if (!Boolean.FALSE.equals(spouse.ownsHome()) || spouse.ownedHomePreviously() == null) {
                 return null;
             }
             if (spouse.marriedOn().isBefore(start)) {
                 start = spouse.marriedOn();
+            }
+            if (spouse.ownedHomePreviously()) {
+                var disposed = spouse.disposedHomeOn();
+                if (disposed == null || !disposed.isBefore(date)) {
+                    return null;
+                }
+                if (!disposed.isBefore(spouse.marriedOn()) && disposed.isAfter(start)) {
+                    start = disposed;
+                }
             }
         }
         if (applicant.ownedHomePreviously() == null) {
@@ -67,7 +89,7 @@ final class ProfileScoreCalculator {
         }
         if (applicant.ownedHomePreviously()) {
             LocalDate disposed = applicant.disposedHomeOn();
-            if (disposed == null || disposed.isAfter(date)) {
+            if (disposed == null || !disposed.isBefore(date)) {
                 return null;
             }
             if (disposed.isAfter(start)) {
@@ -77,44 +99,88 @@ final class ProfileScoreCalculator {
         return start.isAfter(date) ? 0 : Math.min(32, 2 + 2 * (int) ChronoUnit.YEARS.between(start, date));
     }
 
+    private static boolean confirmedWithoutHome(HouseholdFacts member, LocalDate date) {
+        if (member == null) {
+            return false;
+        }
+        if (member.joinedHouseholdOn() != null && member.joinedHouseholdOn().isAfter(date)) {
+            return true;
+        }
+        return Boolean.FALSE.equals(member.ownsHome())
+                && (member.disposedHomeOn() == null || member.disposedHomeOn().isBefore(date));
+    }
+
     private static Integer dependents(ProfileAnswersSnapshot profile, LocalDate date) {
         if (!Boolean.TRUE.equals(profile.applicant().householdMembersComplete())) {
             return null;
         }
-        int count = 0;
-        if (profile.maritalStatus() == MaritalStatus.MARRIED) {
-            if (profile.spouse() == null || profile.spouse().facts() == null
-                    || profile.spouse().facts().marriedOn() == null || profile.spouse().facts().marriedOn().isAfter(date)) {
-                return null;
-            }
-            count++;
-        }
-        // TODO(박상민, #191): 직계존속과 30세 이상 직계비속 등 추가 인정 요건은 확인 전까지 보류한다.
+        int count = marriedAt(profile, date) ? 1 : 0;
         for (var member : profile.household()) {
-            var child = member.facts();
-            if (child == null || child.relationship() != Relationship.LINEAL_DESCENDANT
-                    || child.birthDate() == null || child.birthDate().isAfter(date)
-                    || !child.birthDate().plusYears(30).isAfter(date)
-                    || child.joinedHouseholdOn() == null || child.joinedHouseholdOn().isAfter(date)
-                    || !Boolean.TRUE.equals(child.sameResidentRegister())
-                    || !Boolean.TRUE.equals(child.actuallyResidingTogether())
-                    || !Boolean.TRUE.equals(child.isUnmarried()) || !Boolean.FALSE.equals(child.ownsHome())
-                    || child.overseasStayExceeded() != OverseasStay.NO) {
+            Boolean eligible = dependent(profile, member.facts(), date);
+            if (eligible == null) {
                 return null;
             }
-            count++;
+            if (eligible) {
+                count++;
+            }
         }
         return Math.min(35, 5 + 5 * count);
     }
 
-    private static Integer account(ProfileAnswersSnapshot profile, LocalDate date) {
+    // 제외가 확인된 세대원과 사실관계가 부족한 세대원을 구분한다.
+    private static Boolean dependent(ProfileAnswersSnapshot profile, HouseholdFacts facts, LocalDate date) {
+        if (facts == null || facts.relationship() == null) {
+            return null;
+        }
+        if (facts.relationship() == Relationship.OTHER
+                || facts.joinedHouseholdOn() != null && facts.joinedHouseholdOn().isAfter(date)
+                || facts.birthDate() != null && facts.birthDate().isAfter(date)
+                || facts.adoptedOn() != null && facts.adoptedOn().isAfter(date)) {
+            return false;
+        }
+        if (facts.birthDate() == null || facts.joinedHouseholdOn() == null
+                || !Boolean.TRUE.equals(facts.actuallyResidingTogether())
+                || facts.overseasStayExceeded() != OverseasStay.NO
+                || facts.disposedHomeOn() != null && !facts.disposedHomeOn().isBefore(date)) {
+            return null;
+        }
+        if (facts.ownsHome() == null) {
+            return null;
+        }
+        if (facts.ownsHome()) {
+            return false;
+        }
+        if (facts.relationship() == Relationship.LINEAL_DESCENDANT) {
+            if (!Boolean.TRUE.equals(facts.sameResidentRegister()) || facts.isUnmarried() == null) {
+                return null;
+            }
+            // 06-1 §4: 30세 이상 미혼 직계비속의 계속 등재 기간은 공고일 기준으로 변경된다.
+            int years = date.isBefore(LocalDate.of(2027, 11, 25)) ? 1 : 3;
+            return facts.isUnmarried() && (facts.birthDate().plusYears(30).isAfter(date)
+                    || !facts.joinedHouseholdOn().plusYears(years).isAfter(date));
+        }
+        if ((facts.relationship() == Relationship.SPOUSE_LINEAL_ASCENDANT && !marriedAt(profile, date))
+                || facts.joinedHouseholdOn().plusYears(3).isAfter(date)
+                || Boolean.TRUE.equals(facts.spouseOwnsHome()) || Boolean.FALSE.equals(profile.applicant().isHouseholder())) {
+            return false;
+        }
+        if (profile.applicant().isHouseholder() == null || facts.spouseOwnsHome() == null) {
+            return null;
+        }
+        if (facts.registeredWith() == RegisteredWith.SPOUSE) {
+            return marriedAt(profile, date) ? profile.spouse().facts().isHouseholder() : null;
+        }
+        return facts.sameResidentRegister();
+    }
+
+    private static Integer account(ProfileAnswersSnapshot profile, LocalDate date, boolean elderlyParentSupply) {
         var own = profile.subscription();
         if (!validAccount(own, profile.applicant().birthDate(), date)) {
             return null;
         }
         LocalDate joined = own.accountQualifyingJoinedOn();
         int points = joined.plusMonths(6).isAfter(date) ? 1 : 2 + (int) ChronoUnit.YEARS.between(joined, date);
-        if (profile.maritalStatus() == MaritalStatus.MARRIED) {
+        if (!elderlyParentSupply && marriedAt(profile, date)) {
             Integer bonus = spouseBonus(profile, date);
             if (bonus == null) {
                 return null;
@@ -148,6 +214,7 @@ final class ProfileScoreCalculator {
         // TODO(박상민, #191): 미성년 가입기간의 인정 상한과 반기간 윤일 경계를 검증한다.
         return account != null && Boolean.TRUE.equals(account.accountHasAccount())
                 && account.accountType() == AccountType.HOUSING_SUBSCRIPTION_SAVINGS
+                && (account.accountOpenedOn() == null || !account.accountOpenedOn().isAfter(date))
                 && Boolean.FALSE.equals(account.accountWasUsedForWinning())
                 && account.accountQualifyingJoinedOn() != null && !account.accountQualifyingJoinedOn().isAfter(date)
                 && birth != null && !account.accountQualifyingJoinedOn().isBefore(birth.plusYears(19));

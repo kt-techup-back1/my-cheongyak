@@ -232,22 +232,6 @@ class MvpFeatureAcceptanceTest {
     }
 
     @Test
-    @Disabled("미구현: #191 정보가 부족하면 가점 총점을 만들지 않음")
-    void scoreSeparatesConfirmedTotalAndPartialPoints() {
-        // TODO(박상민, #191): 정보가 부족할 때 가점 총점을 지어내지 않는지 확인합니다.
-        //   - 예방하려는 오류: 통장 가입일을 모르는데 0점으로 더해 실제보다 낮은 총점을 보여 주는 문제.
-        //   - 추가 테스트 항목: 64점·84점 경계, 배우자 통장 50% 가산, 미래 기준일.
-
-        // Given: 무주택 기간은 확인되지만 통장 가입기간은 알 수 없는 회원
-
-        // When: POST /announcements/{announcementId}/supplies/{supplyId}/score 호출
-
-        // Then: totalPoints=null, partialConfirmedPoints에 확인된 점수만 있음
-        //   현재 상태로 가정한 항목은 assumedCurrentStateGroups에 표시
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: totalPoints는 null, 확인된 점수만 partialConfirmedPoints에 표시");
-    }
-
-    @Test
     @Disabled("미구현: #193 지도에는 위치가 확인된 최신 공고만 표시")
     void mapPinsExcludeUnknownAndSupersededCoordinates() {
         // TODO(김동윤, #193): 위치가 확실한 최신 공고만 지도에 표시되는지 확인합니다.

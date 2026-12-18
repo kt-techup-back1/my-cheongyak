@@ -289,12 +289,16 @@ public class MemberEligibilityService {
                 missing ? null : check.unknownCause(), check.assumedCurrentState());
     }
 
-    public AnalysisCounts summarize(AnalysisIdentity identity) {
-        var profile = switch (identity) {
+    private ProfileAnswersSnapshot readProfile(AnalysisIdentity identity) {
+        return switch (identity) {
             case AnalysisIdentity.Member member -> profiles.findMemberAnswers(member.memberId()).orElse(null);
             case AnalysisIdentity.Guest guest -> profiles.fromGuestAnswers(guest.answers());
             case AnalysisIdentity.Anonymous ignored -> throw ApiException.authenticationRequired();
         };
+    }
+
+    public AnalysisCounts summarize(AnalysisIdentity identity) {
+        var profile = readProfile(identity);
         LocalDate today = today();
         var summary = new EligibilitySummary();
         long cursor = 0;
@@ -322,9 +326,7 @@ public class MemberEligibilityService {
         }
         Outcome outcome = Outcome.NOT_MET;
         for (var source : sources) {
-            var model = source.model();
-            if (model == null || !"CONFIRMED".equals(model.quantityStatus())
-                    || model.householdCount() == null || model.householdCount() <= 0) {
+            if (!confirmedQuantity(source)) {
                 outcome = Outcome.NEEDS_REVIEW;
                 continue;
             }
@@ -347,13 +349,43 @@ public class MemberEligibilityService {
     }
 
     public ScoreResult score(AnalysisIdentity identity, long announcementId, long supplyId) {
-        announcements.requireEligibilitySource(announcementId, supplyId, null);
-        // TODO(박상민, #191): 선택한 공고·공급의 가점을 계산합니다(무주택 기간·부양가족·통장 가입기간).
-        //   - 모든 항목이 확인되면 totalPoints만, 일부만 확인되면 partialConfirmedPoints만 채웁니다. 모르는 값을 0점으로 치지 않습니다.
-        //   - 기혼자가 본인만 신청(ALONE)해도 배우자 통장 가산(50%)은 반영합니다.
-        //   - 현재 상태로 가정한 항목은 assumedCurrentStateGroups에, 부족한 정보는 결과의 근거에 남깁니다.
-        //   - 가점제를 적용하지 않는 공급은 NOT_APPLICABLE과 이유(notApplicableReason)를 돌려줍니다.
-        //   - #194 대시보드가 쓸 profileScore(공고 없이 프로필만으로 계산)를 먼저 만들고 같은 계산을 씁니다. 2026-12-17 #191 합의이며 계약 문서는 아직 반영 전입니다.
-        throw ApiException.notImplemented();
+        var source = announcements.requireEligibilitySource(announcementId, supplyId, null);
+        var profile = readProfile(identity);
+        var today = today();
+        var eligibility = evaluate(source, profile, ApplicantRole.SELF, today);
+        if (profile != null && "GENERAL".equals(source.supplyType()) && eligibility.noticeRuleSetKey() != null
+                && eligibility.evaluationBasis() == EligibilityResult.EvaluationBasis.CONFIRMED) {
+            // 주택형을 받지 않는 API이므로 같은 버전의 모든 공급 주택형에서 일치하는 순위만 노출한다.
+            var models = announcements.findActiveCandidatesByIds(List.of(announcementId)).stream()
+                    .filter(n -> n.revision() == source.revision() && n.announcementId() == announcementId)
+                    .flatMap(n -> n.eligibilitySources().stream())
+                    .filter(s -> s.supplyId() == supplyId).toList();
+            if (!models.isEmpty() && models.stream().allMatch(MemberEligibilityService::confirmedQuantity)) {
+                var results = models.stream().map(s -> evaluate(s, profile, ApplicantRole.SELF, today)).toList();
+                if (results.stream().map(EligibilityResult::rankGroup).distinct().count() == 1) {
+                    return AnnouncementScore.calculate(source, profile, eligibility, results.getFirst().rankGroup(),
+                            commonDepositMinimum(profile, models, results));
+                }
+            }
+        }
+        return AnnouncementScore.calculate(source, profile, eligibility, eligibility.rankGroup(), null);
+    }
+
+    private static boolean confirmedQuantity(EligibilitySource source) {
+        var model = source.model();
+        return model != null && "CONFIRMED".equals(model.quantityStatus())
+                && model.householdCount() != null && model.householdCount() > 0;
+    }
+
+    private Long commonDepositMinimum(ProfileAnswersSnapshot profile, List<EligibilitySource> models,
+                                      List<EligibilityResult> results) {
+        if (profile.residence() == null || results.stream().anyMatch(result -> result.checks().stream().noneMatch(
+                check -> "SUBSCRIPTION_ACCOUNT_AMOUNT".equals(check.conditionCode())
+                        && "NOT_MET".equals(check.status()) && !Boolean.TRUE.equals(check.assumedCurrentState())))) {
+            return null;
+        }
+        var minimums = models.stream().map(model -> rules.memberDepositMinimum(model, profile.residence().currentSidoCode()))
+                .distinct().toList();
+        return minimums.size() == 1 ? minimums.getFirst() : null;
     }
 }

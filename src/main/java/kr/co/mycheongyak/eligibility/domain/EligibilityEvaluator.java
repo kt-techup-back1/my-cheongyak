@@ -220,18 +220,8 @@ public class EligibilityEvaluator {
             return residence;
         }
         // 문래 공고 별표 2. 회원은 신청 명의자의 공고일 거주지별 예치금을 적용한다.
-        if (member && model.exclusiveAreaM2().compareTo(rule.maxAreaInclusive()) <= 0) {
-            if ("41".equals(sido.asString())) {
-                return Outcome.from(amount.longValue() >= 2_000_000L);
-            }
-            if ("28".equals(sido.asString())) {
-                return Outcome.from(amount.longValue() >= 2_500_000L);
-            }
-        }
-        if (!rule.appliesTo(sido.asString(), model.exclusiveAreaM2())) {
-            return Outcome.UNVERIFIED;
-        }
-        return Outcome.from(rule.isSatisfiedBy(amount.longValue()));
+        Long minimum = rule.minimumFor(sido.asString(), model.exclusiveAreaM2(), member);
+        return minimum == null ? Outcome.UNVERIFIED : Outcome.from(amount.longValue() >= minimum);
     }
 
     private record AccountEvaluation(Outcome type, Outcome period, Outcome amount) { }
