@@ -2433,6 +2433,15 @@ components:
         ownedHomePreviously: {type: boolean, nullable: true}
         disposedHomeOn: {type: string, nullable: true, format: date, description: '가장 최근 주택 처분일(두 번 이상 소유했으면 마지막으로 무주택이 된 날, 제27조③2). 기준일 무주택 재구성에 사용합니다.'}
         hasWinningHistory: {type: boolean, nullable: true}
+        hasDisqualifiedWinCancellation:
+          type: boolean
+          nullable: true
+          description: '본인의 제58조 부적격 당첨 취소 이력 여부입니다. null은 미입력, false는 이력 없음입니다. 확인일은 기존 당첨 이력과 같은 factConfirmationDates.housingConfirmedOn을 사용합니다.'
+        disqualifiedWonOn:
+          type: string
+          format: date
+          nullable: true
+          description: '부적격으로 취소된 당첨 중 가장 최근 당첨일입니다. hasDisqualifiedWinCancellation이 true일 때만 입력할 수 있으며, 날짜를 모르면 null로 둡니다.'
         winningHistory:
           type: array
           nullable: true
@@ -2507,6 +2516,15 @@ components:
             ownedHomePreviously: {type: boolean, nullable: true, description: 배우자의 과거 주택 소유 여부(무주택 기간·생애최초 판정용).}
             disposedHomeOn: {type: string, nullable: true, format: date, description: 배우자의 최근 주택 처분일(혼인 전 처분 여부는 marriedOn과 비교해 계산).}
             hasWinningHistory: {type: boolean, nullable: true, description: 배우자의 과거 청약 당첨 이력 여부.}
+            hasDisqualifiedWinCancellation:
+              type: boolean
+              nullable: true
+              description: '배우자·예비 배우자의 제58조 부적격 당첨 취소 이력 여부입니다. null은 미입력, false는 이력 없음입니다. 확인일은 기존 당첨 이력과 같은 factConfirmationDates.housingConfirmedOn을 사용합니다. applyingWith가 SPOUSE 또는 FIANCE일 때만 수집하며 ALONE이면 null입니다.'
+            disqualifiedWonOn:
+              type: string
+              format: date
+              nullable: true
+              description: '부적격으로 취소된 당첨 중 가장 최근 당첨일입니다. hasDisqualifiedWinCancellation이 true일 때만 입력할 수 있으며, 날짜를 모르면 null로 둡니다.'
             winningHistory:
               type: array
               nullable: true
@@ -3397,7 +3415,7 @@ components:
         확인일은 판정을 막는 데 쓰지 않습니다. 공고일 이후 변동 정보가 없으면 현재 상태로 추정 판정하며, 확인일이 공고일과 같은 그룹만 확인 판정으로 표시합니다.
       properties:
         householdConfirmedOn: {type: string, format: date, nullable: true, description: '혼인 상태·세대 구성·자녀·동거 사실 전체 확인 기준일(미래 불가).'}
-        housingConfirmedOn: {type: string, format: date, nullable: true, description: '주택 소유·보유 주택 수·제53조 예외·당첨 이력 전체 확인 기준일(미래 불가).'}
+        housingConfirmedOn: {type: string, format: date, nullable: true, description: '주택 소유·보유 주택 수·제53조 예외·당첨 이력(본인·배우자의 제58조 부적격 당첨 취소 이력 포함) 전체 확인 기준일(미래 불가).'}
         incomeAssetConfirmedOn: {type: string, format: date, nullable: true, description: '소득·자산·자동차·사회초년생 근속 전체 확인 기준일(미래 불가).'}
         incomeReferenceYear: {type: integer, nullable: true, minimum: 2020, maximum: 2100, description: '입력한 월평균 소득 금액의 산정 기준연도(확인일과 별개, 공고 요구 소득 기준연도 대조용).'}
         assetReferenceYear: {type: integer, nullable: true, minimum: 2020, maximum: 2100, description: '입력한 총자산·부동산·자동차 가액의 산정 기준연도(확인일과 별개).'}
