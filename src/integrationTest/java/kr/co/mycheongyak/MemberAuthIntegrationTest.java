@@ -265,7 +265,7 @@ class MemberAuthIntegrationTest {
         jdbc.update("update member set role = 'ADMIN' where email = 'role-check@example.test'");
         verifyError(withBearer("GET", "/interests", user), 401, "AUTHENTICATION_REQUIRED");
         String admin = accessToken("role-check@example.test");
-        assertThat(syncRequest(admin).statusCode()).isEqualTo(501);
+        assertThat(syncRequest(admin).statusCode()).isEqualTo(202);
 
         jdbc.update("""
                 update member_session set revoked_at = now(), revoke_reason = 'LOGOUT'

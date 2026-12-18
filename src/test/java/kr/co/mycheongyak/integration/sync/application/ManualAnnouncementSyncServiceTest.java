@@ -6,7 +6,6 @@ import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.ManualImportRun.Stage;
 import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
 import kr.co.mycheongyak.integration.lh.LhAnnouncementSyncJob;
-import kr.co.mycheongyak.integration.lhpresubscription.LhPresubscriptionSyncJob;
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.Source;
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.SyncRequest;
 import org.junit.jupiter.api.Test;
@@ -44,9 +43,8 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
         LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
-        LhPresubscriptionSyncJob presubJob = mock(LhPresubscriptionSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, lhJob, presubJob, FIXED_CLOCK);
+            queue, applyHomeJob, lhJob, FIXED_CLOCK);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(10L, UUID.randomUUID());
@@ -61,7 +59,7 @@ class ManualAnnouncementSyncServiceTest {
         assertEquals(Set.of("서울", "경기"), scopeCaptor.getValue().regions());
         verify(queue).finish(run, now);
         verify(queue, never()).fail(any(Long.class), any());
-        verifyNoInteractions(lhJob, presubJob);
+        verifyNoInteractions(lhJob);
     }
 
     @Test
@@ -69,9 +67,8 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
         LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
-        LhPresubscriptionSyncJob presubJob = mock(LhPresubscriptionSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, lhJob, presubJob, FIXED_CLOCK);
+            queue, applyHomeJob, lhJob, FIXED_CLOCK);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(20L, UUID.randomUUID());
@@ -82,24 +79,7 @@ class ManualAnnouncementSyncServiceTest {
 
         verify(lhJob).syncWithEvidence(eq(run), any(Scope.class), eq(List.of()));
         verify(queue).finish(run, now);
-        verifyNoInteractions(applyHomeJob, presubJob);
-    }
-
-    @Test
-    void lhAndPresubscriptionRunDirectlyWithoutQueue() {
-        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
-        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
-        LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
-        LhPresubscriptionSyncJob presubJob = mock(LhPresubscriptionSyncJob.class);
-        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, lhJob, presubJob, FIXED_CLOCK);
-
-        service.request(3L, new SyncRequest(Source.LH));
-        service.request(3L, new SyncRequest(Source.LH_PRESUBSCRIPTION));
-
-        verify(lhJob).syncWithEvidence(any(Scope.class), eq(List.of()));
-        verify(presubJob).syncWithEvidence(any(Scope.class), eq(List.of()));
-        verifyNoInteractions(queue, applyHomeJob);
+        verifyNoInteractions(applyHomeJob);
     }
 
     @Test
@@ -107,7 +87,7 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionSyncJob.class), FIXED_CLOCK);
+            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), FIXED_CLOCK);
 
         when(queue.enqueue(eq(Source.APPLYHOME), eq(1L), any())).thenReturn(Optional.empty());
 
@@ -123,7 +103,7 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionSyncJob.class), FIXED_CLOCK);
+            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), FIXED_CLOCK);
 
         when(queue.enqueue(eq(Source.APPLYHOME), eq(1L), any())).thenReturn(Optional.of(10L));
         when(queue.start(eq(10L), any(), any())).thenReturn(Optional.empty());
@@ -139,7 +119,7 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionSyncJob.class), FIXED_CLOCK);
+            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), FIXED_CLOCK);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(30L, UUID.randomUUID());
@@ -158,8 +138,7 @@ class ManualAnnouncementSyncServiceTest {
     void rejectsNullRequestOrNullSource() {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class),
-            mock(LhPresubscriptionSyncJob.class), FIXED_CLOCK);
+            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), FIXED_CLOCK);
 
         assertThrows(IllegalArgumentException.class, () -> service.request(1L, null));
         assertThrows(IllegalArgumentException.class, () -> service.request(1L, new SyncRequest(null)));

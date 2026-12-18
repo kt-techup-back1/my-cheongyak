@@ -6,7 +6,6 @@ import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.ManualImportRun.Stage;
 import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
 import kr.co.mycheongyak.integration.lh.LhAnnouncementSyncJob;
-import kr.co.mycheongyak.integration.lhpresubscription.LhPresubscriptionSyncJob;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -32,14 +31,12 @@ import java.util.Set;
  * <ul>
  *   <li>{@link Source#APPLYHOME}: 큐에 등록 후 {@link Stage#APPLYHOME_MAIN} 실행권으로 청약홈 수집 Job 실행</li>
  *   <li>{@link Source#MYHOME}: 큐에 등록 후 {@link Stage#MYHOME_MAIN}·{@link Stage#LH_NEW} 실행권으로 LH 수집 Job 실행</li>
- *   <li>{@link Source#LH}: LH 일반 공고 수집 Job 직접 실행</li>
- *   <li>{@link Source#LH_PRESUBSCRIPTION}: LH 사전청약 공고 수집 Job 직접 실행</li>
  * </ul>
  *
  * <h2>합의 필요 · 주의</h2>
- * 현재 DB {@code announcement_sync_request.source} 제약은 {@code APPLYHOME}·{@code MYHOME}만 허용합니다.
- * {@link Source#LH}와 {@link Source#LH_PRESUBSCRIPTION}을 큐로 관리하려면 DB 스키마·OpenAPI 계약 변경을
- * 담당자와 합의해야 합니다. 또한 마이홈 주 수집기 연결 전까지 {@link Source#MYHOME} 실행은 LH 단계만 수행합니다.
+ * 현재 OpenAPI 계약과 DB {@code announcement_sync_request.source} 제약은 {@code APPLYHOME}·{@code MYHOME}만 허용합니다.
+ * LH 일반·사전청약 단독 원천 추가는 #258에서 계약·DB와 함께 확장하며,
+ * 마이홈 주 수집기 연결 전까지 {@link Source#MYHOME} 실행은 LH 단계만 수행합니다.
  */
 @Service
 public class ManualAnnouncementSyncService {
@@ -48,28 +45,24 @@ public class ManualAnnouncementSyncService {
     private final AnnouncementSyncQueue queue;
     private final AnnouncementSyncJob cheongyakHomeSyncJob;
     private final LhAnnouncementSyncJob lhSyncJob;
-    private final LhPresubscriptionSyncJob lhPresubscriptionSyncJob;
     private final Clock clock;
 
     /**
      * Spring이 객체를 만들 때 사용하는 생성자입니다.
      *
-     * @param queue                    수동 수집 요청 큐
-     * @param cheongyakHomeSyncJob     청약홈 수집 Job
-     * @param lhSyncJob                LH 일반 공고 수집 Job
-     * @param lhPresubscriptionSyncJob LH 사전청약 공고 수집 Job
-     * @param clock                    요청·종료 시각 기준 시계
+     * @param queue                수동 수집 요청 큐
+     * @param cheongyakHomeSyncJob 청약홈 수집 Job
+     * @param lhSyncJob            LH 일반 공고 수집 Job
+     * @param clock                요청·종료 시각 기준 시계
      */
     @Autowired
     public ManualAnnouncementSyncService(AnnouncementSyncQueue queue,
                                          AnnouncementSyncJob cheongyakHomeSyncJob,
                                          LhAnnouncementSyncJob lhSyncJob,
-                                         LhPresubscriptionSyncJob lhPresubscriptionSyncJob,
                                          Clock clock) {
         this.queue = queue;
         this.cheongyakHomeSyncJob = cheongyakHomeSyncJob;
         this.lhSyncJob = lhSyncJob;
-        this.lhPresubscriptionSyncJob = lhPresubscriptionSyncJob;
         this.clock = clock;
     }
 
@@ -96,8 +89,6 @@ public class ManualAnnouncementSyncService {
                 run -> cheongyakHomeSyncJob.syncWithEvidence(run, scope, List.of()));
             case MYHOME -> runQueued(source, administratorId, Set.of(Stage.MYHOME_MAIN, Stage.LH_NEW),
                 run -> lhSyncJob.syncWithEvidence(run, scope, List.of()));
-            case LH -> lhSyncJob.syncWithEvidence(scope, List.of());
-            case LH_PRESUBSCRIPTION -> lhPresubscriptionSyncJob.syncWithEvidence(scope, List.of());
         }
     }
 
@@ -141,6 +132,6 @@ public class ManualAnnouncementSyncService {
      * 수동 수집 대상 원천입니다.
      */
     public enum Source {
-        APPLYHOME, LH, LH_PRESUBSCRIPTION, MYHOME
+        APPLYHOME, MYHOME
     }
 }
