@@ -333,10 +333,26 @@ paths:
         Authorization 헤더 없이 유효한 임시 입력 쿠키를 제출하면 저장된 비회원 답변으로 계산합니다.
         공고에 존재하는 공급의 근거가 부족하면 200과 보류 이유를 반환합니다.
         유효한 회원 Bearer 토큰을 제출하면 쿠키 유무와 관계없이 회원 분기를 선택합니다.
-        회원 분기는 #192 구현 전까지 Origin, 입력 및 공고·공급·주택형 소속 검사를 통과한 요청에 501을 반환합니다.
+        회원은 본인 프로필로 분석하며 프로필이 없으면 USER_INPUT_MISSING을 포함해 보류합니다. 문래 민영 일반공급 및 특별공급의 검증된 조건을 판정합니다.
+        회원은 확정된 필수 조건 미충족 시 NOT_MET, 필수 조건을 모두 충족하면 MET, 추가 확인이 필요하거나 미래 공고이면 NEEDS_REVIEW입니다.
+        제58조 답변 연결 전에는 해당 조건이 남아 있어 다른 필수 조건을 모두 충족해도 PARTIAL_RULES로 보류합니다.
+        회원이 선택한 명의로 노부모부양(SP-ELDER), 다자녀(SP-MULTI), 신생아(SP-NEW)의 가족 조건을 APPLICATION 범위에서 제공합니다.
+        세대 무주택은 별도 조건이고 노부모부양·신생아는 세대주 조건도 확인합니다.
+        자녀 인정에 임신·입양 증빙이 필요하면 UNKNOWN, 판단에 필요한 입력이 부족하면 NOT_ANSWERED로 표시합니다.
+        HOUSEHOLD_HOMELESS는 세대 무주택 조건으로, 제53조 예외를 반영합니다. 세대원·소유 목록이 불완전하면 NOT_ANSWERED,
+        외부 증빙 또는 공고일 이력 확인이 필요하면 UNKNOWN입니다. 이 조건만으로 공급 전체 자격을 결정하지 않습니다.
         전달된 Bearer 토큰이 유효하지 않으면 401입니다.
       parameters:
       - {$ref: '#/components/parameters/Origin'}
+      - name: applicant
+        in: query
+        required: false
+        schema: {type: string, enum: [SELF, SPOUSE], default: SELF}
+        description: >
+          회원 전용 신청 명의입니다. 생략하면 SELF입니다. SPOUSE는 인증된 회원의 프로필에 저장된 배우자 개인 답변으로 평가합니다.
+          배우자 미입력 시 본인 답변으로 대체하지 않고 해당 조건을 NOT_ANSWERED로 둡니다.
+          법적 세대의 주택 귀속은 보존하며 재혼 자녀의 법적 관계·분리세대 동거 이력이 불명확하면 해당 조건은 UNKNOWN입니다.
+          비회원 요청에서 이 매개변수를 지정하거나 알 수 없는 명의 또는 중복 값을 보내면 400입니다.
       - name: housingModelId
         in: query
         required: false
@@ -347,7 +363,7 @@ paths:
       - bearerAuth: []
       responses:
         '200':
-          description: 비회원 임시 답변의 조건별 결과 또는 분석 보류
+          description: 회원 프로필 또는 비회원 임시 답변의 조건별 결과 또는 분석 보류
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
           content:
@@ -427,28 +443,12 @@ paths:
                   value: {code: RESOURCE_NOT_FOUND, message: 요청한 공고 또는 공급 방식을 찾을 수 없습니다.}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '401': {$ref: '#/components/responses/Unauthorized'}
-        '501':
-          description: 유효한 회원 JWT로 보호 검사와 입력 검증을 통과한 요청에서만 반환됩니다. 임시 입력 쿠키가 함께 와도 회원 분기를 선택합니다. #192에서 회원 분석을 연결하면 제거합니다.
-          headers:
-            Cache-Control: {$ref: '#/components/headers/NoStore'}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Error'}
-              example: {code: NOT_IMPLEMENTED, message: 아직 구현되지 않은 기능입니다.}
       x-stage: first-integration
       x-mvp-draft:
         addsBearerAuthentication: true
         addsOverallStatuses:
         - MET
         - NOT_MET
-        addsApplicantParameter:
-          name: applicant
-          in: query
-          values:
-          - SELF
-          - SPOUSE
-          default: SELF
-          description: 신청 명의입니다. SPOUSE는 배우자가 자기 명의로 신청하는 경우를 분석하며, 개인 조건(성년·거주·거주기간·세대주·청약통장·소득세 납부)은 spouse 답변을, 세대 단위 조건(주택 소유·당첨 이력 등)은 같은 가구 답변을 사용합니다. 배우자 답변이 없으면 해당 조건은 NOT_ANSWERED입니다. 결과에는 분석한 명의를 applicant로 함께 반환합니다.
   /auth/signup:
     post:
       tags:
@@ -2113,6 +2113,7 @@ components:
       - priorityGroup
       - score
       properties:
+        applicant: {type: string, enum: [SELF, SPOUSE], description: 회원 응답에만 포함되는 실제 분석 명의입니다.}
         announcementId: {$ref: '#/components/schemas/ResourceId'}
         supplyId: {$ref: '#/components/schemas/ResourceId'}
         housingModelId: {type: string, pattern: '^[1-9][0-9]{0,18}$', nullable: true, description: 분석 요청에서 선택한 주택형 ID입니다.}
@@ -2120,7 +2121,7 @@ components:
           type: array
           uniqueItems: true
           items: {$ref: '#/components/schemas/ResourceId'}
-          description: 상세 schedules의 검증된 개인별 후보 일정 ID입니다. 순위가 필요한 공급에서 순위 미확인, 또는 주택형 미선택·물량 0 또는 미확인·일정 근거 부족·미지원 유형·미래 예상 분석이면 빈 배열입니다. 지원 잔여세대에서 자격 MET과 선택 주택형의 확인된 양수 물량이 있으면 해당 일반공급 supplyId의 검증된 RECEIPT 기간을 연결합니다. 공고 전체 요약·공통 특별공급·미래 예상은 개인 경로에서 제외합니다.
+          description: 상세 schedules의 검증된 개인별 후보 일정 ID입니다. 회원 일반공급은 자격 충족 또는 PARTIAL_RULES일 때 명의별 순위와 필요한 지역에 일치하는 공급별 공식 일정 한 건만 연결합니다. 후보 자체는 자격 확정을 뜻하지 않습니다. 순위가 필요한 공급에서 순위 미확인, 또는 주택형 미선택·물량 0 또는 미확인·일정 근거 부족·미지원 유형·미래 예상 분석이면 빈 배열입니다. 지원 잔여세대에서 자격 MET과 선택 주택형의 확인된 양수 물량이 있으면 해당 일반공급 supplyId의 검증된 RECEIPT 기간을 연결합니다. 공고 전체 요약·공통 특별공급·미래 예상은 개인 경로에서 제외합니다.
         referenceDate: {type: string, format: date, nullable: true}
         officialUrl: {type: string, format: uri, nullable: true}
         status:
@@ -2129,7 +2130,7 @@ components:
           - NEEDS_REVIEW
           - MET
           - NOT_MET
-          description: 신청 자격의 종합 상태입니다. 순위, 지역 우선공급, 가점은 별도 결과입니다. 미래 기준일(referenceDate > today)의 예상 분석은 확정 MET으로 반환하지 않고 NEEDS_REVIEW와 evaluationBasis=PROJECTED_FUTURE로 구분합니다.
+          description: 신청 자격의 종합 상태입니다. 문래 회원 일반·특별공급은 재당첨 제한을 평가하고 특별공급은 공급 횟수를 별도로 확인하며, 제58조 답변 연결 전에는 DISQUALIFIED_WIN을 UNKNOWN(OUT_OF_INPUT_SCOPE)으로 표시합니다. 연결 후 취소 여부 미입력은 NOT_ANSWERED, 취소 이력이 있으나 당첨일 미상은 UNKNOWN(RULE_NOT_VERIFIED)입니다. 문래 생애최초·신혼부부·신생아의 INCOME_OR_REAL_ESTATE는 소득 또는 추첨공급 부동산 요건을 평가합니다. 회원 문래 생애최초의 SP-FIRST는 과거 주택 소유 이력, FIRST_INCOME_TAX는 명의별 납세 자기신고, FIRST_SINGLE_AREA는 단독세대 면적 조건입니다. 신혼부부의 SP-MARRY는 혼인기간 조건이며 해당 조건 충족만으로 종합 MET을 확정하지 않습니다. 순위, 지역 우선공급, 가점은 별도 결과입니다. 미래 기준일(referenceDate > today)의 예상 분석은 확정 MET으로 반환하지 않고 NEEDS_REVIEW와 evaluationBasis=PROJECTED_FUTURE로 구분합니다.
         evaluationBasis:
           type: string
           nullable: true
@@ -2183,6 +2184,7 @@ components:
         lawRuleSetKey: {type: string, nullable: true}
         noticeRuleSetKey: {type: string, nullable: true}
         rankGroup:
+          description: 회원 문래 민영 일반공급은 공고일 기준 1순위 또는 2순위를 확인한 경우에만 FIRST 또는 SECOND를 반환합니다. 확인 불가·미래 공고·특별공급은 UNKNOWN입니다. 신청 자격 종합 상태 및 지역 우선과 별개입니다.
           type: string
           enum:
           - FIRST
@@ -2436,12 +2438,12 @@ components:
         hasDisqualifiedWinCancellation:
           type: boolean
           nullable: true
-          description: '본인의 제58조 부적격 당첨 취소 이력 여부입니다. null은 미입력, false는 이력 없음입니다. 확인일은 기존 당첨 이력과 같은 factConfirmationDates.housingConfirmedOn을 사용합니다.'
+          description: '본인의 제58조 부적격 당첨 취소 이력 여부입니다. 단순 계약 포기·미계약만 있는 경우는 제외하며 일반 당첨 이력과 별도로 판단합니다. null은 미입력, false는 이력 없음입니다. 확인일은 기존 당첨 이력과 같은 factConfirmationDates.housingConfirmedOn을 사용합니다.'
         disqualifiedWonOn:
           type: string
           format: date
           nullable: true
-          description: '부적격으로 취소된 당첨 중 가장 최근 당첨일입니다. hasDisqualifiedWinCancellation이 true일 때만 입력할 수 있으며, 날짜를 모르면 null로 둡니다.'
+          description: '부적격으로 취소된 가장 최근 건의 최초 당첨자 발표일입니다. 취소 통보일을 사용하지 않습니다. hasDisqualifiedWinCancellation이 true일 때만 입력할 수 있으며, 날짜를 모르면 null로 둡니다.'
         winningHistory:
           type: array
           nullable: true
@@ -2519,12 +2521,12 @@ components:
             hasDisqualifiedWinCancellation:
               type: boolean
               nullable: true
-              description: '배우자·예비 배우자의 제58조 부적격 당첨 취소 이력 여부입니다. null은 미입력, false는 이력 없음입니다. 확인일은 기존 당첨 이력과 같은 factConfirmationDates.housingConfirmedOn을 사용합니다. applyingWith가 SPOUSE 또는 FIANCE일 때만 수집하며 ALONE이면 null입니다.'
+              description: '배우자·예비 배우자의 제58조 부적격 당첨 취소 이력 여부입니다. 단순 계약 포기·미계약만 있는 경우는 제외하며 일반 당첨 이력과 별도로 판단합니다. null은 미입력, false는 이력 없음입니다. 확인일은 기존 당첨 이력과 같은 factConfirmationDates.housingConfirmedOn을 사용합니다. applyingWith가 SPOUSE 또는 FIANCE일 때만 수집하며 ALONE이면 null입니다.'
             disqualifiedWonOn:
               type: string
               format: date
               nullable: true
-              description: '부적격으로 취소된 당첨 중 가장 최근 당첨일입니다. hasDisqualifiedWinCancellation이 true일 때만 입력할 수 있으며, 날짜를 모르면 null로 둡니다.'
+              description: '부적격으로 취소된 가장 최근 건의 최초 당첨자 발표일입니다. 취소 통보일을 사용하지 않습니다. hasDisqualifiedWinCancellation이 true일 때만 입력할 수 있으며, 날짜를 모르면 null로 둡니다.'
             winningHistory:
               type: array
               nullable: true

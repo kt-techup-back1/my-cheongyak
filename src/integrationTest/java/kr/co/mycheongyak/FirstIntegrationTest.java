@@ -88,12 +88,16 @@ class FirstIntegrationTest {
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry properties) {
-        properties.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        properties.add("spring.datasource.username", POSTGRES::getUsername);
-        properties.add("spring.datasource.password", POSTGRES::getPassword);
+        configure(properties, POSTGRES, false);
+    }
+
+    static void configure(DynamicPropertyRegistry properties, PostgreSQLContainer database, boolean familyEnabled) {
+        properties.add("spring.datasource.url", database::getJdbcUrl);
+        properties.add("spring.datasource.username", database::getUsername);
+        properties.add("spring.datasource.password", database::getPassword);
         properties.add("spring.flyway.enabled", () -> true);
         properties.add("my-cheongyak.origin", () -> ORIGIN);
-        properties.add("mycheongyak.privacy.family-profile-collection-enabled", () -> false);
+        properties.add("mycheongyak.privacy.family-profile-collection-enabled", () -> familyEnabled);
         properties.add("my-cheongyak.jwt.issuer", () -> JWT_ISSUER);
         properties.add("my-cheongyak.jwt.audience", () -> JWT_AUDIENCE);
         properties.add("my-cheongyak.jwt.secret-base64", () -> Base64.getEncoder().encodeToString(ACCESS_TEST_KEY));
@@ -474,14 +478,39 @@ class FirstIntegrationTest {
 
         assertThat(supplyEligibility(ELIGIBILITY, null, cookie, ORIGIN).statusCode()).isEqualTo(200);
         var memberResponse = supplyEligibility(ELIGIBILITY, token, cookie, ORIGIN);
-        verifyError(memberResponse, 501, "NOT_IMPLEMENTED");
+        assertThat(memberResponse.statusCode()).isEqualTo(200);
+        var result = JSON.readTree(memberResponse.body());
+        assertThat(result.path("status").asString()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.path("deferralCauses").toString()).contains("USER_INPUT_MISSING");
+        assertThat(result.path("checks").size()).isZero();
         assertPersonal(memberResponse);
-        verifyError(supplyEligibility(ELIGIBILITY, token, null, ORIGIN), 501, "NOT_IMPLEMENTED");
+        var withoutCookie = supplyEligibility(ELIGIBILITY, token, null, ORIGIN);
+        assertThat(withoutCookie.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(withoutCookie.body())).isEqualTo(result);
         verifyError(supplyEligibility(ELIGIBILITY, "invalid", cookie, ORIGIN), 401, "AUTHENTICATION_REQUIRED");
         verifyError(supplyEligibility(ELIGIBILITY, token, cookie, null), 403, "REQUEST_ORIGIN_REJECTED");
         verifyError(supplyEligibility(ELIGIBILITY + "?housingModelId=0", token, cookie, ORIGIN), 400, "INVALID_REQUEST");
         verifyError(supplyEligibility(DETAIL + "/supplies/9223372036854775807/eligibility", token, null, ORIGIN),
                 404, "RESOURCE_NOT_FOUND");
+    }
+
+    @Test
+    void applicantIsAnAuthenticatedEnumAndCannotOverrideMemberIdentity() throws Exception {
+        var token = newAccessToken("USER");
+        for (String query : java.util.List.of("applicant=", "applicant=42", "applicant=FIANCE",
+                "applicant=SELF&applicant=SPOUSE", "applicant=SPOUSE&memberId=42")) {
+            verifyError(supplyEligibility(ELIGIBILITY + "?" + query, token, null, ORIGIN), 400, "INVALID_REQUEST");
+        }
+        var response = supplyEligibility(ELIGIBILITY + "?applicant=SPOUSE", token, null, ORIGIN);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(response.body()).path("applicant").asString()).isEqualTo("SPOUSE");
+        assertPersonal(response);
+        var draft = request("POST", GUEST, ORIGIN, "{}");
+        var cookie = draft.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+        verifyError(supplyEligibility(ELIGIBILITY + "?applicant=SPOUSE", null, cookie, ORIGIN), 400, "INVALID_REQUEST");
+        var guest = supplyEligibility(ELIGIBILITY, null, cookie, ORIGIN);
+        assertThat(guest.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(guest.body()).has("applicant")).isFalse();
     }
 
     private HttpResponse<String> supplyEligibility(String path, String token, String cookie, String origin) throws Exception {
@@ -545,10 +574,10 @@ class FirstIntegrationTest {
             }
         }
 
-        // Then: 501 문서에는 미구현 operation 목록과 공급별 분석의 회원 분기가 포함됩니다.
+        // Then: 회원·비회원 분석 모두 구현되어 501 응답은 미구현 operation 목록과 정확히 일치합니다.
         assertThat(documented).hasSize(43).isEqualTo(mapped);
         assertThat(listed).doesNotContain("analyzeGuestEligibility");
-        listed.add("analyzeGuestEligibility");
+        assertThat(skeletons).doesNotContain("analyzeGuestEligibility");
         assertThat(skeletons).isEqualTo(listed);
     }
 
@@ -678,6 +707,10 @@ class FirstIntegrationTest {
         long memberId = jdbc.queryForObject(
                 "insert into member (role, created_at, updated_at) values (?, now(), now()) returning id",
                 Long.class, role);
+        return sessionToken(jdbc, memberId, role);
+    }
+
+    static String sessionToken(JdbcTemplate jdbc, long memberId, String role) throws Exception {
         UUID sessionId = jdbc.queryForObject("""
                 insert into member_session (member_id, auth_method, refresh_hash, created_at, expires_at)
                 values (?, 'PASSWORD', ?, now(), now() + interval '14 days') returning id
