@@ -175,6 +175,9 @@ record ReferenceDatePolicy(LocalDate date, ConfirmationDates dates) {
             }
             return snapshot(HOUSEHOLD, false, dates.householdConfirmedOn());
         }
+        if (marriedOn == null) {
+            return marriage(null);
+        }
         var atNotice = marriage(marriedOn);
         if (!"MET".equals(atNotice.status())) {
             return atNotice;

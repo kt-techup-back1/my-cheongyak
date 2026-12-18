@@ -9,6 +9,8 @@ import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Househ
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.RegisteredWith;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Relationship;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -134,6 +136,31 @@ class FamilyEligibilityPolicyTest {
                 .isEqualTo("NOT_MET");
         assertThat(reference.newlywed(ProfileAnswersSnapshot.MaritalStatus.SINGLE, null).status()).isEqualTo("NOT_MET");
         assertThat(reference.newlywed(null, null).status()).isEqualTo("UNKNOWN");
+    }
+
+    @Test
+    void marriedApplicantWithoutMarriageDateNeedsAnAnswer() {
+        var reference = new ReferenceDatePolicy(DATE, dates);
+        var result = reference.newlywed(ProfileAnswersSnapshot.MaritalStatus.MARRIED, null);
+
+        assertThat(result.status()).isEqualTo("UNKNOWN");
+        assertThat(result.unknownCause()).isEqualTo("NOT_ANSWERED");
+        assertThat(result.assumedCurrentState()).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2019-11-14, MET",
+            "2019-11-13, MET",
+            "2019-11-12, NOT_MET"
+    })
+    void newlywedIncludesTheSeventhAnniversary(LocalDate marriedOn, String expected) {
+        var reference = new ReferenceDatePolicy(DATE, dates);
+        var result = reference.newlywed(ProfileAnswersSnapshot.MaritalStatus.MARRIED, marriedOn);
+
+        assertThat(result.status()).isEqualTo(expected);
+        assertThat(result.unknownCause()).isNull();
+        assertThat(result.assumedCurrentState()).isFalse();
     }
 
     @Test
