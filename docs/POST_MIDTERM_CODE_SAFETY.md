@@ -203,6 +203,7 @@
 
 ## 관련 문서
 
+- [코드 안전장치 점검 결과 (2026-12-18)](CODE_SAFETY_AUDIT_2026-12-18.md)
 - [팀 개발 준비 및 아키텍처](TEAM_PREPARATION.md)
 - [AI 에이전트 공통 지침](../AGENTS.md)
 - [협업 가이드](GUIDE.md)
