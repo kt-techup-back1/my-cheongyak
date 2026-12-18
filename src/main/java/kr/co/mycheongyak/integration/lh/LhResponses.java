@@ -1,0 +1,103 @@
+package kr.co.mycheongyak.integration.lh;
+
+import tools.jackson.databind.JsonNode;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * LH 공고 API(일반·사전청약) 응답 본문에서 성공 코드·목록 행·전체 건수를 꺼내는 공용 함수 모음입니다.
+ *
+ * <h2>왜 필요한가</h2>
+ * LH 응답은 최상위가 배열이고 그 안에 {@code dsSch}·{@code dsList}·{@code resHeader} 같은 데이터셋이 중첩됩니다.
+ * HTTP 200이어도 {@code SS_CODE}로 실패를 알리므로(07 MVP 구현명세 §5) 일반·사전청약 Client가 같은 판정을 써야 합니다.
+ *
+ * <h2>호출 관계와 하지 않는 일</h2>
+ * {@link LhClient}와 {@code integration.lhpresubscription.LhPresubscriptionClient}만 호출합니다.
+ * 필드 값의 의미 해석·정규화는 하지 않습니다(각 Mapper 책임).
+ *
+ * <h2>주의</h2>
+ * 데이터셋 위치가 바뀌어도 동작하도록 중첩 구조를 깊이 우선으로 훑습니다. 같은 필드가 여러 번 나오면 첫 값만 씁니다.
+ */
+public final class LhResponses {
+    private static final String SUCCESS_CODE = "Y";
+    private static final String LIST_DATASET = "dsList";
+
+    private LhResponses() {
+    }
+
+    /**
+     * 본문 어딘가의 {@code SS_CODE}가 {@code Y}인지 확인합니다.
+     *
+     * @param root 응답 본문. null 허용
+     * @return 성공 코드가 있으면 true
+     */
+    public static boolean isSuccess(JsonNode root) {
+        return root != null && SUCCESS_CODE.equals(findText(root, "SS_CODE"));
+    }
+
+    /**
+     * 목록 응답의 {@code dsList} 행을 모두 모읍니다.
+     *
+     * @param root 응답 본문
+     * @return 목록 행. 없으면 빈 목록(범위를 넘는 페이지 등)
+     */
+    public static List<JsonNode> listRows(JsonNode root) {
+        List<JsonNode> rows = new ArrayList<>();
+        collectArray(root, LIST_DATASET, rows);
+        return rows;
+    }
+
+    /**
+     * 목록 행의 {@code ALL_CNT}(전체 건수)를 읽습니다.
+     *
+     * @param root 응답 본문
+     * @return 전체 건수. 없거나 숫자가 아니면 null
+     */
+    public static Integer allCount(JsonNode root) {
+        String text = findText(root, "ALL_CNT");
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(text.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static String findText(JsonNode node, String field) {
+        if (node == null) {
+            return null;
+        }
+        if (node.isObject()) {
+            JsonNode value = node.get(field);
+            if (value != null && !value.isNull() && !value.isContainer()) {
+                return value.asString();
+            }
+        }
+        for (JsonNode child : node) {
+            String found = findText(child, field);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static void collectArray(JsonNode node, String field, List<JsonNode> rows) {
+        if (node == null) {
+            return;
+        }
+        if (node.isObject()) {
+            JsonNode array = node.get(field);
+            if (array != null && array.isArray()) {
+                array.forEach(rows::add);
+                return;
+            }
+        }
+        for (JsonNode child : node) {
+            collectArray(child, field, rows);
+        }
+    }
+}
