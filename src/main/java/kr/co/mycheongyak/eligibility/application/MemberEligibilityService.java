@@ -6,15 +6,25 @@ import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ProfileS
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResult;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
+import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import org.springframework.stereotype.Service;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 
 /** 회원·비회원 공통 분석의 구현 시작점입니다. 기존 비회원 v1 평가 경로와 분리합니다. */
 @Service
 public class MemberEligibilityService {
     private final AnnouncementQueryService announcements;
+    private final ProfileAnswerReader answers;
+    private final Clock clock;
 
-    public MemberEligibilityService(AnnouncementQueryService announcements) {
+    public MemberEligibilityService(AnnouncementQueryService announcements, ProfileAnswerReader answers,
+                                    Clock clock) {
         this.announcements = announcements;
+        this.answers = answers;
+        this.clock = clock;
     }
 
     /** #192 회원 공급별 분석의 진입점으로 공고·공급·주택형 소속을 먼저 검증합니다. */
@@ -39,10 +49,10 @@ public class MemberEligibilityService {
 
     /** 대시보드(#194)가 쓰는 기본 가점의 공개 계약입니다. 공고를 읽지 않습니다. */
     public ProfileScore profileScore(AnalysisIdentity identity) {
-        // TODO(박상민, #191): 프로필만으로 계산한 기본 가점을 돌려줍니다.
-        //   - score()와 같은 계산 규칙으로 오늘(KST) 기준 가점을 산정합니다. status는 NOT_APPLICABLE을 쓰지 않습니다.
-        //   - 필수 입력이 부족하면 NEEDS_REVIEW·totalPoints=null과 missingItemCodes를 돌려줍니다.
-        throw ApiException.notImplemented();
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of("Asia/Seoul")));
+        var profile = identity instanceof AnalysisIdentity.Member member
+                ? answers.findMemberAnswers(member.memberId()).orElse(null) : null;
+        return ProfileScoreCalculator.calculate(profile, today);
     }
 
     public ScoreResult score(AnalysisIdentity identity, long announcementId, long supplyId) {
