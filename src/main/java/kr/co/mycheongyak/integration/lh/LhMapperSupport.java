@@ -210,7 +210,8 @@ public final class LhMapperSupport {
     }
 
     private static String slug(String text) {
-        String slug = text.trim().replaceAll("[^\\p{L}\\p{N}]+", "_").replaceAll("(^_+|_+$)", "");
+        String slug = text.trim().replaceAll("[^\\p{L}\\p{N}]+", "_")
+            .replaceAll("^_+", "").replaceAll("_+$", "");
         return slug.isBlank() ? "기타" : slug;
     }
 
@@ -440,7 +441,7 @@ public final class LhMapperSupport {
     /**
      * 세대수 JSON 노드를 정수로 해석합니다. 객체·범위 밖·잘못된 표기는 INVALID로 구분해 예외를 던지지 않습니다.
      */
-    private static IntegerParse parseCount(JsonNode valueNode) {
+    public static IntegerParse parseCount(JsonNode valueNode) {
         if (valueNode == null || valueNode.isNull()) {
             return IntegerParse.nullValue();
         }
@@ -481,13 +482,13 @@ public final class LhMapperSupport {
         }
     }
 
-    enum IntegerParseKind {
+    public enum IntegerParseKind {
         VALUE,
         NULL_VALUE,
         INVALID
     }
 
-    record IntegerParse(IntegerParseKind kind, Integer value, String error) {
+    public record IntegerParse(IntegerParseKind kind, Integer value, String error) {
         static IntegerParse value(int value) {
             return new IntegerParse(IntegerParseKind.VALUE, value, null);
         }

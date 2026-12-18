@@ -180,11 +180,18 @@ public class LhClient {
     }
 
     /**
-     * 한 번 호출하고, 실패하면 {@code maxAttempts}까지 재시도합니다. 4xx(키 오류 403 등)는 다시 보내도 같아서 멈춥니다.
+     * LhClient와 LhPresubscriptionClient가 함께 쓰는 호출+재시도 틀입니다.
+     * 한 번 호출하고, 실패하면 {@code maxAttempts}까지 재시도합니다.
+     * 4xx(키 오류 403 등)는 다시 보내도 같아서 멈춥니다.
      *
-     * @return 응답 본문. 끝내 실패하면 null
+     * @param http         HTTP 클라이언트
+     * @param maxAttempts  최대 시도 횟수
+     * @param operation    로그에 남길 연산 이름(예: 사전청약 목록 조회)
+     * @param uriFunction  요청 URI를 만드는 함수
+     * @return 성공 판정을 통과한 본문. 끝내 실패하면 null
      */
-    private JsonNode fetch(String operation, Function<UriBuilder, URI> uriFunction) {
+    public static JsonNode fetchWithRetry(RestClient http, int maxAttempts, String operation,
+                                          Function<UriBuilder, URI> uriFunction) {
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
                 JsonNode root = http.get().uri(uriFunction).retrieve().body(JsonNode.class);
@@ -204,6 +211,10 @@ public class LhClient {
             }
         }
         return null;
+    }
+
+    private JsonNode fetch(String operation, Function<UriBuilder, URI> uriFunction) {
+        return fetchWithRetry(http, maxAttempts, operation, uriFunction);
     }
 
     /**

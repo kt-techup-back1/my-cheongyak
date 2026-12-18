@@ -23,17 +23,12 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Clock;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 /**
  * LH <strong>일반</strong> 공고 수집 1회를 진행합니다: 목록·상세·공급 조회 → 변환 → 완전성 증거 작성 → 저장 요청.
@@ -61,7 +56,6 @@ public class LhAnnouncementSyncJob {
     private static final String SOURCE_NAME = "LH";
     private static final String COUNT_BASIS = "ALL_CNT";
     private static final int MAX_PAGES = 100;
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final Set<String> RESIDENTIAL_UPPER_TYPES = Set.of("05", "06", "13");
 
     private final LhClient client;
@@ -109,10 +103,8 @@ public class LhAnnouncementSyncJob {
         if (!syncEnabled) {
             return;
         }
-        LocalDate today = LocalDate.now(clock.withZone(SEOUL));
-        Scope scope = new Scope(
-            "LH-최근" + syncWindowDays + "일", today.minusDays(syncWindowDays), today, parseRegions());
-        sync(scope, List.of());
+        sync(SyncJobSupport.recentScope("LH-최근", clock, syncWindowDays,
+            SyncJobSupport.parseRegions(syncRegions)), List.of());
     }
 
     /**
@@ -124,8 +116,7 @@ public class LhAnnouncementSyncJob {
         if (!syncEnabled) {
             return;
         }
-        Scope scope = new Scope("LH-전체", null, null, parseRegions());
-        sync(scope, List.of());
+        sync(SyncJobSupport.fullScope("LH-전체", SyncJobSupport.parseRegions(syncRegions)), List.of());
     }
 
     /**
@@ -168,14 +159,8 @@ public class LhAnnouncementSyncJob {
 
     private <T> T sync(Scope scope, List<Cancellation> reviewedCancellations,
                        Function<AnnouncementBatch, T> persist) {
-        if (!running.compareAndSet(false, true)) {
-            throw new IllegalStateException("LH 일반 공고 수집이 이미 실행 중입니다.");
-        }
-        try {
-            return persist.apply(fetchBatch(scope, reviewedCancellations));
-        } finally {
-            running.set(false);
-        }
+        return SyncJobSupport.sync(running, "LH 일반 공고 수집이 이미 실행 중입니다.",
+            () -> fetchBatch(scope, reviewedCancellations), persist);
     }
 
     private AnnouncementBatch fetchBatch(Scope scope, List<Cancellation> reviewedCancellations) {
@@ -260,7 +245,7 @@ public class LhAnnouncementSyncJob {
         }
 
         Integer expectedRows = expectedCountKnown ? totalExpectedRows : null;
-        Outcome outcome = determineOutcome(
+        Outcome outcome = SyncJobSupport.determineOutcome(
             allPagesSucceeded && allRegionCountsMatched, allEnrichmentsSucceeded, expectedCountKnown,
             countDrifted, hasDuplicateKey, hasMappingFailure, expectedRows, totalReceivedRows);
 
@@ -277,11 +262,11 @@ public class LhAnnouncementSyncJob {
         if (row == null || !row.isObject()) {
             return false;
         }
-        String upperType = textOrNull(row, "UPP_AIS_TP_CD");
+        String upperType = LhMapperSupport.textOrNull(row, "UPP_AIS_TP_CD");
         if (upperType == null || !RESIDENTIAL_UPPER_TYPES.contains(upperType)) {
             return false;
         }
-        String detailTypeName = textOrNull(row, "AIS_TP_CD_NM");
+        String detailTypeName = LhMapperSupport.textOrNull(row, "AIS_TP_CD_NM");
         return detailTypeName == null || !detailTypeName.contains("가정어린이집");
     }
 
@@ -296,34 +281,4 @@ public class LhAnnouncementSyncJob {
         };
     }
 
-    private static Outcome determineOutcome(boolean allPagesSucceeded, boolean allEnrichmentsSucceeded,
-                                            boolean expectedCountKnown, boolean countDrifted,
-                                            boolean hasDuplicateKey, boolean hasMappingFailure,
-                                            Integer expectedRows, int totalReceivedRows) {
-        if (allPagesSucceeded && allEnrichmentsSucceeded && expectedCountKnown && !countDrifted
-            && !hasDuplicateKey && !hasMappingFailure
-            && expectedRows != null && expectedRows == totalReceivedRows) {
-            return Outcome.COMPLETE;
-        }
-        if (!allPagesSucceeded && totalReceivedRows == 0) {
-            return Outcome.FAILED;
-        }
-        return Outcome.PARTIAL;
-    }
-
-    private static String textOrNull(JsonNode node, String field) {
-        JsonNode value = node.get(field);
-        if (value == null || value.isNull() || !value.isValueNode()) {
-            return null;
-        }
-        String text = value.asString();
-        return text == null || text.isBlank() ? null : text.trim();
-    }
-
-    private Set<String> parseRegions() {
-        return Arrays.stream(syncRegions.split(","))
-            .map(String::trim)
-            .filter(region -> !region.isEmpty())
-            .collect(Collectors.toCollection(LinkedHashSet::new));
-    }
 }

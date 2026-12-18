@@ -4,14 +4,11 @@ import kr.co.mycheongyak.integration.lh.LhClient;
 import kr.co.mycheongyak.integration.lh.LhClient.RawPage;
 import kr.co.mycheongyak.integration.lh.LhClient.RawResponse;
 import kr.co.mycheongyak.integration.lh.LhResponses;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriBuilder;
 import tools.jackson.databind.JsonNode;
 
@@ -51,7 +48,6 @@ import java.util.function.Function;
  */
 @Component
 public class LhPresubscriptionClient {
-    private static final Logger LOG = LoggerFactory.getLogger(LhPresubscriptionClient.class);
     private static final String ANNOUNCEMENT_PATH = "/lhLeaseNoticeBfhInfo1/lhLeaseNoticeBfhInfo1";
     private static final String DETAIL_PATH = "/lhLeaseNoticeBfhDtlInfo1/getLeaseNoticeBfhDtlInfo1";
     private static final String SUPPLY_PATH = "/lhLeaseNoticeBfhSplInfo1/getLeaseNoticeBfhSplInfo1";
@@ -158,29 +154,11 @@ public class LhPresubscriptionClient {
 
     /**
      * 한 번 호출하고, 실패하면 {@code maxAttempts}까지 재시도합니다. 4xx는 다시 보내도 같아서 멈춥니다.
+     * 호출+재시도 틀은 {@link LhClient#fetchWithRetry}와 함께 씁니다.
      *
      * @return 성공 판정을 통과한 본문. 끝내 실패하면 null
      */
     private JsonNode fetch(String operation, Function<UriBuilder, URI> uriFunction) {
-        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-            try {
-                JsonNode root = http.get().uri(uriFunction).retrieve().body(JsonNode.class);
-                if (LhResponses.isSuccess(root)) {
-                    return root;
-                }
-                LOG.warn("LH 사전청약 {} 응답 성공 코드 확인 실패: attempt={}", operation, attempt);
-            } catch (RestClientResponseException e) {
-                int status = e.getStatusCode().value();
-                LOG.warn("LH 사전청약 {} HTTP 오류: attempt={}, status={}", operation, attempt, status);
-                if (status >= 400 && status < 500) {
-                    break;
-                }
-            } catch (Exception e) {
-                // 예외 메시지에는 서비스 키가 포함된 URL이 있을 수 있어 클래스 이름만 남김.
-                LOG.warn("LH 사전청약 {} 호출 실패: attempt={}, exception={}", operation, attempt,
-                    e.getClass().getSimpleName());
-            }
-        }
-        return null;
+        return LhClient.fetchWithRetry(http, maxAttempts, "사전청약 " + operation, uriFunction);
     }
 }
