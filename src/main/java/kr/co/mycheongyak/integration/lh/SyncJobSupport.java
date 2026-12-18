@@ -60,6 +60,18 @@ public final class SyncJobSupport {
     }
 
     /**
+     * 정기 수집이 켜져 있을 때만 작업을 실행합니다.
+     *
+     * @param enabled 정기 수집 활성화 여부
+     * @param task    실행할 수집 작업
+     */
+    public static void runIfEnabled(boolean enabled, Runnable task) {
+        if (enabled) {
+            task.run();
+        }
+    }
+
+    /**
      * 최근 {@code windowDays}일 정기 수집 범위를 만듭니다. 한국 날짜 기준입니다.
      *
      * @param keyPrefix  범위 키 앞부분. 뒤에 일수와 "일"이 붙습니다

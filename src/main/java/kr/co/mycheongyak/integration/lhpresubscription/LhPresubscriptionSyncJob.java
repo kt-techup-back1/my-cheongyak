@@ -103,11 +103,8 @@ public class LhPresubscriptionSyncJob {
      */
     @Scheduled(fixedDelayString = "${my-cheongyak.lh-presubscription.sync-delay:PT1H}")
     public void syncScheduled() {
-        if (!syncEnabled) {
-            return;
-        }
-        sync(SyncJobSupport.recentScope("LH사전청약-최근", clock, syncWindowDays,
-            SyncJobSupport.parseRegions(syncRegions)), List.of());
+        SyncJobSupport.runIfEnabled(syncEnabled, () -> sync(SyncJobSupport.recentScope(
+            "LH사전청약-최근", clock, syncWindowDays, SyncJobSupport.parseRegions(syncRegions)), List.of()));
     }
 
     /**
@@ -117,11 +114,8 @@ public class LhPresubscriptionSyncJob {
      */
     @Scheduled(fixedDelayString = "${my-cheongyak.lh-presubscription.full-sync-delay:PT24H}")
     public void syncFullScheduled() {
-        if (!syncEnabled) {
-            return;
-        }
-        sync(SyncJobSupport.windowScope("LH사전청약-전체", clock, fullSyncWindowDays,
-            SyncJobSupport.parseRegions(syncRegions)), List.of());
+        SyncJobSupport.runIfEnabled(syncEnabled, () -> sync(SyncJobSupport.windowScope(
+            "LH사전청약-전체", clock, fullSyncWindowDays, SyncJobSupport.parseRegions(syncRegions)), List.of()));
     }
 
     /**

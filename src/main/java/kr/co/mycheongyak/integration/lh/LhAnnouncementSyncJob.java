@@ -57,12 +57,6 @@ public class LhAnnouncementSyncJob {
     private static final int MAX_PAGES = 100;
     private static final Set<String> RESIDENTIAL_UPPER_TYPES = Set.of("05", "06", "13");
 
-    private final LhClient client;
-    private final LhMapper mapper;
-    private final AnnouncementImportService importService;
-    private final Clock clock;
-    private final AtomicBoolean running = new AtomicBoolean(false);
-
     @Value("${my-cheongyak.lh.sync-enabled:false}")
     private boolean syncEnabled;
 
@@ -71,6 +65,12 @@ public class LhAnnouncementSyncJob {
 
     @Value("${my-cheongyak.lh.sync-regions:서울,경기}")
     private String syncRegions;
+
+    private final AtomicBoolean running = new AtomicBoolean(false);
+    private final Clock clock;
+    private final LhClient client;
+    private final LhMapper mapper;
+    private final AnnouncementImportService importService;
 
     /**
      * Spring이 객체를 만들 때 사용하는 생성자입니다.
@@ -83,10 +83,10 @@ public class LhAnnouncementSyncJob {
     @Autowired
     public LhAnnouncementSyncJob(LhClient client, LhMapper mapper,
                                  AnnouncementImportService importService, Clock clock) {
+        this.clock = clock;
         this.client = client;
         this.mapper = mapper;
         this.importService = importService;
-        this.clock = clock;
     }
 
     LhAnnouncementSyncJob(LhClient client, LhMapper mapper, AnnouncementImportService importService) {
@@ -99,11 +99,8 @@ public class LhAnnouncementSyncJob {
      */
     @Scheduled(fixedDelayString = "${my-cheongyak.lh.sync-delay:PT1H}")
     public void syncScheduled() {
-        if (!syncEnabled) {
-            return;
-        }
-        sync(SyncJobSupport.recentScope("LH-최근", clock, syncWindowDays,
-            SyncJobSupport.parseRegions(syncRegions)), List.of());
+        SyncJobSupport.runIfEnabled(syncEnabled, () -> sync(SyncJobSupport.recentScope(
+            "LH-최근", clock, syncWindowDays, SyncJobSupport.parseRegions(syncRegions)), List.of()));
     }
 
     /**
@@ -112,10 +109,8 @@ public class LhAnnouncementSyncJob {
      */
     @Scheduled(fixedDelayString = "${my-cheongyak.lh.full-sync-delay:PT24H}")
     public void syncFullScheduled() {
-        if (!syncEnabled) {
-            return;
-        }
-        sync(SyncJobSupport.fullScope("LH-전체", SyncJobSupport.parseRegions(syncRegions)), List.of());
+        SyncJobSupport.runIfEnabled(syncEnabled, () -> sync(
+            SyncJobSupport.fullScope("LH-전체", SyncJobSupport.parseRegions(syncRegions)), List.of()));
     }
 
     /**
@@ -217,17 +212,15 @@ public class LhAnnouncementSyncJob {
                             allEnrichmentsSucceeded = false;
                         }
                         Notice notice = mapper.toNotice(row, detail.body(), supply.body());
+                        hasDuplicateKey |= !seenKeys.add(notice.key());
                         notices.add(notice);
-                        if (!seenKeys.add(notice.key())) {
-                            hasDuplicateKey = true;
-                        }
                     } catch (RuntimeException ex) {
                         hasMappingFailure = true;
                     }
                 }
 
-                regionReceived += rawPage.rows().size();
                 totalReceivedRows += rawPage.rows().size();
+                regionReceived += rawPage.rows().size();
 
                 if (rawPage.rows().isEmpty() || (regionExpected != null && regionReceived >= regionExpected)) {
                     break;
@@ -236,10 +229,8 @@ public class LhAnnouncementSyncJob {
             }
 
             if (regionExpected != null) {
-                if (regionReceived != regionExpected) {
-                    allRegionCountsMatched = false;
-                }
                 totalExpectedRows += regionExpected;
+                allRegionCountsMatched &= regionReceived == regionExpected;
             }
         }
 
