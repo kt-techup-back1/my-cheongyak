@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
  * 예: 매입·전세임대에서 {@code rentGtn=0}/{@code mtRntchrg=0}은 무료가 아니라 미확인 → null(07 §5).
  *
  * <h2>합의 필요</h2>
- * 시도명→{@/GYEONGGI 매핑표·{@ 외 행 제외·{@ 키 충돌 접미 규칙은 07 §5와 Fixture로
+ * 시도명 → {@code SEOUL}/{@code GYEONGGI} 매핑표·두 시도 외 행 제외·{@code houseSn} 키 충돌 접미 규칙은 07 §5와 Fixture로
  * 구현 이슈(#189)에서 확정합니다. 승인 문서에 없는 규칙은 여기서 만들지 않습니다.
  */
 @Component

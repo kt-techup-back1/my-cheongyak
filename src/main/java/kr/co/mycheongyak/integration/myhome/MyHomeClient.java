@@ -33,6 +33,9 @@ import java.time.Duration;
 @Component
 public class MyHomeClient {
     private static final Logger LOG = LoggerFactory.getLogger(MyHomeClient.class);
+    private static final String ANNOUNCEMENT_PATH = "";
+    private static final String MODEL_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl";
+
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
     private static final int DEFAULT_MAX_ATTEMPTS = 2;
 
@@ -60,14 +63,14 @@ public class MyHomeClient {
      * @param timeout     연결·읽기 타임아웃
      * @param maxAttempts 최대 시도 횟수(1 미만이면 1로 올림)
      */
-    MyHomeClient(String baseUrl, String serviceKey, Duration timeout, int maxAttempts) {
+    private MyHomeClient(String baseUrl, String serviceKey, Duration timeout, int maxAttempts) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(timeout);
         requestFactory.setReadTimeout(timeout);
         this.http = RestClient.builder()
-                .baseUrl(baseUrl)
-                .requestFactory(requestFactory)
-                .build();
+            .baseUrl(baseUrl)
+            .requestFactory(requestFactory)
+            .build();
         this.serviceKey = serviceKey;
         this.maxAttempts = Math.max(1, maxAttempts);
     }
