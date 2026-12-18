@@ -3,7 +3,6 @@ package kr.co.mycheongyak.integration.lh;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Cancellation;
-import kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.PageEvidence;
@@ -249,10 +248,8 @@ public class LhAnnouncementSyncJob {
             allPagesSucceeded && allRegionCountsMatched, allEnrichmentsSucceeded, expectedCountKnown,
             countDrifted, hasDuplicateKey, hasMappingFailure, expectedRows, totalReceivedRows);
 
-        Evidence evidence = new Evidence(
-            outcome, totalReceivedRows, seenKeys.size(), expectedRows, COUNT_BASIS, pageEvidences);
-        List<Cancellation> cancellations = reviewedCancellations == null ? List.of() : reviewedCancellations;
-        return new AnnouncementBatch(SOURCE_NAME, scope, clock.instant(), evidence, notices, cancellations);
+        return SyncJobSupport.buildBatch(SOURCE_NAME, COUNT_BASIS, scope, clock, outcome,
+            totalReceivedRows, seenKeys.size(), expectedRows, pageEvidences, notices, reviewedCancellations);
     }
 
     /**

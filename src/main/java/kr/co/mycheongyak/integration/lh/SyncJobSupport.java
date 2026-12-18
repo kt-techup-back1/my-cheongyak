@@ -1,7 +1,11 @@
 package kr.co.mycheongyak.integration.lh;
 
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Cancellation;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.PageEvidence;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 
 import java.time.Clock;
@@ -9,6 +13,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
@@ -134,5 +139,31 @@ public final class SyncJobSupport {
             return Outcome.FAILED;
         }
         return Outcome.PARTIAL;
+    }
+
+    /**
+     * 수집 증거와 공고 목록으로 저장용 {@link AnnouncementBatch}를 조립합니다.
+     *
+     * @param sourceName            원천 이름
+     * @param countBasis            기대 건수 기준 필드명
+     * @param scope                 조회 범위
+     * @param clock                 기준 시각 시계
+     * @param outcome               완전성 판정
+     * @param totalReceivedRows     전체 수신 행 수
+     * @param distinctKeys          고유 식별자 수
+     * @param expectedRows          기대 건수. 미확인이면 null
+     * @param pageEvidences         페이지별 증거
+     * @param notices               변환된 공고 목록
+     * @param reviewedCancellations 검토된 취소 목록. null이면 빈 목록
+     * @return 조립된 배치
+     */
+    public static AnnouncementBatch buildBatch(String sourceName, String countBasis, Scope scope, Clock clock,
+                                               Outcome outcome, int totalReceivedRows, int distinctKeys,
+                                               Integer expectedRows, List<PageEvidence> pageEvidences,
+                                               List<Notice> notices, List<Cancellation> reviewedCancellations) {
+        Evidence evidence = new Evidence(
+            outcome, totalReceivedRows, distinctKeys, expectedRows, countBasis, pageEvidences);
+        List<Cancellation> cancellations = reviewedCancellations == null ? List.of() : reviewedCancellations;
+        return new AnnouncementBatch(sourceName, scope, clock.instant(), evidence, notices, cancellations);
     }
 }
