@@ -2,7 +2,9 @@ package kr.co.mycheongyak.eligibility.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
+import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.ApiInput;
+import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult;
 import kr.co.mycheongyak.eligibility.application.EligibilityService;
@@ -60,7 +62,7 @@ public class EligibilityController {
      * @param supplyId 경로의 공급 ID 문자열
      * @param member 인증된 회원 또는 비회원 요청에서 null
      * @param token 임시 입력 쿠키(없으면 null)
-     * @param request 쿼리 문자열(housingModelId)을 읽기 위한 요청
+     * @param request 주택형과 회원의 신청 명의(applicant)를 읽기 위한 요청
      * @return 조건별 근거와 종합 상태를 담은 분석 결과
      */
     @PostMapping("/api/v1/announcements/{announcementId}/supplies/{supplyId}/eligibility")
@@ -69,13 +71,20 @@ public class EligibilityController {
             @AuthenticationPrincipal AuthenticatedMember member,
             @CookieValue(name = GuestDraftService.COOKIE_NAME, required = false) String token,
             HttpServletRequest request) {
-        ApiInput.queryKeys(request, Set.of("housingModelId"));
+        ApiInput.queryKeys(request, member == null ? Set.of("housingModelId") : Set.of("housingModelId", "applicant"));
         String model = ApiInput.queryValue(request, "housingModelId");
         long noticeId = ApiInput.id(announcementId);
         long noticeSupplyId = ApiInput.id(supplyId);
         Long modelId = model == null ? null : ApiInput.id(model);
         if (member != null) {
-            return members.analyzeSupply(new AnalysisIdentity.Member(member.memberId()), noticeId, noticeSupplyId, modelId);
+            var role = switch (ApiInput.queryValue(request, "applicant")) {
+                case null -> ApplicantRole.SELF;
+                case "SELF" -> ApplicantRole.SELF;
+                case "SPOUSE" -> ApplicantRole.SPOUSE;
+                default -> throw ApiException.invalidRequest();
+            };
+            return members.analyzeSupply(new AnalysisIdentity.Member(member.memberId()), noticeId, noticeSupplyId,
+                    modelId, role);
         }
         return service.analyze(noticeId, noticeSupplyId, modelId, token);
     }

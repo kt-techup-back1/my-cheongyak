@@ -1,0 +1,245 @@
+package kr.co.mycheongyak.eligibility.application;
+
+import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
+import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
+import kr.co.mycheongyak.eligibility.domain.FamilySupply;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.MaritalStatus;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Relationship;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.SpecialSupplyExemption;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Winning;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.WinningOwner;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/** 문래 6절. 재당첨 제한, 특별공급 횟수, 1순위 제한은 각각 독립적으로 판단한다. */
+record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, ApplicantRole role, String url) {
+    private static final LocalDate CHILD_FROM = LocalDate.of(2024, 6, 19);
+    private enum Decision { PASS, FAIL, MISSING, REVIEW, EXTRA }
+
+    List<ConditionCheck> evaluate(ProfileAnswersSnapshot profile, Optional<Set<String>> keys) {
+        return evaluate(profile, keys, Optional.empty());
+    }
+
+    List<ConditionCheck> evaluate(ProfileAnswersSnapshot profile, Optional<Set<String>> keys,
+                                  Optional<DisqualifiedWinPolicy.Answers> cancellations) {
+        var applicant = profile.applicant();
+        var spouse = profile.spouse() == null ? null : profile.spouse().facts();
+        var complete = policy.householdComplete(applicant == null ? null : applicant.householdMembersComplete());
+        LocalDate marriage = profile.maritalStatus() == MaritalStatus.MARRIED && spouse != null
+                && policy.spouseAtNotice(spouse).isPresent() ? spouse.marriedOn() : null;
+        boolean missing = keys.isEmpty() || !"MET".equals(complete.status()) || !role.sharesHousehold(profile, policy.date())
+                || !consistent(profile, WinningOwner.APPLICANT, applicant.hasWinningHistory())
+                || marriage != null && !consistent(profile, WinningOwner.SPOUSE, spouse.hasWinningHistory());
+        var records = new ArrayList<Winning>();
+        for (var win : profile.winnings()) {
+            if (win.role() == WinningOwner.SPOUSE && profile.maritalStatus() == MaritalStatus.PRE_MARRIED) {
+                continue;
+            }
+            if (win.role() == null || win.facts() == null || win.facts().wonOn() == null) {
+                missing = true;
+                continue;
+            }
+            if (win.facts().wonOn().isAfter(policy.date())) {
+                continue;
+            }
+            if (win.role() == WinningOwner.SPOUSE && marriage == null) {
+                missing |= spouse == null || spouse.marriedOn() == null;
+                continue;
+            }
+            if (win.role() == WinningOwner.HOUSEHOLD_MEMBER) {
+                if (win.memberKey() == null || profile.household().stream()
+                        .noneMatch(m -> win.memberKey().equals(m.memberKey()))) {
+                    missing = true;
+                    continue;
+                }
+                if (keys.isEmpty() || !keys.get().contains(win.memberKey())) {
+                    continue;
+                }
+            }
+            records.add(win);
+        }
+        boolean duplicate = simultaneous(records);
+        var checks = new ArrayList<ConditionCheck>();
+        if (duplicate) {
+            checks.add(check("SIMULTANEOUS_WIN", "동일 발표일 당첨 유효성", Decision.REVIEW, false,
+                    "제4조제1항제1호에서 정한 공공임대주택은 부부 중복 신청 예외에서 제외됩니다. "
+                            + "제55조의2 적용 시 부부는 접수일시(분 단위)가 빠른 쪽, 같으면 생년월일이 빠른 쪽의 당첨이 유효합니다. "
+                            + "그 외 세대원은 부적격 여부를 확인하세요."));
+        }
+        var pending = duplicate ? Decision.REVIEW : missing ? Decision.MISSING : null;
+        var effective = new ArrayList<Winning>();
+        if (pending == null) {
+            var marriageUse = used(records, SpecialSupplyExemption.PRE_MARRIAGE_NEWLYWED);
+            for (var win : records) {
+                if (marriage != null && win.facts().wonOn().isBefore(marriage)) {
+                    if (partner(win) && (family == FamilySupply.NEWLYWED || family == FamilySupply.NEWBORN
+                            || family == FamilySupply.FIRST_TIME_BUYER)) {
+                        continue;
+                    }
+                    if (family == FamilySupply.NEWLYWED && !partner(win) && win.role() != WinningOwner.HOUSEHOLD_MEMBER) {
+                        if (marriageUse == Decision.MISSING) {
+                            pending = Decision.MISSING;
+                            break;
+                        }
+                        if (marriageUse == Decision.PASS) {
+                            continue;
+                        }
+                    }
+                }
+                effective.add(win);
+            }
+        }
+        boolean assumed = complete.assumedCurrentState();
+        checks.add(check("REWINNING_RESTRICTION", "재당첨 제한", pending == null ? restriction(effective) : pending,
+                assumed, "청약홈에서 당첨일과 재당첨 제한 종료일을 확인하세요."));
+        var restriction = new DisqualifiedWinPolicy(policy.date(), url);
+        checks.add(cancellations.map(answers -> restriction.evaluate(role, answers.self(), answers.spouse(),
+                policy.dates().housingConfirmedOn())).orElseGet(restriction::unavailable));
+        if (family == null) {
+            return checks;
+        }
+        var count = pending == null ? frequency(profile, effective, records) : pending;
+        checks.add(check("SPECIAL_SUPPLY_ONCE", "세대 특별공급 횟수", count, assumed,
+                "종전 특별공급 유형과 혼인·출산 특례 사용 이력을 확인하세요."));
+        if (family != FamilySupply.FIRST_TIME_BUYER && (count == Decision.EXTRA || count == Decision.MISSING
+                || count == Decision.REVIEW) && profile.homes().stream().anyMatch(h -> h.role() != null
+                && (ApplicantRole.SELF.owns(h) || ApplicantRole.SPOUSE.owns(h)))) {
+            checks.add(check("CHILDBIRTH_HOME_REVIEW", "출산 특례 기존 주택", Decision.REVIEW, false,
+                    "세대 내 다른 소유자, 기존 주택 처분 조건 및 부동산 가액 제외 여부를 확인하세요."));
+        }
+        if (family.requiresHead()) {
+            boolean recent = effective.stream().anyMatch(w -> w.facts().wonOn().isAfter(policy.date().minusYears(5)));
+            checks.add(check("NO_RECENT_WIN", "세대 내 최근 5년 당첨 없음",
+                    pending != null ? pending : recent ? Decision.FAIL : Decision.PASS, assumed,
+                    "세대원별 최근 5년 당첨 이력을 확인하세요."));
+        }
+        return checks;
+    }
+
+    private static boolean consistent(ProfileAnswersSnapshot input, WinningOwner owner, Boolean history) {
+        return history != null && history == input.winnings().stream().anyMatch(w -> w.role() == owner);
+    }
+
+    private boolean partner(Winning win) {
+        return win.role() == (role == ApplicantRole.SELF ? WinningOwner.SPOUSE : WinningOwner.APPLICANT);
+    }
+
+    private static boolean simultaneous(List<Winning> records) {
+        var days = new HashMap<LocalDate, Winning>();
+        for (var win : records) {
+            var other = days.putIfAbsent(win.facts().wonOn(), win);
+            if (other != null && (other.role() != win.role()
+                    || !java.util.Objects.equals(other.memberKey(), win.memberKey()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Decision restriction(List<Winning> records) {
+        var result = Decision.PASS;
+        for (var win : records) {
+            var until = win.facts().rewinningRestrictionUntil();
+            if (until == null || until.isBefore(win.facts().wonOn())) {
+                result = Decision.MISSING;
+            } else if (!until.isBefore(policy.date())) {
+                return Decision.FAIL;
+            }
+        }
+        return result;
+    }
+
+    private static Decision used(List<Winning> records, SpecialSupplyExemption type) {
+        boolean missing = false;
+        for (var win : records) {
+            var exemption = win.facts().specialSupplyExemptionType();
+            if (exemption == type) {
+                return Decision.FAIL;
+            }
+            missing |= exemption == null;
+        }
+        return missing ? Decision.MISSING : Decision.PASS;
+    }
+
+    private Decision frequency(ProfileAnswersSnapshot profile, List<Winning> effective, List<Winning> records) {
+        boolean prior = false;
+        boolean uncertain = false;
+        for (var win : effective) {
+            var category = win.facts().supplyCategory();
+            if (category == null) {
+                uncertain = true;
+                continue;
+            }
+            switch (category) {
+                case GENERAL_POINT, GENERAL_LOTTERY -> { }
+                case SP_ORG, PUBLIC_RENTAL, OTHER -> uncertain = true;
+                default -> {
+                    if (win.role() == WinningOwner.HOUSEHOLD_MEMBER || family == FamilySupply.FIRST_TIME_BUYER) {
+                        return Decision.FAIL;
+                    }
+                    prior = true;
+                }
+            }
+        }
+        if (!prior) {
+            return uncertain ? Decision.MISSING : Decision.PASS;
+        }
+        var used = used(records, SpecialSupplyExemption.CHILDBIRTH_EXTRA_ONCE);
+        var child = childbirth(profile);
+        if (used == Decision.FAIL || child == Decision.FAIL) {
+            return Decision.FAIL;
+        }
+        if (uncertain || used == Decision.MISSING) {
+            return Decision.MISSING;
+        }
+        return child;
+    }
+
+    private Decision childbirth(ProfileAnswersSnapshot profile) {
+        var unborn = profile.applicant().unbornChildCount();
+        var result = unborn == null ? Decision.MISSING : unborn > 0 ? Decision.REVIEW : Decision.FAIL;
+        int children = 0;
+        for (var member : profile.household()) {
+            var facts = member.facts();
+            if (facts.relationship() != Relationship.LINEAL_DESCENDANT) {
+                continue;
+            }
+            children++;
+            var birth = facts.birthDate();
+            if (birth == null) {
+                result = Decision.MISSING;
+            } else if (!birth.isBefore(CHILD_FROM) && !birth.isAfter(policy.date())) {
+                if (role == ApplicantRole.SPOUSE || !Boolean.FALSE.equals(facts.isAdopted())) {
+                    result = Decision.REVIEW;
+                } else {
+                    return Decision.EXTRA;
+                }
+            }
+        }
+        var count = profile.applicant().childCount();
+        return count == null || count != children ? Decision.MISSING : result;
+    }
+
+    private ConditionCheck check(String code, String label, Decision decision, boolean assumed, String detail) {
+        var status = switch (decision) {
+            case PASS, EXTRA -> "MET";
+            case FAIL -> "NOT_MET";
+            case MISSING -> "NOT_ANSWERED";
+            case REVIEW -> "UNKNOWN";
+        };
+        var message = switch (decision) {
+            case EXTRA -> "출산 특례로 특별공급 횟수 1회 추가가 가능합니다. 재당첨 제한은 별도입니다.";
+            case PASS -> "확인된 이력상 해당 제한에 걸리지 않습니다.";
+            case FAIL -> "당첨 이력에 따른 제한에 해당합니다.";
+            default -> detail;
+        };
+        return new ConditionCheck(code, label, "APPLICATION", status, message, url,
+                decision == Decision.REVIEW ? "RULE_NOT_VERIFIED" : null, assumed);
+    }
+}

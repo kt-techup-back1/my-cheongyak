@@ -1,6 +1,7 @@
 package kr.co.mycheongyak.eligibility.application;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 
 import java.time.LocalDate;
@@ -8,7 +9,7 @@ import java.util.List;
 
 /**
  * 분석 응답. 필드 이름과 의미는 OpenAPI {@code FirstEligibilityResult}와 1:1로 맞춥니다.
- * 1차 통합 계약에서 status는 NEEDS_REVIEW, score는 null, rankGroup은 UNKNOWN, receiptRouteScheduleIds는 빈 배열입니다.
+ * 회원 문래 일반공급의 순위는 신청 자격과 별도로 계산하며, 미확인 순위는 UNKNOWN입니다.
  * 0점과 "계산 안 함"은 다른 뜻이라 score를 0으로 채우지 않습니다.
  */
 public record EligibilityResult(String announcementId, String supplyId, String housingModelId,
@@ -18,7 +19,8 @@ public record EligibilityResult(String announcementId, String supplyId, String h
                                 Integer score,
                                 @JsonInclude(JsonInclude.Include.NON_NULL) EvaluationBasis evaluationBasis,
                                 @JsonInclude(JsonInclude.Include.NON_NULL) List<DeferralCause> deferralCauses,
-                                @JsonInclude(JsonInclude.Include.NON_NULL) List<AssumedGroup> assumedCurrentStateGroups) {
+                                @JsonInclude(JsonInclude.Include.NON_NULL) List<AssumedGroup> assumedCurrentStateGroups,
+                                @JsonInclude(JsonInclude.Include.NON_NULL) ApplicantRole applicant) {
     public EligibilityResult(String announcementId, String supplyId, String housingModelId,
                              List<String> receiptRouteScheduleIds, LocalDate referenceDate, String officialUrl,
                              String status, String reason, List<ConditionCheck> checks, long announcementRevision,
@@ -26,7 +28,7 @@ public record EligibilityResult(String announcementId, String supplyId, String h
                              Integer score) {
         this(announcementId, supplyId, housingModelId, receiptRouteScheduleIds, referenceDate, officialUrl, status,
                 reason, checks, announcementRevision, lawRuleSetKey, noticeRuleSetKey, rankGroup, priorityGroup,
-                score, null, null, null);
+                score, null, null, null, null);
     }
 
     public enum EvaluationBasis { CONFIRMED, PROJECTED_FUTURE }
