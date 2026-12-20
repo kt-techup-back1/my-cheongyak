@@ -626,6 +626,32 @@ class SkeletonPersistenceMappingTest {
                 .extracting(MemberWinningRecord::householdMemberId).isEqualTo(savedMember.id());
     }
 
+    @Test
+    void storesDisqualifiedWinFactsIndependentlyForApplicantAndSpouse() {
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        var applicantFacts = json.treeToValue(json.readTree("""
+                {"hasDisqualifiedWinCancellation":false}
+                """), MemberProfile.Facts.class);
+        var spouseFacts = json.treeToValue(json.readTree("""
+                {"hasDisqualifiedWinCancellation":true,"disqualifiedWonOn":"2026-01-01"}
+                """), MemberProfileSpouse.Facts.class);
+
+        transaction.executeWithoutResult(status -> {
+            var profile = new MemberProfile(member, MemberProfile.ApplyingWith.ALONE, MemberProfile.MaritalStatus.MARRIED, now);
+            profile.replaceFacts(applicantFacts, null, null, null, now);
+            profiles.save(profile);
+            spouses.save(new MemberProfileSpouse(member, spouseFacts, null, null));
+        });
+
+        var applicant = profiles.findById(member).orElseThrow().facts();
+        var spouse = spouses.findById(member).orElseThrow().facts();
+        assertThat(applicant.hasDisqualifiedWinCancellation()).isFalse();
+        assertThat(applicant.disqualifiedWonOn()).isNull();
+        assertThat(spouse.hasDisqualifiedWinCancellation()).isTrue();
+        assertThat(spouse.disqualifiedWonOn()).isEqualTo(LocalDate.of(2026, 1, 1));
+    }
+
     /** 다른 저장 작업 안에서 읽어도 확정(커밋)된 회원 답변을 읽는지 확인합니다. */
     @Test
     void memberAnswerReaderUsesCommittedSnapshotInsideCallerWriteTransaction() {
