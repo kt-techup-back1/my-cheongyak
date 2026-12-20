@@ -443,6 +443,116 @@ class HouseholdEligibilityIntegrationTest {
                 "UNSUPPORTED_SUPPLY", "USER_INPUT_MISSING", "FUTURE_REFERENCE_DATE");
     }
 
+    // #183 교체 API 연결 전에는 저장 결과를 직접 준비해 조회부터 회원 분석 응답까지 검증한다.
+    @Test
+    void p01NewSpouseProfileDoesNotReuseFormerSpousesWin(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = insertCouple(jdbc);
+        var token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        atSeoulTime(NOTICE_MIDNIGHT);
+        jdbc.update("update member_profile_spouse set has_winning_history = true where member_id = ?", id);
+        jdbc.update("""
+                insert into member_winning_record (member_id, owner_role, won_on, supply_category,
+                    special_supply_exemption_type, rewinning_restriction_until)
+                values (?, 'SPOUSE', '2024-11-13', 'GENERAL_LOTTERY', 'NONE', '2027-11-13')
+                """, id);
+        for (var query : java.util.List.of("", "&applicant=SPOUSE")) {
+            var before = analyze(token, 2050, query, "NOT_MET");
+            assertThat(status(before, "REWINNING_RESTRICTION")).isEqualTo("NOT_MET");
+            assertThat(status(before, "NO_RECENT_WIN")).isEqualTo("NOT_MET");
+        }
+
+        jdbc.update("delete from member_winning_record where member_id = ? and owner_role = 'SPOUSE'", id);
+        jdbc.update("""
+                update member_profile_spouse set married_on = '2026-01-01', birth_date = '1993-01-01',
+                    has_winning_history = false where member_id = ?
+                """, id);
+        for (var query : java.util.List.of("", "&applicant=SPOUSE")) {
+            var after = analyze(token, 2050, query);
+            assertThat(status(after, "REWINNING_RESTRICTION")).isEqualTo("MET");
+            assertThat(status(after, "NO_RECENT_WIN")).isEqualTo("MET");
+        }
+    }
+
+    @Test
+    void p02MarriedAloneKeepsSpousesHomeButSeparatesAccounts(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = insertCouple(jdbc);
+        var token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        atSeoulTime(NOTICE_MIDNIGHT);
+        jdbc.update("update member_profile set household_owned_home_count = 1 where member_id = ?", id);
+        jdbc.update("update member_profile_spouse set owns_home = true where member_id = ?", id);
+        insertProfileHome(jdbc, id, "SPOUSE");
+
+        var self = analyze(token, 2050);
+        var spouse = analyze(token, 2050, "&applicant=SPOUSE");
+        assertThat(status(self, "APPLICANT_HOMELESS")).isEqualTo("MET");
+        assertThat(status(self, "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+        assertThat(status(spouse, "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+        assertThat(status(self, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("MET");
+        assertThat(status(spouse, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_MET");
+    }
+
+    @Test
+    void p03DivorceLeavesJointHomePendingUntilSoleOwnershipIsConfirmed(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = insertCouple(jdbc);
+        var token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        atSeoulTime(NOTICE_MIDNIGHT);
+        jdbc.update("update member_profile set owns_home = true, household_owned_home_count = 1 where member_id = ?", id);
+        jdbc.update("update member_profile_spouse set owns_home = true where member_id = ?", id);
+        insertProfileHome(jdbc, id, "JOINT_APPLICANT_SPOUSE");
+        assertThat(status(analyze(token, 2050), "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+
+        // 배우자가 없을 때의 보류와 구분하기 위해 재확인 플래그만 먼저 바꾼다.
+        jdbc.update("update member_owned_home set ownership_needs_reconfirmation = true where member_id = ?", id);
+        assertThat(status(analyze(token, 2050), "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_ANSWERED");
+
+        assertThat(jdbc.update("delete from member_profile_spouse where member_id = ?", id)).isEqualTo(1);
+        assertThat(jdbc.update("update member_profile set marital_status = 'DIVORCED' where member_id = ?", id))
+                .isEqualTo(1);
+        assertThat(status(analyze(token, 2050), "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_ANSWERED");
+
+        jdbc.update("""
+                update member_owned_home set owner_role = 'APPLICANT', ownership_needs_reconfirmation = false
+                where member_id = ? and home_key = 'profile-home'
+                """, id);
+        assertThat(status(analyze(token, 2050), "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+    }
+
+    private static void insertProfileHome(JdbcTemplate jdbc, long id, String owner) {
+        jdbc.update("""
+                insert into member_owned_home (member_id, home_key, sort_order, owner_role, asset_kind, housing_kind,
+                    exclusive_area_m2, acquisition_reason, acquired_on, ownership_needs_reconfirmation,
+                    has_differing_co_owner_terms)
+                values (?, 'profile-home', 0, ?, 'HOUSE', 'APARTMENT', 90, 'PURCHASE', '2023-01-01', false, false)
+                """, id, owner);
+    }
+
+    @Test
+    void p04DisposalDoesNotProveInventoryCompleteness(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = insertCouple(jdbc);
+        var token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        atSeoulTime("2026-11-15T00:00:00Z");
+        jdbc.update("""
+                update member_profile set owned_home_previously = true, disposed_home_on = '2026-11-12',
+                    owned_homes_complete = false, housing_confirmed_on = '2026-11-15' where member_id = ?
+                """, id);
+        var incomplete = analyze(token, 2055, "", "NOT_MET");
+        assertThat(status(incomplete, "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_ANSWERED");
+        assertThat(status(incomplete, "SP-FIRST")).isEqualTo("NOT_MET");
+
+        jdbc.update("update member_profile set owned_homes_complete = true where member_id = ?", id);
+        var complete = analyze(token, 2055, "", "NOT_MET");
+        assertThat(status(complete, "HOUSEHOLD_HOMELESS")).isEqualTo("MET");
+        assertThat(status(complete, "SP-FIRST")).isEqualTo("NOT_MET");
+
+        jdbc.update("update member_profile set disposed_home_on = '2026-11-14' where member_id = ?", id);
+        var later = analyze(token, 2055);
+        for (var code : java.util.List.of("HOUSEHOLD_HOMELESS", "SP-FIRST")) {
+            assertThat(status(later, code)).as(code).isEqualTo("UNKNOWN");
+            assertThat(condition(later, code).required("unknownCause").asString())
+                    .isEqualTo("CHANGED_AFTER_REFERENCE_DATE");
+        }
+    }
+
     @Test
     void usedAccountGuidanceIsLimitedToItsOwner(@Autowired JdbcTemplate jdbc) throws Exception {
         long id = insertCouple(jdbc);
