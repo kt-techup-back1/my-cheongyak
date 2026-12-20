@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.eligibility.application;
 
+import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 import kr.co.mycheongyak.eligibility.domain.EligibilityEvaluator;
@@ -41,6 +42,27 @@ class MemberEligibilityServiceTest {
     private final MemberEligibilityService service = new MemberEligibilityService(announcements, profiles,
             rules, new EligibilityEvaluator(rules),
             Clock.fixed(Instant.parse("2026-12-17T00:00:00Z"), ZoneOffset.UTC));
+
+    @Test
+    void rejectsNullIdentityWhenSummarizing() {
+        assertThatThrownBy(() -> service.summarize(null))
+                .isInstanceOfSatisfying(ApiException.class, MemberEligibilityServiceTest::assertAuthenticationRequired);
+        verifyNoInteractions(profiles);
+    }
+
+    @Test
+    void rejectsNullIdentityWhenScoringValidSupply() {
+        when(announcements.requireEligibilitySource(1, 2, null)).thenReturn(source(NOTICE, HousingType.PRIVATE_APT));
+
+        assertThatThrownBy(() -> service.score(null, 1, 2))
+                .isInstanceOfSatisfying(ApiException.class, MemberEligibilityServiceTest::assertAuthenticationRequired);
+        verifyNoInteractions(profiles);
+    }
+
+    private static void assertAuthenticationRequired(ApiException exception) {
+        assertThat(exception.status()).isEqualTo(401);
+        assertThat(exception.error().code()).isEqualTo("AUTHENTICATION_REQUIRED");
+    }
 
     @Test
     void appliesNoticeDateToAuthenticatedMembersAnswers() {

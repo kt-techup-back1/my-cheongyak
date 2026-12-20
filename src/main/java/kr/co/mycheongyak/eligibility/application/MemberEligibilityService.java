@@ -290,6 +290,9 @@ public class MemberEligibilityService {
     }
 
     private ProfileAnswersSnapshot readProfile(AnalysisIdentity identity) {
+        if (identity == null) {
+            throw ApiException.authenticationRequired();
+        }
         return switch (identity) {
             case AnalysisIdentity.Member member -> profiles.findMemberAnswers(member.memberId()).orElse(null);
             case AnalysisIdentity.Guest guest -> profiles.fromGuestAnswers(guest.answers());
