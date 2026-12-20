@@ -212,6 +212,7 @@ class MemberEligibilityServiceTest {
 
     @Test
     void usesApplicantsProvinceForDeposit() {
+        assertThat(rankWith(NOTICE.minusYears(2), 1_999_999L, "41").rankGroup()).isEqualTo("SECOND");
         assertThat(rankWith(NOTICE.minusYears(2), 2_000_000L, "41").rankGroup()).isEqualTo("FIRST");
         assertThat(rankWith(NOTICE.minusYears(2), 2_499_999L, "28").rankGroup()).isEqualTo("SECOND");
         assertThat(rankWith(NOTICE.minusYears(2), 2_500_000L, "28").rankGroup()).isEqualTo("FIRST");
