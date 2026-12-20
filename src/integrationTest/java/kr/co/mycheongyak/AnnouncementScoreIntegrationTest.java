@@ -6,6 +6,9 @@ import kr.co.mycheongyak.member.guest.application.GuestAnswersValidator;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -27,6 +30,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -81,6 +85,80 @@ class AnnouncementScoreIntegrationTest {
     }
 
     @Test
+    void reportsMissingAccountInputAndUnverifiedNoticeRuleTogether() throws Exception {
+        // Given: 인정 가입일이 누락됐고 문래 공고 원문도 검증된 규칙 버전과 달라졌다.
+        long member = confirmedGeneralApplicant();
+        jdbc.update("update member_profile set account_qualifying_joined_on=null where member_id=?", member);
+        String fingerprint = jdbc.queryForObject("select notice_fingerprint from announcement where id=1024", String.class);
+        jdbc.update("update announcement set notice_fingerprint='fixture:unverified' where id=1024");
+        JsonNode result;
+        try {
+            // When: 변경된 공고의 일반공급 가점을 분석한다.
+            result = score(member, 1024, 2050, 200);
+        } finally {
+            jdbc.update("update announcement set notice_fingerprint=? where id=1024", fingerprint);
+        }
+
+        // Then: 입력 부족과 규칙 미확인을 각각 안내하고 확인된 항목의 부분 점수만 유지한다.
+        assertThat(result.required("status").asString()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.required("ruleVersion").isNull()).isTrue();
+        assertThat(result.required("totalPoints").isNull()).isTrue();
+        assertThat(result.required("partialConfirmedPoints").asInt()).isEqualTo(19);
+        assertThat(result.required("missingItemCodes").values()).extracting(JsonNode::asString)
+                .containsExactly("POINT-ACCOUNT");
+        assertThat(result.required("improvementHints").values())
+                .allSatisfy(h -> assertThat(h.required("summary").asString()).isNotBlank())
+                .extracting(h -> h.required("conditionCode").asString())
+                .contains("POINT-ACCOUNT", "RULE_NOT_VERIFIED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"noticeDate", "officialUrl", "housingClassification", "recruitmentType"})
+    void reportsMissingAccountInputAndMissingNoticeEvidenceTogether(String missingField) throws Exception {
+        // Given: 활성 공고의 근거 한 가지가 미확인이고 회원의 통장 인정 가입일도 누락됐다.
+        long member = confirmedGeneralApplicant();
+        jdbc.update("update member_profile set account_qualifying_joined_on=null where member_id=?", member);
+        var notice = jdbc.queryForMap("""
+                select notice_date, official_url, housing_classification, recruitment_type from announcement where id=1024
+                """);
+        jdbc.update(switch (missingField) {
+            case "noticeDate" -> "update announcement set notice_date=null where id=1024";
+            case "officialUrl" -> "update announcement set official_url=null where id=1024";
+            case "housingClassification" -> "update announcement set housing_classification='UNKNOWN' where id=1024";
+            case "recruitmentType" -> "update announcement set recruitment_type='UNKNOWN' where id=1024";
+            default -> throw new IllegalArgumentException(missingField);
+        });
+        JsonNode result;
+        try {
+            // When: 공고 근거가 불완전한 일반공급을 분석한다.
+            result = score(member, 1024, 2050, 200);
+        } finally {
+            jdbc.update("""
+                    update announcement set notice_date=?, official_url=?, housing_classification=?, recruitment_type=?
+                    where id=1024
+                    """, notice.get("notice_date"), notice.get("official_url"),
+                    notice.get("housing_classification"), notice.get("recruitment_type"));
+        }
+
+        // Then: 점수를 추정하지 않고 사용자 입력과 공고 근거에 대한 안내를 각각 제공한다.
+        assertThat(result.required("status").asString()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.required("totalPoints").isNull()).isTrue();
+        assertThat(result.required("missingItemCodes").values()).extracting(JsonNode::asString)
+                .containsExactly("POINT-ACCOUNT");
+        if ("noticeDate".equals(missingField)) {
+            assertThat(result.required("referenceDate").isNull()).isTrue();
+        }
+        if (!"officialUrl".equals(missingField)) {
+            assertThat(result.required("partialConfirmedPoints").isNull()).isTrue();
+        }
+        assertThat(result.required("improvementHints").values())
+                .allSatisfy(h -> assertThat(h.required("summary").asString()).isNotBlank())
+                .extracting(h -> h.required("conditionCode").asString())
+                .contains("POINT-ACCOUNT", "MISSING_NOTICE_EVIDENCE")
+                .doesNotContain("RULE_NOT_VERIFIED");
+    }
+
+    @Test
     void usesNoticeDateAndKeepsProfileScoreIndependent() throws Exception {
         at("2026-12-18T15:00:00Z");
         long member = insertMember();
@@ -106,6 +184,26 @@ class AnnouncementScoreIntegrationTest {
         assertThat(service.profileScore(caller)).isEqualTo(basic);
     }
 
+    @ParameterizedTest
+    @ValueSource(longs = {2052L, 2053L})
+    void keepsNonScoringSupplyNotApplicableWithoutNoticeDate(long supplyId) throws Exception {
+        // Given: 문래 다자녀(2052)·신혼부부(2053) 특별공급은 공급 유형만으로 민영 84점표 미적용이 확인된다.
+        long member = confirmedGeneralApplicant();
+        var noticeDate = jdbc.queryForObject("select notice_date from announcement where id=1024", LocalDate.class);
+        jdbc.update("update announcement set notice_date=null where id=1024");
+        JsonNode result;
+        try {
+            // When: 공고일이 누락된 활성 공고의 가점을 분석한다.
+            result = score(member, 1024, supplyId, 200);
+        } finally {
+            jdbc.update("update announcement set notice_date=? where id=1024", noticeDate);
+        }
+
+        // Then: 기준일을 임의로 채우지 않고 가점제 미적용 사유를 반환한다.
+        assertThat(result.required("referenceDate").isNull()).isTrue();
+        assertExcludedFromPoints(result);
+    }
+
     @Test
     void rejectsSupplyFromAnotherAnnouncement() throws Exception {
         score(insertMember(), 1026, 2050, 404);
@@ -123,13 +221,234 @@ class AnnouncementScoreIntegrationTest {
     }
 
     @Test
-    void reportsCommonRankAndVerifiedDepositGap() throws Exception {
+    void excludesOneHomeHouseholdFromPointsButKeepsFirstRank() throws Exception {
+        // Given: 규제지역 문래 공고일에 신청자 세대가 예외에 해당하지 않는 아파트 한 채를 보유한다.
+        long member = confirmedGeneralApplicant();
+        jdbc.update("update member_profile set owns_home=true, household_owned_home_count=1 where member_id=?", member);
+        jdbc.update("""
+                insert into member_owned_home (member_id, home_key, sort_order, owner_role, asset_kind, housing_kind,
+                    exclusive_area_m2, acquisition_reason, acquired_on)
+                values (?, 'home', 0, 'APPLICANT', 'HOUSE', 'APARTMENT', 90, 'PURCHASE', '2023-01-01')
+                """, member);
+
+        // When
+        var result = score(member, 1024, 2050, 200);
+
+        // Then: 06-2 §7 제28조제6항에 따라 1순위는 유지하고 가점제에서 제외한다.
+        assertThat(result.required("rank").asString()).isEqualTo("FIRST");
+        assertExcludedFromPoints(result);
+    }
+
+    @Test
+    void excludesHouseholdWithPointWinWithinTwoYearsOfNotice() throws Exception {
+        // Given: 공고일 기준 2년에서 하루 모자란 가점제 당첨 이력이 있고 재당첨 제한은 종료됐다.
+        long member = confirmedGeneralApplicant();
+        jdbc.update("update member_profile set has_winning_history=true where member_id=?", member);
+        jdbc.update("""
+                insert into member_winning_record (member_id, owner_role, won_on, supply_category,
+                    special_supply_exemption_type, rewinning_restriction_until)
+                values (?, 'APPLICANT', '2024-11-14', 'GENERAL_POINT', 'NONE', '2025-11-14')
+                """, member);
+
+        // When
+        var result = score(member, 1024, 2050, 200);
+
+        // Then: 문래의 5년 내 당첨에 따른 순위 제한과 제28조제6항의 가점제 제외를 각각 검증한다.
+        assertThat(result.required("rank").asString()).isEqualTo("SECOND");
+        assertExcludedFromPoints(result);
+    }
+
+    private long confirmedGeneralApplicant() {
         at("2026-11-12T15:00:00Z");
         long member = insertMember();
         jdbc.update("""
                 update member_profile set household_confirmed_on='2026-11-13', housing_confirmed_on='2026-11-13',
                     subscription_confirmed_on='2026-11-13' where member_id=?
                 """, member);
+        return member;
+    }
+
+    private static void assertExcludedFromPoints(JsonNode result) {
+        assertThat(result.required("status").asString()).isEqualTo("NOT_APPLICABLE");
+        assertThat(result.required("notApplicableReason").asString()).isNotBlank();
+        assertThat(result.required("totalPoints").isNull()).isTrue();
+        assertThat(result.required("partialConfirmedPoints").isNull()).isTrue();
+        assertThat(result.required("items").values()).isEmpty();
+    }
+
+    @Test
+    void reportsOneDaySubscriptionGapAndEstimatedEligibilityDate() throws Exception {
+        // Given: 문래 일반공급 1순위는 공고일(2026-11-13) 기준 인정 가입기간 24개월이 필요하다.
+        long member = confirmedGeneralApplicant();
+        jdbc.update("""
+                update member_profile set account_opened_on='2024-01-01',
+                    account_qualifying_joined_on='2024-11-14' where member_id=?
+                """, member);
+
+        // When: 개설일과 달리 인정 가입일 기준으로는 하루 부족하다.
+        var result = score(member, 1024, 2050, 200);
+
+        // Then: 현재 순위는 2순위로 유지하고 가입기간 요건의 예상 충족일만 안내한다.
+        assertThat(result.required("rank").asString()).isEqualTo("SECOND");
+        assertThat(result.required("improvementHints").values())
+                .filteredOn(h -> "SUBSCRIPTION_ACCOUNT_PERIOD".equals(h.required("conditionCode").asString()))
+                .singleElement().satisfies(h -> {
+                    assertThat(h.required("summary").asString()).contains("1일");
+                    assertThat(h.required("estimatedEligibleOn").asString()).isEqualTo("2026-11-14");
+                });
+    }
+
+    @Test
+    void omitsSubscriptionGapOnExactTwoYearAnniversary() throws Exception {
+        // Given: 문래 공고일 당일에 가입기간 24개월을 채운다.
+        long member = confirmedGeneralApplicant();
+        jdbc.update("""
+                update member_profile set account_opened_on='2024-11-13',
+                    account_qualifying_joined_on='2024-11-13' where member_id=?
+                """, member);
+
+        // When
+        var result = score(member, 1024, 2050, 200);
+
+        // Then: 이미 충족한 기간에 대한 부족 안내는 없다.
+        assertThat(result.required("rank").asString()).isEqualTo("FIRST");
+        assertThat(result.required("improvementHints").values()).extracting(h -> h.required("conditionCode").asString())
+                .doesNotContain("SUBSCRIPTION_ACCOUNT_PERIOD");
+    }
+
+    @Test
+    void doesNotEstimateSubscriptionDateFromOpeningDateAlone() throws Exception {
+        // Given: 통장 개설일은 있으나 인정 가입일은 확인되지 않았다.
+        long member = confirmedGeneralApplicant();
+        jdbc.update("update member_profile set account_qualifying_joined_on=null where member_id=?", member);
+
+        // When
+        var result = score(member, 1024, 2050, 200);
+
+        // Then: 추가 입력을 안내하고 예상 충족일을 추정하지 않는다.
+        assertThat(result.required("improvementHints").values()).extracting(h -> h.required("conditionCode").asString())
+                .contains("POINT-ACCOUNT").doesNotContain("SUBSCRIPTION_ACCOUNT_PERIOD");
+        assertThat(result.required("improvementHints").values())
+                .filteredOn(h -> "POINT-ACCOUNT".equals(h.required("conditionCode").asString()))
+                .allSatisfy(h -> assertThat(h.path("estimatedEligibleOn").isMissingNode()
+                        || h.path("estimatedEligibleOn").isNull()).isTrue());
+    }
+
+    @Test
+    void reportsOneDaySeoulResidenceGapWithoutChangingFirstRank() throws Exception {
+        // Given: 문래 공고일(2026-11-13)에 서울 계속 거주 2년 요건을 채우려면 하루가 더 필요하다.
+        long member = confirmedGeneralApplicant();
+        jdbc.update("update member_profile set continuous_sido_since='2024-11-14' where member_id=?", member);
+
+        // When
+        var result = score(member, 1024, 2050, 200);
+
+        // Then: 지역 우선 요건의 부족 일수와 예상 충족일을 안내하고 일반공급 순위는 유지한다.
+        assertThat(result.required("rank").asString()).isEqualTo("FIRST");
+        assertThat(result.required("improvementHints").values())
+                .filteredOn(h -> "REGIONAL_RESIDENCE_PRIORITY".equals(h.required("conditionCode").asString()))
+                .singleElement().satisfies(h -> {
+                    assertThat(h.required("summary").asString()).contains("1일");
+                    assertThat(h.required("estimatedEligibleOn").asString()).isEqualTo("2026-11-14");
+                });
+    }
+
+    @Test
+    void omitsResidenceGapOnExactTwoYearAnniversary() throws Exception {
+        // Given: 문래 공고일 당일 서울 계속 거주 2년을 채운다.
+        long member = confirmedGeneralApplicant();
+        jdbc.update("update member_profile set continuous_sido_since='2024-11-13' where member_id=?", member);
+
+        // When
+        var result = score(member, 1024, 2050, 200);
+
+        // Then: 이미 충족된 지역 우선 요건에는 부족 안내가 없다.
+        assertThat(result.required("rank").asString()).isEqualTo("FIRST");
+        assertThat(result.required("improvementHints").values()).extracting(h -> h.required("conditionCode").asString())
+                .doesNotContain("REGIONAL_RESIDENCE_PRIORITY");
+    }
+
+    @Test
+    void doesNotEstimatePriorityDateWithoutResidenceStart() throws Exception {
+        // Given: 현재 서울 거주만 확인되고 계속 거주 시작일은 미입력이다.
+        long member = confirmedGeneralApplicant();
+        jdbc.update("update member_profile set continuous_sido_since=null where member_id=?", member);
+
+        // When
+        var result = score(member, 1024, 2050, 200);
+
+        // Then: 시작일을 확인하기 전에는 지역 우선 요건 충족일을 추정하지 않는다.
+        assertNoPriorityDate(result);
+    }
+
+    @Test
+    void doesNotUseGyeonggiResidenceToEstimateSeoulPriorityDate() throws Exception {
+        // Given: 경기 거주기간은 서울 계속 거주기간에 포함되지 않는다.
+        long member = confirmedGeneralApplicant();
+        jdbc.update("""
+                update member_profile set current_sido_code='41', continuous_sido_code='41',
+                    continuous_sido_since='2024-11-14' where member_id=?
+                """, member);
+
+        // When
+        var result = score(member, 1024, 2050, 200);
+
+        // Then: 경기 거주 시작일로 서울 우선공급 예상 충족일을 계산하지 않는다.
+        assertNoPriorityDate(result);
+    }
+
+    private static void assertNoPriorityDate(JsonNode result) {
+        assertThat(result.required("improvementHints").values())
+                .filteredOn(h -> "REGIONAL_RESIDENCE_PRIORITY".equals(h.required("conditionCode").asString()))
+                .allSatisfy(h -> assertThat(h.path("estimatedEligibleOn").isMissingNode()
+                        || h.path("estimatedEligibleOn").isNull()).isTrue());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-11-13", "2026-11-14"})
+    void reportsActiveRewinningRestrictionEnd(LocalDate until) throws Exception {
+        // Given: 제54조 재당첨 제한이 문래 공고일 당일 또는 다음 날까지 적용된다.
+        long member = applicantWithRewinningRestriction(until);
+
+        // When
+        var result = score(member, 1024, 2050, 200);
+
+        // Then: 청약홈에서 확인한 제한 종료일을 안내한다.
+        assertThat(result.required("improvementHints").values())
+                .filteredOn(h -> "REWINNING_RESTRICTION".equals(h.required("conditionCode").asString()))
+                .singleElement().satisfies(h -> assertThat(h.required("summary").asString())
+                        .contains("재당첨", until.toString()));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "2026-11-12")
+    void omitsRewinningEndWhenUnknownOrExpired(LocalDate until) throws Exception {
+        // Given: 종료일이 미입력이거나 공고일 전날에 제한이 끝났다.
+        long member = applicantWithRewinningRestriction(until);
+
+        // When
+        var result = score(member, 1024, 2050, 200);
+
+        // Then: 현재 적용되는 제한으로 단정하거나 날짜를 추정하지 않는다.
+        assertThat(result.required("improvementHints").values()).extracting(h -> h.required("conditionCode").asString())
+                .doesNotContain("REWINNING_RESTRICTION");
+    }
+
+    private long applicantWithRewinningRestriction(LocalDate until) {
+        long member = confirmedGeneralApplicant();
+        jdbc.update("update member_profile set has_winning_history=true where member_id=?", member);
+        jdbc.update("""
+                insert into member_winning_record (member_id, owner_role, won_on, supply_category,
+                    special_supply_exemption_type, rewinning_restriction_until)
+                values (?, 'APPLICANT', '2020-11-13', 'GENERAL_LOTTERY', 'NONE', ?)
+                """, member, until);
+        return member;
+    }
+
+    @Test
+    void reportsCommonRankAndVerifiedDepositGap() throws Exception {
+        long member = confirmedGeneralApplicant();
         var first = score(member, 1024, 2050, 200);
         assertThat(first.required("rank").asString()).isEqualTo("FIRST");
         assertThat(first.required("status").asString()).isEqualTo("AVAILABLE");
@@ -167,12 +486,19 @@ class AnnouncementScoreIntegrationTest {
         assertThat(result.required("missingItemCodes").values()).hasSize(3);
     }
 
-    @Test
-    void doesNotScoreCanceledNotice() throws Exception {
-        var result = score(insertMember(), 1025, 2059, 200);
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void doesNotScoreCanceledNotice(boolean missingAccountDate) throws Exception {
+        long member = confirmedGeneralApplicant();
+        if (missingAccountDate) {
+            jdbc.update("update member_profile set account_qualifying_joined_on=null where member_id=?", member);
+        }
+        var result = score(member, 1025, 2059, 200);
         assertThat(result.required("status").asString()).isEqualTo("NEEDS_REVIEW");
         assertThat(result.required("totalPoints").isNull()).isTrue();
         assertThat(result.required("officialUrl").isNull()).isTrue();
+        assertThat(result.required("improvementHints").values()).extracting(h -> h.required("conditionCode").asString())
+                .doesNotContain("POINT-ACCOUNT", "MISSING_NOTICE_EVIDENCE");
     }
 
     @Test

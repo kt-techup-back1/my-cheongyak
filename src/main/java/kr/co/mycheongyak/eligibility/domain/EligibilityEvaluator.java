@@ -98,7 +98,7 @@ public class EligibilityEvaluator {
         Outcome application = residenceAtNotice(residence, sido, date, member);
         Outcome priority = application;
         String priorityGroup = "UNKNOWN";
-        if (application == Outcome.MET && "11".equals(sido.asString())) {
+        if (application == Outcome.MET && notice.isLocalSido(sido.asString())) {
             boolean local = onOrBefore(sidoStart(residence, sido), date.minusYears(notice.localYears()));
             priority = Outcome.from(local);
             priorityGroup = local ? "LOCAL" : "METROPOLITAN_OTHER";

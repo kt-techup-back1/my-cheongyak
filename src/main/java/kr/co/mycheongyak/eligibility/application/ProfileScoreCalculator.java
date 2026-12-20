@@ -15,11 +15,16 @@ import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Relati
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Subscription;
 
 import java.time.LocalDate;
+import java.time.Month;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 /** 06-1 §4 민영주택 가점표. 확인할 수 없는 항목은 합계에서 제외한다. */
 final class ProfileScoreCalculator {
+    private static final int MAX_ACCOUNT_POINTS = 17;
+    private static final LocalDate MINOR_PERIOD_SPLIT = LocalDate.of(2024, 1, 1);
+    private static final LocalDate MINOR_CAP_EFFECTIVE = LocalDate.of(2024, 7, 1);
+
     private ProfileScoreCalculator() {
     }
 
@@ -175,48 +180,74 @@ final class ProfileScoreCalculator {
 
     private static Integer account(ProfileAnswersSnapshot profile, LocalDate date, boolean elderlyParentSupply) {
         var own = profile.subscription();
-        if (!validAccount(own, profile.applicant().birthDate(), date)) {
+        LocalDate marriedOn = marriedAt(profile, date) ? profile.spouse().facts().marriedOn() : null;
+        LocalDate joined = recognizedStart(own, profile.applicant().birthDate(), marriedOn, date);
+        if (joined == null) {
             return null;
         }
-        LocalDate joined = own.accountQualifyingJoinedOn();
         int points = joined.plusMonths(6).isAfter(date) ? 1 : 2 + (int) ChronoUnit.YEARS.between(joined, date);
-        if (!elderlyParentSupply && marriedAt(profile, date)) {
-            Integer bonus = spouseBonus(profile, date);
-            if (bonus == null) {
-                return null;
-            }
-            points += bonus;
+        if (elderlyParentSupply || marriedOn == null) {
+            return Math.min(MAX_ACCOUNT_POINTS, points);
         }
-        return Math.min(17, points);
+        return accountWithSpouseBonus(profile, date, points);
     }
 
-    private static Integer spouseBonus(ProfileAnswersSnapshot profile, LocalDate date) {
+    private static Integer accountWithSpouseBonus(ProfileAnswersSnapshot profile, LocalDate date, int ownPoints) {
         var spouse = profile.spouse();
         if (spouse == null || spouse.facts() == null || spouse.subscription() == null) {
             return null;
         }
         var account = spouse.subscription();
         if (Boolean.FALSE.equals(account.accountHasAccount()) || Boolean.TRUE.equals(account.accountWasUsedForWinning())) {
-            return 0;
+            return Math.min(MAX_ACCOUNT_POINTS, ownPoints);
         }
-        if (!validAccount(account, spouse.facts().birthDate(), date)) {
+        LocalDate joined = recognizedStart(account, spouse.facts().birthDate(), spouse.facts().marriedOn(), date);
+        if (joined == null) {
             return null;
         }
         // ALONE도 배우자 가입기간의 절반을 인정한다. 환산 6개월과 1년은 원기간 1년과 2년이다.
-        LocalDate joined = account.accountQualifyingJoinedOn();
-        if (!joined.plusYears(2).isAfter(date)) {
-            return 3;
+        LocalDate firstYear = joined.plusYears(1);
+        LocalDate secondYear = joined.plusYears(2);
+        // 06-1 §4: 윤일 경계에서도 최소 가산점으로 상한에 도달하면 합산 점수는 확정된다.
+        if (joined.getMonth() == Month.FEBRUARY && joined.getDayOfMonth() == 29
+                && (date.equals(firstYear) || date.equals(secondYear))) {
+            int minimumBonus = date.equals(firstYear) ? 1 : 2;
+            return ownPoints + minimumBonus >= MAX_ACCOUNT_POINTS ? MAX_ACCOUNT_POINTS : null;
         }
-        return joined.plusYears(1).isAfter(date) ? 1 : 2;
+        int bonus = date.isBefore(firstYear) ? 1 : date.isBefore(secondYear) ? 2 : 3;
+        return Math.min(MAX_ACCOUNT_POINTS, ownPoints + bonus);
     }
 
-    private static boolean validAccount(Subscription account, LocalDate birth, LocalDate date) {
-        // TODO(박상민, #191): 미성년 가입기간의 인정 상한과 반기간 윤일 경계를 검증한다.
-        return account != null && Boolean.TRUE.equals(account.accountHasAccount())
-                && account.accountType() == AccountType.HOUSING_SUBSCRIPTION_SAVINGS
-                && (account.accountOpenedOn() == null || !account.accountOpenedOn().isAfter(date))
-                && Boolean.FALSE.equals(account.accountWasUsedForWinning())
-                && account.accountQualifyingJoinedOn() != null && !account.accountQualifyingJoinedOn().isAfter(date)
-                && birth != null && !account.accountQualifyingJoinedOn().isBefore(birth.plusYears(19));
+    /** 제10조제6항과 제1287호 부칙 제3조. 미성년 기간의 초과분만큼 점수 계산 시작일을 늦춘다. */
+    private static LocalDate recognizedStart(Subscription account, LocalDate birth, LocalDate marriedOn, LocalDate date) {
+        if (account == null || birth == null || !Boolean.TRUE.equals(account.accountHasAccount())
+                || account.accountType() != AccountType.HOUSING_SUBSCRIPTION_SAVINGS
+                || !Boolean.FALSE.equals(account.accountWasUsedForWinning())
+                || account.accountOpenedOn() != null && account.accountOpenedOn().isAfter(date)) {
+            return null;
+        }
+        LocalDate joined = account.accountQualifyingJoinedOn();
+        if (joined == null || joined.isBefore(birth) || joined.isAfter(date)) {
+            return null;
+        }
+        LocalDate adultOn = birth.plusYears(19);
+        if (marriedOn != null && marriedOn.isBefore(adultOn)) {
+            adultOn = marriedOn;
+        }
+        if (!joined.isBefore(adultOn)) {
+            return joined;
+        }
+
+        // 미성년 구간은 기준일과 성년 도달일 중 이른 날에 끝나므로 성년 이후 기간은 보존된다.
+        LocalDate minorEnd = date.isBefore(adultOn) ? date : adultOn;
+        if (date.isBefore(MINOR_CAP_EFFECTIVE) || !minorEnd.isAfter(MINOR_PERIOD_SPLIT)) {
+            return later(joined, minorEnd.minusYears(2));
+        }
+        LocalDate afterOldCap = later(joined, MINOR_PERIOD_SPLIT.minusYears(2));
+        return later(afterOldCap, minorEnd.minusYears(5));
+    }
+
+    private static LocalDate later(LocalDate first, LocalDate second) {
+        return first.isAfter(second) ? first : second;
     }
 }

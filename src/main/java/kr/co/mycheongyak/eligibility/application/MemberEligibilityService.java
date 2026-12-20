@@ -363,12 +363,14 @@ public class MemberEligibilityService {
             if (!models.isEmpty() && models.stream().allMatch(MemberEligibilityService::confirmedQuantity)) {
                 var results = models.stream().map(s -> evaluate(s, profile, ApplicantRole.SELF, today)).toList();
                 if (results.stream().map(EligibilityResult::rankGroup).distinct().count() == 1) {
-                    return AnnouncementScore.calculate(source, profile, eligibility, results.getFirst().rankGroup(),
-                            commonDepositMinimum(profile, models, results));
+                    var requirements = new AnnouncementScore.Requirements(commonDepositMinimum(profile, models, results),
+                            accountPeriodMetOn(profile, models, results), residenceMetOn(profile, source, results));
+                    return AnnouncementScore.calculate(source, profile, eligibility, results.getFirst().rankGroup(), requirements);
                 }
             }
         }
-        return AnnouncementScore.calculate(source, profile, eligibility, eligibility.rankGroup(), null);
+        return AnnouncementScore.calculate(source, profile, eligibility, eligibility.rankGroup(),
+                AnnouncementScore.Requirements.NONE);
     }
 
     private static boolean confirmedQuantity(EligibilitySource source) {
@@ -377,11 +379,36 @@ public class MemberEligibilityService {
                 && model.householdCount() != null && model.householdCount() > 0;
     }
 
+    private static boolean allConfirmedNotMet(List<EligibilityResult> results, String code) {
+        return !results.isEmpty() && results.stream().allMatch(result -> result.checks().stream().anyMatch(
+                check -> code.equals(check.conditionCode()) && "NOT_MET".equals(check.status())
+                        && !Boolean.TRUE.equals(check.assumedCurrentState())));
+    }
+
+    private LocalDate residenceMetOn(ProfileAnswersSnapshot profile, EligibilitySource source,
+                                    List<EligibilityResult> results) {
+        var residence = profile.residence();
+        if (residence == null || residence.currentSidoCode() == null
+                || !residence.currentSidoCode().equals(residence.continuousSidoCode())
+                || !allConfirmedNotMet(results, "REGIONAL_RESIDENCE_PRIORITY")) {
+            return null;
+        }
+        return rules.generalResidenceMetOn(source, residence.currentSidoCode(), residence.continuousSidoSince());
+    }
+
+    private LocalDate accountPeriodMetOn(ProfileAnswersSnapshot profile, List<EligibilitySource> models,
+                                        List<EligibilityResult> results) {
+        if (profile.subscription() == null || !allConfirmedNotMet(results, "SUBSCRIPTION_ACCOUNT_PERIOD")) {
+            return null;
+        }
+        var joined = profile.subscription().accountQualifyingJoinedOn();
+        var dates = models.stream().map(model -> rules.generalAccountPeriodMetOn(model, joined)).distinct().toList();
+        return dates.size() == 1 ? dates.getFirst() : null;
+    }
+
     private Long commonDepositMinimum(ProfileAnswersSnapshot profile, List<EligibilitySource> models,
                                       List<EligibilityResult> results) {
-        if (profile.residence() == null || results.stream().anyMatch(result -> result.checks().stream().noneMatch(
-                check -> "SUBSCRIPTION_ACCOUNT_AMOUNT".equals(check.conditionCode())
-                        && "NOT_MET".equals(check.status()) && !Boolean.TRUE.equals(check.assumedCurrentState())))) {
+        if (profile.residence() == null || !allConfirmedNotMet(results, "SUBSCRIPTION_ACCOUNT_AMOUNT")) {
             return null;
         }
         var minimums = models.stream().map(model -> rules.memberDepositMinimum(model, profile.residence().currentSidoCode()))

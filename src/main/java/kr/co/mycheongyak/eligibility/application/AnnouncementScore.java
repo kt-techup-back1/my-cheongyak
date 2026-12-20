@@ -6,35 +6,62 @@ import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreRes
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultAssumedCurrentStateGroupItem;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultScoreCompleteness;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultStatus;
+import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.FamilySupply;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.SupplyCategory;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.WinningOwner;
 
 import java.net.URI;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
 /** 06-1 §4. 민영 84점표의 적용 근거와 점수 항목의 산정 완료도를 구분한다. */
 final class AnnouncementScore {
+    record Requirements(Long depositMinimum, LocalDate accountPeriodMetOn, LocalDate residenceMetOn) {
+        static final Requirements NONE = new Requirements(null, null, null);
+    }
+
     private AnnouncementScore() {
     }
 
     static ScoreResult calculate(EligibilitySource source, ProfileAnswersSnapshot profile, EligibilityResult eligibility,
-                                 String rank, Long depositMinimum) {
+                                 String rank, Requirements requirements) {
         var url = eligibility.officialUrl() == null ? null : URI.create(eligibility.officialUrl());
-        if (!"ACTIVE".equals(source.sourceStatus()) || source.noticeDate() == null) {
-            return empty(eligibility, url, null);
+        if (!"ACTIVE".equals(source.sourceStatus())) {
+            return empty(eligibility, url, rank, null);
         }
+        // 주택·공급 유형만으로 확정되는 미적용 사유는 공고일이 없어도 안내한다.
         String reason = notApplicableReason(source);
         if (reason != null) {
-            return empty(eligibility, url, reason);
+            return empty(eligibility, url, rank, reason);
+        }
+        if (source.noticeDate() == null) {
+            return missingEvidence(profile, source, rank, url);
+        }
+        if ("GENERAL".equals(source.supplyType()) && profile != null
+                && eligibility.noticeRuleSetKey() != null
+                && eligibility.evaluationBasis() == EligibilityResult.EvaluationBasis.CONFIRMED) {
+            String exclusion = generalExclusion(profile, eligibility);
+            if (exclusion != null) {
+                return empty(eligibility, url, rank, exclusion);
+            }
         }
         boolean elder = FamilySupply.from(source.supplyType()) == FamilySupply.ELDERLY_PARENT_SUPPORT;
-        if (source.housingType() != HousingType.PRIVATE_APT || !"PRIVATE".equals(source.housingClassification())
-                || source.recruitment() == null || source.recruitment().type() != EligibilitySource.RecruitmentType.MAIN
-                || !("GENERAL".equals(source.supplyType()) || elder)) {
-            return empty(eligibility, url, null);
+        if (source.housingType() != HousingType.PRIVATE_APT || !("GENERAL".equals(source.supplyType()) || elder)) {
+            return empty(eligibility, url, rank, null);
+        }
+        if ("UNKNOWN".equals(source.housingClassification()) || source.recruitment() == null
+                || source.recruitment().type() == EligibilitySource.RecruitmentType.UNKNOWN) {
+            return missingEvidence(profile, source, rank, url);
+        }
+        if (!"PRIVATE".equals(source.housingClassification())
+                || source.recruitment().type() != EligibilitySource.RecruitmentType.MAIN) {
+            return empty(eligibility, url, rank, null);
         }
 
         var points = ProfileScoreCalculator.calculate(profile, source.noticeDate(), elder);
@@ -44,7 +71,7 @@ final class AnnouncementScore {
         var status = verified ? points.status() : ScoreResultStatus.NEEDS_REVIEW;
         return new ScoreResult(status, null, rank, points.totalPoints(),
                 assumptions(points, eligibility), points.scoreCompleteness(), points.partialConfirmedPoints(),
-                points.missingItemCodes(), hints(points, eligibility, url, profile, depositMinimum),
+                points.missingItemCodes(), hints(points.missingItemCodes(), eligibility, url, profile, requirements),
                 points.items(), eligibility.noticeRuleSetKey(), source.noticeDate(), url);
     }
 
@@ -66,9 +93,32 @@ final class AnnouncementScore {
         };
     }
 
-    private static ScoreResult empty(EligibilityResult eligibility, URI url, String reason) {
+    // 06-2 §7 제28조제6항. 현재 검증된 문래 일반공급은 규제지역으로, 순위와 가점제 제외를 구분한다.
+    private static String generalExclusion(ProfileAnswersSnapshot profile, EligibilityResult eligibility) {
+        var checks = eligibility.checks();
+        boolean ownsHome = checks.stream().anyMatch(c -> "HOUSEHOLD_HOMELESS".equals(c.conditionCode())
+                && "NOT_MET".equals(c.status()));
+        if (ownsHome && checks.stream().anyMatch(c -> "HOUSEHOLD_UNDER_TWO_HOMES".equals(c.conditionCode())
+                && "MET".equals(c.status()))) {
+            return "1주택 보유 세대는 이 공고의 일반공급 가점제 대상에서 제외됩니다.";
+        }
+        var date = eligibility.referenceDate();
+        var policy = new ReferenceDatePolicy(date, profile.confirmationDates());
+        var keys = new HouseholdHomePolicy(policy, new Article53(date, Article53.Purpose.GENERAL, null))
+                .winningMemberKeys(profile);
+        boolean pointWin = profile.winnings().stream()
+                .filter(w -> w.facts() != null && w.facts().supplyCategory() == SupplyCategory.GENERAL_POINT)
+                .filter(w -> w.facts().wonOn() != null && w.facts().wonOn().isAfter(date.minusYears(2))
+                        && !w.facts().wonOn().isAfter(date))
+                .anyMatch(w -> w.role() == WinningOwner.APPLICANT
+                        || w.role() == WinningOwner.SPOUSE && ApplicantRole.SPOUSE.sharesHousehold(profile, date)
+                        || w.role() == WinningOwner.HOUSEHOLD_MEMBER && keys.isPresent() && keys.get().contains(w.memberKey()));
+        return pointWin ? "공고일 기준 최근 2년 내 가점제 당첨자가 있는 세대는 일반공급 가점제 대상에서 제외됩니다." : null;
+    }
+
+    private static ScoreResult empty(EligibilityResult eligibility, URI url, String rank, String reason) {
         var status = reason == null ? ScoreResultStatus.NEEDS_REVIEW : ScoreResultStatus.NOT_APPLICABLE;
-        return new ScoreResult(status, reason, eligibility.rankGroup(), null, List.of(),
+        return new ScoreResult(status, reason, rank, null, List.of(),
                 ScoreResultScoreCompleteness.UNKNOWN, null, List.of(), List.of(), List.of(),
                 eligibility.noticeRuleSetKey(), eligibility.referenceDate(), url);
     }
@@ -83,10 +133,41 @@ final class AnnouncementScore {
         }).map(group -> ScoreResultAssumedCurrentStateGroupItem.valueOf(group.name())).toList();
     }
 
-    private static List<ImprovementHint> hints(ProfileScore points, EligibilityResult eligibility, URI url,
-                                                ProfileAnswersSnapshot profile, Long depositMinimum) {
+    // 가점표 적용 여부나 기준일이 불명확하면 점수 계산 없이 확인 가능한 입력 누락만 안내한다.
+    private static ScoreResult missingEvidence(ProfileAnswersSnapshot profile, EligibilitySource source,
+                                               String rank, URI url) {
+        var missing = missingInputs(profile);
+        var hints = inputHints(missing, url);
+        String summary = source.noticeDate() == null ? "모집공고일과 공식 공고 원문을 확인하세요."
+                : "공식 공고 원문에서 주택 분류와 모집 유형을 확인하세요.";
+        hints.add(new ImprovementHint("MISSING_NOTICE_EVIDENCE", null, null, null, summary, url));
+        return new ScoreResult(ScoreResultStatus.NEEDS_REVIEW, null, rank, null, List.of(),
+                ScoreResultScoreCompleteness.UNKNOWN, null, missing, List.copyOf(hints), List.of(),
+                null, source.noticeDate(), url);
+    }
+
+    private static List<String> missingInputs(ProfileAnswersSnapshot profile) {
+        var applicant = profile == null ? null : profile.applicant();
+        var account = profile == null ? null : profile.subscription();
+        var missing = new ArrayList<String>();
+        if (applicant == null || applicant.birthDate() == null || applicant.ownsHome() == null
+                || !Boolean.TRUE.equals(applicant.ownedHomesComplete()) || applicant.ownedHomePreviously() == null
+                || Boolean.TRUE.equals(applicant.ownedHomePreviously()) && applicant.disposedHomeOn() == null) {
+            missing.add("POINT-HOME");
+        }
+        if (applicant == null || !Boolean.TRUE.equals(applicant.householdMembersComplete())) {
+            missing.add("POINT-DEP");
+        }
+        if (account == null || account.accountHasAccount() == null
+                || Boolean.TRUE.equals(account.accountHasAccount()) && account.accountQualifyingJoinedOn() == null) {
+            missing.add("POINT-ACCOUNT");
+        }
+        return List.copyOf(missing);
+    }
+
+    private static List<ImprovementHint> inputHints(List<String> missing, URI url) {
         var hints = new ArrayList<ImprovementHint>();
-        for (String code : points.missingItemCodes()) {
+        for (String code : missing) {
             String summary = switch (code) {
                 case "POINT-HOME" -> "공고일 기준 세대의 주택 소유 이력과 최근 처분일을 확인하세요.";
                 case "POINT-DEP" -> "공고일 기준 세대원 목록과 등본 등재일, 부양 요건을 확인하세요.";
@@ -95,20 +176,48 @@ final class AnnouncementScore {
             };
             hints.add(new ImprovementHint(code, null, null, null, summary, url));
         }
+        return hints;
+    }
+
+    private static List<ImprovementHint> hints(List<String> missing, EligibilityResult eligibility, URI url,
+                                                ProfileAnswersSnapshot profile, Requirements requirements) {
+        var hints = inputHints(missing, url);
         if (eligibility.evaluationBasis() == EligibilityResult.EvaluationBasis.PROJECTED_FUTURE) {
             hints.add(new ImprovementHint("FUTURE_REFERENCE_DATE", null, null, null,
                     "미래 공고일 기준 예상 점수입니다. 공고일에 자격과 가점을 다시 확인하세요.", url));
         }
-        if (eligibility.noticeRuleSetKey() == null) {
+        if (url == null) {
+            hints.add(new ImprovementHint("MISSING_NOTICE_EVIDENCE", null, null, null,
+                    "모집공고일과 공식 공고 원문을 확인하세요.", url));
+        } else if (eligibility.noticeRuleSetKey() == null) {
             hints.add(new ImprovementHint("RULE_NOT_VERIFIED", null, null, null,
                     "공고 원문의 공급별 가점제 적용 여부를 확인하세요.", url));
         }
+        eligibility.checks().stream()
+                .filter(check -> "REWINNING_RESTRICTION".equals(check.conditionCode())
+                        && "NOT_MET".equals(check.status()) && !Boolean.TRUE.equals(check.assumedCurrentState()))
+                .findFirst()
+                .ifPresent(check -> hints.add(new ImprovementHint(check.conditionCode(), null, null, null,
+                        check.reason(), url)));
+        Long depositMinimum = requirements.depositMinimum();
         if (depositMinimum != null && profile != null && profile.subscription() != null) {
             Long amount = profile.subscription().accountDepositWon();
             if (amount != null && amount < depositMinimum) {
                 hints.add(new ImprovementHint("SUBSCRIPTION_ACCOUNT_AMOUNT", amount.toString(), depositMinimum.toString(),
                         null, "공고일 기준 예치금이 " + (depositMinimum - amount) + "원 부족합니다.", url));
             }
+        }
+        LocalDate periodMetOn = requirements.accountPeriodMetOn();
+        if (periodMetOn != null && periodMetOn.isAfter(eligibility.referenceDate())) {
+            long days = ChronoUnit.DAYS.between(eligibility.referenceDate(), periodMetOn);
+            hints.add(new ImprovementHint("SUBSCRIPTION_ACCOUNT_PERIOD", null, null, periodMetOn,
+                    "공고일 기준 청약통장 가입기간이 " + days + "일 부족합니다.", url));
+        }
+        LocalDate residenceMetOn = requirements.residenceMetOn();
+        if (residenceMetOn != null && residenceMetOn.isAfter(eligibility.referenceDate())) {
+            long days = ChronoUnit.DAYS.between(eligibility.referenceDate(), residenceMetOn);
+            hints.add(new ImprovementHint("REGIONAL_RESIDENCE_PRIORITY", null, null, residenceMetOn,
+                    "공고일 기준 해당지역 우선공급에 필요한 계속 거주기간이 " + days + "일 부족합니다.", url));
         }
         return List.copyOf(hints);
     }

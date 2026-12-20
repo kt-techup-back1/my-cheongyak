@@ -115,6 +115,28 @@ public class RuleSetCatalog {
         return verified == null ? null : verified.income();
     }
 
+    public LocalDate generalResidenceMetOn(EligibilitySource source, String sido, LocalDate since) {
+        var verified = memberNotice(source, selectMember(source));
+        if (verified == null || !"GENERAL".equals(source.supplyType()) || !verified.isLocalSido(sido)
+                || since == null || since.isAfter(source.noticeDate())) {
+            return null;
+        }
+        var estimated = since.plusYears(verified.localYears());
+        return estimated.minusYears(verified.localYears()).isBefore(since) ? estimated.plusDays(1) : estimated;
+    }
+
+    public LocalDate generalAccountPeriodMetOn(EligibilitySource source, LocalDate joinedOn) {
+        var verified = memberNotice(source, selectMember(source));
+        if (verified == null || !"GENERAL".equals(source.supplyType()) || joinedOn == null
+                || joinedOn.isAfter(source.noticeDate())) {
+            return null;
+        }
+        var period = verified.accountPeriod();
+        var estimated = joinedOn.plusMonths(period.minimumMonths());
+        // 월말 보정으로 가입일보다 이른 날이 역산되면 다음 날부터 기간 요건을 충족한다.
+        return period.latestJoinDate(estimated).isBefore(joinedOn) ? estimated.plusDays(1) : estimated;
+    }
+
     public Long memberDepositMinimum(EligibilitySource source, String sido) {
         var verified = memberNotice(source, selectMember(source));
         if (verified == null || source.model() == null || source.model().exclusiveAreaM2() == null) {
@@ -202,6 +224,10 @@ public class RuleSetCatalog {
     record NoticeRules(LocalDate noticeDate, String noticeKey, String fingerprint, String region,
                        int localYears, DepositRule deposit, AccountPeriodRule accountPeriod, Integer priceYear,
                        String familyNoticePrefix, IncomeRules income) {
+        boolean isLocalSido(String sido) {
+            return "SEOUL".equals(region) && "11".equals(sido);
+        }
+
         boolean matches(EligibilitySource source) {
             return noticeDate.equals(source.noticeDate()) && fingerprint.equals(source.noticeFingerprint())
                     && region.equals(source.region());

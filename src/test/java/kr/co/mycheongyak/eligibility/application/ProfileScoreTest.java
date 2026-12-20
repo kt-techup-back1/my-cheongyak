@@ -274,6 +274,122 @@ class ProfileScoreTest {
         assertThat(result.missingItemCodes()).hasSize(3);
     }
 
+    // 06-1 §4 POINT-ACCOUNT, 06-2 §4-4, 주택공급에 관한 규칙 제10조제6항 및 FAQ Q46.
+    @ParameterizedTest(name = "성년 도달일 {0}, 가입일 {1}, 기준일 {2} → 통장 {3}점")
+    @CsvSource({
+            // 2024년 이전 인정 상한 2년 직전·당일·초과. 이후 미성년 기간 2년을 더한다.
+            "2026-01-01, 2022-01-02, 2026-01-01, 5",
+            "2026-01-01, 2022-01-01, 2026-01-01, 6",
+            "2026-01-01, 2021-12-31, 2026-01-01, 6",
+            "2026-01-01, 2019-01-01, 2026-01-01, 6",
+            // 2024년 이후 5년 직전·당일, 이전 기간을 합쳐 5년을 넘는 경우.
+            "2029-01-01, 2024-01-02, 2029-01-01, 6",
+            "2029-01-01, 2024-01-01, 2029-01-01, 7",
+            "2029-01-01, 2023-12-31, 2029-01-01, 7",
+            "2029-01-01, 2022-01-01, 2029-01-01, 7",
+            // 성년 이후의 기간은 미성년 상한 밖에서 누적한다.
+            "2026-01-01, 2019-01-01, 2027-01-01, 7",
+            "2029-01-01, 2022-01-01, 2030-01-01, 8",
+            // 2024년 전에 성년이 된 경우: 미성년 2년과 성년 6년을 인정한다.
+            "2020-01-01, 2015-01-01, 2026-01-01, 10",
+            // 2024년 중간에 성년이 된 경우: 2년 + 6개월 + 성년 6개월.
+            "2024-07-01, 2018-01-01, 2025-01-01, 5",
+            // 제1287호 부칙 제3조: 상한 확대 시행 전 공고는 종전 2년 상한을 적용한다.
+            "2024-06-01, 2018-01-01, 2024-06-30, 4",
+            // 성년 도달 당일 가입한 경우에는 미성년 기간이 없다.
+            "2026-01-01, 2026-01-01, 2027-01-01, 3"
+    })
+    void capsMinorSubscriptionPeriod(LocalDate adultOn, LocalDate joinedOn, LocalDate referenceDate,
+                                     int expectedPoints) {
+        // Given: 성년 의제나 배우자 가산이 없는 미혼 신청자의 청약통장이다.
+        var profile = singleApplicant(referenceDate, adultOn.minusYears(19), true, joinedOn);
+
+        // When: 현재 시각과 무관하게 사례별 기준일로 가점을 계산한다.
+        var result = ProfileScoreCalculator.calculate(profile, referenceDate);
+
+        // Then: 가입기간이 확인된 통장은 인정 상한을 적용해 점수를 산정한다.
+        assertThat(result.items()).extracting(ScoreItem::name, ScoreItem::points)
+                .contains(tuple("POINT-ACCOUNT", expectedPoints));
+        assertThat(result.missingItemCodes()).doesNotContain("POINT-ACCOUNT");
+        assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.CONFIRMED);
+        assertThat(result.totalPoints()).isEqualTo(5 + expectedPoints);
+        assertThat(result.partialConfirmedPoints()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2025-02-28", "2026-02-28"})
+    void defersSpouseBonusWhenLeapDayChangesTheScore(LocalDate referenceDate) {
+        // Given: 2월 29일 가입 후 평년 2월 말에 50% 환산 기간이 6개월 또는 1년에 도달하는지 미확인이다.
+        var profile = leapDaySpouseProfile(referenceDate);
+
+        // When: 기혼 단독 신청자의 기준일 가점을 계산한다.
+        var result = ProfileScoreCalculator.calculate(profile, referenceDate);
+
+        // Then: 06-1 §4에 따라 통장 항목을 보류하고 무주택 32점과 부양가족 15점만 합산한다.
+        assertThat(result.status()).isEqualTo(ScoreResultStatus.NEEDS_REVIEW);
+        assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.PARTIAL);
+        assertThat(result.items()).extracting(ScoreItem::name, ScoreItem::points)
+                .containsExactlyInAnyOrder(tuple("POINT-HOME", 32), tuple("POINT-DEP", 15), tuple("POINT-ACCOUNT", null));
+        assertThat(result.missingItemCodes()).containsExactly("POINT-ACCOUNT");
+        assertThat(result.totalPoints()).isNull();
+        assertThat(result.partialConfirmedPoints()).isEqualTo(47);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2025-02-27, 13, 60",
+            "2025-03-01, 14, 61",
+            "2026-02-27, 14, 61",
+            "2026-03-01, 15, 62",
+            "2027-02-28, 15, 62"
+    })
+    void confirmsSpouseBonusWhenLeapDayCannotChangeTheScore(LocalDate referenceDate, int accountPoints, int total) {
+        // Given: 본인 통장 10년은 12점이며 배우자 가산 후에도 합산 상한에 걸리지 않는다.
+        var profile = leapDaySpouseProfile(referenceDate);
+
+        // When: 1·2년 경계 전후와 배우자 가산 상한에 이미 도달한 3년차를 계산한다.
+        var result = ProfileScoreCalculator.calculate(profile, referenceDate);
+
+        // Then: 06-2 §4-4의 배우자 가산 1·2·3점 구간이 확실하면 총점을 확정한다.
+        assertThat(result.items()).extracting(ScoreItem::name, ScoreItem::points)
+                .contains(tuple("POINT-ACCOUNT", accountPoints));
+        assertThat(result.status()).isEqualTo(ScoreResultStatus.AVAILABLE);
+        assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.CONFIRMED);
+        assertThat(result.totalPoints()).isEqualTo(total);
+        assertThat(result.partialConfirmedPoints()).isNull();
+        assertThat(result.missingItemCodes()).isEmpty();
+    }
+
+    @ParameterizedTest(name = "기준일 {0}, 본인 가입 {1}년이면 배우자 윤일 경계에도 통장 17점 확정")
+    @CsvSource({
+            "2025-02-28, 14",
+            "2025-02-28, 15",
+            "2026-02-28, 13",
+            "2026-02-28, 15"
+    })
+    void confirmsAccountCapDespiteSpouseLeapDayBoundary(LocalDate referenceDate, int ownYears) {
+        // Given: 배우자 가산은 첫 경계에서 1~2점, 두 번째 경계에서 2~3점이며 최솟값으로도 합계가 17점 이상이다.
+        var profile = marriedApplicant(referenceDate, LocalDate.of(1979, 1, 1), 1,
+                referenceDate.minusYears(ownYears), LocalDate.of(2024, 2, 29));
+
+        // When: 기혼 단독 신청자의 통장 점수에 06-1 §4의 합산 상한을 적용한다.
+        var result = ProfileScoreCalculator.calculate(profile, referenceDate);
+
+        // Then: 윤일 환산에 관계없이 무주택 32점, 부양가족 15점, 통장 17점으로 확정한다.
+        assertThat(result.items()).extracting(ScoreItem::name, ScoreItem::points)
+                .contains(tuple("POINT-ACCOUNT", 17));
+        assertThat(result.totalPoints()).isEqualTo(64);
+        assertThat(result.status()).isEqualTo(ScoreResultStatus.AVAILABLE);
+        assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.CONFIRMED);
+        assertThat(result.partialConfirmedPoints()).isNull();
+        assertThat(result.missingItemCodes()).isEmpty();
+    }
+
+    private static ProfileAnswersSnapshot leapDaySpouseProfile(LocalDate referenceDate) {
+        return marriedApplicant(referenceDate, LocalDate.of(1979, 1, 1), 1,
+                referenceDate.minusYears(10), LocalDate.of(2024, 2, 29));
+    }
+
     @Test
     void excludesSpouseBonusOnlyForElderlyParentSupply() {
         LocalDate date = LocalDate.of(2026, 11, 13);

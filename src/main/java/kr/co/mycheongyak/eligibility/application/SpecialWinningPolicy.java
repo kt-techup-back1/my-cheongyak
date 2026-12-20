@@ -96,8 +96,7 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
             }
         }
         boolean assumed = complete.assumedCurrentState();
-        checks.add(check("REWINNING_RESTRICTION", "재당첨 제한", pending == null ? restriction(effective) : pending,
-                assumed, "청약홈에서 당첨일과 재당첨 제한 종료일을 확인하세요."));
+        checks.add(rewinningRestriction(effective, pending, assumed));
         var restriction = new DisqualifiedWinPolicy(policy.date(), url);
         checks.add(cancellations.map(answers -> restriction.evaluate(role, answers.self(), answers.spouse(),
                 policy.dates().housingConfirmedOn())).orElseGet(restriction::unavailable));
@@ -142,17 +141,30 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
         return false;
     }
 
-    private Decision restriction(List<Winning> records) {
-        var result = Decision.PASS;
-        for (var win : records) {
-            var until = win.facts().rewinningRestrictionUntil();
-            if (until == null || until.isBefore(win.facts().wonOn())) {
-                result = Decision.MISSING;
-            } else if (!until.isBefore(policy.date())) {
-                return Decision.FAIL;
+    private ConditionCheck rewinningRestriction(List<Winning> records, Decision pending, boolean assumed) {
+        var result = pending == null ? Decision.PASS : pending;
+        LocalDate latestEnd = null;
+        if (pending == null) {
+            for (var win : records) {
+                var until = win.facts().rewinningRestrictionUntil();
+                if (until == null || until.isBefore(win.facts().wonOn())) {
+                    result = Decision.MISSING;
+                } else if (!until.isBefore(policy.date()) && (latestEnd == null || until.isAfter(latestEnd))) {
+                    latestEnd = until;
+                }
             }
         }
-        return result;
+        // 제54조 제한은 종료일 당일까지 적용한다. 다른 이력이 미확인이면 전체 해제일을 단정하지 않는다.
+        if (latestEnd != null) {
+            String message = "확인된 재당첨 제한은 " + latestEnd + "까지 적용됩니다.";
+            if (result == Decision.MISSING) {
+                message += " 다른 당첨 이력의 제한 종료일도 확인하세요.";
+            }
+            return new ConditionCheck("REWINNING_RESTRICTION", "재당첨 제한", "APPLICATION", "NOT_MET",
+                    message, url, null, assumed);
+        }
+        return check("REWINNING_RESTRICTION", "재당첨 제한", result, assumed,
+                "청약홈에서 당첨일과 재당첨 제한 종료일을 확인하세요.");
     }
 
     private static Decision used(List<Winning> records, SpecialSupplyExemption type) {
