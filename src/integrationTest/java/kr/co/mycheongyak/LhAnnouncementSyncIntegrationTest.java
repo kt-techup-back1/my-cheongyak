@@ -40,9 +40,12 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -465,50 +468,76 @@ class LhAnnouncementSyncIntegrationTest {
                 "select count(*) from announcement where source = 'LH'", Long.class)).isEqualTo(1L);
     }
 
-    /** 13. RUNNING에 고착된 요청을 정리하면 같은 원천의 새 수동 수집 요청이 정상 완료된다. */
+    /** 13. 기동 직전에 RUNNING에 고착된 요청을 정리하면 같은 원천의 새 수동 수집 요청이 정상 완료된다. */
     @Test
-    void staleRunningRequestIsClearedAndAllowsNewRequest() throws InterruptedException {
+    void staleRunningRequestIsClearedAndAllowsNewRequest() {
         long adminId = createMember();
-        OffsetDateTime past = OffsetDateTime.now().minusMinutes(5);
-        long stuckId = queue.enqueue(Source.MYHOME, adminId, past).orElseThrow();
-        queue.start(stuckId, Set.of(Stage.LH_NEW), past).orElseThrow();
+        OffsetDateTime startupAt = OffsetDateTime.parse("2026-12-18T00:00:00Z");
+        AtomicReference<Instant> current = new AtomicReference<>(startupAt.toInstant());
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+                queue, null, lhSyncJob, mutableClock(current), Runnable::run);
 
-        assertThatThrownBy(() -> manualSyncService.request(adminId, new SyncRequest(Source.MYHOME)))
+        OffsetDateTime beforeStartup = startupAt.minusSeconds(1);
+        long stuckId = queue.enqueue(Source.MYHOME, adminId, beforeStartup).orElseThrow();
+        queue.start(stuckId, Set.of(Stage.LH_NEW), beforeStartup).orElseThrow();
+
+        current.set(startupAt.plusSeconds(1).toInstant());
+        assertThatThrownBy(() -> service.request(adminId, new SyncRequest(Source.MYHOME)))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).status())
                 .isEqualTo(HttpStatus.CONFLICT.value());
 
-        assertThat(manualSyncService.failStaleRunning()).isEqualTo(1);
+        assertThat(service.failStaleRunning()).isEqualTo(1);
         assertThat(jdbc.queryForObject(
                 "select status from announcement_sync_request where id = ?", String.class, stuckId))
                 .isEqualTo("FAILED");
 
-        manualSyncService.request(adminId, new SyncRequest(Source.MYHOME));
-        Instant deadline = Instant.now().plusSeconds(15);
-        String latestStatus = null;
-        while (Instant.now().isBefore(deadline)) {
-            latestStatus = jdbc.queryForObject(
-                    "select status from announcement_sync_request order by id desc limit 1", String.class);
-            if ("COMPLETED".equals(latestStatus) || "FAILED".equals(latestStatus)) {
-                break;
-            }
-            Thread.sleep(50);
-        }
-        assertThat(latestStatus).isEqualTo("COMPLETED");
+        service.request(adminId, new SyncRequest(Source.MYHOME));
+        Long newRequestId = jdbc.queryForObject(
+                "select id from announcement_sync_request where id <> ? order by id desc limit 1",
+                Long.class, stuckId);
+        assertThat(jdbc.queryForObject(
+                "select status from announcement_sync_request where id = ?", String.class, newRequestId))
+                .isEqualTo("COMPLETED");
     }
 
-    /** 14. 이 인스턴스 기동 이후에 시작한 RUNNING 요청은 정리 대상에서 보존된다. */
+    /** 14. 이 인스턴스 기동 직후에 시작한 RUNNING 요청은 정리 대상에서 보존된다. */
     @Test
     void runningRequestStartedAfterStartupIsPreserved() {
         long adminId = createMember();
-        OffsetDateTime now = OffsetDateTime.now();
-        long requestId = queue.enqueue(Source.MYHOME, adminId, now).orElseThrow();
-        queue.start(requestId, Set.of(Stage.LH_NEW), now).orElseThrow();
+        OffsetDateTime startupAt = OffsetDateTime.parse("2026-12-18T00:00:00Z");
+        AtomicReference<Instant> current = new AtomicReference<>(startupAt.toInstant());
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+                queue, null, lhSyncJob, mutableClock(current), Runnable::run);
 
-        assertThat(manualSyncService.failStaleRunning()).isZero();
+        OffsetDateTime afterStartup = startupAt.plusSeconds(1);
+        long requestId = queue.enqueue(Source.MYHOME, adminId, afterStartup).orElseThrow();
+        queue.start(requestId, Set.of(Stage.LH_NEW), afterStartup).orElseThrow();
+
+        current.set(startupAt.plusSeconds(2).toInstant());
+        assertThat(service.failStaleRunning()).isZero();
         assertThat(jdbc.queryForObject(
                 "select status from announcement_sync_request where id = ?", String.class, requestId))
                 .isEqualTo("RUNNING");
+    }
+
+    private static Clock mutableClock(AtomicReference<Instant> current) {
+        return new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return current.get();
+            }
+        };
     }
 
     private String awaitSyncStatus() throws InterruptedException {

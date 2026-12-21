@@ -20,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -206,17 +208,40 @@ class ManualAnnouncementSyncServiceTest {
     }
 
     @Test
-    void failStaleRunningPreservesRequestsStartedAfterStartup() {
+    void failStaleRunningUsesStartupTimeAsCutoffNotCurrentTime() {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AtomicReference<Instant> current = new AtomicReference<>(FIXED_INSTANT);
+        Clock mutableClock = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return current.get();
+            }
+        };
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), FIXED_CLOCK, DIRECT_EXECUTOR);
+            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), mutableClock, DIRECT_EXECUTOR);
 
-        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
-        // cutoff가 기동 시각이라 방금 시작한 RUNNING은 조회 대상에서 빠집니다.
-        when(queue.findLongRunning(now, 10)).thenReturn(List.of());
+        OffsetDateTime startupAt = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        Instant laterInstant = FIXED_INSTANT.plusSeconds(10);
+        OffsetDateTime later = OffsetDateTime.ofInstant(laterInstant, ZoneOffset.UTC);
+        current.set(laterInstant);
 
-        assertEquals(0, service.failStaleRunning());
-        verify(queue, never()).fail(any(Long.class), any());
+        when(queue.findLongRunning(startupAt, 10)).thenReturn(List.of(50L));
+        when(queue.fail(50L, later)).thenReturn(true);
+
+        assertEquals(1, service.failStaleRunning());
+        verify(queue).findLongRunning(startupAt, 10);
+        verify(queue, never()).findLongRunning(later, 10);
+        verify(queue).fail(50L, later);
     }
 
     @Test
