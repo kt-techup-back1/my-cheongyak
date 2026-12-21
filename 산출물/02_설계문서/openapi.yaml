@@ -23,11 +23,7 @@ x-scaffolding-contract:
     - completeKakaoLogin
     - completeKakaoLink
     - withdrawMember
-    - getMyProfile
-    - replaceMyProfile
     - importGuestDraft
-    - getMyPreferences
-    - replaceMyPreferences
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
@@ -828,6 +824,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Profile'}
+              examples:
+                empty:
+                  value: {}
+                minimal:
+                  value: {revision: 0, applyingWith: ALONE, maritalStatus: SINGLE, winningHistory: [], household: [], ownedHomes: []}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
@@ -857,7 +858,16 @@ paths:
               schema: {$ref: '#/components/schemas/Profile'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
-        '409': {$ref: '#/components/responses/Conflict'}
+        '409':
+          description: 프로필 revision 충돌
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              examples:
+                revisionConflict:
+                  value: {code: STATE_CONFLICT, message: 현재 상태와 충돌하는 요청입니다.}
         '429': {$ref: '#/components/responses/TooManyRequests'}
   /members/me/profile/import-draft:
     post:
@@ -935,6 +945,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Preferences'}
+              examples:
+                empty:
+                  value: {preferredRegions: [], facilityCategories: [], preferredHousingTypes: []}
+                saved:
+                  value: {preferredRegions: [GYEONGGI, SEOUL], facilityCategories: [PARK, SUBWAY], preferredHousingTypes: [HAPPY_RENTAL, PRIVATE_APT]}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
@@ -961,6 +976,9 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Preferences'}
+              examples:
+                replaced:
+                  value: {preferredRegions: [GYEONGGI, SEOUL], facilityCategories: [PARK, SUBWAY], preferredHousingTypes: [HAPPY_RENTAL, PRIVATE_APT]}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
