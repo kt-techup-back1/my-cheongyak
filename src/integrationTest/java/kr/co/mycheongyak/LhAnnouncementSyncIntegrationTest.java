@@ -339,6 +339,39 @@ class LhAnnouncementSyncIntegrationTest {
                 "select count(*) from announcement where source = 'LH'", Long.class)).isEqualTo(1L);
     }
 
+    /** 9. 유형 코드(UPP_AIS_TP_CD)만 빠진 재수집은 PARTIAL로 기록되고 기존 공고는 ACTIVE로 유지된다. */
+    @Test
+    void unreadableUpperTypeKeepsExistingNoticeActive() {
+        Scope scope = new Scope("LH-유형불명테스트", null, null, Set.of("서울"));
+        lhSyncJob.syncWithEvidence(scope, List.of());
+        Long announcementId = jdbc.queryForObject(
+                "select id from announcement where source = 'LH' and house_manage_no = '2026000010'",
+                Long.class);
+
+        LIST_RESPONSE.set("""
+                [
+                  {"dsSch": [{"SS_CODE": "Y"}]},
+                  {"dsList": [
+                    {"ALL_CNT": "1", "PAN_ID": "2026000010", "PAN_NM": "서울 공공임대 샘플", "CNP_CD_NM": "서울특별시",
+                     "AIS_TP_CD": "07", "AIS_TP_CD_NM": "국민임대",
+                     "SPL_INF_TP_CD": "060", "CCR_CNNT_SYS_DS_CD": "03", "PAN_DT": "20261101"}
+                  ]}
+                ]
+                """);
+        DETAIL_CALLS.set(0);
+        SUPPLY_CALLS.set(0);
+
+        RecordedSync sync = lhSyncJob.syncWithEvidence(scope, List.of());
+
+        assertThat(sync.outcome()).isEqualTo(Outcome.PARTIAL);
+        assertThat(DETAIL_CALLS.get()).isZero();
+        assertThat(SUPPLY_CALLS.get()).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from announcement", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("ACTIVE");
+    }
+
     private long insertSimpleNotice(String source, String panId, String region) {
         Notice notice = new Notice(
                 new SourceKey(panId, region),

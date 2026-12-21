@@ -40,6 +40,7 @@ import java.util.function.Function;
  * 외부 HTTP 통신({@link LhClient})과 변환({@link LhMapper}), 완전성 판정, 중복 실행 방지까지만 맡습니다.
  * 실제 DB 저장은 외부 통신이 끝난 뒤 {@link AnnouncementImportService}에 위임하며, 통신 중에는 DB 트랜잭션을 열지 않습니다.
  * 비주거 공고({@code UPP_AIS_TP_CD}가 {@code 05·06·13} 밖이거나 {@code 가정어린이집})는 저장 목록에서 제외합니다(#189).
+ * 유형 코드를 읽을 수 없는 행은 제외하되 매핑 실패로 기록해 {@code PARTIAL}로 처리합니다.
  * 사전청약 수집은 {@code integration.lhpresubscription.LhPresubscriptionSyncJob}이 담당합니다.
  *
  * <h2>정기 수집 주기</h2>
@@ -201,6 +202,10 @@ public class LhAnnouncementSyncJob {
                 }
 
                 for (JsonNode row : rawPage.rows()) {
+                    if (hasUnknownUpperType(row)) {
+                        hasMappingFailure = true;
+                        continue;
+                    }
                     if (!isResidential(row)) {
                         continue;
                     }
@@ -241,6 +246,15 @@ public class LhAnnouncementSyncJob {
 
         return SyncJobSupport.buildBatch(SOURCE_NAME, COUNT_BASIS, scope, clock, outcome,
             totalReceivedRows, seenKeys.size(), expectedRows, pageEvidences, notices, reviewedCancellations);
+    }
+
+    /**
+     * 상위 유형 코드를 읽을 수 없는 행입니다. 행은 왔지만 유형을 알 수 없으므로 확정적 비주거로
+     * 건너뛰지 않고 매핑 실패로 기록해 이번 회차를 {@code PARTIAL}로 만듭니다.
+     */
+    private static boolean hasUnknownUpperType(JsonNode row) {
+        return row == null || !row.isObject()
+            || LhMapperSupport.textOrNull(row, "UPP_AIS_TP_CD") == null;
     }
 
     /**

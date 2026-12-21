@@ -130,6 +130,30 @@ class LhAnnouncementSyncJobTest {
     }
 
     @Test
+    void marksPartialWhenUpperTypeCodeIsUnreadable() throws Exception {
+        LhClient client = mock(LhClient.class);
+        LhMapper mapper = mock(LhMapper.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        LhAnnouncementSyncJob job = new LhAnnouncementSyncJob(client, mapper, importService);
+
+        JsonNode row = JSON.readTree("""
+            {"PAN_ID":"20261201001","AIS_TP_CD":"07","AIS_TP_CD_NM":"국민임대",
+             "SPL_INF_TP_CD":"063","CCR_CNNT_SYS_DS_CD":"03"}
+            """);
+        when(client.fetchAnnouncements(isNull(), eq(RegionCode.SEOUL), isNull(), any(), any(), eq(1)))
+            .thenReturn(new RawPage(1, true, 1, List.of(row)));
+        when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
+
+        job.sync(new Scope("LH-유형불명", null, null, Set.of("서울")), List.of());
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).apply(captor.capture());
+        assertEquals(Outcome.PARTIAL, captor.getValue().evidence().outcome());
+        assertEquals(0, captor.getValue().announcements().size());
+        verify(mapper, times(0)).toNoticeKey(any());
+    }
+
+    @Test
     void marksPartialWhenDetailFailsAndIsolatesFailure() throws Exception {
         LhClient client = mock(LhClient.class);
         LhMapper mapper = mock(LhMapper.class);
