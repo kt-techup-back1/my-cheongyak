@@ -331,6 +331,28 @@ class SpecialWinningPolicyTest {
         assertRestrictions("재당첨 제한 종료일 누락", answers, "NOT_ANSWERED", "NOT_MET", null);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "2026-11-13,           , NOT_MET,",
+            "2026-11-12,           , UNKNOWN, RULE_NOT_VERIFIED",
+            "2026-11-13, 2026-11-14, UNKNOWN, RULE_NOT_VERIFIED",
+            "2026-11-14, 2026-11-13, NOT_MET,"
+    })
+    void passesEffectiveHousingDateToCancellationPolicy(LocalDate legacy, LocalDate housing,
+                                                        String status, String cause) {
+        var dates = new ProfileAnswersSnapshot.ConfirmationDates(legacy, null, housing, null, null, null, null);
+        var active = new DisqualifiedWinPolicy.History(true, DATE.minusMonths(1));
+        var answers = new DisqualifiedWinPolicy.Answers(active, null);
+
+        assertThat(evaluate(null, answers, dates))
+                .filteredOn(c -> "DISQUALIFIED_WIN".equals(c.conditionCode()))
+                .singleElement().satisfies(check -> {
+                    assertThat(check.status()).isEqualTo(status);
+                    assertThat(check.unknownCause()).isEqualTo(cause);
+                    assertThat(check.assumedCurrentState()).isNotEqualTo(true);
+                });
+    }
+
     private void assertRestrictions(String scenario, DisqualifiedWinPolicy.Answers answers,
                                     String expected54, String expected58, String cause58) {
         for (FamilySupply supply : new FamilySupply[]{null, MULTI_CHILD}) {
@@ -360,6 +382,11 @@ class SpecialWinningPolicyTest {
 
     private List<ConditionCheck> evaluate(FamilySupply supply, DisqualifiedWinPolicy.Answers answers) {
         var dates = new ProfileAnswersSnapshot.ConfirmationDates(DATE, DATE, DATE, DATE, DATE, null, null);
+        return evaluate(supply, answers, dates);
+    }
+
+    private List<ConditionCheck> evaluate(FamilySupply supply, DisqualifiedWinPolicy.Answers answers,
+                                          ProfileAnswersSnapshot.ConfirmationDates dates) {
         when(applicant.hasWinningHistory()).thenReturn(wins.stream().anyMatch(w -> w.role() == APPLICANT));
         var spouse = new ProfileAnswersSnapshot.SpouseFacts(MARRIED, false, false, false, null,
                 wins.stream().anyMatch(w -> w.role() == SPOUSE), null, null, null, null);
