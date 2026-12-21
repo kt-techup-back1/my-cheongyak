@@ -202,21 +202,6 @@ class MvpFeatureAcceptanceTest {
     }
 
     @Test
-    @Disabled("미구현: #189 근거 없이 비슷한 공고를 합치지 않음")
-    void ambiguousLhCandidateDoesNotReplaceOriginalNotice() {
-        // TODO(강영훈, #189): 비슷해 보이는 두 공고를 근거 없이 합치지 않는지 확인합니다.
-        //   - 예방하려는 오류: 공공분양과 행복주택이 한 공고로 합쳐져 가격·일정이 뒤섞이는 문제.
-        //   - 추가 테스트 항목: 진행 중 재요청은 409인지, LH 실패에도 마이홈 저장본이 남는지.
-
-        // Given: 같은 지구·같은 공고일의 공공분양 공고와 행복주택 공고가 있고, 같은 공고라는 공식 식별 근거는 없음
-
-        // When: 관리자가 POST /admin/announcements/sync로 MYHOME 수집 실행 (LH 상세 보강 포함)
-
-        // Then: 원천별 공고 2건을 각각 유지하고 자동 통합하지 않음
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 원천별 공고 2건이 따로 남음");
-    }
-
-    @Test
     @Disabled("미구현: #190 도보 조회 실패와 10분 초과 구분")
     void walkingRouteDoesNotTurnProviderFailureIntoIneligibility() {
         // TODO(김한욱, #190): 도보 조회 실패와 '10분보다 멀다'를 구분하는지 확인합니다.
