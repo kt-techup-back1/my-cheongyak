@@ -196,7 +196,7 @@ class ManualAnnouncementSyncServiceTest {
             queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), FIXED_CLOCK, DIRECT_EXECUTOR);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
-        when(queue.findLongRunning(now, 10)).thenReturn(List.of(50L, 51L));
+        when(queue.findRunningStartedBefore(now, 10)).thenReturn(List.of(50L, 51L));
         when(queue.fail(50L, now)).thenReturn(true);
         when(queue.fail(51L, now)).thenReturn(false);
 
@@ -235,12 +235,12 @@ class ManualAnnouncementSyncServiceTest {
         OffsetDateTime later = OffsetDateTime.ofInstant(laterInstant, ZoneOffset.UTC);
         current.set(laterInstant);
 
-        when(queue.findLongRunning(startupAt, 10)).thenReturn(List.of(50L));
+        when(queue.findRunningStartedBefore(startupAt, 10)).thenReturn(List.of(50L));
         when(queue.fail(50L, later)).thenReturn(true);
 
         assertEquals(1, service.failStaleRunning());
-        verify(queue).findLongRunning(startupAt, 10);
-        verify(queue, never()).findLongRunning(later, 10);
+        verify(queue).findRunningStartedBefore(startupAt, 10);
+        verify(queue, never()).findRunningStartedBefore(later, 10);
         verify(queue).fail(50L, later);
     }
 
@@ -253,7 +253,7 @@ class ManualAnnouncementSyncServiceTest {
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(40L, UUID.randomUUID());
-        when(queue.findLongRunning(now, 10)).thenReturn(List.of(50L));
+        when(queue.findRunningStartedBefore(now, 10)).thenReturn(List.of(50L));
         when(queue.fail(50L, now)).thenReturn(true);
         when(queue.findQueued(10)).thenReturn(
             List.of(new AnnouncementSyncQueue.QueuedRequest(40L, Source.MYHOME)));
@@ -262,7 +262,7 @@ class ManualAnnouncementSyncServiceTest {
         service.recoverQueuedOnStartup();
 
         var inOrder = org.mockito.Mockito.inOrder(queue);
-        inOrder.verify(queue).findLongRunning(now, 10);
+        inOrder.verify(queue).findRunningStartedBefore(now, 10);
         inOrder.verify(queue).fail(50L, now);
         inOrder.verify(queue).findQueued(10);
         verify(lhJob).syncWithEvidence(eq(run), any(Scope.class), eq(List.of()));

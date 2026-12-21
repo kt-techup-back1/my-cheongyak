@@ -158,13 +158,15 @@ public class ManualAnnouncementSyncService {
      * 이전 인스턴스의 강제 종료 등으로 {@code RUNNING}에 고착된 요청을 {@code FAILED}로 정리합니다.
      * 이 인스턴스가 기동된 시점보다 먼저 시작한 요청만 정리하므로, 기동 이후에 시작한 요청
      * (다른 인스턴스가 정상 실행 중일 수 있음)은 건드리지 않습니다.
+     * 현재 배포는 단일 인스턴스를 전제합니다. 다중 인스턴스(롤링 배포)에서는 그보다 먼저 시작해
+     * 아직 실행 중인 다른 인스턴스의 요청이나 시계가 느린 노드의 새 요청이 정리될 수 있습니다.
      *
      * @return 이번 정리로 실패 처리한 요청 수
      */
     public int failStaleRunning() {
         OffsetDateTime now = OffsetDateTime.now(clock);
         int failed = 0;
-        for (Long requestId : queue.findLongRunning(startupAt, 10)) {
+        for (Long requestId : queue.findRunningStartedBefore(startupAt, 10)) {
             if (queue.fail(requestId, now)) {
                 LOG.warn("이전 실행에서 RUNNING으로 남은 수동 수집 요청을 FAILED로 정리했습니다. requestId={}", requestId);
                 failed++;

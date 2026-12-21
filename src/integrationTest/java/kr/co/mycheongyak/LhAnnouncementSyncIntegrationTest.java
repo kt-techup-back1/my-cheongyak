@@ -521,6 +521,25 @@ class LhAnnouncementSyncIntegrationTest {
                 .isEqualTo("RUNNING");
     }
 
+    /** 15. 기동 시각과 같은 시각에 시작한 RUNNING 요청은 정리 대상에서 보존된다. */
+    @Test
+    void runningRequestStartedAtStartupIsPreserved() {
+        long adminId = createMember();
+        OffsetDateTime startupAt = OffsetDateTime.parse("2026-12-18T00:00:00Z");
+        AtomicReference<Instant> current = new AtomicReference<>(startupAt.toInstant());
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+                queue, null, lhSyncJob, mutableClock(current), Runnable::run);
+
+        long requestId = queue.enqueue(Source.MYHOME, adminId, startupAt).orElseThrow();
+        queue.start(requestId, Set.of(Stage.LH_NEW), startupAt).orElseThrow();
+
+        current.set(startupAt.plusSeconds(1).toInstant());
+        assertThat(service.failStaleRunning()).isZero();
+        assertThat(jdbc.queryForObject(
+                "select status from announcement_sync_request where id = ?", String.class, requestId))
+                .isEqualTo("RUNNING");
+    }
+
     private static Clock mutableClock(AtomicReference<Instant> current) {
         return new Clock() {
             @Override

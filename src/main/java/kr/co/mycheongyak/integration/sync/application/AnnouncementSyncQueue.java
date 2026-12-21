@@ -36,6 +36,11 @@ public class AnnouncementSyncQueue {
         return requests.findLongRunning(cutoff, PageRequest.ofSize(limit));
     }
 
+    /** 기동 정리 전용입니다. 이 인스턴스가 기동되기 전에 시작한 RUNNING만 조회합니다. */
+    public List<Long> findRunningStartedBefore(OffsetDateTime cutoff, int limit) {
+        return requests.findRunningStartedBefore(cutoff, PageRequest.ofSize(limit));
+    }
+
     @Transactional
     public Optional<Long> enqueue(ManualAnnouncementSyncService.Source source, long administratorId, OffsetDateTime at) {
         return requests.enqueue(AnnouncementSyncRequest.Source.valueOf(source.name()), administratorId, at);
