@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.eligibility.application;
 
+import kr.co.mycheongyak.eligibility.application.ReferenceDatePolicy.Adoption;
 import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 import kr.co.mycheongyak.eligibility.domain.FamilySupply;
@@ -36,13 +37,18 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
         boolean missing = keys.isEmpty() || !"MET".equals(complete.status()) || !role.sharesHousehold(profile, policy.date())
                 || !consistent(profile, WinningOwner.APPLICANT, applicant.hasWinningHistory())
                 || marriage != null && !consistent(profile, WinningOwner.SPOUSE, spouse.hasWinningHistory());
+        boolean undated = false;
         var records = new ArrayList<Winning>();
         for (var win : profile.winnings()) {
             if (win.role() == WinningOwner.SPOUSE && profile.maritalStatus() == MaritalStatus.PRE_MARRIED) {
                 continue;
             }
-            if (win.role() == null || win.facts() == null || win.facts().wonOn() == null) {
+            if (win.role() == null || win.facts() == null) {
                 missing = true;
+                continue;
+            }
+            if (win.facts().wonOn() == null) {
+                undated = true;
                 continue;
             }
             if (win.facts().wonOn().isAfter(policy.date())) {
@@ -95,28 +101,42 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
                 effective.add(win);
             }
         }
+        // 날짜 미상 기록은 다른 유효 기록으로 확정된 제한까지 가리지 않는다.
+        var rewinning = pending == null ? restriction(effective) : pending;
+        var incomplete = pending == null && undated ? Decision.MISSING : pending;
+        if (undated && rewinning == Decision.PASS) {
+            rewinning = Decision.MISSING;
+        }
         boolean assumed = complete.assumedCurrentState();
-        checks.add(check("REWINNING_RESTRICTION", "재당첨 제한", pending == null ? restriction(effective) : pending,
+        checks.add(check("REWINNING_RESTRICTION", "재당첨 제한", rewinning,
                 assumed, "청약홈에서 당첨일과 재당첨 제한 종료일을 확인하세요."));
         var restriction = new DisqualifiedWinPolicy(policy.date(), url);
-        checks.add(cancellations.map(answers -> restriction.evaluate(role, answers.self(), answers.spouse(),
-                policy.dates().housingConfirmedOn())).orElseGet(restriction::unavailable));
+        var housingDate = policy.effectiveConfirmationDate(policy.dates().housingConfirmedOn());
+        checks.add(cancellations.map(answers -> restriction.evaluate(role, answers.self(), answers.spouse(), housingDate))
+                .orElseGet(restriction::unavailable));
         if (family == null) {
             return checks;
         }
-        var count = pending == null ? frequency(profile, effective, records) : pending;
+        var child = childbirth(profile);
+        var count = incomplete == null ? frequency(child, effective, records) : incomplete;
         checks.add(check("SPECIAL_SUPPLY_ONCE", "세대 특별공급 횟수", count, assumed,
                 "종전 특별공급 유형과 혼인·출산 특례 사용 이력을 확인하세요."));
-        if (family != FamilySupply.FIRST_TIME_BUYER && (count == Decision.EXTRA || count == Decision.MISSING
-                || count == Decision.REVIEW) && profile.homes().stream().anyMatch(h -> h.role() != null
+        // 제55조의3제3항제2호는 출산 요건과 제1호의 종전 특별공급 이력을 모두 전제로 한다.
+        boolean possiblePriorWin = count == Decision.EXTRA || count == Decision.MISSING || count == Decision.REVIEW;
+        if (family != FamilySupply.FIRST_TIME_BUYER && possiblePriorWin
+                && (child == Decision.EXTRA || child == Decision.REVIEW)
+                && profile.homes().stream().anyMatch(h -> h.role() != null
                 && (ApplicantRole.SELF.owns(h) || ApplicantRole.SPOUSE.owns(h)))) {
             checks.add(check("CHILDBIRTH_HOME_REVIEW", "출산 특례 기존 주택", Decision.REVIEW, false,
                     "세대 내 다른 소유자, 기존 주택 처분 조건 및 부동산 가액 제외 여부를 확인하세요."));
         }
         if (family.requiresHead()) {
             boolean recent = effective.stream().anyMatch(w -> w.facts().wonOn().isAfter(policy.date().minusYears(5)));
-            checks.add(check("NO_RECENT_WIN", "세대 내 최근 5년 당첨 없음",
-                    pending != null ? pending : recent ? Decision.FAIL : Decision.PASS, assumed,
+            var recentDecision = incomplete == null ? Decision.PASS : incomplete;
+            if (recent && pending == null) {
+                recentDecision = Decision.FAIL;
+            }
+            checks.add(check("NO_RECENT_WIN", "세대 내 최근 5년 당첨 없음", recentDecision, assumed,
                     "세대원별 최근 5년 당첨 이력을 확인하세요."));
         }
         return checks;
@@ -167,7 +187,7 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
         return missing ? Decision.MISSING : Decision.PASS;
     }
 
-    private Decision frequency(ProfileAnswersSnapshot profile, List<Winning> effective, List<Winning> records) {
+    private Decision frequency(Decision child, List<Winning> effective, List<Winning> records) {
         boolean prior = false;
         boolean uncertain = false;
         for (var win : effective) {
@@ -191,7 +211,6 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
             return uncertain ? Decision.MISSING : Decision.PASS;
         }
         var used = used(records, SpecialSupplyExemption.CHILDBIRTH_EXTRA_ONCE);
-        var child = childbirth(profile);
         if (used == Decision.FAIL || child == Decision.FAIL) {
             return Decision.FAIL;
         }
@@ -212,14 +231,19 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
             }
             children++;
             var birth = facts.birthDate();
-            if (birth == null) {
-                result = Decision.MISSING;
-            } else if (!birth.isBefore(CHILD_FROM) && !birth.isAfter(policy.date())) {
-                if (role == ApplicantRole.SPOUSE || !Boolean.FALSE.equals(facts.isAdopted())) {
-                    result = Decision.REVIEW;
-                } else {
-                    return Decision.EXTRA;
+            var adoption = policy.adoption(facts.isAdopted(), facts.adoptedOn(), birth);
+            if (adoption == Adoption.AFTER_NOTICE
+                    || birth != null && (birth.isBefore(CHILD_FROM) || birth.isAfter(policy.date()))) {
+                continue;
+            }
+            if (birth == null || adoption == Adoption.MISSING) {
+                if (result != Decision.REVIEW) {
+                    result = Decision.MISSING;
                 }
+            } else if (role == ApplicantRole.SPOUSE || adoption == Adoption.DOCUMENT_REQUIRED) {
+                result = Decision.REVIEW;
+            } else {
+                return Decision.EXTRA;
             }
         }
         var count = profile.applicant().childCount();
