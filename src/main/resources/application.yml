@@ -176,7 +176,7 @@ springdoc:
     url: /dev/openapi
     disable-swagger-default-url: true
     persist-authorization: false
-    supported-submit-methods: [ ]
+    supported-submit-methods: []
 
 ---
 spring:

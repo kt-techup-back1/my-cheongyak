@@ -1,5 +1,8 @@
 package kr.co.mycheongyak.integration.cheongyakhome;
 
+import kr.co.mycheongyak.housing.application.AnnouncementLineageService.PrimarySource;
+import kr.co.mycheongyak.housing.application.ManualImportRun;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecordedSync;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Cancellation;
@@ -7,12 +10,9 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.PageEvidence;
-import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecordedSync;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
-import kr.co.mycheongyak.housing.application.AnnouncementLineageService.PrimarySource;
-import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage;
 import kr.co.mycheongyak.integration.lh.SyncJobSupport;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,9 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class AnnouncementSyncJob {
     private static final String SOURCE_NAME = PrimarySource.APPLYHOME.persistedName();
     private static final String COUNT_BASIS = "matchCount";
-    /**
-     * 임시 상한. 공고 페이지와 주택형 페이지 각각 이 수를 넘기면 실패로 처리함.
-     */
+    /** 임시 상한. 공고 페이지와 주택형 페이지 각각 이 수를 넘기면 실패로 처리함. */
     private static final int MAX_PAGES = 100;
 
     private final CheongyakHomeClient client;
@@ -100,7 +98,7 @@ public class AnnouncementSyncJob {
     }
 
     /**
-     * @param scope                 이번 실행의 조회 범위
+     * @param scope 이번 실행의 조회 범위
      * @param reviewedCancellations 사람이 검토한 공식 취소 근거(첫 통합은 내부 입력으로 받음)
      * @return 저장 결과 건수
      */
@@ -118,7 +116,7 @@ public class AnnouncementSyncJob {
         //   - 지역 조건을 지원하지 않으므로 공고일 범위로 조회한 뒤 서울·경기만 남깁니다.
         //   - 원천별 하위 배치로 따로 기록합니다. 다시 수집해도 행이 늘지 않고, 본청약과 번호가 같아도 다른 공고입니다.
         return sync(scope, reviewedCancellations,
-            batch -> importService.applyWithEvidence(run, ManualImportRun.Stage.APPLYHOME_MAIN, batch));
+                batch -> importService.applyWithEvidence(run, ManualImportRun.Stage.APPLYHOME_MAIN, batch));
     }
 
     private <T> T sync(Scope scope, List<Cancellation> reviewedCancellations,
@@ -178,7 +176,7 @@ public class AnnouncementSyncJob {
                     try {
                         // 키·MODEL_NO가 객체인 경우 asString 예외·무효 키를 공고 단위로 격리함.
                         if (hasUnreadableTextField(row, "HOUSE_MANAGE_NO")
-                            || hasUnreadableTextField(row, "PBLANC_NO")) {
+                                || hasUnreadableTextField(row, "PBLANC_NO")) {
                             hasMappingFailure = true;
                             continue;
                         }
@@ -228,12 +226,12 @@ public class AnnouncementSyncJob {
 
         Integer expectedRows = expectedCountKnown ? totalExpectedRows : null;
         Outcome outcome = determineOutcome(
-            allPagesSucceeded && allRegionCountsMatched, allModelPagesSucceeded, expectedCountKnown,
-            countDrifted, hasDuplicateKey, hasOutOfScopeRow, hasMappingFailure,
-            expectedRows, totalReceivedRows, seenKeys.size());
+                allPagesSucceeded && allRegionCountsMatched, allModelPagesSucceeded, expectedCountKnown,
+                countDrifted, hasDuplicateKey, hasOutOfScopeRow, hasMappingFailure,
+                expectedRows, totalReceivedRows, seenKeys.size());
 
         Evidence evidence = new Evidence(
-            outcome, totalReceivedRows, seenKeys.size(), expectedRows, COUNT_BASIS, pageEvidences);
+                outcome, totalReceivedRows, seenKeys.size(), expectedRows, COUNT_BASIS, pageEvidences);
         List<Cancellation> cancellations = reviewedCancellations == null ? List.of() : reviewedCancellations;
         return new AnnouncementBatch(SOURCE_NAME, scope, clock.instant(), evidence, notices, cancellations);
     }
@@ -274,8 +272,8 @@ public class AnnouncementSyncJob {
 
             for (JsonNode row : rawPage.rows()) {
                 if (hasUnreadableTextField(row, "HOUSE_MANAGE_NO")
-                    || hasUnreadableTextField(row, "PBLANC_NO")
-                    || hasUnreadableTextField(row, "MODEL_NO")) {
+                        || hasUnreadableTextField(row, "PBLANC_NO")
+                        || hasUnreadableTextField(row, "MODEL_NO")) {
                     hasInvalidRow = true;
                     continue;
                 }
@@ -297,7 +295,7 @@ public class AnnouncementSyncJob {
             receivedRows += rawPage.rows().size();
             if (rawPage.rows().isEmpty() || (expected != null && receivedRows >= expected)) {
                 boolean complete = expectedKnown && !countDrifted && !hasInvalidRow
-                    && expected != null && seenModelNos.size() == expected;
+                        && expected != null && seenModelNos.size() == expected;
                 return new ModelFetchResult(complete, models);
             }
             page++;
@@ -319,12 +317,15 @@ public class AnnouncementSyncJob {
             return false;
         }
         if (requestedRegion != null && !requestedRegion.isBlank()
-            && !sameRegion(requestedRegion, notice.region())) {
+                && !sameRegion(requestedRegion, notice.region())) {
             return false;
         }
-        return scope.regions().isEmpty()
-            || (notice.region() != null
-            && scope.regions().stream().anyMatch(region -> sameRegion(region, notice.region())));
+        if (!scope.regions().isEmpty()
+                && (notice.region() == null
+                || scope.regions().stream().noneMatch(region -> sameRegion(region, notice.region())))) {
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -347,15 +348,15 @@ public class AnnouncementSyncJob {
                                      boolean hasMappingFailure,
                                      Integer expectedRows, int receivedRows, int distinctKeys) {
         boolean complete = allPagesSucceeded
-            && allModelPagesSucceeded
-            && expectedCountKnown
-            && !countDrifted
-            && !hasDuplicateKey
-            && !hasOutOfScopeRow
-            && !hasMappingFailure
-            && expectedRows != null
-            && receivedRows == expectedRows
-            && distinctKeys == expectedRows;
+                && allModelPagesSucceeded
+                && expectedCountKnown
+                && !countDrifted
+                && !hasDuplicateKey
+                && !hasOutOfScopeRow
+                && !hasMappingFailure
+                && expectedRows != null
+                && receivedRows == expectedRows
+                && distinctKeys == expectedRows;
         if (complete) {
             return Outcome.COMPLETE;
         }
@@ -378,9 +379,7 @@ public class AnnouncementSyncJob {
         return text == null || text.isBlank() ? null : text;
     }
 
-    /**
-     * 문자열 키 필드가 객체·배열이면 읽지 않고 매핑 실패로 처리함.
-     */
+    /** 문자열 키 필드가 객체·배열이면 읽지 않고 매핑 실패로 처리함. */
     private static boolean hasUnreadableTextField(JsonNode node, String field) {
         if (node == null || !node.has(field) || node.get(field).isNull()) {
             return false;
@@ -405,9 +404,6 @@ public class AnnouncementSyncJob {
         return false;
     }
 
-    /**
-     * 주택형 조회 결과. succeeded=false면 일부만 받은 상태이고, rows에는 받은 행만 들어 있음.
-     */
-    private record ModelFetchResult(boolean succeeded, List<JsonNode> rows) {
-    }
+    /** 주택형 조회 결과. succeeded=false면 일부만 받은 상태이고, rows에는 받은 행만 들어 있음. */
+    private record ModelFetchResult(boolean succeeded, List<JsonNode> rows) { }
 }
