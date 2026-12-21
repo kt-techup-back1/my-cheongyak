@@ -115,7 +115,7 @@ public class LhMapper {
      * 없으면 공급 행의 주택정보와 시군구명을 붙입니다.
      */
     private String toSourceAddress(JsonNode announcement, JsonNode detail, JsonNode supply) {
-        JsonNode complex = LhMapperSupport.firstRow(LhResponses.dataset(detail, "dsSbd"));
+        JsonNode complex = LhMapperSupport.firstRow(LhResponses.strictDataset(detail, "dsSbd"));
         if (complex != null) {
             String road = LhMapperSupport.joinAddress(
                 LhMapperSupport.textOrNull(complex, "LGDN_ADR"),
@@ -135,7 +135,7 @@ public class LhMapper {
             return housingInfo;
         }
         if ("133".equals(LhMapperSupport.textOrNull(announcement, "SPL_INF_TP_CD"))) {
-            JsonNode firstSupply = LhMapperSupport.firstRow(LhResponses.dataset(supply, "dsList01"));
+            JsonNode firstSupply = LhMapperSupport.firstRow(LhResponses.strictDataset(supply, "dsList01"));
             if (firstSupply != null) {
                 String remodelRoad = LhMapperSupport.textOrNull(firstSupply, "SBD_LGO_ADR");
                 if (remodelRoad != null) {

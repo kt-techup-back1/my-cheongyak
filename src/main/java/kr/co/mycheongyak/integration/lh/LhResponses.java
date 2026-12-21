@@ -57,7 +57,23 @@ public final class LhResponses {
      */
     public static List<JsonNode> dataset(JsonNode root, String name) {
         List<JsonNode> rows = new ArrayList<>();
-        collectArray(root, name, rows);
+        collectArray(root, name, rows, false);
+        return rows;
+    }
+
+    /**
+     * 상세·공급 데이터셋을 엄격하게 읽습니다. 본문이 없거나 키가 없으면 빈 목록이지만,
+     * 키가 있는데 배열이 아닌 값(객체·문자열·null 등)이면 읽을 수 없는 형식으로 보고 예외를 던집니다.
+     * 정상 빈 배열과 깨진 응답을 구분해 깨진 응답이 빈 일정·주택형으로 저장되는 것을 막습니다.
+     *
+     * @param root 응답 본문. null 허용
+     * @param name 데이터셋 이름
+     * @return 데이터셋 행. 없으면 빈 목록
+     * @throws IllegalArgumentException 키가 있는데 배열이 아닌 경우
+     */
+    public static List<JsonNode> strictDataset(JsonNode root, String name) {
+        List<JsonNode> rows = new ArrayList<>();
+        collectArray(root, name, rows, true);
         return rows;
     }
 
@@ -101,7 +117,7 @@ public final class LhResponses {
         return null;
     }
 
-    private static void collectArray(JsonNode node, String field, List<JsonNode> rows) {
+    private static void collectArray(JsonNode node, String field, List<JsonNode> rows, boolean strict) {
         if (node == null) {
             return;
         }
@@ -111,9 +127,12 @@ public final class LhResponses {
                 array.forEach(rows::add);
                 return;
             }
+            if (strict && array != null) {
+                throw new IllegalArgumentException("데이터셋 " + field + " 형식이 배열이 아닙니다.");
+            }
         }
         for (JsonNode child : node) {
-            collectArray(child, field, rows);
+            collectArray(child, field, rows, strict);
         }
     }
 }

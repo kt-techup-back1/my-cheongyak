@@ -201,6 +201,38 @@ class LhMapperTest {
         assertThrows(IllegalArgumentException.class, () -> new LhMapper().toNoticeKey(read(row)));
     }
 
+    @Test
+    void malformedDetailAndSupplyDatasetsThrowInsteadOfBecomingEmpty() throws Exception {
+        LhMapper mapper = new LhMapper();
+        JsonNode malformedDetail = read("""
+                [{"dsSbd":[{"LGDN_ADR":"서울특별시 노원구 공릉동"}],
+                  "dsSplScdl":{"SBSC_ACP_ST_DT":"2026.12.02"}}]
+                """);
+        JsonNode malformedSupply = read("""
+                [{"dsList01":{"HTY_NM":"39A"}}]
+                """);
+
+        assertThrows(IllegalArgumentException.class,
+            () -> mapper.toNotice(read(LIST_ROW), malformedDetail, null));
+        assertThrows(IllegalArgumentException.class,
+            () -> mapper.toNotice(read(LIST_ROW), null, malformedSupply));
+    }
+
+    @Test
+    void emptyArrayDatasetsAreNormalEmptyResults() throws Exception {
+        JsonNode detail = read("""
+                [{"dsSbd":[],"dsSplScdl":[]}]
+                """);
+        JsonNode supply = read("""
+                [{"dsList01":[]}]
+                """);
+
+        Notice notice = new LhMapper().toNotice(read(LIST_ROW), detail, supply);
+
+        assertTrue(notice.models().isEmpty());
+        assertTrue(notice.schedules().isEmpty());
+    }
+
     private static JsonNode read(String json) throws Exception {
         return JSON.readTree(json);
     }

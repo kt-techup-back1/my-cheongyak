@@ -54,7 +54,7 @@ public final class LhMapperSupport {
         List<Model> models = new ArrayList<>();
         int index = 0;
         for (String datasetName : SUPPLY_DATASETS) {
-            for (JsonNode row : LhResponses.dataset(supply, datasetName)) {
+            for (JsonNode row : LhResponses.strictDataset(supply, datasetName)) {
                 models.add(toModel(row, index++, missingFields));
             }
         }
@@ -104,7 +104,7 @@ public final class LhMapperSupport {
                                                  boolean includeContract) {
         List<ScheduleSlot> schedules = new ArrayList<>();
         Set<String> keys = new LinkedHashSet<>();
-        List<JsonNode> rows = LhResponses.dataset(detail, "dsSplScdl");
+        List<JsonNode> rows = LhResponses.strictDataset(detail, "dsSplScdl");
         for (JsonNode row : rows) {
             addReceiptSchedule(row, schedules, keys, missingFields);
         }
@@ -415,7 +415,7 @@ public final class LhMapperSupport {
      * @return 주소. 없으면 null
      */
     public static String firstSupplyAddress(JsonNode supply) {
-        JsonNode firstSupply = firstRow(LhResponses.dataset(supply, "dsList01"));
+        JsonNode firstSupply = firstRow(LhResponses.strictDataset(supply, "dsList01"));
         if (firstSupply == null) {
             return null;
         }
@@ -430,7 +430,7 @@ public final class LhMapperSupport {
      * @return 주소. 없으면 null
      */
     public static String secondSupplyAddress(JsonNode supply) {
-        JsonNode secondSupply = firstRow(LhResponses.dataset(supply, "dsList02"));
+        JsonNode secondSupply = firstRow(LhResponses.strictDataset(supply, "dsList02"));
         if (secondSupply == null) {
             return null;
         }

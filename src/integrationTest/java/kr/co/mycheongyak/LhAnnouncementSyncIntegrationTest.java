@@ -372,6 +372,66 @@ class LhAnnouncementSyncIntegrationTest {
                 .isEqualTo("ACTIVE");
     }
 
+    /** 10. 데이터셋 형식이 깨진 재수집은 PARTIAL로 기존 일정·주택형이 보존되고, 정상 빈 배열은 COMPLETE로 비운다. */
+    @Test
+    void malformedDetailOrSupplyPreservesExistingChildren() {
+        Scope scope = new Scope("LH-형식오류테스트", null, null, Set.of("서울"));
+        lhSyncJob.syncWithEvidence(scope, List.of());
+        Long announcementId = jdbc.queryForObject(
+                "select id from announcement where source = 'LH' and house_manage_no = '2026000010'",
+                Long.class);
+        List<Long> modelIds = childIds("housing_model", announcementId);
+        List<Long> scheduleIds = childIds("announcement_schedule", announcementId);
+
+        DETAIL_RESPONSE.set("""
+                [
+                  {"dsSch": [{"SS_CODE": "Y"}]},
+                  {"dsSbd": [{"LGDN_ADR": "서울특별시 노원구 공릉동", "LGDN_DTL_ADR": "101"}]},
+                  {"dsSplScdl": {"SBSC_ACP_ST_DT": "2026.11.10"}}
+                ]
+                """);
+        RecordedSync malformedDetail = lhSyncJob.syncWithEvidence(scope, List.of());
+        assertThat(malformedDetail.outcome()).isEqualTo(Outcome.PARTIAL);
+        assertThat(childIds("housing_model", announcementId)).isEqualTo(modelIds);
+        assertThat(childIds("announcement_schedule", announcementId)).isEqualTo(scheduleIds);
+
+        DETAIL_RESPONSE.set(defaultDetailBody());
+        SUPPLY_RESPONSE.set("""
+                [
+                  {"dsSch": [{"SS_CODE": "Y"}]},
+                  {"dsList01": {"HTY_NM": "36A"}}
+                ]
+                """);
+        RecordedSync malformedSupply = lhSyncJob.syncWithEvidence(scope, List.of());
+        assertThat(malformedSupply.outcome()).isEqualTo(Outcome.PARTIAL);
+        assertThat(childIds("housing_model", announcementId)).isEqualTo(modelIds);
+        assertThat(childIds("announcement_schedule", announcementId)).isEqualTo(scheduleIds);
+
+        DETAIL_RESPONSE.set("""
+                [
+                  {"dsSch": [{"SS_CODE": "Y"}]},
+                  {"dsSbd": [{"LGDN_ADR": "서울특별시 노원구 공릉동", "LGDN_DTL_ADR": "101"}]},
+                  {"dsSplScdl": []}
+                ]
+                """);
+        SUPPLY_RESPONSE.set("""
+                [
+                  {"dsSch": [{"SS_CODE": "Y"}]},
+                  {"dsList01": []}
+                ]
+                """);
+        RecordedSync empty = lhSyncJob.syncWithEvidence(scope, List.of());
+        assertThat(empty.outcome()).isEqualTo(Outcome.COMPLETE);
+        assertThat(childIds("housing_model", announcementId)).isEmpty();
+        assertThat(childIds("announcement_schedule", announcementId)).isEmpty();
+    }
+
+    private List<Long> childIds(String table, Long announcementId) {
+        return jdbc.queryForList(
+                "select id from " + table + " where announcement_id = ? order by id",
+                Long.class, announcementId);
+    }
+
     private long insertSimpleNotice(String source, String panId, String region) {
         Notice notice = new Notice(
                 new SourceKey(panId, region),
