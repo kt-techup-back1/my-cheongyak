@@ -200,7 +200,9 @@ class HouseholdEligibilityIntegrationTest {
                 values (?, 'relative', 0, 'SPOUSE_LINEAL_ASCENDANT', '1955-01-01', false, false, '2020-01-01',
                         false, 'SPOUSE', true, true, false)
                 """, id);
-        var selfNewlywed = analyze(token, 2053, "&applicant=SELF");
+        var selfNewlywed = analyze(token, 2053, "&applicant=SELF", "NOT_MET");
+        assertThat(status(selfNewlywed, "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+        assertThat(selfNewlywed.required("reason").asString()).isEqualTo("REQUIRED_CONDITION_NOT_MET");
         var spouseNewlywed = analyze(token, 2053, "&applicant=SPOUSE", "NOT_MET");
         assertThat(status(selfNewlywed, "SP-MARRY")).isEqualTo("MET");
         assertThat(status(spouseNewlywed, "SP-MARRY")).isEqualTo("MET");
@@ -583,12 +585,13 @@ class HouseholdEligibilityIntegrationTest {
         atSeoulTime(NOTICE_MIDNIGHT);
 
         var result = analyze(token, 2050);
-        for (String code : java.util.List.of("HOUSEHOLD_HOMELESS", "HOUSEHOLD_UNDER_TWO_HOMES")) {
-            assertThat(status(result, code)).as(code).isEqualTo("UNKNOWN");
-            var home = condition(result, code);
-            assertThat(home.required("unknownCause").asString()).isEqualTo("RULE_NOT_VERIFIED");
-            assertThat(home.required("reason").asString()).contains("제53조").doesNotContain("자녀");
-        }
+        assertThat(status(result, "HOUSEHOLD_HOMELESS")).isEqualTo("UNKNOWN");
+        var home = condition(result, "HOUSEHOLD_HOMELESS");
+        assertThat(home.required("unknownCause").asString()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(home.required("reason").asString()).contains("제53조").doesNotContain("자녀");
+        // 공시가격은 제53조 예외에 필요하지만 완전한 한 채 목록은 2주택 미만이다.
+        assertThat(status(result, "HOUSEHOLD_UNDER_TWO_HOMES")).isEqualTo("MET");
+        assertThat(condition(result, "HOUSEHOLD_UNDER_TWO_HOMES").required("unknownCause").isNull()).isTrue();
     }
 
     @Test
@@ -726,20 +729,25 @@ class HouseholdEligibilityIntegrationTest {
         for (String query : java.util.List.of("housingModelId=", "housingModelId=03101", "housingModelId=-1",
                 "housingModelId=9223372036854775808", "housingModelId=3101&housingModelId=3101",
                 "applicant=self", "applicant=SELF&applicant=SELF", "applicant=SPOUSE&memberId=1")) {
-            MemberEligibilityResponseContract.error(post(token, GENERAL + "?" + query, ORIGIN), 400, "INVALID_REQUEST");
+            var response = post(token, GENERAL + "?" + query, ORIGIN);
+            assertThat(MemberEligibilityResponseContract.errorCode(response, 400)).as(query).isEqualTo("INVALID_REQUEST");
         }
         for (String path : java.util.List.of("0/supplies/2050/eligibility", "1024/supplies/abc/eligibility",
                 "1024/supplies/9223372036854775808/eligibility")) {
-            MemberEligibilityResponseContract.error(post(token, path, ORIGIN), 400, "INVALID_REQUEST");
+            var response = post(token, path, ORIGIN);
+            assertThat(MemberEligibilityResponseContract.errorCode(response, 400)).as(path).isEqualTo("INVALID_REQUEST");
         }
     }
 
     @Test
     void invalidAuthenticationAndForeignOriginCannotReturnAnalysis(@Autowired JdbcTemplate jdbc) throws Exception {
-        MemberEligibilityResponseContract.error(post("invalid", GENERAL, ORIGIN), 401, "AUTHENTICATION_REQUIRED");
+        var unauthenticated = post("invalid", GENERAL, ORIGIN);
+        assertThat(MemberEligibilityResponseContract.errorCode(unauthenticated, 401))
+                .isEqualTo("AUTHENTICATION_REQUIRED");
         var token = coupleToken(jdbc);
-        MemberEligibilityResponseContract.error(post(token, GENERAL, "https://other.example.com"),
-                403, "REQUEST_ORIGIN_REJECTED");
+        var foreignOrigin = post(token, GENERAL, "https://other.example.com");
+        assertThat(MemberEligibilityResponseContract.errorCode(foreignOrigin, 403))
+                .isEqualTo("REQUEST_ORIGIN_REJECTED");
     }
 
     @Test
@@ -748,7 +756,8 @@ class HouseholdEligibilityIntegrationTest {
         for (var role : ApplicantRole.values()) {
             for (String path : java.util.List.of("2059/eligibility?housingModelId=3101", "2050/eligibility?housingModelId=3109")) {
                 var response = post(token, "1024/supplies/" + path + "&applicant=" + role, ORIGIN);
-                MemberEligibilityResponseContract.error(response, 404, "RESOURCE_NOT_FOUND");
+                assertThat(MemberEligibilityResponseContract.errorCode(response, 404))
+                        .as("%s / %s", role, path).isEqualTo("RESOURCE_NOT_FOUND");
             }
         }
     }
