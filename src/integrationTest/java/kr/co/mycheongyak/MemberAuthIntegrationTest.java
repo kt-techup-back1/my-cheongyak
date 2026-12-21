@@ -1,6 +1,8 @@
 package kr.co.mycheongyak;
 
 import com.nimbusds.jwt.SignedJWT;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,6 +21,8 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import javax.sql.DataSource;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -28,6 +32,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.text.Normalizer;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -36,6 +41,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -50,6 +56,38 @@ class MemberAuthIntegrationTest {
     private static final JsonMapper JSON = new JsonMapper();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final byte[] ACCESS_TEST_KEY = new SecureRandom().generateSeed(32);
+    private static final String LH_LIST = """
+            [
+              {"dsSch": [{"SS_CODE": "Y"}]},
+              {"dsList": [
+                {"ALL_CNT": "1", "PAN_ID": "2026000010", "PAN_NM": "서울 공공임대 샘플", "CNP_CD_NM": "서울특별시",
+                 "UPP_AIS_TP_CD": "06", "AIS_TP_CD": "07", "AIS_TP_CD_NM": "국민임대",
+                 "SPL_INF_TP_CD": "060", "CCR_CNNT_SYS_DS_CD": "03", "PAN_DT": "20261101"}
+              ]}
+            ]
+            """;
+    private static final String LH_EMPTY_LIST = """
+            [
+              {"dsSch": [{"SS_CODE": "Y", "ALL_CNT": "0"}]},
+              {"dsList": []}
+            ]
+            """;
+    private static final String LH_DETAIL = """
+            [
+              {"dsSch": [{"SS_CODE": "Y"}]},
+              {"dsSbd": [{"LGDN_ADR": "서울특별시 노원구 공릉동", "LGDN_DTL_ADR": "101"}]},
+              {"dsSplScdl": [{"HS_SBSC_ACP_TRG_CD_NM": "1순위", "SBSC_ACP_ST_DT": "2026.11.10",
+                              "SBSC_ACP_CLSG_DT": "2026.11.11", "PZWR_ANC_DT": "2026.11.20"}]}
+            ]
+            """;
+    private static final String LH_SUPPLY = """
+            [
+              {"dsSch": [{"SS_CODE": "Y"}]},
+              {"dsList01": [{"HTY_NM": "36A", "RSDN_DDO_AR": "36.50", "TOT_HSH_CNT": "100"}]}
+            ]
+            """;
+    private static final AtomicInteger LH_LIST_CALLS = new AtomicInteger(0);
+    private static final HttpServer LH_STUB = startLhStub();
 
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
@@ -60,6 +98,8 @@ class MemberAuthIntegrationTest {
         properties.add("spring.datasource.username", POSTGRES::getUsername);
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("spring.flyway.enabled", () -> true);
+        properties.add("my-cheongyak.lh.base-url", () -> "http://127.0.0.1:" + LH_STUB.getAddress().getPort());
+        properties.add("my-cheongyak.lh.service-key", () -> "fake-key");
         properties.add("my-cheongyak.origin", () -> ORIGIN);
         properties.add("my-cheongyak.jwt.issuer", () -> "https://issuer.example.test");
         properties.add("my-cheongyak.jwt.audience", () -> "mycheongyak-integration");
@@ -278,6 +318,8 @@ class MemberAuthIntegrationTest {
         verifyError(withBearer("GET", "/interests", user), 401, "AUTHENTICATION_REQUIRED");
         String admin = accessToken("role-check@example.test");
         assertThat(syncRequest(admin).statusCode()).isEqualTo(202);
+        assertThat(awaitSyncStatus()).isEqualTo("COMPLETED");
+        assertThat(LH_LIST_CALLS.get()).isGreaterThanOrEqualTo(1);
 
         jdbc.update("""
                 update member_session set revoked_at = now(), revoke_reason = 'LOGOUT'
@@ -362,6 +404,55 @@ class MemberAuthIntegrationTest {
         return send(request("/admin/announcements/sync").header("Authorization", "Bearer " + token)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"MYHOME\"}")).build());
+    }
+
+    @AfterAll
+    static void stopLhStub() {
+        LH_STUB.stop(0);
+    }
+
+    private static HttpServer startLhStub() {
+        try {
+            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/", exchange -> {
+                String path = exchange.getRequestURI().getPath();
+                String query = exchange.getRequestURI().getQuery();
+                String body;
+                if (path.endsWith("lhLeaseNoticeInfo1")) {
+                    LH_LIST_CALLS.incrementAndGet();
+                    body = query != null && query.contains("CNP_CD=41") ? LH_EMPTY_LIST : LH_LIST;
+                } else if (path.contains("Dtl")) {
+                    body = LH_DETAIL;
+                } else {
+                    body = LH_SUPPLY;
+                }
+                byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json; charset=UTF-8");
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(bytes);
+                }
+            });
+            server.start();
+            return server;
+        } catch (IOException ex) {
+            throw new IllegalStateException("LH 대역 서버 시작 실패", ex);
+        }
+    }
+
+    private String awaitSyncStatus() throws InterruptedException {
+        Instant deadline = Instant.now().plusSeconds(15);
+        while (Instant.now().isBefore(deadline)) {
+            var statuses = jdbc.queryForList(
+                    "select status from announcement_sync_request", String.class);
+            if (statuses.size() == 1
+                    && ("COMPLETED".equals(statuses.getFirst()) || "FAILED".equals(statuses.getFirst()))) {
+                return statuses.getFirst();
+            }
+            Thread.sleep(50);
+        }
+        var statuses = jdbc.queryForList("select status from announcement_sync_request", String.class);
+        return statuses.size() == 1 ? statuses.getFirst() : "NONE";
     }
 
     private static HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
