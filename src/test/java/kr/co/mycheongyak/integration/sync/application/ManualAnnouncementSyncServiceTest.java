@@ -73,7 +73,7 @@ class ManualAnnouncementSyncServiceTest {
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(20L, UUID.randomUUID());
         when(queue.enqueue(Source.MYHOME, 2L, now)).thenReturn(Optional.of(20L));
-        when(queue.start(20L, Set.of(Stage.MYHOME_MAIN, Stage.LH_NEW), now)).thenReturn(Optional.of(run));
+        when(queue.start(20L, Set.of(Stage.LH_NEW), now)).thenReturn(Optional.of(run));
 
         service.request(2L, new SyncRequest(Source.MYHOME));
 

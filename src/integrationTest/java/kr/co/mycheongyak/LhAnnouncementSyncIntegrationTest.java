@@ -68,6 +68,12 @@ class LhAnnouncementSyncIntegrationTest {
     private static final AtomicReference<String> LIST_RESPONSE = new AtomicReference<>("");
     private static final AtomicReference<String> DETAIL_RESPONSE = new AtomicReference<>("");
     private static final AtomicReference<String> SUPPLY_RESPONSE = new AtomicReference<>("");
+    private static final String EMPTY_GYEONGGI_LIST = """
+            [
+              {"dsSch": [{"SS_CODE": "Y", "ALL_CNT": "0"}]},
+              {"dsList": []}
+            ]
+            """;
     private static final AtomicBoolean FAIL_DETAIL = new AtomicBoolean(false);
     private static final AtomicInteger DETAIL_CALLS = new AtomicInteger(0);
     private static final AtomicInteger SUPPLY_CALLS = new AtomicInteger(0);
@@ -188,7 +194,7 @@ class LhAnnouncementSyncIntegrationTest {
         long adminId = createMember();
         ManualImportRun run = queue.start(
                 queue.enqueue(Source.MYHOME, adminId, now).orElseThrow(),
-                Set.of(Stage.MYHOME_MAIN, Stage.LH_NEW),
+                Set.of(Stage.LH_NEW),
                 now).orElseThrow();
 
         RecordedSync partial = lhSyncJob.syncWithEvidence(run, scope, List.of());
@@ -229,15 +235,15 @@ class LhAnnouncementSyncIntegrationTest {
                 List.of(),
                 List.of());
 
-        importer.apply(completeBatch("MYHOME", "MYHOME-후보분리", publicSale));
+        importer.apply(completeBatch("청약홈", "청약홈-후보분리", publicSale));
         importer.apply(completeBatch("LH", "LH-후보분리", lhHappyRental));
 
         assertThat(jdbc.queryForObject("select count(*) from announcement", Long.class)).isEqualTo(2L);
         assertThat(jdbc.queryForList("select source from announcement order by source", String.class))
-                .containsExactly("LH", "MYHOME");
+                .containsExactly("LH", "청약홈");
     }
 
-    /** 5. LH 선수집 뒤 확정 승격하면 기존 announcement.id와 즐겨찾기 참조가 유지된다. */
+    /** 5. LH 선수집 뒤 청약홈으로 확정 승격하고 같은 LH 공고를 재수집해도 1건과 기존 ID·즐겨찾기가 유지된다. */
     @Test
     void promotedLhKeepsExistingIdAndDependentRecords() {
         Scope scope = new Scope("LH-승격테스트", null, null, Set.of("서울"));
@@ -255,13 +261,17 @@ class LhAnnouncementSyncIntegrationTest {
                 lhId,
                 "SEOUL",
                 "2026000010",
-                PrimarySource.MYHOME,
-                new SourceKey("MH-2026-10", "SEOUL")));
+                PrimarySource.APPLYHOME,
+                new SourceKey("2026000560", "2026000560")));
 
+        // 승격 이후 같은 LH 공고를 다시 수집해도 중복 행이 생기지 않아야 한다.
+        lhSyncJob.syncWithEvidence(scope, List.of());
+
+        assertThat(jdbc.queryForObject("select count(*) from announcement", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("select source from announcement where id = ?", String.class, lhId))
-                .isEqualTo("MYHOME");
+                .isEqualTo("청약홈");
         assertThat(jdbc.queryForObject("select house_manage_no from announcement where id = ?", String.class, lhId))
-                .isEqualTo("MH-2026-10");
+                .isEqualTo("2026000560");
         assertThat(jdbc.queryForObject(
                 "select count(*) from member_interest where member_id = ? and announcement_id = ? and bookmarked = true",
                 Long.class, memberId, lhId)).isEqualTo(1L);
@@ -312,6 +322,21 @@ class LhAnnouncementSyncIntegrationTest {
         assertThat(SUPPLY_CALLS.get()).isEqualTo(1);
         assertThat(jdbc.queryForList("select house_manage_no from announcement", String.class))
                 .containsExactly("2026000010");
+    }
+
+    /** 8. MYHOME 수동 수집이 정상 완료되면 등록 단계가 LH_NEW뿐이고 최종 상태가 COMPLETED가 된다. */
+    @Test
+    void myHomeManualSyncFinishesCompleted() {
+        long adminId = createMember();
+
+        manualSyncService.request(adminId, new SyncRequest(Source.MYHOME));
+
+        assertThat(jdbc.queryForObject("select status from announcement_sync_request", String.class))
+                .isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForList("select stage from announcement_sync_stage", String.class))
+                .containsExactly("LH_NEW");
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement where source = 'LH'", Long.class)).isEqualTo(1L);
     }
 
     private long insertSimpleNotice(String source, String panId, String region) {
@@ -386,8 +411,11 @@ class LhAnnouncementSyncIntegrationTest {
     private static HttpServer startLhStub() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            server.createContext("/lhLeaseNoticeInfo1/lhLeaseNoticeInfo1",
-                    exchange -> respondJson(exchange, 200, LIST_RESPONSE.get()));
+            server.createContext("/lhLeaseNoticeInfo1/lhLeaseNoticeInfo1", exchange -> {
+                String query = exchange.getRequestURI().getQuery();
+                boolean gyeonggi = query != null && query.contains("CNP_CD=41");
+                respondJson(exchange, 200, gyeonggi ? EMPTY_GYEONGGI_LIST : LIST_RESPONSE.get());
+            });
             server.createContext("/lhLeaseNoticeDtlInfo1/getLeaseNoticeDtlInfo1", exchange -> {
                 DETAIL_CALLS.incrementAndGet();
                 if (FAIL_DETAIL.get()) {

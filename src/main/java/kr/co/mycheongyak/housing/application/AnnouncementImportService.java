@@ -443,6 +443,13 @@ public class AnnouncementImportService {
         // 원천 키(UQ)로 같은 공고를 찾음. 없으면 신규 저장.
         Optional<Announcement> existing = announcements.findBySourceAndHouseManageNoAndNoticeNo(
             source, key.houseManageNo(), key.noticeNo());
+        // 이미 주 원천(청약홈 등)으로 승격된 LH 공고는 재수집 시 새 행을 만들지 않고 기존 공고를 유지함.
+        if (existing.isEmpty() && "LH".equals(source)) {
+            Optional<Announcement> promoted = findPromotedLh(notice);
+            if (promoted.isPresent()) {
+                return recordedNotice(key, promoted.get(), Change.UNCHANGED);
+            }
+        }
         // 더 최신 관측이 이미 있으면 오래된 배치가 내용을 덮지 않음(다중 인스턴스).
         if (existing.isPresent()
                 && existing.get().lastSeenAt() != null
@@ -511,6 +518,16 @@ public class AnnouncementImportService {
         announcement.markSeen(seenAt);
         announcements.save(announcement);
         return recordedNotice(key, announcement, Change.REVISED);
+    }
+
+    private Optional<Announcement> findPromotedLh(Notice notice) {
+        if (notice.recruitment() == null || notice.recruitment().lhPanId() == null || notice.region() == null) {
+            return Optional.empty();
+        }
+        return announcements.findByLhPanIdAndRegionAndSupersededByAnnouncementIdIsNullOrderById(
+                notice.recruitment().lhPanId(), notice.region()).stream()
+                .filter(row -> !"LH".equals(row.source()))
+                .findFirst();
     }
 
     private static RecordedNotice recordedNotice(SourceKey key, Announcement row, Change change) {

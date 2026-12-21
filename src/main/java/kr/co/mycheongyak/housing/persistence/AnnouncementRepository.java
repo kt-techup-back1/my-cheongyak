@@ -61,6 +61,9 @@ public interface AnnouncementRepository extends Repository<Announcement, Long> {
     List<Announcement> findByLhPanIdAndRegionAndSourceStatusAndSupersededByAnnouncementIdIsNullOrderById(
             String lhPanId, String region, String sourceStatus);
 
+    List<Announcement> findByLhPanIdAndRegionAndSupersededByAnnouncementIdIsNullOrderById(
+            String lhPanId, String region);
+
     List<Announcement> findByRegionAndNoticeDateAndSourceStatusAndSupersededByAnnouncementIdIsNullOrderById(
             String region, LocalDate noticeDate, String sourceStatus, org.springframework.data.domain.Pageable page);
 

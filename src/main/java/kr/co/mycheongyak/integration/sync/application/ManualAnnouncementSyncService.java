@@ -30,7 +30,7 @@ import java.util.Set;
  * <h2>원천별 처리</h2>
  * <ul>
  *   <li>{@link Source#APPLYHOME}: 큐에 등록 후 {@link Stage#APPLYHOME_MAIN} 실행권으로 청약홈 수집 Job 실행</li>
- *   <li>{@link Source#MYHOME}: 큐에 등록 후 {@link Stage#MYHOME_MAIN}·{@link Stage#LH_NEW} 실행권으로 LH 수집 Job 실행</li>
+ *   <li>{@link Source#MYHOME}: 큐에 등록 후 {@link Stage#LH_NEW} 실행권으로 LH 수집 Job 실행</li>
  * </ul>
  *
  * <h2>합의 필요 · 주의</h2>
@@ -87,7 +87,7 @@ public class ManualAnnouncementSyncService {
         switch (source) {
             case APPLYHOME -> runQueued(source, administratorId, Set.of(Stage.APPLYHOME_MAIN),
                 run -> cheongyakHomeSyncJob.syncWithEvidence(run, scope, List.of()));
-            case MYHOME -> runQueued(source, administratorId, Set.of(Stage.MYHOME_MAIN, Stage.LH_NEW),
+            case MYHOME -> runQueued(source, administratorId, Set.of(Stage.LH_NEW),
                 run -> lhSyncJob.syncWithEvidence(run, scope, List.of()));
         }
     }
