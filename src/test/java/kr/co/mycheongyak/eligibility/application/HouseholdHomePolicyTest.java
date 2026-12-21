@@ -61,6 +61,26 @@ class HouseholdHomePolicyTest {
         assertThat(policy.evaluate(input, ApplicantRole.SPOUSE).status()).isEqualTo("NOT_MET");
     }
 
+    @Test
+    void separatedChildDoesNotMaskTwoConfirmedHomesForSpouseRank() {
+        var input = separatedFamily(home("a", HomeOwner.APPLICANT, 90, DATE),
+                home("b", HomeOwner.SPOUSE, 90, DATE));
+        var result = policy.fewerThanTwo(input, ApplicantRole.SPOUSE);
+        assertThat(result.status()).isEqualTo("NOT_MET");
+        assertThat(result.unknownCause()).isNull();
+        assertThat(result.assumedCurrentState()).isFalse();
+    }
+
+    @Test
+    void separatedChildHomeCannotBeCountedAsSecondSpouseHouseholdHome() {
+        var facts = home("held", HomeOwner.HOUSEHOLD_MEMBER, 90, DATE).facts();
+        var input = separatedFamily(home("a", HomeOwner.APPLICANT, 90, DATE),
+                new Home("held", HomeOwner.HOUSEHOLD_MEMBER, "child", facts, false));
+        var result = policy.fewerThanTwo(input, ApplicantRole.SPOUSE);
+        assertThat(result.status()).isEqualTo("UNKNOWN");
+        assertThat(result.unknownCause()).isEqualTo("RULE_NOT_VERIFIED");
+    }
+
     private void assertCoupleHomeFailure(HomeOwner owner) {
         var input = separatedFamily(home("held", owner, 90, DATE));
         for (var role : ApplicantRole.values()) {

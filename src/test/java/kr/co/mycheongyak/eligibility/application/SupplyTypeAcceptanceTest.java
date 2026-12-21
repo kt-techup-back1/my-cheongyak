@@ -152,14 +152,47 @@ class SupplyTypeAcceptanceTest {
         assertThat(result.receiptRouteScheduleIds()).isEmpty();
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "false, false, MET,     FIRST,   4103",
+            "true,  false, UNKNOWN, UNKNOWN,",
+            "true,  true,  NOT_MET, SECOND,  4105"
+    })
+    void separatedSpouseRankUsesConfirmedCoupleHomes(boolean withChild, boolean spouseOwns,
+                                                     String status, String rank, String schedule) {
+        ownHome(null);
+        if (withChild) {
+            child(TEN_YEARS_OLD, null);
+        }
+        if (spouseOwns) {
+            homes.add(new Home("spouse-home", HomeOwner.SPOUSE, null, homes.getFirst().facts(), false));
+        }
+        var facts = new SpouseFacts(THREE_YEARS, false, spouseOwns, false, null, false, 0L,
+                DATE.minusYears(35), true, null);
+        spouse = new Spouse(facts, profile().residence(), account);
+
+        var result = generalWithHistory(Cancellation.NONE, ApplicantRole.SPOUSE);
+
+        var count = expect(result, "HOUSEHOLD_UNDER_TWO_HOMES", status);
+        assertThat(count.unknownCause()).isEqualTo(schedule == null ? "RULE_NOT_VERIFIED" : null);
+        assertThat(result.rankGroup()).isEqualTo(rank);
+        assertThat(result.priorityGroup()).isEqualTo("LOCAL");
+        assertThat(result.receiptRouteScheduleIds()).isEqualTo(schedule == null ? List.of() : List.of(schedule));
+    }
+
     private EligibilityResult generalWithHistory(Cancellation input) {
+        return generalWithHistory(input, ApplicantRole.SELF);
+    }
+
+    private EligibilityResult generalWithHistory(Cancellation input, ApplicantRole role) {
         var rules = new RuleSetCatalog();
         var clock = Clock.fixed(Instant.parse("2026-12-17T00:00:00Z"), ZoneOffset.UTC);
         var service = new MemberEligibilityService(mock(AnnouncementQueryService.class), mock(ProfileAnswerReader.class),
                 rules, new EligibilityEvaluator(rules), clock);
         var source = noticeSource(1024, 2050, "GENERAL", 3101, false);
-        return service.evaluate(source, profile(), ApplicantRole.SELF, LocalDate.now(clock),
-                Optional.of(new DisqualifiedWinPolicy.Answers(input.history, null)));
+        var answers = role == ApplicantRole.SELF ? new DisqualifiedWinPolicy.Answers(input.history, null)
+                : new DisqualifiedWinPolicy.Answers(null, input.history);
+        return service.evaluate(source, profile(), role, LocalDate.now(clock), Optional.of(answers));
     }
 
     @Test

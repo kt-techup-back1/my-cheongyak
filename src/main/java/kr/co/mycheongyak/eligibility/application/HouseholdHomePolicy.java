@@ -60,9 +60,6 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
                 .map(member -> role.relative(input, member.facts()))
                 .anyMatch(facts -> facts.relationship() == Relationship.LINEAL_DESCENDANT
                         && !Boolean.TRUE.equals(facts.sameResidentRegister()));
-        if (reviewFamily && forRank) {
-            return pending("RULE_NOT_VERIFIED");
-        }
         // 법적 세대가 같을 때도 주택은 원래 소유자 키로 한 번만 센다.
         var owners = applicantOwners(applicant);
         if (reviewFamily) {
@@ -103,7 +100,7 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
             decisions.add(policy.homeless(owner.owns(), owner.previous(), owner.disposed(), held));
         }
         if (forRank) {
-            return countForRank(owners, atNotice, changed, count);
+            return countForRank(owners, atNotice, changed, count, reviewFamily);
         }
         if (reviewFamily) {
             decisions.add(pending("RULE_NOT_VERIFIED"));
@@ -120,7 +117,8 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
     }
 
     /** 공고일의 법적 세대에 속한 물리 주택을 공동 소유자 수와 무관하게 한 번씩 센다. */
-    private Check countForRank(List<Owner> owners, List<Home> homes, boolean changed, Integer count) {
+    private Check countForRank(List<Owner> owners, List<Home> homes, boolean changed, Integer count,
+                               boolean reviewFamily) {
         if (changed) {
             return pending("CHANGED_AFTER_REFERENCE_DATE");
         }
@@ -142,7 +140,10 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
             uncertain |= exemption == Exemption.UNKNOWN;
         }
 
-        // 한 채만으로 무주택은 부정할 수 있지만 2주택 미만을 확정하려면 다른 소유자도 확인해야 한다.
+        // 부부만으로 비예외 2채가 확정되지 않으면 자녀의 세대 편입 여부를 먼저 확인한다.
+        if (reviewFamily) {
+            return pending("RULE_NOT_VERIFIED");
+        }
         if ("UNKNOWN".equals(members.status())) {
             return pending("NOT_ANSWERED");
         }
