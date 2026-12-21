@@ -182,6 +182,44 @@ class ManualAnnouncementSyncServiceTest {
     }
 
     @Test
+    void failStaleRunningMarksStuckRequestsFailed() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), FIXED_CLOCK, DIRECT_EXECUTOR);
+
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        when(queue.findLongRunning(now, 10)).thenReturn(List.of(50L, 51L));
+        when(queue.fail(50L, now)).thenReturn(true);
+        when(queue.fail(51L, now)).thenReturn(false);
+
+        int failed = service.failStaleRunning();
+
+        assertEquals(1, failed);
+        verify(queue).fail(50L, now);
+        verify(queue).fail(51L, now);
+    }
+
+    @Test
+    void finishReturningEmptyDoesNotThrowAndLogsWarning() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, mock(AnnouncementSyncJob.class), lhJob, FIXED_CLOCK, DIRECT_EXECUTOR);
+
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        ManualImportRun run = new ManualImportRun(60L, UUID.randomUUID());
+        when(queue.enqueue(Source.MYHOME, 2L, now)).thenReturn(Optional.of(60L));
+        when(queue.start(60L, Set.of(Stage.LH_NEW), now)).thenReturn(Optional.of(run));
+        when(queue.finish(run, now)).thenReturn(Optional.empty());
+
+        service.request(2L, new SyncRequest(Source.MYHOME));
+
+        verify(lhJob).syncWithEvidence(eq(run), any(Scope.class), eq(List.of()));
+        verify(queue).finish(run, now);
+        verify(queue, never()).fail(any(Long.class), any());
+    }
+
+    @Test
     void rejectsNullRequestOrNullSource() {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(

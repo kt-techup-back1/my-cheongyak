@@ -102,6 +102,7 @@ public class ManualAnnouncementSyncService {
         switch (source) {
             case APPLYHOME -> runQueued(source, administratorId, Set.of(Stage.APPLYHOME_MAIN),
                 run -> cheongyakHomeSyncJob.syncWithEvidence(run, scope, List.of()));
+            // #258에서 LH 원천을 분리하기 전까지의 임시 동작: MYHOME 요청을 LH 일반 공고(LH_NEW)로 실행합니다.
             case MYHOME -> runQueued(source, administratorId, Set.of(Stage.LH_NEW),
                 run -> lhSyncJob.syncWithEvidence(run, scope, List.of()));
         }
@@ -138,11 +139,34 @@ public class ManualAnnouncementSyncService {
     private void runAndFinish(long requestId, ManualImportRun run, Consumer<ManualImportRun> runner) {
         try {
             runner.accept(run);
-            queue.finish(run, OffsetDateTime.now(clock));
+            finishOrWarn(requestId, run);
         } catch (RuntimeException ex) {
             queue.fail(requestId, OffsetDateTime.now(clock));
             LOG.error("수동 수집 실패 requestId={}", requestId, ex);
         }
+    }
+
+    private void finishOrWarn(long requestId, ManualImportRun run) {
+        if (queue.finish(run, OffsetDateTime.now(clock)).isEmpty()) {
+            LOG.warn("수동 수집 종료 상태를 확정하지 못했습니다. requestId={}", requestId);
+        }
+    }
+
+    /**
+     * 이전 인스턴스의 강제 종료 등으로 {@code RUNNING}에 고착된 요청을 {@code FAILED}로 정리합니다.
+     *
+     * @return 이번 정리로 실패 처리한 요청 수
+     */
+    public int failStaleRunning() {
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        int failed = 0;
+        for (Long requestId : queue.findLongRunning(now, 10)) {
+            if (queue.fail(requestId, now)) {
+                LOG.warn("이전 실행에서 RUNNING으로 남은 수동 수집 요청을 FAILED로 정리했습니다. requestId={}", requestId);
+                failed++;
+            }
+        }
+        return failed;
     }
 
     /**
@@ -170,7 +194,7 @@ public class ManualAnnouncementSyncService {
                 } else {
                     lhSyncJob.syncWithEvidence(run, scope, List.of());
                 }
-                queue.finish(run, OffsetDateTime.now(clock));
+                finishOrWarn(queued.requestId(), run);
                 recovered++;
             } catch (RuntimeException ex) {
                 queue.fail(queued.requestId(), OffsetDateTime.now(clock));
@@ -180,11 +204,14 @@ public class ManualAnnouncementSyncService {
         return recovered;
     }
 
-    /** 재시작 직후 남은 {@code QUEUED} 요청 복구를 전용 스레드에 맡깁니다. */
+    /** 재시작 직후 이전 인스턴스가 남긴 {@code RUNNING}을 정리하고 남은 {@code QUEUED} 요청을 복구합니다. */
     @EventListener(ApplicationReadyEvent.class)
     void recoverQueuedOnStartup() {
         try {
-            executor.execute(this::recoverQueued);
+            executor.execute(() -> {
+                failStaleRunning();
+                recoverQueued();
+            });
         } catch (RuntimeException ex) {
             LOG.warn("기동 시 대기 요청 복구를 맡기지 못했습니다.", ex);
         }
