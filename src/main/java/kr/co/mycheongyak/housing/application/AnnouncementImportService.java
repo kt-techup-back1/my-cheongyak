@@ -30,6 +30,7 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -178,13 +179,30 @@ public class AnnouncementImportService {
 
     /** 관리자가 공식 근거로 확인한 공고 전체 취소를 반영합니다. */
     public void confirmCancellation(long administratorId, long announcementId, CancellationConfirmation evidence) {
-        // TODO(강영훈, #235): 관리자가 확인한 공고 전체 취소를 저장합니다.
-        //   - applyCancellation과 V2 근거 제약(공식 URL·게시일)을 재사용합니다.
-        //   - 게시일이 오늘(KST) 이후면 400, 공고가 없으면 404, 정정본으로 대체됐으면 409입니다.
-        //   - 이미 취소가 확정된 공고는 바꾸지 않고 성공(204)입니다.
-        //   - 취소 알림 사건(canceled)을 같은 트랜잭션에서 남기는 방식은 #187 담당자와 정합니다. 정정 분류(ChangeCategory)에는 취소가 없습니다.
-        //   - 취소가 확정된 공고에는 이후 정정 사건을 만들지 않습니다.
-        throw ApiException.notImplemented();
+        if (evidence == null
+                || !evidence.entireNotice()
+                || !isOfficialCancellationUrl(evidence.officialUrl())
+                || evidence.publishedOn() == null
+                || evidence.publishedOn().isAfter(LocalDate.now(ZoneId.of("Asia/Seoul")))) {
+            throw ApiException.invalidRequest();
+        }
+        // TODO(강영훈, #235): 취소 알림 사건(canceled) 발행 방식은 #187 담당자(심민승) 회신 후 연결합니다.
+        transaction.executeWithoutResult(status -> {
+            Announcement announcement = announcements.findById(announcementId)
+                    .orElseThrow(ApiException::resourceNotFound);
+            if (announcement.supersededByAnnouncementId() != null) {
+                throw ApiException.stateConflict();
+            }
+            if ("CANCELED_CONFIRMED".equals(announcement.sourceStatus())) {
+                return;
+            }
+            Instant verifiedAt = Instant.now();
+            Map<String, Object> evidenceMap = buildCancellationEvidence(
+                    announcement, evidence.officialUrl(), evidence.publishedOn(), verifiedAt, administratorId);
+            OffsetDateTime changedAt = OffsetDateTime.ofInstant(verifiedAt, ZoneOffset.UTC);
+            announcement.applyState("CANCELED_CONFIRMED", evidenceMap, announcement.revision() + 1L, changedAt);
+            announcements.save(announcement);
+        });
     }
 
     /**
@@ -1552,20 +1570,34 @@ public class AnnouncementImportService {
             return false;
         }
 
-        Map<String, Object> key = new LinkedHashMap<>();
-        key.put("houseManageNo", announcement.houseManageNo());
-        key.put("noticeNo", announcement.noticeNo());
-        Map<String, Object> evidence = new LinkedHashMap<>();
-        evidence.put("key", key);
-        evidence.put("officialUrl", cancellation.officialUrl());
-        evidence.put("publishedOn", cancellation.publishedOn().toString());
-        evidence.put("verifiedAt", cancellation.verifiedAt().toString());
-        evidence.put("entireNotice", true);
+        Map<String, Object> evidence = buildCancellationEvidence(
+                announcement, cancellation.officialUrl(), cancellation.publishedOn(), cancellation.verifiedAt(), null);
 
         OffsetDateTime changedAt = OffsetDateTime.ofInstant(cancellation.verifiedAt(), ZoneOffset.UTC);
         announcement.applyState("CANCELED_CONFIRMED", evidence, announcement.revision() + 1L, changedAt);
         announcements.save(announcement);
         return true;
+    }
+
+    private static Map<String, Object> buildCancellationEvidence(
+            Announcement announcement,
+            String officialUrl,
+            LocalDate publishedOn,
+            Instant verifiedAt,
+            Long confirmedByAdministratorId) {
+        Map<String, Object> key = new LinkedHashMap<>();
+        key.put("houseManageNo", announcement.houseManageNo());
+        key.put("noticeNo", announcement.noticeNo());
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("key", key);
+        evidence.put("officialUrl", officialUrl);
+        evidence.put("publishedOn", publishedOn.toString());
+        evidence.put("verifiedAt", verifiedAt.toString());
+        evidence.put("entireNotice", true);
+        if (confirmedByAdministratorId != null) {
+            evidence.put("confirmedByAdministratorId", confirmedByAdministratorId);
+        }
+        return evidence;
     }
 
     private static boolean isBlank(String value) {

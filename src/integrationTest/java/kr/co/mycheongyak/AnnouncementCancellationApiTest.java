@@ -1,6 +1,5 @@
 package kr.co.mycheongyak;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -20,10 +19,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.fail;
 
 /** 관리자 취소 확정 API를 HTTP로 확인하는 테스트입니다. 인증·입력 검증은 동작하고, 저장은 #235에서 구현합니다. */
 @Testcontainers
@@ -54,17 +54,36 @@ class AnnouncementCancellationApiTest {
 
     /** 관리자가 취소를 확정하면 공고가 취소 상태가 되고 공식 근거가 남으며, 같은 요청을 반복해도 revision이 한 번만 오르는지 확인합니다. */
     @Test
-    @Disabled("미구현: #235 관리자 취소 확정의 저장과 반복 요청")
-    void administratorCancelsTheWholeNoticeOnceAndKeepsTheEvidence() {
-        // TODO(강영훈, #235): 취소 확정 결과를 DB에서 확인합니다.
-        //   - 공고 상태(source_status), 저장된 공식 근거, revision 값을 조회합니다.
+    void administratorCancelsTheWholeNoticeOnceAndKeepsTheEvidence() throws Exception {
+        long id = announcement();
+        String firstAdminToken = token("ADMIN");
+        long firstAdminId = jdbc.queryForObject(
+                "select id from member where role = 'ADMIN' order by id desc limit 1", Long.class);
+        String secondAdminToken = token("ADMIN");
 
-        // Given: ACTIVE 공고와 ADMIN 토큰, 공식 게시물 URL·게시일·전체 취소 확인이 있습니다.
+        assertThat(cancel(id, firstAdminToken, EVIDENCE).statusCode()).isEqualTo(204);
+        String firstEvidenceJson = jdbc.queryForObject(
+                "select cancellation_evidence::text from announcement where id = ?", String.class, id);
+        var firstEvidence = new JsonMapper().readTree(firstEvidenceJson);
+        assertThat(status(id)).isEqualTo("CANCELED_CONFIRMED");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, id))
+                .isEqualTo(2L);
+        assertThat(firstEvidence.path("officialUrl").asString()).isEqualTo("https://example.test/cancel");
+        assertThat(firstEvidence.path("publishedOn").asString()).isEqualTo("2026-12-16");
+        assertThat(firstEvidence.path("entireNotice").asBoolean()).isTrue();
+        assertThat(firstEvidence.path("confirmedByAdministratorId").asLong()).isEqualTo(firstAdminId);
+        String firstVerifiedAt = firstEvidence.path("verifiedAt").asString();
+        assertThat(firstVerifiedAt).isNotBlank();
 
-        // When: 같은 취소 확정 요청을 두 번 보냅니다.
-
-        // Then: 두 번 모두 204이고 CANCELED_CONFIRMED와 근거가 저장되며 revision은 한 번만 오릅니다.
-        fail("기능 구현 후 활성화합니다.");
+        // 이미 취소된 공고에 다른 관리자가 다시 요청해도 204이며 기존 관리자 ID·확인 시각·revision이 보존됩니다.
+        assertThat(cancel(id, secondAdminToken, EVIDENCE).statusCode()).isEqualTo(204);
+        String secondEvidenceJson = jdbc.queryForObject(
+                "select cancellation_evidence::text from announcement where id = ?", String.class, id);
+        var secondEvidence = new JsonMapper().readTree(secondEvidenceJson);
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, id))
+                .isEqualTo(2L);
+        assertThat(secondEvidence.path("confirmedByAdministratorId").asLong()).isEqualTo(firstAdminId);
+        assertThat(secondEvidence.path("verifiedAt").asString()).isEqualTo(firstVerifiedAt);
     }
 
     @Test
@@ -93,17 +112,26 @@ class AnnouncementCancellationApiTest {
 
     /** 없는 공고, 정정본으로 대체된 공고, 게시일이 미래인 요청은 거절하고 공고 상태를 바꾸지 않는지 확인합니다. */
     @Test
-    @Disabled("미구현: #235 게시일·대상 공고 검증")
-    void reportsUnknownAndSupersededNotices() {
-        // TODO(강영훈, #235): 거절 응답과 DB 상태를 확인합니다.
-        //   - 응답 코드(404·409·400)와 공고 상태가 그대로인지 함께 확인합니다.
+    void reportsUnknownAndSupersededNotices() throws Exception {
+        String adminToken = token("ADMIN");
+        long replacementId = announcement();
+        long supersededId = announcement();
+        jdbc.update("update announcement set superseded_by_announcement_id = ? where id = ?",
+                replacementId, supersededId);
+        long activeId = announcement();
+        String futureEvidence = "{\"officialUrl\":\"https://example.test/cancel\",\"publishedOn\":\""
+                + LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(1) + "\",\"entireNotice\":true}";
 
-        // Given: 없는 공고, 정정본으로 대체된 공고, 게시일이 미래인 요청이 있습니다.
+        assertThat(cancel(999_999_999L, adminToken, EVIDENCE).statusCode()).isEqualTo(404);
+        assertThat(cancel(supersededId, adminToken, EVIDENCE).statusCode()).isEqualTo(409);
+        assertThat(cancel(activeId, adminToken, futureEvidence).statusCode()).isEqualTo(400);
 
-        // When: ADMIN이 각각 취소 확정을 요청합니다.
-
-        // Then: 차례로 404, 409, 400이고 공고 상태는 그대로입니다.
-        fail("기능 구현 후 활성화합니다.");
+        assertThat(status(supersededId)).isEqualTo("ACTIVE");
+        assertThat(status(activeId)).isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, supersededId))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, activeId))
+                .isEqualTo(1L);
     }
 
     private String status(long id) {

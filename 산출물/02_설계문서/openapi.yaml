@@ -31,7 +31,6 @@ x-scaffolding-contract:
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
-    - confirmAnnouncementCancellation
     - summarizeEligibility
     - analyzeScore
     - searchRecommendations
