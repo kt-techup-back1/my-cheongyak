@@ -43,6 +43,34 @@ class MemberEligibilityServiceTest {
             Clock.fixed(Instant.parse("2026-12-17T00:00:00Z"), ZoneOffset.UTC));
 
     @Test
+    void defaultApplicantRequiresMemberBeforeLookup() {
+        assertThatThrownBy(() -> service.analyzeSupply(null, 1, 2, 3L))
+                .isInstanceOf(NullPointerException.class).hasMessage("member");
+        verifyNoInteractions(announcements, profiles);
+    }
+
+    @Test
+    void explicitApplicantRequiresMemberBeforeLookup() {
+        assertThatThrownBy(() -> service.analyzeSupply(null, 1, 2, 3L, ApplicantRole.SPOUSE))
+                .isInstanceOf(NullPointerException.class).hasMessage("member");
+        verifyNoInteractions(announcements, profiles);
+    }
+
+    @Test
+    void explicitNullRoleCannotFallBackToSelf() {
+        assertThatThrownBy(() -> service.analyzeSupply(MEMBER, 1, 2, null, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("role");
+        verifyNoInteractions(announcements, profiles);
+    }
+
+    @Test
+    void dualAnalysisRequiresMemberBeforeLookup() {
+        assertThatThrownBy(() -> service.analyzeByApplicant(null, 1, 2, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("member");
+        verifyNoInteractions(announcements, profiles);
+    }
+
+    @Test
     void appliesNoticeDateToAuthenticatedMembersAnswers() {
         when(announcements.requireEligibilitySource(1, 2, 3L)).thenReturn(source(NOTICE, HousingType.PRIVATE_APT));
         when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(NOTICE.plusDays(7))));

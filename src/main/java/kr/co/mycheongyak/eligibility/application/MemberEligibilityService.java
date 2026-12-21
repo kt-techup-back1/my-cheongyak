@@ -23,6 +23,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /** 인증된 회원의 동일 프로필에서 신청 명의에 맞는 개인 조건과 법적 세대 조건을 평가한다. */
@@ -50,6 +51,8 @@ public class MemberEligibilityService {
 
     public EligibilityResult analyzeSupply(AnalysisIdentity.Member member, long announcementId, long supplyId,
                                            Long housingModelId, ApplicantRole role) {
+        Objects.requireNonNull(member, "member");
+        Objects.requireNonNull(role, "role");
         var source = announcements.requireEligibilitySource(announcementId, supplyId, housingModelId);
         var profile = profiles.findMemberAnswers(member.memberId()).orElse(null);
         return evaluate(source, profile, role, today());
@@ -58,6 +61,7 @@ public class MemberEligibilityService {
     /** 동일한 공고 버전·프로필·한국 날짜로 두 명의의 조건을 각각 계산한다. */
     public Map<ApplicantRole, EligibilityResult> analyzeByApplicant(AnalysisIdentity.Member member, long announcementId,
                                                                    long supplyId, Long housingModelId) {
+        Objects.requireNonNull(member, "member");
         var source = announcements.requireEligibilitySource(announcementId, supplyId, housingModelId);
         var profile = profiles.findMemberAnswers(member.memberId()).orElse(null);
         var today = today();
@@ -211,7 +215,13 @@ public class MemberEligibilityService {
                 "SUBSCRIPTION_ACCOUNT", available, source.officialUrl()));
         var restrictions = new SpecialWinningPolicy(policy, family, role, source.officialUrl());
         var memberKeys = homes.winningMemberKeys(profile);
-        checks.addAll(restrictions.evaluate(profile, memberKeys, cancellations));
+        var winningChecks = restrictions.evaluate(profile, memberKeys, cancellations);
+        checks.addAll(winningChecks);
+        for (var check : winningChecks) {
+            if ("DISQUALIFIED_WIN".equals(check.conditionCode()) && Boolean.TRUE.equals(check.assumedCurrentState())) {
+                dated.add(new ReferenceDatePolicy.Check(EligibilityResult.AssumedGroup.HOUSING, check.status(), true, null));
+            }
+        }
         if (family == null) {
             var wins = role.sharesHousehold(profile, source.noticeDate()) && memberKeys.isPresent()
                     ? new GeneralRankPolicy(source.noticeDate()).recentWins(profile, policy, memberKeys.get())
@@ -220,7 +230,7 @@ public class MemberEligibilityService {
             checks.add(condition("NO_RECENT_WIN", "세대 내 최근 5년 당첨 없음", scope, wins, source.officialUrl()));
         }
         if (family == null) {
-            var count = homes.fewerThanTwo(profile, household);
+            var count = homes.fewerThanTwo(profile, role);
             checks.add(condition("HOUSEHOLD_UNDER_TWO_HOMES", "세대 2주택 미만", scope, count, source.officialUrl()));
         }
         if (family == FamilySupply.FIRST_TIME_BUYER) {

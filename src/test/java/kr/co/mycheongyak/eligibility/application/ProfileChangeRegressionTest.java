@@ -62,9 +62,9 @@ class ProfileChangeRegressionTest {
             "A05,true,2025-11-14,2026-11-13,NOT_MET,",
             "A06,true,,,UNKNOWN,RULE_NOT_VERIFIED",
             "A07,,,,NOT_ANSWERED,",
-            "A08-missing,false,,,UNKNOWN,RULE_NOT_VERIFIED",
-            "A08-before,false,,2026-11-12,UNKNOWN,RULE_NOT_VERIFIED",
-            "A08-after,false,,2026-11-14,UNKNOWN,RULE_NOT_VERIFIED",
+            "A08-missing,false,,,MET,",
+            "A08-before,false,,2026-11-12,MET,",
+            "A08-after,false,,2026-11-14,MET,",
             "A09,true,2026-11-14,2026-11-15,UNKNOWN,RULE_NOT_VERIFIED"
     })
     void cancellationUsesOnlyHousingConfirmation(String id, Boolean canceled, LocalDate won,
@@ -74,11 +74,66 @@ class ProfileChangeRegressionTest {
         var check = condition(result, "DISQUALIFIED_WIN");
         assertThat(check.status()).as(id).isEqualTo(expected);
         assertThat(check.unknownCause()).isEqualTo(cause);
+        if (Boolean.FALSE.equals(canceled)) {
+            assertThat(check.assumedCurrentState()).isTrue();
+            assertThat(result.assumedCurrentStateGroups()).containsExactly(EligibilityResult.AssumedGroup.HOUSING);
+            assertThat(result.status()).isEqualTo("MET");
+        }
         if ("UNKNOWN".equals(expected)) {
             assertThat(result.deferralCauses()).contains(EligibilityResult.DeferralCause.RULE_UNVERIFIED);
         } else if ("NOT_ANSWERED".equals(expected)) {
             assertThat(result.deferralCauses()).contains(EligibilityResult.DeferralCause.USER_INPUT_MISSING);
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2026-11-13, false, NOT_MET",
+            "2026-11-14, true, UNKNOWN"
+    })
+    void legacyDateAppliesToBothApplicants(LocalDate legacy, boolean assumed, String spouseStatus) {
+        var base = profile(D, List.of(), null, D.minusYears(4));
+        var dates = new ProfileAnswersSnapshot.ConfirmationDates(legacy, null, null, null, null, null, null);
+        var input = new ProfileAnswersSnapshot(base.applyingWith(), base.maritalStatus(), base.applicant(), dates,
+                base.residence(), base.subscription(), base.spouse(), base.household(), base.homes(), base.winnings());
+        var answers = new Answers(NONE, RECENT);
+        var self = evaluate(input, ApplicantRole.SELF, answers, false);
+        var spouse = evaluate(input, ApplicantRole.SPOUSE, answers, false);
+        var check = condition(self, "DISQUALIFIED_WIN");
+        assertThat(check.status()).isEqualTo("MET");
+        assertThat(check.assumedCurrentState()).isEqualTo(assumed);
+        assertThat(condition(spouse, "DISQUALIFIED_WIN").status()).isEqualTo(spouseStatus);
+        assertThat(condition(spouse, "DISQUALIFIED_WIN").assumedCurrentState()).isNotEqualTo(true);
+        if (assumed) {
+            assertThat(self.assumedCurrentStateGroups()).containsOnlyOnce(EligibilityResult.AssumedGroup.HOUSING);
+        } else {
+            assertThat(self.assumedCurrentStateGroups()).isEmpty();
+        }
+    }
+
+    @Test
+    void partialGroupDatesDoNotRestoreHousingDateOrShareAssumptions() {
+        var input = profile(null, List.of(), null, D.minusYears(4));
+        var answers = new Answers(RECENT, NONE);
+        var self = evaluate(input, ApplicantRole.SELF, answers, false);
+        var spouse = evaluate(input, ApplicantRole.SPOUSE, answers, false);
+        assertThat(condition(self, "DISQUALIFIED_WIN").status()).isEqualTo("UNKNOWN");
+        assertThat(condition(self, "DISQUALIFIED_WIN").unknownCause()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(self.assumedCurrentStateGroups()).isEmpty();
+        assertThat(condition(spouse, "DISQUALIFIED_WIN").status()).isEqualTo("MET");
+        assertThat(condition(spouse, "DISQUALIFIED_WIN").assumedCurrentState()).isTrue();
+        assertThat(spouse.assumedCurrentStateGroups()).containsExactly(EligibilityResult.AssumedGroup.HOUSING);
+    }
+
+    @Test
+    void assumedNoCancellationDoesNotClearRewinningRestriction() {
+        var input = profile(D.minusDays(1), wins(true), null, null);
+        var result = evaluate(input, ApplicantRole.SELF, new Answers(NONE, null), false);
+        assertThat(condition(result, "DISQUALIFIED_WIN").status()).isEqualTo("MET");
+        assertThat(condition(result, "DISQUALIFIED_WIN").assumedCurrentState()).isTrue();
+        assertThat(condition(result, "REWINNING_RESTRICTION").status()).isEqualTo("NOT_MET");
+        assertThat(result.status()).isEqualTo("NOT_MET");
+        assertThat(result.reason()).isEqualTo("REQUIRED_CONDITION_NOT_MET");
     }
 
     @Test
