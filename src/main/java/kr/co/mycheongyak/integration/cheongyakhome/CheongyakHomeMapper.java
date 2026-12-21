@@ -5,6 +5,9 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.ScheduleSlot;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
+import kr.co.mycheongyak.integration.lh.LhMapperSupport;
+import kr.co.mycheongyak.integration.lh.LhMapperSupport.IntegerParse;
+import kr.co.mycheongyak.integration.lh.LhMapperSupport.IntegerParseKind;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
@@ -27,9 +30,6 @@ import java.util.regex.Pattern;
 @Component
 public class CheongyakHomeMapper {
     private static final Pattern HOUSE_TYPE_AREA_PATTERN = Pattern.compile("^(\\d+(?:\\.\\d+)?)[A-Za-z]?$");
-    /** 천 단위 구분 쉼표만 허용(예: 1,200). {@code 1,2}처럼 잘못된 표기는 거부함. */
-    private static final Pattern THOUSANDS_GROUPED_INT = Pattern.compile("^[+-]?\\d{1,3}(,\\d{3})*$");
-    private static final Pattern PLAIN_INT = Pattern.compile("^[+-]?\\d+$");
     private static final long MAN_WON = 10_000L;
     private static final List<String> SUPPLY_COUNT_FIELDS = List.of(
         "SUPLY_HSHLDCO",
@@ -337,63 +337,6 @@ public class CheongyakHomeMapper {
      * JSON 노드를 정수로 해석. 객체·범위 밖·잘못된 표기는 INVALID로 구분해 예외를 던지지 않음.
      */
     static IntegerParse parseIntegerNode(JsonNode valueNode) {
-        if (valueNode == null || valueNode.isNull()) {
-            return IntegerParse.nullValue();
-        }
-        if (valueNode.isIntegralNumber()) {
-            long number = valueNode.asLong();
-            if (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) {
-                return IntegerParse.invalid("정수 범위를 벗어남: " + valueNode);
-            }
-            return IntegerParse.value((int) number);
-        }
-        if (!valueNode.isValueNode() || valueNode.isObject() || valueNode.isArray() || valueNode.isBinary()) {
-            return IntegerParse.invalid("수량을 숫자로 해석할 수 없음: " + valueNode.getNodeType());
-        }
-        if (valueNode.isBoolean() || valueNode.isFloatingPointNumber()) {
-            return IntegerParse.invalid("수량을 정수로 해석할 수 없음: " + valueNode);
-        }
-        String text = valueNode.asString();
-        if (text == null || text.isBlank()) {
-            return IntegerParse.nullValue();
-        }
-        String trimmed = text.trim();
-        String normalized;
-        if (PLAIN_INT.matcher(trimmed).matches()) {
-            normalized = trimmed;
-        } else if (THOUSANDS_GROUPED_INT.matcher(trimmed).matches()) {
-            normalized = trimmed.replace(",", "");
-        } else {
-            return IntegerParse.invalid("수량을 해석할 수 없음: " + trimmed);
-        }
-        try {
-            long number = Long.parseLong(normalized);
-            if (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) {
-                return IntegerParse.invalid("정수 범위를 벗어남: " + trimmed);
-            }
-            return IntegerParse.value((int) number);
-        } catch (NumberFormatException e) {
-            return IntegerParse.invalid("수량을 해석할 수 없음: " + trimmed);
-        }
-    }
-
-    enum IntegerParseKind {
-        VALUE,
-        NULL_VALUE,
-        INVALID
-    }
-
-    record IntegerParse(IntegerParseKind kind, Integer value, String error) {
-        static IntegerParse value(int value) {
-            return new IntegerParse(IntegerParseKind.VALUE, value, null);
-        }
-
-        static IntegerParse nullValue() {
-            return new IntegerParse(IntegerParseKind.NULL_VALUE, null, null);
-        }
-
-        static IntegerParse invalid(String error) {
-            return new IntegerParse(IntegerParseKind.INVALID, null, error);
-        }
+        return LhMapperSupport.parseCount(valueNode);
     }
 }

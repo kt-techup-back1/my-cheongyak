@@ -31,7 +31,6 @@ x-scaffolding-contract:
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
-    - requestAnnouncementSync
     - confirmAnnouncementCancellation
     - searchRecommendations
     - getDashboard
@@ -2774,6 +2773,7 @@ components:
       properties:
         source:
           type: string
+          description: "수집 대상 원천. #258에서 LH 원천을 분리하기 전까지 MYHOME 요청은 임시로 LH 일반 공고(LH_NEW) 수집을 실행합니다."
           enum:
           - APPLYHOME
           - MYHOME
