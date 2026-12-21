@@ -1,5 +1,7 @@
 package kr.co.mycheongyak.member.guest.persistence;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.Repository;
 
 import java.util.Optional;
@@ -40,6 +42,14 @@ public interface GuestDraftRepository extends Repository<GuestDraft, Long> {
         @Param("now") OffsetDateTime now
     );
     Optional<GuestDraft> findByTokenHash(String tokenHash);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select draft from GuestDraft draft where draft.tokenHash = :tokenHash")
+    Optional<GuestDraft> findByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
+
+    @Modifying
+    @Query("delete from GuestDraft draft where draft.tokenHash = :tokenHash")
+    int deleteImportedDraftByTokenHash(@Param("tokenHash") String tokenHash);
 
     /** 삭제한 행 수를 돌려줍니다. 호출하는 서비스 메서드에 트랜잭션이 필요합니다. */
     long deleteByTokenHash(String tokenHash);

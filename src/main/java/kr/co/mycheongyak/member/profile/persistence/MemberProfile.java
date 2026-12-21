@@ -27,8 +27,6 @@ public class MemberProfile {
     private MaritalStatus maritalStatus;
     @Embedded
     private Facts facts;
-    private Boolean hasDisqualifiedWinCancellation;
-    private LocalDate disqualifiedWonOn;
     @Embedded
     private ConfirmationDates confirmationDates;
     @Embedded
@@ -95,7 +93,9 @@ public class MemberProfile {
     @Embeddable
     public record Facts(
             LocalDate birthDate, Boolean isHouseholder, Boolean ownsHome, Boolean ownedHomePreviously,
-            LocalDate disposedHomeOn, Boolean hasWinningHistory, Integer householdSize, Integer childCount,
+            LocalDate disposedHomeOn, Boolean hasWinningHistory,
+            Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn,
+            Integer householdSize, Integer childCount,
             Boolean householdMembersComplete, Short householdOwnedHomeCount, Boolean ownedHomesComplete,
             Long monthlyApplicantIncomeWon, Short unbornChildCount, Boolean isSingleParentHousehold,
             LocalDate employmentStartedOn, Short totalEmploymentMonths, LocalDate marriagePlannedOn,
