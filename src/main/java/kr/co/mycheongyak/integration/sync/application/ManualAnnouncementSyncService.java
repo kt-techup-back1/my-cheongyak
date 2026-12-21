@@ -57,6 +57,7 @@ public class ManualAnnouncementSyncService {
     private final LhAnnouncementSyncJob lhSyncJob;
     private final Clock clock;
     private final Executor executor;
+    private final OffsetDateTime startupAt;
 
     /**
      * Spring이 객체를 만들 때 사용하는 생성자입니다.
@@ -78,6 +79,7 @@ public class ManualAnnouncementSyncService {
         this.lhSyncJob = lhSyncJob;
         this.clock = clock;
         this.executor = executor;
+        this.startupAt = OffsetDateTime.now(clock);
     }
 
     /**
@@ -154,13 +156,15 @@ public class ManualAnnouncementSyncService {
 
     /**
      * 이전 인스턴스의 강제 종료 등으로 {@code RUNNING}에 고착된 요청을 {@code FAILED}로 정리합니다.
+     * 이 인스턴스가 기동된 시점보다 먼저 시작한 요청만 정리하므로, 기동 이후에 시작한 요청
+     * (다른 인스턴스가 정상 실행 중일 수 있음)은 건드리지 않습니다.
      *
      * @return 이번 정리로 실패 처리한 요청 수
      */
     public int failStaleRunning() {
         OffsetDateTime now = OffsetDateTime.now(clock);
         int failed = 0;
-        for (Long requestId : queue.findLongRunning(now, 10)) {
+        for (Long requestId : queue.findLongRunning(startupAt, 10)) {
             if (queue.fail(requestId, now)) {
                 LOG.warn("이전 실행에서 RUNNING으로 남은 수동 수집 요청을 FAILED로 정리했습니다. requestId={}", requestId);
                 failed++;

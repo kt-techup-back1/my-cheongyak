@@ -488,13 +488,27 @@ class LhAnnouncementSyncIntegrationTest {
         String latestStatus = null;
         while (Instant.now().isBefore(deadline)) {
             latestStatus = jdbc.queryForObject(
-                    "select status from announcement_sync_request where id <> ?", String.class, stuckId);
+                    "select status from announcement_sync_request order by id desc limit 1", String.class);
             if ("COMPLETED".equals(latestStatus) || "FAILED".equals(latestStatus)) {
                 break;
             }
             Thread.sleep(50);
         }
         assertThat(latestStatus).isEqualTo("COMPLETED");
+    }
+
+    /** 14. 이 인스턴스 기동 이후에 시작한 RUNNING 요청은 정리 대상에서 보존된다. */
+    @Test
+    void runningRequestStartedAfterStartupIsPreserved() {
+        long adminId = createMember();
+        OffsetDateTime now = OffsetDateTime.now();
+        long requestId = queue.enqueue(Source.MYHOME, adminId, now).orElseThrow();
+        queue.start(requestId, Set.of(Stage.LH_NEW), now).orElseThrow();
+
+        assertThat(manualSyncService.failStaleRunning()).isZero();
+        assertThat(jdbc.queryForObject(
+                "select status from announcement_sync_request where id = ?", String.class, requestId))
+                .isEqualTo("RUNNING");
     }
 
     private String awaitSyncStatus() throws InterruptedException {

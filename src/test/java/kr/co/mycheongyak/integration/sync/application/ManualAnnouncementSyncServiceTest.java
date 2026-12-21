@@ -1,5 +1,9 @@
 package kr.co.mycheongyak.integration.sync.application;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.ManualImportRun;
@@ -10,6 +14,7 @@ import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncServ
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.SyncRequest;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 
 import java.time.Clock;
@@ -25,6 +30,7 @@ import java.util.concurrent.Executor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -200,6 +206,58 @@ class ManualAnnouncementSyncServiceTest {
     }
 
     @Test
+    void failStaleRunningPreservesRequestsStartedAfterStartup() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), FIXED_CLOCK, DIRECT_EXECUTOR);
+
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        // cutoff가 기동 시각이라 방금 시작한 RUNNING은 조회 대상에서 빠집니다.
+        when(queue.findLongRunning(now, 10)).thenReturn(List.of());
+
+        assertEquals(0, service.failStaleRunning());
+        verify(queue, never()).fail(any(Long.class), any());
+    }
+
+    @Test
+    void recoverQueuedOnStartupFailsStaleBeforeRecoveringQueued() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, mock(AnnouncementSyncJob.class), lhJob, FIXED_CLOCK, DIRECT_EXECUTOR);
+
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        ManualImportRun run = new ManualImportRun(40L, UUID.randomUUID());
+        when(queue.findLongRunning(now, 10)).thenReturn(List.of(50L));
+        when(queue.fail(50L, now)).thenReturn(true);
+        when(queue.findQueued(10)).thenReturn(
+            List.of(new AnnouncementSyncQueue.QueuedRequest(40L, Source.MYHOME)));
+        when(queue.start(40L, Set.of(Stage.LH_NEW), now)).thenReturn(Optional.of(run));
+
+        service.recoverQueuedOnStartup();
+
+        var inOrder = org.mockito.Mockito.inOrder(queue);
+        inOrder.verify(queue).findLongRunning(now, 10);
+        inOrder.verify(queue).fail(50L, now);
+        inOrder.verify(queue).findQueued(10);
+        verify(lhJob).syncWithEvidence(eq(run), any(Scope.class), eq(List.of()));
+    }
+
+    @Test
+    void recoverQueuedOnStartupSwallowsExecutorRejection() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        Executor rejecting = task -> {
+            throw new IllegalStateException("풀 가득 참");
+        };
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), FIXED_CLOCK, rejecting);
+
+        service.recoverQueuedOnStartup();
+
+        verifyNoInteractions(queue);
+    }
+
+    @Test
     void finishReturningEmptyDoesNotThrowAndLogsWarning() {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
@@ -212,11 +270,22 @@ class ManualAnnouncementSyncServiceTest {
         when(queue.start(60L, Set.of(Stage.LH_NEW), now)).thenReturn(Optional.of(run));
         when(queue.finish(run, now)).thenReturn(Optional.empty());
 
-        service.request(2L, new SyncRequest(Source.MYHOME));
+        Logger logger = (Logger) LoggerFactory.getLogger(ManualAnnouncementSyncService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            service.request(2L, new SyncRequest(Source.MYHOME));
+        } finally {
+            logger.detachAppender(appender);
+        }
 
         verify(lhJob).syncWithEvidence(eq(run), any(Scope.class), eq(List.of()));
         verify(queue).finish(run, now);
         verify(queue, never()).fail(any(Long.class), any());
+        assertTrue(appender.list.stream().anyMatch(event -> event.getLevel() == Level.WARN
+            && event.getFormattedMessage().contains("종료 상태를 확정하지 못했습니다")
+            && event.getFormattedMessage().contains("60")));
     }
 
     @Test
