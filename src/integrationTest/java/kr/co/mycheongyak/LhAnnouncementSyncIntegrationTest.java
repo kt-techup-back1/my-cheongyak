@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -77,6 +78,7 @@ class LhAnnouncementSyncIntegrationTest {
     private static final AtomicBoolean FAIL_DETAIL = new AtomicBoolean(false);
     private static final AtomicInteger DETAIL_CALLS = new AtomicInteger(0);
     private static final AtomicInteger SUPPLY_CALLS = new AtomicInteger(0);
+    private static final AtomicLong LIST_DELAY_MILLIS = new AtomicLong(0);
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -117,6 +119,7 @@ class LhAnnouncementSyncIntegrationTest {
     @BeforeEach
     void resetState() {
         FAIL_DETAIL.set(false);
+        LIST_DELAY_MILLIS.set(0);
         DETAIL_CALLS.set(0);
         SUPPLY_CALLS.set(0);
         LIST_RESPONSE.set(singleResidentialList("2026000010", "서울 공공임대 샘플", "06", "국민임대"));
@@ -326,13 +329,12 @@ class LhAnnouncementSyncIntegrationTest {
 
     /** 8. MYHOME 수동 수집이 정상 완료되면 등록 단계가 LH_NEW뿐이고 최종 상태가 COMPLETED가 된다. */
     @Test
-    void myHomeManualSyncFinishesCompleted() {
+    void myHomeManualSyncFinishesCompleted() throws InterruptedException {
         long adminId = createMember();
 
         manualSyncService.request(adminId, new SyncRequest(Source.MYHOME));
 
-        assertThat(jdbc.queryForObject("select status from announcement_sync_request", String.class))
-                .isEqualTo("COMPLETED");
+        assertThat(awaitSyncStatus()).isEqualTo("COMPLETED");
         assertThat(jdbc.queryForList("select stage from announcement_sync_stage", String.class))
                 .containsExactly("LH_NEW");
         assertThat(jdbc.queryForObject(
@@ -426,6 +428,56 @@ class LhAnnouncementSyncIntegrationTest {
         assertThat(childIds("announcement_schedule", announcementId)).isEmpty();
     }
 
+    /** 11. LH 응답이 늦어도 수동 수집 접수(등록·실행권 획득)는 수집 완료를 기다리지 않는다. */
+    @Test
+    void slowLhResponseDoesNotDelayManualSyncAcceptance() throws InterruptedException {
+        LIST_DELAY_MILLIS.set(3000);
+        long adminId = createMember();
+
+        long startedNanos = System.nanoTime();
+        manualSyncService.request(adminId, new SyncRequest(Source.MYHOME));
+        long elapsedMillis = (System.nanoTime() - startedNanos) / 1_000_000;
+
+        assertThat(elapsedMillis).isLessThan(2000);
+        assertThat(awaitSyncStatus()).isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement where source = 'LH'", Long.class)).isEqualTo(1L);
+    }
+
+    /** 12. 프로세스 종료로 QUEUED에 남은 요청은 복구 실행으로 완료 상태가 된다. */
+    @Test
+    void queuedRequestLeftBehindIsRecovered() throws InterruptedException {
+        long adminId = createMember();
+        long requestId = queue.enqueue(Source.MYHOME, adminId, OffsetDateTime.now()).orElseThrow();
+        assertThat(jdbc.queryForObject(
+                "select status from announcement_sync_request where id = ?", String.class, requestId))
+                .isEqualTo("QUEUED");
+
+        assertThat(manualSyncService.recoverQueued()).isEqualTo(1);
+
+        assertThat(jdbc.queryForObject(
+                "select status from announcement_sync_request where id = ?", String.class, requestId))
+                .isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForList(
+                "select stage from announcement_sync_stage where sync_request_id = ?", String.class, requestId))
+                .containsExactly("LH_NEW");
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement where source = 'LH'", Long.class)).isEqualTo(1L);
+    }
+
+    private String awaitSyncStatus() throws InterruptedException {
+        Instant deadline = Instant.now().plusSeconds(15);
+        while (Instant.now().isBefore(deadline)) {
+            String status = jdbc.queryForObject(
+                    "select status from announcement_sync_request", String.class);
+            if ("COMPLETED".equals(status) || "FAILED".equals(status)) {
+                return status;
+            }
+            Thread.sleep(50);
+        }
+        return jdbc.queryForObject("select status from announcement_sync_request", String.class);
+    }
+
     private List<Long> childIds(String table, Long announcementId) {
         return jdbc.queryForList(
                 "select id from " + table + " where announcement_id = ? order by id",
@@ -507,6 +559,14 @@ class LhAnnouncementSyncIntegrationTest {
             server.createContext("/lhLeaseNoticeInfo1/lhLeaseNoticeInfo1", exchange -> {
                 String query = exchange.getRequestURI().getQuery();
                 boolean gyeonggi = query != null && query.contains("CNP_CD=41");
+                long delayMillis = LIST_DELAY_MILLIS.get();
+                if (delayMillis > 0 && !gyeonggi) {
+                    try {
+                        Thread.sleep(delayMillis);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
                 respondJson(exchange, 200, gyeonggi ? EMPTY_GYEONGGI_LIST : LIST_RESPONSE.get());
             });
             server.createContext("/lhLeaseNoticeDtlInfo1/getLeaseNoticeDtlInfo1", exchange -> {

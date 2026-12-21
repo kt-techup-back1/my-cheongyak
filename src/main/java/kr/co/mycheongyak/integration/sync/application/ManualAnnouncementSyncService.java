@@ -6,13 +6,20 @@ import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.ManualImportRun.Stage;
 import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
 import kr.co.mycheongyak.integration.lh.LhAnnouncementSyncJob;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
 /**
  * 관리자 수동 수집 요청과 원천 실행의 시작점입니다.
@@ -23,7 +30,9 @@ import java.util.Set;
  *
  * <h2>책임과 하지 않는 일</h2>
  * {@code ManualAnnouncementSyncController}의 요청을 받아 {@link AnnouncementSyncQueue}에
- * 요청을 등록·커밋한 뒤 해당 원천의 수집 Job을 실행하고 종료 상태를 기록합니다.
+ * 요청을 등록·커밋하고 실행권을 얻은 뒤, 수집 Job은 별도 스레드에서 실행해 접수 응답이
+ * 수집 완료까지 기다리지 않게 하고 종료 상태를 기록합니다. 프로세스 종료로 {@code QUEUED}에
+ * 남은 요청은 재시작 때 복구합니다({@link #recoverQueued()}).
  * 외부 HTTP 통신 중에는 DB 트랜잭션을 열지 않으며(각 큐 메서드가 독립 트랜잭션으로 커밋),
  * 실제 페이지 조회·변환·DB 저장은 각 원천의 SyncJob과 {@code AnnouncementImportService}가 맡습니다.
  *
@@ -40,12 +49,14 @@ import java.util.Set;
  */
 @Service
 public class ManualAnnouncementSyncService {
+    private static final Logger LOG = LoggerFactory.getLogger(ManualAnnouncementSyncService.class);
     private static final Set<String> DEFAULT_REGIONS = Set.of("서울", "경기");
 
     private final AnnouncementSyncQueue queue;
     private final AnnouncementSyncJob cheongyakHomeSyncJob;
     private final LhAnnouncementSyncJob lhSyncJob;
     private final Clock clock;
+    private final Executor executor;
 
     /**
      * Spring이 객체를 만들 때 사용하는 생성자입니다.
@@ -54,16 +65,19 @@ public class ManualAnnouncementSyncService {
      * @param cheongyakHomeSyncJob 청약홈 수집 Job
      * @param lhSyncJob            LH 일반 공고 수집 Job
      * @param clock                요청·종료 시각 기준 시계
+     * @param executor             수집을 실행할 스레드 풀
      */
     @Autowired
     public ManualAnnouncementSyncService(AnnouncementSyncQueue queue,
                                          AnnouncementSyncJob cheongyakHomeSyncJob,
                                          LhAnnouncementSyncJob lhSyncJob,
-                                         Clock clock) {
+                                         Clock clock,
+                                         @Qualifier("announcementSyncExecutor") Executor executor) {
         this.queue = queue;
         this.cheongyakHomeSyncJob = cheongyakHomeSyncJob;
         this.lhSyncJob = lhSyncJob;
         this.clock = clock;
+        this.executor = executor;
     }
 
     /**
@@ -71,7 +85,8 @@ public class ManualAnnouncementSyncService {
      *
      * <p>큐를 쓰는 원천({@link Source#APPLYHOME}, {@link Source#MYHOME})은 진행 중인 요청이 있으면
      * 409({@link ApiException#stateConflict()})로 거절합니다. 요청 등록이 커밋된 뒤 실행권을 받아
-     * 수집기를 실행하고, 정상 종료 시 {@code finish}, 예외 발생 시 {@code fail}로 상태를 마감합니다.
+     * 수집은 전용 스레드에서 진행하므로, 이 메서드는 등록·실행권 획득까지만 수행하고
+     * 정상 종료 시 {@code finish}, 예외 발생 시 {@code fail}로 상태를 마감합니다.
      *
      * @param administratorId 요청한 관리자 회원 ID
      * @param request         수집 대상 원천이 담긴 요청
@@ -93,10 +108,10 @@ public class ManualAnnouncementSyncService {
     }
 
     /**
-     * 큐에 요청을 등록·커밋하고 실행권을 얻어 수집기를 실행한 뒤 종료 상태를 기록합니다.
+     * 큐에 요청을 등록·커밋하고 실행권을 얻은 뒤 수집은 전용 스레드에 맡깁니다.
      *
-     * <p>등록이나 실행권 획득에 실패하면 409({@link ApiException#stateConflict()})를 던지며,
-     * 수집기 실행 중 런타임 예외가 발생하면 {@code queue.fail}로 실패를 기록한 뒤 예외를 그대로 전파합니다.
+     * <p>등록이나 실행권 획득에 실패하면 409({@link ApiException#stateConflict()})를 던집니다.
+     * 수집 실행 중 예외가 발생하면 실행 스레드가 {@code queue.fail}로 실패를 기록합니다.
      *
      * @param source          큐에 등록할 원천
      * @param administratorId 요청한 관리자 회원 ID
@@ -105,18 +120,73 @@ public class ManualAnnouncementSyncService {
      * @throws ApiException 같은 원천의 요청이 이미 진행 중이거나 실행권을 얻지 못했을 때(409)
      */
     private void runQueued(Source source, long administratorId, Set<Stage> stages,
-                           java.util.function.Consumer<ManualImportRun> runner) {
+                           Consumer<ManualImportRun> runner) {
         OffsetDateTime startedAt = OffsetDateTime.now(clock);
         long requestId = queue.enqueue(source, administratorId, startedAt)
             .orElseThrow(ApiException::stateConflict);
         ManualImportRun run = queue.start(requestId, stages, startedAt)
             .orElseThrow(ApiException::stateConflict);
         try {
+            executor.execute(() -> runAndFinish(requestId, run, runner));
+        } catch (RuntimeException ex) {
+            queue.fail(requestId, OffsetDateTime.now(clock));
+            throw ex;
+        }
+    }
+
+    /** 수집 실행권으로 수집을 수행하고 종료 상태를 기록합니다. 예외는 실패 기록 뒤에 남깁니다. */
+    private void runAndFinish(long requestId, ManualImportRun run, Consumer<ManualImportRun> runner) {
+        try {
             runner.accept(run);
             queue.finish(run, OffsetDateTime.now(clock));
         } catch (RuntimeException ex) {
             queue.fail(requestId, OffsetDateTime.now(clock));
-            throw ex;
+            LOG.error("수동 수집 실패 requestId={}", requestId, ex);
+        }
+    }
+
+    /**
+     * 프로세스 종료 등으로 {@code QUEUED}에 남은 요청을 다시 실행합니다.
+     * 실행권은 기존 {@code QUEUED} 행을 조건부로 {@code RUNNING}으로 바꾸는 {@code start}로 얻으며,
+     * 이미 다른 경로가 시작한 요청은 건너뜁니다.
+     *
+     * @return 이번 복구로 실행한 요청 수
+     */
+    public int recoverQueued() {
+        int recovered = 0;
+        for (var queued : queue.findQueued(10)) {
+            Source source = queued.source();
+            Scope scope = new Scope("수동-" + source.name(), null, null, DEFAULT_REGIONS);
+            Set<Stage> stages = source == Source.APPLYHOME
+                ? Set.of(Stage.APPLYHOME_MAIN) : Set.of(Stage.LH_NEW);
+            ManualImportRun run = queue.start(queued.requestId(), stages, OffsetDateTime.now(clock))
+                .orElse(null);
+            if (run == null) {
+                continue;
+            }
+            try {
+                if (source == Source.APPLYHOME) {
+                    cheongyakHomeSyncJob.syncWithEvidence(run, scope, List.of());
+                } else {
+                    lhSyncJob.syncWithEvidence(run, scope, List.of());
+                }
+                queue.finish(run, OffsetDateTime.now(clock));
+                recovered++;
+            } catch (RuntimeException ex) {
+                queue.fail(queued.requestId(), OffsetDateTime.now(clock));
+                LOG.error("대기 중이던 수동 수집 복구 실패 requestId={}", queued.requestId(), ex);
+            }
+        }
+        return recovered;
+    }
+
+    /** 재시작 직후 남은 {@code QUEUED} 요청 복구를 전용 스레드에 맡깁니다. */
+    @EventListener(ApplicationReadyEvent.class)
+    void recoverQueuedOnStartup() {
+        try {
+            executor.execute(this::recoverQueued);
+        } catch (RuntimeException ex) {
+            LOG.warn("기동 시 대기 요청 복구를 맡기지 못했습니다.", ex);
         }
     }
 
