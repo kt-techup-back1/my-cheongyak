@@ -23,8 +23,11 @@ class DisqualifiedWinPolicyTest {
             "false, 2026-03-10, 2026-11-13, UNKNOWN, RULE_NOT_VERIFIED",
             "true,  2026-11-14, 2026-11-13, UNKNOWN, RULE_NOT_VERIFIED",
             "true,  2026-03-10, 2026-11-14, UNKNOWN, RULE_NOT_VERIFIED",
-            "false,           , 2026-11-12, UNKNOWN, RULE_NOT_VERIFIED",
-            "false,           ,           , UNKNOWN, RULE_NOT_VERIFIED",
+            "false,           , 2026-11-12, MET,",
+            "false,           , 2026-11-14, MET,",
+            "false,           ,           , MET,",
+            "false, 2026-03-10,           , UNKNOWN, RULE_NOT_VERIFIED",
+            "true,  2026-03-10,           , UNKNOWN, RULE_NOT_VERIFIED",
             "     , 2026-03-10, 2026-11-13, UNKNOWN, RULE_NOT_VERIFIED",
             "     ,           , 2026-11-13, NOT_ANSWERED,"
     })
@@ -35,6 +38,11 @@ class DisqualifiedWinPolicyTest {
         assertThat(result.unknownCause()).isEqualTo(cause);
         assertThat(result.conditionCode()).isEqualTo("DISQUALIFIED_WIN");
         assertThat(result.scope()).isEqualTo("APPLICATION");
+        if (Boolean.FALSE.equals(canceled) && won == null) {
+            assertThat(result.assumedCurrentState()).isEqualTo(!NOTICE.equals(confirmed));
+        } else {
+            assertThat(result.assumedCurrentState()).isNotEqualTo(true);
+        }
     }
 
     @ParameterizedTest

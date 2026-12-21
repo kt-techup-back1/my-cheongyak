@@ -23,13 +23,16 @@ record DisqualifiedWinPolicy(LocalDate notice, String url) {
         if (history == null || history.hasDisqualifiedWinCancellation() == null) {
             return result("NOT_ANSWERED", null, "신청 명의자의 부적격 당첨 취소 이력을 확인하세요.");
         }
+        var won = history.disqualifiedWonOn();
+        if (!history.hasDisqualifiedWinCancellation() && won == null) {
+            boolean assumed = !notice.equals(housingConfirmedOn);
+            return result("MET", null, assumed
+                    ? "현재 답변을 기준으로 공고일에도 부적격 취소 이력이 없었던 것으로 추정합니다."
+                    : "신청 명의자의 부적격 취소 이력이 없습니다.", assumed);
+        }
         // #252는 취소 확정일을 받지 않아 다른 날 확인한 이력으로 공고일 당시 취소 여부를 확정할 수 없다.
         if (!notice.equals(housingConfirmedOn)) {
             return result("UNKNOWN", "RULE_NOT_VERIFIED", "모집공고일 당시의 부적격 취소 여부를 확인하세요.");
-        }
-        var won = history.disqualifiedWonOn();
-        if (!history.hasDisqualifiedWinCancellation() && won == null) {
-            return result("MET", null, "신청 명의자의 부적격 취소 이력이 없습니다.");
         }
         if (won == null) {
             return result("UNKNOWN", "RULE_NOT_VERIFIED", "가장 최근 부적격 취소 건의 당첨일을 확인하세요.");
@@ -47,7 +50,11 @@ record DisqualifiedWinPolicy(LocalDate notice, String url) {
     }
 
     private ConditionCheck result(String status, String cause, String message) {
+        return result(status, cause, message, null);
+    }
+
+    private ConditionCheck result(String status, String cause, String message, Boolean assumed) {
         return new ConditionCheck("DISQUALIFIED_WIN", "부적격 당첨자 선정 제한", "APPLICATION",
-                status, message, url, cause);
+                status, message, url, cause, assumed);
     }
 }
