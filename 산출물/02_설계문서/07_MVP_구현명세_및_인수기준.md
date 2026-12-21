@@ -72,7 +72,7 @@
 
 ### #192 회원 공급별 분석 인수 확인
 
-- `ReferenceDateAcceptanceTest`는 ①~⑩의 11건과 구버전 확인일·그룹별 일부 누락 3건을 검증합니다. `SupplyTypeAcceptanceTest`는 [06-1 정답 사례 34개](06-1_청약판정_구현명세.md#공급유형-8종-정답-사례-34개)와 추가 경계 17건을 검증합니다. 기본 34건 안에서 제58조 답변 6종을 서비스에 직접 전달해 총 204개 조합을 비교합니다.
+- `ReferenceDateAcceptanceTest`는 공고일 기준 사례 ①~⑩과 구버전 확인일·그룹별 확인일 일부 누락을 검증합니다. `SupplyTypeAcceptanceTest`는 [06-1 정답 사례 34개](06-1_청약판정_구현명세.md#공급유형-8종-정답-사례-34개)마다 제58조 답변 유형별로 서비스에 직접 입력해 종합 결과를 비교합니다. 분리세대 배우자 명의로 분석할 때는 부부의 확정 주택 수와 자녀의 세대 편입 여부에 따른 일반공급 순위·접수 후보도 검증합니다.
 - `HouseholdEligibilityIntegrationTest`는 가족 수집 게이트를 켠 PostgreSQL에서 회원 JWT, 공고·공급·주택형 소속, 명의별 결과, 서울 자정, 복수 보류 원인, 추정 그룹과 접수 후보를 검증합니다. `MemberEligibilityResponseContract`는 `openapi.yaml`의 응답 필드와 형식, 오류 본문, 캐시 금지 및 쿠키 미발급을 확인합니다. 요청 오류 400, 인증 401, 출처 403, 소속 404와 `MemberEligibilityRateLimitTest`의 429·`Retry-After`를 구분합니다.
 - 제58조 이력의 영속성 지원과 회원 답변 연결은 별개입니다. 현재 회원 분석에서 `DISQUALIFIED_WIN`은 평가 대상이면 `UNKNOWN / OUT_OF_INPUT_SCOPE`입니다. 다른 필수 조건이 모두 충족된 경우 `NEEDS_REVIEW / PARTIAL_RULES`가 되며, 공고일이 도래한 경우 확정된 필수 조건 미충족이 우선합니다.
 - [#183 연동](https://github.com/kt-techup-back1/my-cheongyak/issues/183#issuecomment-7826752118) 후 `MemberEligibilityService`에서 명의별 두 필드와 주택 확인일을 사용하고 저장→조회→분석을 재검증합니다. [#199 화면 합의](https://github.com/kt-techup-back1/my-cheongyak/issues/192#issuecomment-7828247872)는 5년 질문에 부적격 취소 건을 포함하고 후속 질문에서 단순 포기·미계약과 구분합니다. 기혼 `ALONE`의 배우자 통장 가산은 #191, 전체 정답 데이터셋·정확도 측정은 #206에서 다룹니다.
