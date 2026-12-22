@@ -322,7 +322,7 @@ sequenceDiagram
 
 아래는 스키마 담당(김한욱)이 따르는 절차입니다. 팀원은 1번의 요청까지만 합니다.
 
-1. 변경 요청 이슈에서 다음 번호(V3 다음은 V4)와 변경 내용을 확정합니다. ERD 문서 변경이 필요하면 같은 PR에 반영합니다.
+1. 변경 요청 이슈에서 다음 번호(V3 다음은 V4)와 변경 내용을 확정합니다. ERD 문서 변경이 필요하면 같은 PR에 넣거나 병합 직후에 반영합니다.
 2. `src/main/resources/db/migration/V4__짧은_설명.sql`을 추가합니다. 기존 데이터가 있다고 가정하고, 제약 추가가 기존 행 때문에 실패할 수 있는지 생각합니다.
 3. Entity를 수정합니다(`ddl-auto: validate`가 테이블과 맞는지 검사).
 4. 로컬: `docker compose up -d --wait db` 후 `local` 프로필로 실행해 시작 로그에서 V3 적용을 확인합니다. 로컬 DB를 처음부터 다시 만들려면 `docker compose down -v`(내 PC 데이터만 삭제).
@@ -350,7 +350,7 @@ sequenceDiagram
 | 업무 로직 | `application/` Service | 다른 도메인은 Service로만 |
 | HTTP | `web/` Controller | 입력은 `ApiInput`, 오류는 `ApiException` |
 | 보안 | `common/security/ApiSecurity.java` | 8절 체크리스트 |
-| 문서 | Javadoc, 필요 시 이 가이드·`TEAM_PREPARATION.md` | 코드와 주석 일치 |
+| 문서 | Javadoc. 그 밖의 문서는 PR 본문의 "문서에 반영할 점"에 적기(김한욱이 반영) | 코드와 주석 일치 |
 
 ### 공통 구현 규칙
 
