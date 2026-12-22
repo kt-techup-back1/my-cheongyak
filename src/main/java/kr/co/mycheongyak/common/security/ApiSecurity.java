@@ -22,6 +22,7 @@ import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.DispatcherTypeRequestMatcher;
+import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
@@ -119,11 +120,14 @@ class ApiSecurity {
                 paths.matcher(HttpMethod.DELETE, "/api/v1/members/me"));
         RequestMatcher memberApi = new OrRequestMatcher(memberReads, memberWrites);
         // signIn: 구현이 끝난 가입·로그인·재발급·로그아웃. 개발·demo에서는 열고, 운영은 demo 검증 뒤 설정으로 켭니다.
+        // 재발급·로그아웃은 Refresh 쿠키가 인증 수단입니다. 만료된 Access가 헤더에 남아도 막지 않도록 Bearer 검사에서 뺍니다.
+        RequestMatcher refreshCookieApi = new OrRequestMatcher(
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/reissue"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/logout"));
         RequestMatcher signIn = new OrRequestMatcher(
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/signup"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/login"),
-                paths.matcher(HttpMethod.POST, "/api/v1/auth/reissue"),
-                paths.matcher(HttpMethod.POST, "/api/v1/auth/logout"));
+                refreshCookieApi);
         boolean signInOpen = environment.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class, false);
         RequestMatcher authWrites = new OrRequestMatcher(signIn,
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/password-reset/request"),
@@ -196,8 +200,9 @@ class ApiSecurity {
                                 request -> development || signInOpen && signIn.matches(request),
                                 originRequired, cookieFreeWrites, origin, errors),
                         PersonalRequestFilter.class)
-                .addFilterAfter(new MemberAccessTokenFilter(new OrRequestMatcher(paths.matcher("/api/v1/**"), rateMetric),
-                        verifier, errors),
+                .addFilterAfter(new MemberAccessTokenFilter(new AndRequestMatcher(
+                        new OrRequestMatcher(paths.matcher("/api/v1/**"), rateMetric),
+                        new NegatedRequestMatcher(refreshCookieApi)), verifier, errors),
                         CsrfFilter.class)
                 .addFilterBefore(new ApiRateLimitFilter(limitedOperations, limiter, errors, true),
                         MemberAccessTokenFilter.class)

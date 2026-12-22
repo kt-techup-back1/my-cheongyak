@@ -119,7 +119,7 @@ flowchart LR
 | 언어·프레임워크 | Java 21, Spring Boot 4.1.3, [Gradle Wrapper](gradle/wrapper/gradle-wrapper.properties) | 팀 확정 버전. Toolchain과 CI를 같은 Java 21로 고정 |
 | 데이터 | PostgreSQL 17.12, Spring Data JPA | 팀 공용 Supabase, 로컬 Compose, 테스트 컨테이너의 DB 버전을 일치 |
 | 스키마 | Flyway(V1~V5, 34개 테이블) + Hibernate `validate` | 변경 이력을 파일로 남기고 앱은 테이블을 만들지 않고 검증만 수행 |
-| 보안·제한 | Spring Security, JWT(가입·로그인 동작), Bucket4j·Caffeine | 등록하지 않은 경로는 모두 거부하고 IP별 과다 요청을 차단 |
+| 보안·제한 | Spring Security, JWT(가입·로그인·재발급·로그아웃 동작), Bucket4j·Caffeine | 등록하지 않은 경로는 모두 거부하고 IP별 과다 요청을 차단 |
 | API 문서 | OpenAPI YAML, springdoc 3.1.1 | 승인한 계약 파일 하나를 Swagger와 테스트가 함께 사용 |
 | 테스트 | JUnit 5, Mockito, Testcontainers, ArchUnit | DB 동작은 실제 PostgreSQL로, 계층 규칙은 코드로 검증 |
 | 품질·CI | Checkstyle, JaCoCo, SonarQube Cloud, GitHub Actions | 병합 전에 같은 기준과 Docker 이미지 빌드를 자동 검증 |

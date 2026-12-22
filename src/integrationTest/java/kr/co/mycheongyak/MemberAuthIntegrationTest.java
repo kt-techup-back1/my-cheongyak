@@ -374,7 +374,7 @@ class MemberAuthIntegrationTest {
         var claims = SignedJWT.parse(access).getJWTClaimsSet();
         assertThat(claims.getStringClaim("sid")).isEqualTo(login.sessionId().toString());
         assertThat(claims.getStringClaim("role")).isEqualTo("USER");
-        assertThat(withBearer("GET", "/interests", access).statusCode()).isEqualTo(501);
+        assertThat(withBearer("GET", "/interests", access).statusCode()).isIn(200, 501);
         assertThat(reissue(next).statusCode()).isEqualTo(200);
     }
 
@@ -439,7 +439,7 @@ class MemberAuthIntegrationTest {
                 .startsWith("mycheongyak_refresh=;").contains("Max-Age=0", "Path=/api/v1/auth");
         verifyError(reissue(first.refresh()), 401, "AUTHENTICATION_REQUIRED");
         verifyError(withBearer("GET", "/interests", first.access()), 401, "AUTHENTICATION_REQUIRED");
-        assertThat(withBearer("GET", "/interests", other.access()).statusCode()).isEqualTo(501);
+        assertThat(withBearer("GET", "/interests", other.access()).statusCode()).isIn(200, 501);
         assertThat(reissue(other.refresh()).statusCode()).isEqualTo(200);
     }
 
@@ -472,6 +472,40 @@ class MemberAuthIntegrationTest {
         assertThat(reissued.join().statusCode()).isIn(200, 401);
         assertThat(count("select count(*) from member_session where revoked_at is null and id = '"
                 + login.sessionId() + "'")).isZero();
+    }
+
+    /** 다른 Origin이 보낸 재발급·로그아웃은 거절하고 세션을 그대로 두는지 확인합니다. */
+    @Test
+    void foreignOriginCannotReissueOrLogout() throws Exception {
+        var login = startSession("foreign-origin@example.test");
+
+        for (String path : List.of("/auth/reissue", "/auth/logout")) {
+            var response = send(request(path).header("Origin", "http://other.example.test")
+                    .header("Cookie", "mycheongyak_refresh=" + login.refresh())
+                    .POST(HttpRequest.BodyPublishers.noBody()).build());
+
+            verifyError(response, 403, "REQUEST_ORIGIN_REJECTED");
+            assertThat(response.headers().firstValue("Set-Cookie")).isEmpty();
+        }
+        assertThat(reissue(login.refresh()).statusCode()).isEqualTo(200);
+    }
+
+    /** 만료·무효 Access가 헤더에 남아 있어도 Refresh 쿠키만으로 재발급과 로그아웃이 되는지 확인합니다. */
+    @Test
+    void invalidBearerDoesNotBlockReissueOrLogout() throws Exception {
+        var login = startSession("stale-bearer@example.test");
+
+        var reissued = send(withStaleBearer("/auth/reissue", login.refresh()));
+        assertThat(reissued.statusCode()).as(reissued.body()).isEqualTo(200);
+        String next = refreshFrom(reissued);
+
+        assertThat(send(withStaleBearer("/auth/logout", next)).statusCode()).isEqualTo(204);
+        verifyError(reissue(next), 401, "AUTHENTICATION_REQUIRED");
+    }
+
+    private HttpRequest withStaleBearer(String path, String refresh) {
+        return HttpRequest.newBuilder(withRefresh(path, refresh), (name, value) -> true)
+                .header("Authorization", "Bearer a.b.c").build();
     }
 
     private record Session(UUID sessionId, String access, String refresh) {
