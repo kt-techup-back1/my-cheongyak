@@ -18,7 +18,7 @@
 KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2027-01-07).
 
 > [!IMPORTANT]
-> **개발 중입니다.** 전체 MVP 43개 API 중 **10개가 실제 동작**합니다(첫 통합 7개 + 이메일 가입·로그인 2개 + 관리자 수동 수집 1개). 나머지 33개는 요청 검증·보안·DB 저장 기반까지 연결된 스켈레톤(`501`) 상태입니다. 비회원 입력·자격 분석·수동 수집은 개발 환경에서만 열리며 자격 분석은 비회원 기준 표본 공고 1건(해링턴 플레이스 문래)의 민영 일반공급만 검증돼 종합 결과로 `NEEDS_REVIEW`를 돌려줍니다. 청약홈 본청약과 LH 일반·사전청약 수집은 구현됐으나 정기 실행은 기본 꺼져 있고 토큰 재발급·로그아웃·프로필·관심·알림·배포는 진행 중이거나 예정입니다. ([상세 상태](#구현-상태))
+> **개발 중입니다.** 전체 MVP 43개 API 중 **12개가 실제 동작**합니다(첫 통합 7개 + 이메일 가입·로그인·재발급·로그아웃 4개 + 관리자 수동 수집 1개). 나머지 31개는 요청 검증·보안·DB 저장 기반까지 연결된 스켈레톤(`501`) 상태입니다. 비회원 입력·자격 분석·수동 수집은 개발 환경에서만 열리며 자격 분석은 비회원 기준 표본 공고 1건(해링턴 플레이스 문래)의 민영 일반공급만 검증돼 종합 결과로 `NEEDS_REVIEW`를 돌려줍니다. 청약홈 본청약과 LH 일반·사전청약 수집은 구현됐으나 정기 실행은 기본 꺼져 있고 프로필·관심·알림·배포는 진행 중이거나 예정입니다. ([상세 상태](#구현-상태))
 
 ## 해결하려는 문제
 
@@ -49,9 +49,9 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 
 <!-- 갱신 위치: 김한욱이 주 1회 아래 표와 상단 IMPORTANT 문구의 개수를 함께 고칩니다. 팀원 PR에서는 고치지 않고 PR 본문의 "문서에 반영할 점"에 적습니다. -->
 
-기준: `develop` (`2026-12-22`, 전체 MVP 43개 API 중 **10개 동작 · 33개 501 스켈레톤**). 첫 통합 7개 API의 기준은 [첫 통합 OpenAPI](산출물/02_설계문서/openapi-first-integration.yaml), 전체 43개 계약은 [전체 MVP OpenAPI](산출물/02_설계문서/openapi.yaml)입니다.
+기준: `develop` (`2026-12-22`, 전체 MVP 43개 API 중 **12개 동작 · 31개 501 스켈레톤**). 첫 통합 7개 API의 기준은 [첫 통합 OpenAPI](산출물/02_설계문서/openapi-first-integration.yaml), 전체 43개 계약은 [전체 MVP OpenAPI](산출물/02_설계문서/openapi.yaml)입니다.
 
-### 동작 중 (10개 API + 수집 배치 2종)
+### 동작 중 (12개 API + 수집 배치 2종)
 
 | 기능 | API (`/api/v1`) | 상태 | 담당 이슈 |
 | --- | --- | --- | --- |
@@ -59,24 +59,24 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 | 공고 목록 | `GET /announcements` | ✅ 동작(기본 지역·페이지 필터) | [#57](https://github.com/kt-techup-back1/my-cheongyak/issues/57) |
 | 비회원 임시 입력 | `POST` `GET` `PUT` `DELETE /guest/draft` (4개) | ✅ 동작(개발 프로필). 호출자 IP별 요청 제한 적용(저장·교체·삭제 30회/분, 복원 120회/분, 초과 시 `429`·`Retry-After`) | [#59](https://github.com/kt-techup-back1/my-cheongyak/issues/59), [#68](https://github.com/kt-techup-back1/my-cheongyak/issues/68) |
 | 자격 분석 (비회원) | `POST /announcements/{id}/supplies/{supplyId}/eligibility` | ✅ 비회원 동작(개발 프로필, 문래 표본·민영 일반공급 한정). 회원 경로는 스켈레톤(`501`) | [#60](https://github.com/kt-techup-back1/my-cheongyak/issues/60), 회원 [#192](https://github.com/kt-techup-back1/my-cheongyak/issues/192) |
-| 이메일 가입·로그인 | `POST /auth/signup`, `POST /auth/login` (2개) | ✅ 동작(`sign-in-enabled=true`, PBKDF2·JWT 발급·세션 저장) | [#81](https://github.com/kt-techup-back1/my-cheongyak/issues/81) |
+| 이메일 가입·로그인·세션 | `POST /auth/signup`, `/auth/login`, `/auth/reissue`, `/auth/logout` (4개) | ✅ 동작(`sign-in-enabled=true`, PBKDF2·JWT 발급, Refresh 회전·재사용 탐지·세션 폐기) | [#81](https://github.com/kt-techup-back1/my-cheongyak/issues/81), [#82](https://github.com/kt-techup-back1/my-cheongyak/issues/82) |
 | 관리자 수동 수집 | `POST /admin/announcements/sync` | ✅ 동작(개발 프로필, `ADMIN` 권한, 비동기 접수 `202`·중복 차단 `409`) | [#189](https://github.com/kt-techup-back1/my-cheongyak/issues/189) |
 | 청약홈·LH 공고 수집 | (API 아님, 배치) | ✅ 청약홈 본청약·LH 일반/사전청약 수집·저장·개정·누락 처리 구현(정기 실행 기본 꺼짐). 공식 취소 자동 수집 없음 | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58), [#189](https://github.com/kt-techup-back1/my-cheongyak/issues/189) |
 
-### 스켈레톤 완료 · 구현 중/예정 (33개 API, `501`)
+### 스켈레톤 완료 · 구현 중/예정 (31개 API, `501`)
 
 [#178](https://github.com/kt-techup-back1/my-cheongyak/issues/178)에서 전체 34개 테이블(Flyway V1~V5)과 API 창구·입력 검증·보안 규칙·DB 연동 코드를 먼저 만들었고 각 기능의 핵심 로직을 순서대로 채우고 있습니다.
 
 | 영역 | 포함 API 수 | 현재 상태 | 주요 담당 이슈 |
 | --- | :---: | --- | --- |
-| 회원 인증·계정 (후속) | 10개 | ⬜ 스켈레톤(`501`) — 토큰 재발급·로그아웃, 이메일 확인·비밀번호 재설정, 카카오 로그인·연결, 탈퇴 | [#82](https://github.com/kt-techup-back1/my-cheongyak/issues/82), [#180](https://github.com/kt-techup-back1/my-cheongyak/issues/180), [#181](https://github.com/kt-techup-back1/my-cheongyak/issues/181), [#182](https://github.com/kt-techup-back1/my-cheongyak/issues/182) |
+| 회원 인증·계정 (후속) | 8개 | ⬜ 스켈레톤(`501`) — 이메일 확인·비밀번호 재설정, 카카오 로그인·연결, 탈퇴 | [#180](https://github.com/kt-techup-back1/my-cheongyak/issues/180), [#181](https://github.com/kt-techup-back1/my-cheongyak/issues/181), [#182](https://github.com/kt-techup-back1/my-cheongyak/issues/182) |
 | 회원 프로필·선호·이관 | 5개 | 🔄 PR 검토 중(`#270` 내 정보·선호 4개) / ⬜ 비회원 입력 옮기기 1개 스켈레톤 | [#183](https://github.com/kt-techup-back1/my-cheongyak/issues/183), [#184](https://github.com/kt-techup-back1/my-cheongyak/issues/184) |
 | 회원 자격 요약·가점 | 2개 | 🔄 PR 검토 중(`#264` 유형별·배우자 명의, `#265` 요약·가점) / ⬜ 잔여세대 판정 예정 | [#191](https://github.com/kt-techup-back1/my-cheongyak/issues/191), [#192](https://github.com/kt-techup-back1/my-cheongyak/issues/192), [#215](https://github.com/kt-techup-back1/my-cheongyak/issues/215) |
 | 관심 공고·알림·이메일 | 7개 | ⬜ 스켈레톤(`501`) — DB 알림 대기함(Outbox)·이메일 발송 큐 저장 구현 완료, 실행 작업자·API 로직 예정 | [#185](https://github.com/kt-techup-back1/my-cheongyak/issues/185), [#187](https://github.com/kt-techup-back1/my-cheongyak/issues/187) |
 | 공고 지도·자금·취소 확정 | 3개 | ⬜ 스켈레톤(`501`) — 지도 핀, 필요 자금 계산, 관리자 취소 등록 | [#193](https://github.com/kt-techup-back1/my-cheongyak/issues/193), [#188](https://github.com/kt-techup-back1/my-cheongyak/issues/188), [#235](https://github.com/kt-techup-back1/my-cheongyak/issues/235) |
 | 생활환경·달력·대시보드·추천 | 6개 | ⬜ 스켈레톤(`501`) — 주변 시설·도보 10분 경로, 청약 달력, 대시보드, 맞춤 추천 | [#190](https://github.com/kt-techup-back1/my-cheongyak/issues/190), [#186](https://github.com/kt-techup-back1/my-cheongyak/issues/186), [#194](https://github.com/kt-techup-back1/my-cheongyak/issues/194), [#195](https://github.com/kt-techup-back1/my-cheongyak/issues/195) |
 
-전체 MVP 요구사항과 인수 기준은 [전체 MVP 43개 API 계약](산출물/02_설계문서/openapi.yaml)(동작 10개 + 501 스켈레톤 33개), [MVP 기능 정의서](산출물/02_설계문서/04_MVP_기능정의서.md), [MVP 구현 명세 및 인수 기준](산출물/02_설계문서/07_MVP_구현명세_및_인수기준.md)에서 관리합니다.
+전체 MVP 요구사항과 인수 기준은 [전체 MVP 43개 API 계약](산출물/02_설계문서/openapi.yaml)(동작 12개 + 501 스켈레톤 31개), [MVP 기능 정의서](산출물/02_설계문서/04_MVP_기능정의서.md), [MVP 구현 명세 및 인수 기준](산출물/02_설계문서/07_MVP_구현명세_및_인수기준.md)에서 관리합니다.
 
 ## 아키텍처
 

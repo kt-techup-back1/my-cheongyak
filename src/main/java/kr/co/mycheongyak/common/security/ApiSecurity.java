@@ -118,14 +118,14 @@ class ApiSecurity {
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/kakao/link"),
                 paths.matcher(HttpMethod.DELETE, "/api/v1/members/me"));
         RequestMatcher memberApi = new OrRequestMatcher(memberReads, memberWrites);
-        // signIn: 구현이 끝난 가입·로그인. 개발·demo에서는 열고, 운영은 demo 검증 뒤 설정으로 켭니다.
+        // signIn: 구현이 끝난 가입·로그인·재발급·로그아웃. 개발·demo에서는 열고, 운영은 demo 검증 뒤 설정으로 켭니다.
         RequestMatcher signIn = new OrRequestMatcher(
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/signup"),
-                paths.matcher(HttpMethod.POST, "/api/v1/auth/login"));
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/login"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/reissue"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/logout"));
         boolean signInOpen = environment.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class, false);
         RequestMatcher authWrites = new OrRequestMatcher(signIn,
-                paths.matcher(HttpMethod.POST, "/api/v1/auth/reissue"),
-                paths.matcher(HttpMethod.POST, "/api/v1/auth/logout"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/password-reset/request"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/password-reset/confirm"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/email-verification/confirm"));

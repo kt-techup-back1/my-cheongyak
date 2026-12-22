@@ -22,22 +22,6 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class MvpFeatureAcceptanceTest {
     @Test
-    @Disabled("미구현: #82 같은 토큰 동시 재발급은 한 번만 성공")
-    void onlyOneConcurrentRefreshSucceeds() {
-        // TODO(김한욱, #82): 같은 Refresh로 동시에 재발급해도 한 번만 성공하는지 확인합니다.
-        //   - 예방하려는 오류: 탭 여러 개나 탈취한 토큰으로 새 토큰이 여러 벌 발급되거나, 늦은 요청이 방금 받은 쿠키를 지우는 문제.
-        //   - 추가 테스트 항목: 발급 실패 시 교체가 되돌아가는지, 로그아웃한 세션만 401이 되고 다른 기기 세션은 유지되는지.
-
-        // Given: 로그인한 회원이 유효한 Refresh 쿠키 1개를 가진 상태
-
-        // When: 같은 쿠키로 POST /auth/reissue를 20개 동시에 호출
-
-        // Then: 200은 1번, 401은 19번
-        //   진 요청은 새 쿠키나 최신 세션을 지우지 않음
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 동시에 20번 재발급하면 1번만 성공");
-    }
-
-    @Test
     @Disabled("미구현: #180 이메일이 같아도 카카오 자동 연결 금지")
     void doesNotLinkExistingEmailWithoutReauthentication() {
         // TODO(김한욱, #180): 이메일이 같다는 이유만으로 카카오 계정이 연결되지 않는지 확인합니다.
