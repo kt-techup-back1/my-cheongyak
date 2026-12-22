@@ -36,6 +36,11 @@ public class AnnouncementSyncQueue {
         return requests.findLongRunning(cutoff, PageRequest.ofSize(limit));
     }
 
+    /** 기동 정리 전용입니다. 이 인스턴스가 기동되기 전에 시작한 RUNNING만 조회합니다. */
+    public List<Long> findRunningStartedBefore(OffsetDateTime cutoff, int limit) {
+        return requests.findRunningStartedBefore(cutoff, PageRequest.ofSize(limit));
+    }
+
     @Transactional
     public Optional<Long> enqueue(ManualAnnouncementSyncService.Source source, long administratorId, OffsetDateTime at) {
         return requests.enqueue(AnnouncementSyncRequest.Source.valueOf(source.name()), administratorId, at);
@@ -49,7 +54,11 @@ public class AnnouncementSyncQueue {
         }
         boolean applyHome = request.get().source() == AnnouncementSyncRequest.Source.APPLYHOME;
         Set<Stage> manifest = Set.copyOf(stages);
-        if (!manifest.contains(applyHome ? Stage.APPLYHOME_MAIN : Stage.MYHOME_MAIN)
+        // 마이홈 본 수집이 보류 중인 동안 MYHOME 요청은 LH_NEW만으로 시작할 수 있습니다.
+        boolean mainStagePresent = applyHome
+                ? manifest.contains(Stage.APPLYHOME_MAIN)
+                : manifest.contains(Stage.MYHOME_MAIN) || manifest.contains(Stage.LH_NEW);
+        if (!mainStagePresent
                 || manifest.stream().anyMatch(stage -> stage.applyHome() != applyHome)) {
             throw new IllegalArgumentException("요청 원천과 수집 범위가 일치해야 합니다.");
         }

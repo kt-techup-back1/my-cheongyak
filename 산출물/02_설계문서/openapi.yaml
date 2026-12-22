@@ -13,8 +13,6 @@ x-scaffolding-contract:
     after: applicable-input-and-security-guards
     response: {$ref: '#/components/responses/ScaffoldingNotImplemented'}
     operationIds:
-    - reissue
-    - logout
     - requestPasswordReset
     - confirmPasswordReset
     - requestEmailVerification
@@ -27,8 +25,6 @@ x-scaffolding-contract:
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
-    - requestAnnouncementSync
-    - confirmAnnouncementCancellation
     - summarizeEligibility
     - analyzeScore
     - searchRecommendations
@@ -907,6 +903,8 @@ paths:
       summary: 동의한 임시 답변을 프로필에 이관
       description: >-
         전체 저장 동의 후 프로필과 선호를 원자적으로 이관합니다.
+        클라이언트는 로그인·가입 화면에서 "입력하신 정보를 계정에 저장합니다"에 미리 동의받은 경우에만 호출합니다. 동의하지 않으면 호출하지 않으며 임시 입력은 기존 만료 시점까지 보관합니다.
+        자동 이관에서 preferredHousingTypes는 임시 입력에 값이 있을 때만 옮기고, 값이 없으면 선호를 바꾸지 않습니다. 희망 지역·생활시설은 이관하지 않고 기존 값을 유지합니다.
         최초 처리에는 유효한 임시 쿠키가 필요합니다. 성공한 같은 회원·키·정규화 본문은 쿠키 없이도 현재 프로필을 반환하며 다시 쓰지 않습니다.
         최초 커밋에 성공한 요청만 임시 쿠키를 만료시킵니다. 충돌·검증 실패 시 기존 프로필과 임시 입력을 보존합니다.
       security:
@@ -2623,6 +2621,7 @@ components:
       - overwriteExisting
       properties:
         consent:
+          description: 로그인·가입 화면에서 "입력하신 정보를 계정에 저장합니다"에 받은 동의입니다. 동의 문구와 처리 근거는 공개 전에 확인합니다(#243).
           type: boolean
           enum:
           - true
@@ -2818,6 +2817,7 @@ components:
       properties:
         source:
           type: string
+          description: "수집 대상 원천. #258에서 LH 원천을 분리하기 전까지 MYHOME 요청은 임시로 LH 일반 공고(LH_NEW) 수집을 실행합니다."
           enum:
           - APPLYHOME
           - MYHOME
