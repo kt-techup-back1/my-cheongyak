@@ -157,6 +157,41 @@ class AnnouncementCancellationApiTest {
         assertThat(status(id)).isEqualTo("CANCELED_CONFIRMED");
     }
 
+    /** 누락 미확정(MISSING_UNCONFIRMED) 공고도 관리자가 취소 확정하면 CANCELED_CONFIRMED로 전환된다. */
+    @Test
+    void administratorCancelsMissingUnconfirmedNotice() throws Exception {
+        long id = announcement();
+        jdbc.update("update announcement set source_status = 'MISSING_UNCONFIRMED' where id = ?", id);
+
+        assertThat(cancel(id, token("ADMIN"), EVIDENCE).statusCode()).isEqualTo(204);
+        assertThat(status(id)).isEqualTo("CANCELED_CONFIRMED");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, id))
+                .isEqualTo(2L);
+
+        // 다시 수집해도 ACTIVE로 돌아오지 않고 취소 근거가 보존됩니다.
+        String houseManageNo = jdbc.queryForObject(
+                "select house_manage_no from announcement where id = ?", String.class, id);
+        String noticeNo = jdbc.queryForObject(
+                "select notice_no from announcement where id = ?", String.class, id);
+        String evidenceJson = jdbc.queryForObject(
+                "select cancellation_evidence::text from announcement where id = ?", String.class, id);
+        Notice notice = new Notice(new SourceKey(houseManageNo, noticeNo), "공고", "SEOUL",
+                LocalDate.of(2026, 12, 10), "https://example.test/notice", null, "UNKNOWN",
+                null, List.of(), List.of(), List.of(), null);
+        AnnouncementBatch batch = new AnnouncementBatch("MYHOME",
+                new Scope("test-reimport", null, null, Set.of("SEOUL")),
+                Instant.now(),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "test", List.of(new PageEvidence(1, 1, true))),
+                List.of(notice), List.of());
+
+        importer.apply(batch);
+
+        assertThat(status(id)).isEqualTo("CANCELED_CONFIRMED");
+        assertThat(jdbc.queryForObject(
+                "select cancellation_evidence::text from announcement where id = ?", String.class, id))
+                .isEqualTo(evidenceJson);
+    }
+
     /** 관리자가 취소를 확정한 공고를 같은 원천에서 다시 수집해도 ACTIVE로 돌아오지 않고 근거가 보존된다. */
     @Test
     void canceledNoticeRemainsCanceledAfterReimportFromSameSource() throws Exception {
