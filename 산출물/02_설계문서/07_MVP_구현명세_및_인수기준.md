@@ -35,7 +35,7 @@
 - #189·#209는 `AnnouncementImportService.Notice.recruitment`에 확정된 모집 메타데이터를 담습니다. `AnnouncementLineageService`에서 계보를 연결하고, 확정 LH 승격은 보강과 같은 트랜잭션에서 기존 ID를 유지합니다. `AnnouncementSyncQueue`는 원천별 요청 중복을 막고 저장 상태를 조건부 갱신합니다.
 - #189의 단지·좌표 보강은 판정 지문을 바꾸지 않고 공개 단지 정보가 실제로 바뀔 때만 `revision`을 올립니다(`RecordedNotice.change = REVISED`). 이때 해당 공고의 납부 일정은 새 revision으로 다시 적재해야 #188에 노출됩니다. 단순 좌표 변경은 정정 사건이 아니므로 `ConfirmedCorrection`을 발행하지 않습니다.
 - #189·#187의 연결점은 `AnnouncementLineageService.ConfirmedCorrection`입니다. 수집기가 트랜잭션에서 확정 근거를 Outbox에 쓴 뒤 소비자가 계보와 수신 대상을 확인합니다. `CorrectionNotificationStore.storeWithEmail`은 발송 예약 자격이 확인된 수신자의 최초 정정 알림과 큐 적재를 함께 커밋합니다. 알림 발송 워커는 `NotificationEmailQueue`를 `claimNextDue`(실행권 획득) → `prepareSend`(발송 직전 수신 자격·실행권 재확인과 승인) → 트랜잭션 밖 외부 발송 → `finish`(실행권을 검증하며 결과 저장) 순서로 호출합니다. 세 메서드는 각각 독립 트랜잭션(`REQUIRES_NEW`)이며, 실행권이 바뀐 뒤의 늦은 결과는 `finish`가 `false`로 거절합니다. 공급자가 멱등 처리를 보장할 때 동일 알림의 `deliveryKey`를 재사용합니다. 수락 여부가 불명인 응답은 `ACCEPTANCE_UNKNOWN`으로 격리하고 자동 재시도에서 제외합니다.
-- #82는 `MemberAuthService.reissue(refresh, issuer)`에서 잠금 후 DB 시각을 기준으로 회전합니다. issuer는 같은 세션의 서명·응답 값만 만들며 발급 실패 시 회전도 롤백됩니다. #82가 실제 서명과 쿠키 발급을 연결하기 전 정상 HTTP 재발급은 501입니다.
+- #82는 `MemberAuthService.reissue(refresh, issuer)`에서 잠금 후 DB 시각을 기준으로 회전합니다. issuer는 같은 세션의 서명·응답 값만 만들며 발급 실패 시 회전도 롤백됩니다. 재발급·로그아웃의 HTTP 연결은 #82에서 완료했고, 가입·로그인과 같은 설정(`my-cheongyak.auth.sign-in-enabled`)으로 엽니다.
 - #189·#209의 수동 워커는 시작 시 필수·보강 단계 집합을 확정합니다. 단계별 실제 공고·누락·취소·계보·증거 쓰기에 현재 실행권을 검증합니다. 모든 단계의 종료 증거가 준비될 때까지 종료를 보류합니다. 필수 단계의 PARTIAL·FAILED 또는 확정된 누락은 요청 FAILED이며 이미 커밋한 공고는 보존합니다. 필수 단계가 모두 COMPLETE인 경우 보강 실패 증거를 남기고 COMPLETED로 종료할 수 있습니다.
 - #190·#195는 `LocationMvpService.findCandidates`의 시설 좌표와 `LocationMvpContract.evaluateWalking`의 거리·시간 검증 결과를 공유합니다. 경로 실패나 공급자 쿼터 소진은 `NEEDS_REVIEW`로 표현합니다.
 - 확정 정정의 Outbox는 공고 트랜잭션에 저장합니다. 처리 시점 즐겨찾기·수신 설정의 결과를 이용해 회원별 알림과 이메일 예약을 멱등 처리합니다. 버전과 임대가 일치하는 실행자만 쓰거나 완료할 수 있습니다. 기존 알림의 인앱 노출 여부는 생성 시점 값이 계속 적용됩니다.
@@ -52,7 +52,7 @@
 | 기존 임시 입력 · member/guest | `createGuestDraft`, `getGuestDraft`, `replaceGuestDraft`, `deleteGuestDraft` | 기존 Controller·임시 행·opaque 쿠키 경로를 재사용. Origin → 쿠키 상태 → 만료 → 데이터 저장/삭제. 생성 시에만 새 7일 기한 | 201 생성, 기존 쿠키 접근, 만료 시 404, 삭제 반복과 쿠키 제거, v1 명시 null/생략 및 0/false 유지. 기존 회귀 |
 | 기존 공고 분석 · eligibility | `analyzeGuestEligibility` | 기존 `EligibilityService`의 공고 조회·RuleSetCatalog·평가기 경계 유지. 유효한 회원 JWT가 있으면 임시 쿠키와 관계없이 회원 분기를 선택합니다. 이 분기는 #192에서 회원 평가를 연결할 때까지 501을 반환합니다. | S03 300만/299만9999원, 지역·공고 소속·기준일, 정정으로 지문 변경 시 보류. 기존 회귀 + 후속 검증 |
 | #81 계정 · member/account | `signUp`, `login` | 정규화 이메일·비밀번호 검증 → 가입에 계정과 12개 알림 설정 같은 트랜잭션 → 로그인 해시 확인 및 세션 발급. #178의 인증 필터를 통과시킴 | 중복 이메일 409, 실패 인증 메시지 균일, 비밀번호 평문 미저장, 설정 12행 롤백, 무효 JWT·폐기 세션 401. 설계 검증, 연동 후 검증 |
-| #82 세션 · member/account | `reissue`, `logout` | DB 세션 행의 현재/직전 해시와 만료 확인 → 원자적 회전·폐기 → 커밋 후 응답 쿠키 | 같은 토큰 20개 중 1회 회전, 경쟁 시 새 쿠키 미제거, 만료를 넘는 잠금 대기 실패, 관련 없는 세션 유지. 설계 검증, DB/JWT 연동 후 |
+| #82 세션 · member/account | `reissue`, `logout` | DB 세션 행의 현재/직전 해시와 만료 확인 → 원자적 회전·폐기 → 커밋 후 응답 쿠키 | 같은 토큰 20개 중 1회 회전, 경쟁 시 새 쿠키 미제거, 만료를 넘는 잠금 대기 실패, 관련 없는 세션 유지. PostgreSQL·HTTP 통합 테스트(`MemberAuthIntegrationTest`) |
 | #181 이메일 · member/account | `requestPasswordReset`, `confirmPasswordReset`, `requestEmailVerification`, `confirmEmailVerification` | 요청량 제한 → 열거 방지 응답 → 해시·만료 등록 → 커밋 후 메일. 확인은 유효 토큰 잠금과 변경 원자 처리 | 유효 토큰 1회, 만료·재사용·이전 토큰 실패, 재설정 시 다른 세션 폐기, 메일 실패를 성공 발송처럼 기록하지 않음. Resend 샌드박스 발송·실제 수신 확인 완료, 운영 발신 도메인 인증 대기 |
 | #180 카카오 · member/account | `startKakaoLogin`, `completeKakaoLogin`, `completeKakaoLink` | 방식·동의 검증 → 거래 및 브라우저 결속 → 콜백 코드 교환과 사용자 확인 → 기존 계정 충돌 시 재인증 연결. 기존 이메일 자동 연결 금지 | 교환 오류·취소, 검증 오류, 병행 연결 하나만 커밋, 제약 충돌 후 거래 소비. 로컬 콜백 실호출 검증 완료(HTTP 200 토큰·`v2/user/me` `id`·코드 재사용 `KOE320`, 현재 앱 `scope=openid`로 이메일 미제공 → `member.email NULL` 정책 적용) |
 | #182 탈퇴 · member/account | `withdrawMember` | 최근 재인증 → 계정·세션·종속 삭제 → 커밋 후 외부 연결 해제와 실패 관측 | 동시 탈퇴·갱신, 타인 삭제 불가, 전파/보존 정책 검증. 기술 설계 부분 검증, 법적 주체 및 운영 설정 미확인 |
@@ -80,19 +80,24 @@
 
 [이관 응답 Fixture](../../fixtures/s07-profile-import.json)를 정상·오류 계약 테스트에 재사용합니다. 모든 행은 승인된 JWT·Origin·형식 검증 뒤 적용하며, 첫 수행의 쿠키 확인이 완료됐다는 전제입니다. `revision`은 숫자 0도 유효하며 생략 또는 null은 기대하는 기존 프로필이 없다는 뜻입니다. 기존 프로필에서 `overwriteExisting=false`는 버전이 어떻든 사용자 미동의가 우선입니다.
 
+동의와 선호는 다음과 같이 처리합니다([2026-12-22 결정](https://github.com/kt-techup-back1/my-cheongyak/issues/184#issuecomment-7941624938)).
+
+- **동의** · 로그인·가입 화면에서 "입력하신 정보를 계정에 저장합니다"에 미리 동의받아 `consent: true`를 보냅니다. 동의하지 않으면 이관을 호출하지 않고, 임시 입력은 기존 만료 시점까지 보관합니다. 동의 문구와 처리 근거는 공개 전에 [#243](https://github.com/kt-techup-back1/my-cheongyak/issues/243)에서 확인합니다. 화면 작업은 [#199](https://github.com/kt-techup-back1/my-cheongyak/issues/199)에 있습니다.
+- **선호** · `preferredHousingTypes`는 회원 정보(서버)에 저장합니다. 자동 이관에서는 임시 입력에 값이 있을 때만 옮기고, 값이 없으면 선호 저장을 호출하지 않아 기존 값을 유지합니다. 희망 지역·생활시설은 이관하지 않습니다. 선호 저장은 전체 교체이므로 주택 유형을 옮길 때도 기존 희망 지역·생활시설이 남아야 합니다. 교체 확인 뒤의 이관에서 `preferredHousingTypes`를 어떻게 처리할지는 이 결정에서 따로 정하지 않았습니다.
+
 | 상황 | HTTP/응답 | 검증할 저장 상태 |
 | --- | --- | --- |
-| 없음·생략/null | 200 | 최초 저장, 선호 이동, 임시 입력 파기, 완료 기록 1, 최초 처리의 쿠키 만료 |
+| 없음·생략/null | 200 | 최초 저장, 주택 유형 선호는 값이 있을 때만 이동, 임시 입력 파기, 완료 기록 1, 최초 처리의 쿠키 만료 |
 | 없음·숫자 버전, 또는 기존 상태를 확인하는 중 삭제됨 | 409 STATE_CONFLICT | 프로필 미생성, 임시 입력 보존 |
 | 있음·덮어쓰기 미동의 | 409 PROFILE_EXISTS | 기존 값 그대로, 임시 입력 보존 |
-| 있음·동의·현재 버전과 일치(0 포함) | 200 | 버전 한 번 증가, 새로운 프로필+선호, 이관 기록 1, 임시 입력 파기 |
+| 있음·동의·현재 버전과 일치(0 포함) | 200 | 버전 한 번 증가, 새로운 프로필(선호는 위 기준), 이관 기록 1, 임시 입력 파기 |
 | 있음·동의·누락/null/불일치 | 409 STATE_CONFLICT | 프로필·선호·임시 입력 보존, 완료 기록 없음 |
 | 부정형·음수 revision, 동의 필드 이상, UUID 아닌 키 | 400 | 쓰기·쿠키 변경 없음 |
 | 처음 처리하는 키 + 쿠키 없음/만료 | 404 GUEST_DRAFT_NOT_FOUND | 어떤 쓰기도 없음 |
 | 성공 키 + 같은 회원·동일 본문, 재시도 시 쿠키 없음/새 초안 쿠키 | 200, 현재 프로필이며 Set-Cookie 생략 | 완료 기록·버전 증가 없음, 새 초안 보존 |
 | 성공 키 + 다른 본문(0↔null 포함) | 409 STATE_CONFLICT | 완료 기록 유지, 임시/프로필 변경 없음 |
 | 다른 회원 + 같은 키 | 해당 회원의 최초 요청 검증 | 타인의 성공 기록·프로필 읽지 않음 |
-| 두 연결에서 같은 키와 본문 동시 요청 | 200 두 응답, 쓰기 1회 | 버전 1회, 완료 기록 1, 선호 1회. 재응답에 쿠키 헤더 없음 |
+| 두 연결에서 같은 키와 본문 동시 요청 | 200 두 응답, 쓰기 1회 | 버전 1회, 완료 기록 1, 선호 저장은 옮길 값이 있을 때 1회. 재응답에 쿠키 헤더 없음 |
 | 두 키·같은 쿠키, 또는 서로 다른 임시 입력으로 같은 프로필 버전 | 앞선 커밋만 기존 버전으로 적용. 이미 소비한 쿠키는 404, 유효한 다른 쿠키의 버전 충돌은 409 | 두 번째 실패로 남은 임시 입력을 파기하지 않음 |
 | 첫 저장 경합 또는 프로필 PUT 선커밋 | 비교 시 기존 프로필이 보이면 위 유지/덮어쓰기 분기, CAS/INSERT 경합 자체는 409 | 이미 커밋된 승자 값과 남은 임시 입력 보존 |
 | 선호 저장 또는 임시 행 파기 직전 DB 오류 | 전체 롤백 | 기존 프로필과 임시 입력 보존. 같은 키는 나중에 실제로 성공할 수 있음 |

@@ -696,6 +696,13 @@ class FirstIntegrationTest {
                 .replace("{supplyId}", "2050").replace("{modelId}", "3101").replaceAll("\\{[^}]+}", "1024");
         if ("markMyNotificationRead".equals(operation)) {
             path = "/notifications/" + seedNotification(token) + "/read";
+        } else if ("confirmAnnouncementCancellation".equals(operation)) {
+            jdbc.update("""
+                    insert into announcement (id, source, house_manage_no, notice_no, title, region, notice_date,
+                        source_status, revision, notice_fingerprint, updated_at, last_seen_at)
+                    values (999901, 'MYHOME', 'CANCEL-TMP', 'CANCEL-TMP', '임시 공고', 'SEOUL', date '2026-12-01',
+                        'ACTIVE', 1, 'cancel-tmp', now(), now()) on conflict (id) do nothing""");
+            path = "/admin/announcements/999901/cancellation";
         }
         path += switch (operation) {
             case "listAnnouncementMapPins" -> "?bbox=126.9&bbox=37.4&bbox=127.0&bbox=37.6";

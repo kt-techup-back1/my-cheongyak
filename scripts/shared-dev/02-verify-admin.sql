@@ -10,9 +10,10 @@ DECLARE
     fails text[];
 BEGIN
     WITH
+    -- 앱 테이블 = 마이그레이션 이력을 뺀 public의 모든 테이블. 이름을 나열하지 않습니다.
     app_tables(t) AS (
-        VALUES ('announcement'), ('announcement_import_batch'), ('announcement_schedule'), ('announcement_supply'),
-               ('guest_draft'), ('housing_model'), ('housing_model_supply'), ('notice_complex')
+        SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relname <> 'flyway_schema_history'
     ),
     devs(r) AS (
         VALUES ('mc_dongyun'), ('mc_hanuk'), ('mc_minseung'), ('mc_sangmin'), ('mc_younghun')
@@ -23,9 +24,9 @@ BEGIN
         SELECT rolname::text FROM pg_roles WHERE rolname = 'my_cheongyak_dev' OR rolname IN (SELECT r FROM devs)
     ),
     chk(name, ok) AS (
-        -- 앱 테이블 8개: DML 4종은 허용, 그 밖의 권한은 없어야 합니다.
+        -- 앱 테이블: DML 4종은 허용, 그 밖의 권한은 없어야 합니다.
         SELECT format('%s %s on %s (%s)', CASE WHEN want THEN '허용' ELSE '거부' END, p, t, s.r),
-               has_table_privilege(s.r, 'public.' || t, p) = want
+               has_table_privilege(s.r, format('public.%I', t), p) = want
         FROM app_tables
         CROSS JOIN subjects s
         CROSS JOIN (VALUES ('SELECT', true), ('INSERT', true), ('UPDATE', true), ('DELETE', true),
@@ -36,11 +37,8 @@ BEGIN
                NOT has_table_privilege(s.r, 'public.flyway_schema_history', 'SELECT')
         FROM subjects s
         UNION ALL
-        -- 위 목록에 없는 public 테이블(새 마이그레이션이 만든 것)은 기본 권한으로 DML을 받습니다. 01-grants.sql 목록 갱신 대상입니다.
-        SELECT '01-grants.sql 목록에 없는 테이블: ' || c.relname, false
-        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relname <> 'flyway_schema_history'
-          AND c.relname NOT IN (SELECT t FROM app_tables)
+        -- 테이블이 하나도 없으면 위 점검이 통째로 비어 통과처럼 보이므로 따로 확인합니다.
+        SELECT '앱 테이블이 1개 이상 있음', EXISTS (SELECT 1 FROM app_tables)
         UNION ALL
         -- IDENTITY가 아닌 시퀀스는 개발 계정에 권한이 없어 INSERT가 실패합니다. 있으면 알립니다.
         SELECT '일반 시퀀스(권한 부여 필요): ' || c.relname, false

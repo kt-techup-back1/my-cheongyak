@@ -92,7 +92,7 @@ sequenceDiagram
 
 **의존성 주입(DI)이 필요한 이유** · Controller가 `new AnnouncementQueryService(new ...Repository())`처럼 직접 만들면, 테스트에서 가짜 Repository로 바꿀 방법이 없고 객체 생성 순서도 직접 관리해야 합니다. Spring은 시작할 때 필요한 객체(Bean)를 한 번 만들어 두고, 생성자의 매개변수 타입을 보고 알맞은 Bean을 넣어 줍니다. 이 프로젝트는 모든 곳에서 **생성자 주입**을 씁니다. 필드를 `final`로 둘 수 있고, 테스트에서는 `new AnnouncementQueryService(mock(AnnouncementRepository.class))`처럼 가짜를 직접 넣을 수 있습니다(`AnnouncementQueryServiceTest` 참고).
 
-**프로필** · 같은 코드를 상황별로 다르게 띄우는 스위치입니다. 정확한 의미는 `ScaffoldingProfiles.java` 주석에 표로 정리되어 있습니다. 요약하면 `local`·`shared-dev`·`development`·`test`에서만 비회원 임시 답변·자격 분석 같은 개발 프로필 한정 경로가 켜지고, `demo`가 섞이거나 프로필이 없으면 더 엄격하게 동작합니다. 구현이 끝난 가입·로그인은 개발·`demo`에서 열리고, 운영은 `SIGN_IN_ENABLED=true`를 설정해야 열립니다. 단, 개발용 `gradlew bootRun`은 프로필을 지정하지 않으면 `local`로 실행합니다(`build.gradle`).
+**프로필** · 같은 코드를 상황별로 다르게 띄우는 스위치입니다. 정확한 의미는 `ScaffoldingProfiles.java` 주석에 표로 정리되어 있습니다. 요약하면 `local`·`shared-dev`·`development`·`test`에서만 비회원 임시 답변·자격 분석 같은 개발 프로필 한정 경로가 켜지고, `demo`가 섞이거나 프로필이 없으면 더 엄격하게 동작합니다. 구현이 끝난 가입·로그인·재발급·로그아웃은 개발·`demo`에서 열리고, 운영은 `SIGN_IN_ENABLED=true`를 설정해야 열립니다. 단, 개발용 `gradlew bootRun`은 프로필을 지정하지 않으면 `local`로 실행합니다(`build.gradle`).
 
 **DB 설정 검사** · DB에 연결하기 전에 `common/config/DatabaseSettingsCheck`가 접속 주소·계정의 흔한 실수를 확인하고, 문제가 있으면 원인과 해결 방법을 알려 주며 시작을 멈춥니다.
 
@@ -332,7 +332,7 @@ sequenceDiagram
    - 적용은 관리자 계정(`postgres`)으로만 합니다. 접속 정보는 개발용 `.env.shared-dev`와 분리해 `.env.shared-admin`(Git 제외, 내 PC에만)에 두고 한 번만 지정합니다.
      `./gradlew bootRun --args="--spring.profiles.active=shared-dev --spring.flyway.enabled=true --spring.config.import=optional:file:.env.shared-admin[.properties]"`
      (Windows는 `.\gradlew.bat`). 앱이 쓰는 Flyway 설정과 마이그레이션 파일을 그대로 쓰려고 `bootRun`을 씁니다. 다만 웹 서버도 `postgres` 권한으로 함께 뜹니다(접속은 `127.0.0.1`만). 로그에서 `Successfully applied`나 `up to date`를 확인하면 바로 `Ctrl+C`로 끄고, 실행 중에는 Swagger·API를 열지 않습니다. 웹 서버 없이 띄우는 `--spring.main.web-application-type=none`은 `ApiSecurity`가 `HttpSecurity` 빈을 요구해 기동에 실패하므로 쓰지 않습니다(2026-12-11 확인).
-   - 새 테이블이 생겼다면 `scripts/shared-dev/01-grants.sql`의 테이블 목록에 추가해 관리자 계정으로 실행합니다. 앞으로 `postgres`가 만드는 테이블은 개발 계정(`my_cheongyak_dev`)이 조회·추가·수정·삭제 권한을 자동으로 받지만, 목록에 없는 테이블은 점검에서 걸리도록 해 두었습니다.
+   - 새 테이블은 `scripts/prod/01-grants.sql`의 운영 목록에 필요한 DML과 함께 추가합니다(빠지면 `integrationTest`가 실패합니다). 개발 계정(`my_cheongyak_dev`)은 `postgres`가 만드는 테이블의 조회·추가·수정·삭제 권한을 자동으로 받으므로 목록에 추가하거나 `01-grants.sql`을 다시 실행할 필요가 없습니다.
    - 적용 뒤 `scripts/shared-dev/02-verify-admin.sql`로 권한을 점검합니다(읽기 전용). 개인 계정으로 접속해 `03-verify-as-dev.sql`을 실행하면 허용·거부 동작을 직접 확인할 수 있습니다(변경은 모두 `ROLLBACK`).
    - 개인 계정의 비밀번호는 평문 대신 SCRAM 검증값으로 설정합니다. 서버가 DDL을 로그에 남기므로 `ALTER ROLE … PASSWORD '평문'`을 쓰지 않습니다.
 
