@@ -36,7 +36,7 @@
 
 - **검증 명령**: 단위·아키텍처 테스트 `./gradlew test`(Windows `.\gradlew.bat test`), 전체 검증(Docker 필요) `./gradlew clean check assemble`, 리포트 확인 `python .github/scripts/verify-backend-reports.py`.
 - **기준 약화 금지**: 테스트 통과를 위해 검증 조건, 보안 정책, Checkstyle, ArchUnit, JaCoCo 커버리지 기준 등 필수 품질·CI 게이트를 임의로 약화하거나 우회하지 않습니다.
-- **동시 최신화**: 기능이나 API 계약을 변경하면 관련 OpenAPI, 설계 문서, 테스트, 공식 문서를 함께 최신화합니다.
+- **동시 최신화**: 기능이나 API 계약을 변경하면 OpenAPI와 테스트를 같은 PR에서 함께 최신화합니다. 설계 문서·ERD·README 등 그 밖의 공식 문서는 김한욱이 작성·수정하며, 팀원 PR에서는 고치지 않습니다. 대신 문서에 반영해야 할 변경(동작·오류 조건·저장 방식 등)과 문서가 구현과 다른 점을 PR 본문에 적습니다. 김한욱은 설계 문서와 ERD를 병합 직후에, 진행 현황 요약을 주 1회 반영합니다.
 - 실제로 실행해 확인한 결과만 통과로 보고하며, 실행하지 못한 항목과 제약은 명시합니다.
 
 ## 4. Git·PR·보안·공용 DB 제한
