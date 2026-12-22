@@ -1,5 +1,13 @@
 package kr.co.mycheongyak;
 
+import kr.co.mycheongyak.housing.application.AnnouncementImportService;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.PageEvidence;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -19,8 +27,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -51,6 +62,7 @@ class AnnouncementCancellationApiTest {
 
     @LocalServerPort int port;
     @Autowired JdbcTemplate jdbc;
+    @Autowired AnnouncementImportService importer;
 
     /** 관리자가 취소를 확정하면 공고가 취소 상태가 되고 공식 근거가 남으며, 같은 요청을 반복해도 revision이 한 번만 오르는지 확인합니다. */
     @Test
@@ -132,6 +144,37 @@ class AnnouncementCancellationApiTest {
                 .isEqualTo(1L);
         assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, activeId))
                 .isEqualTo(1L);
+    }
+
+    /** 관리자가 취소를 확정한 공고를 같은 원천에서 다시 수집해도 ACTIVE로 돌아오지 않고 근거가 보존된다. */
+    @Test
+    void canceledNoticeRemainsCanceledAfterReimportFromSameSource() throws Exception {
+        long id = announcement();
+        String adminToken = token("ADMIN");
+        assertThat(cancel(id, adminToken, EVIDENCE).statusCode()).isEqualTo(204);
+
+        String houseManageNo = jdbc.queryForObject(
+                "select house_manage_no from announcement where id = ?", String.class, id);
+        String noticeNo = jdbc.queryForObject(
+                "select notice_no from announcement where id = ?", String.class, id);
+        String evidenceBefore = jdbc.queryForObject(
+                "select cancellation_evidence::text from announcement where id = ?", String.class, id);
+
+        Notice notice = new Notice(new SourceKey(houseManageNo, noticeNo), "공고", "SEOUL",
+                LocalDate.of(2026, 12, 10), "https://example.test/notice", null, "UNKNOWN",
+                null, List.of(), List.of(), List.of(), null);
+        AnnouncementBatch batch = new AnnouncementBatch("MYHOME",
+                new Scope("test-reimport", null, null, Set.of("SEOUL")),
+                Instant.now(),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "test", List.of(new PageEvidence(1, 1, true))),
+                List.of(notice), List.of());
+
+        importer.apply(batch);
+
+        assertThat(status(id)).isEqualTo("CANCELED_CONFIRMED");
+        assertThat(jdbc.queryForObject(
+                "select cancellation_evidence::text from announcement where id = ?", String.class, id))
+                .isEqualTo(evidenceBefore);
     }
 
     private String status(long id) {
