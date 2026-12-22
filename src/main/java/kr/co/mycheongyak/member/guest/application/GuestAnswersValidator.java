@@ -35,7 +35,8 @@ import java.util.Set;
  *   <li>같은 단위를 두 번 보내거나, 시 거주 시작일이 도 거주 시작일보다 빠르면 400입니다(시에 먼저 살았는데 도에는 나중에 살 수는 없음).</li>
  * </ul>
  *
- * <p>테스트: {@code GuestAnswersValidatorTest}가 위 규칙의 정상·경계·거절 사례를 검사합니다. 규칙을 바꾸려면 06 청약 규칙과 OpenAPI를 먼저 고칩니다.
+ * <p>테스트: {@code GuestAnswersValidatorTest}가 위 규칙의 정상·경계·거절 사례를 검사합니다. 규칙을 바꾸는 PR에서는 OpenAPI를 함께 고치고,
+ * 06 청약 규칙에 반영할 점은 PR 본문의 "문서에 반영할 점"에 적습니다.
  */
 @Component
 public class GuestAnswersValidator {
