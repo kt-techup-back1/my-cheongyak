@@ -146,6 +146,17 @@ class AnnouncementCancellationApiTest {
                 .isEqualTo(1L);
     }
 
+    /** 게시일이 오늘(KST)인 취소 확정은 미래 게시일(400)과 달리 정상 수락(204)된다. */
+    @Test
+    void cancellationPublishedTodayInKoreaIsAccepted() throws Exception {
+        long id = announcement();
+        String todayEvidence = "{\"officialUrl\":\"https://example.test/cancel\",\"publishedOn\":\""
+                + LocalDate.now(ZoneId.of("Asia/Seoul")) + "\",\"entireNotice\":true}";
+
+        assertThat(cancel(id, token("ADMIN"), todayEvidence).statusCode()).isEqualTo(204);
+        assertThat(status(id)).isEqualTo("CANCELED_CONFIRMED");
+    }
+
     /** 관리자가 취소를 확정한 공고를 같은 원천에서 다시 수집해도 ACTIVE로 돌아오지 않고 근거가 보존된다. */
     @Test
     void canceledNoticeRemainsCanceledAfterReimportFromSameSource() throws Exception {
