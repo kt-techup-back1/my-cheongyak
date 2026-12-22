@@ -186,7 +186,6 @@ public class AnnouncementImportService {
                 || evidence.publishedOn().isAfter(LocalDate.now(ZoneId.of("Asia/Seoul")))) {
             throw ApiException.invalidRequest();
         }
-        // TODO(강영훈, #235): 취소 알림 사건(canceled) 발행 방식은 #187 담당자(심민승) 회신 후 연결합니다.
         transaction.executeWithoutResult(status -> {
             Announcement announcement = announcements.findById(announcementId)
                     .orElseThrow(ApiException::resourceNotFound);
