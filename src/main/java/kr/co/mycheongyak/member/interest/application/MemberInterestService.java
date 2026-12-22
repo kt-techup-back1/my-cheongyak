@@ -37,6 +37,10 @@ public class MemberInterestService {
 
     @Transactional(readOnly = true)
     public InterestPage list(long memberId, View view, int page, int size) {
+        // JPA의 조회 시작 위치는 int 범위까지만 지원합니다.
+        if ((long) page * size > Integer.MAX_VALUE) {
+            throw ApiException.invalidRequest();
+        }
         var request = PageRequest.of(page, size);
         var result = switch (view) {
             case BOOKMARKED -> interests.findByMemberIdAndBookmarkedTrueOrderByUpdatedAtDescIdDesc(memberId, request);

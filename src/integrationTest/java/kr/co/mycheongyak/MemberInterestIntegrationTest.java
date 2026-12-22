@@ -18,6 +18,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -98,6 +99,58 @@ class MemberInterestIntegrationTest {
         assertThat(list(owner, "").get("totalElements").asLong()).isZero();
         assertThat(list(other, "").get("totalElements").asLong()).isOne();
         assertThat(rows(id)).isEqualTo(2);
+    }
+
+    @Test
+    void acceptsMaximumJpaOffsetAndRejectsLargerOffsets() throws Exception {
+        String owner = token();
+        save(owner, announcement(), APPLIED);
+        var page = list(owner, "?page=" + Integer.MAX_VALUE + "&size=1");
+        assertThat(page.get("page").asInt()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(page.get("items").size()).isZero();
+        assertThat(page.get("totalElements").asLong()).isOne();
+
+        for (String query : List.of("?page=1073741824&size=2", "?page=2147483647&size=50")) {
+            var response = send("GET", "/interests" + query, owner, null);
+            assertThat(response.statusCode()).isEqualTo(400);
+            assertThat(JSON.readTree(response.body()).get("code").asString()).isEqualTo("INVALID_REQUEST");
+        }
+    }
+
+    @Test
+    void deleteWithoutTokenLeavesBookmarkUnchanged() throws Exception {
+        String owner = token();
+        long id = announcement();
+        save(owner, id, APPLIED);
+        var before = list(owner, "");
+
+        var response = send("DELETE", "/interests/" + id, null, null);
+
+        assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(JSON.readTree(response.body()).get("code").asString()).isEqualTo("AUTHENTICATION_REQUIRED");
+        assertThat(list(owner, "")).isEqualTo(before);
+    }
+
+    @Test
+    void crossOriginDeleteRequiresBearerTokenAndPreservesApplicationState() throws Exception {
+        String owner = token();
+        long id = announcement();
+        save(owner, id, APPLIED);
+        var before = list(owner, "");
+        String path = "/interests/" + id;
+        String origin = "https://untrusted.example.test";
+
+        var anonymous = send("DELETE", path, null, null, origin);
+        assertThat(anonymous.statusCode()).isEqualTo(401);
+        assertThat(JSON.readTree(anonymous.body()).get("code").asString()).isEqualTo("AUTHENTICATION_REQUIRED");
+        assertThat(list(owner, "")).isEqualTo(before);
+
+        // 쿠키를 사용하지 않는 회원 API는 Origin과 무관하게 Bearer 토큰으로 인증합니다.
+        assertThat(send("DELETE", path, owner, null, origin).statusCode()).isEqualTo(204);
+        assertThat(list(owner, "").get("totalElements").asLong()).isZero();
+        var record = list(owner, "?view=APPLICATIONS").get("items").get(0);
+        assertThat(record.get("status").asString()).isEqualTo("APPLIED");
+        assertThat(record.get("bookmarked").asBoolean()).isFalse();
     }
 
     @Test
@@ -183,8 +236,13 @@ class MemberInterestIntegrationTest {
     }
 
     private HttpResponse<String> send(String method, String path, String token, String body) throws Exception {
+        return send(method, path, token, body, ORIGIN);
+    }
+
+    private HttpResponse<String> send(String method, String path, String token, String body, String origin)
+            throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1" + path))
-                .header("Origin", ORIGIN).header("Content-Type", "application/json")
+                .header("Origin", origin).header("Content-Type", "application/json")
                 .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(body));
         if (token != null) {
