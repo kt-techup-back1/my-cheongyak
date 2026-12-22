@@ -65,7 +65,11 @@ class ProfileReplacement {
         var ids = storage.replaceChildren(memberId, mapper.mapValidatedMember(next), reset);
         entities.flush();
         boolean disposed = resolveHomes(memberId, revision, pending, request, ids);
-        // JDBC 처분 결과와 서버가 부여한 키를 반영한 실제 저장값으로 확인일 무효화를 판단합니다.
+        if (disposed) {
+            // 하위 변경은 위에서 flush했습니다. JDBC가 갱신한 집계값을 1차 캐시에서 다시 읽지 않도록 합니다.
+            entities.clear();
+        }
+        // 서버가 부여한 키와 실제 저장값을 기준으로 확인일 무효화를 판단합니다.
         var saved = reader.findVersionedAnswers(memberId).orElseThrow(ApiException::stateConflict);
         var current = responses.map(saved.revision(), saved.answers());
         for (var name : Set.of("household", "ownedHomes", "winningHistory", "spouse")) {
@@ -77,6 +81,7 @@ class ProfileReplacement {
         }
         if (!disposed && !request.has("ownsHome") && request.path("ownedHomes").valueStream()
                 .anyMatch(row -> "KEEP_AS_SOLE_APPLICANT".equals(row.path("reconfirmationResolution").asString("")))) {
+            // 단독 소유 재확인은 명의만 바꿉니다. 보유 여부를 생략하면 교체 전 답변을 유지합니다.
             next.set("ownsHome", before.get("ownsHome"));
         }
         if (disposed) {

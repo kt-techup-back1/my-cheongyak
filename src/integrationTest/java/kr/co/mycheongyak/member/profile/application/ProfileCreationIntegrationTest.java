@@ -147,7 +147,7 @@ class ProfileCreationIntegrationTest {
         try (var client = HttpClient.newHttpClient()) {
             var api = profileHttp(auth, port, client);
             var input = (ObjectNode) json.readTree(FAMILY);
-            input.put("hasDisqualifiedWinCancellation", false);
+            input.put("applyingWith", "SPOUSE").put("hasDisqualifiedWinCancellation", false);
             ((ObjectNode) input.get("spouse")).put("hasDisqualifiedWinCancellation", true)
                     .put("disqualifiedWonOn", "2025-01-01");
             var profile = api.put(input.toString(), 200);
@@ -229,9 +229,12 @@ class ProfileCreationIntegrationTest {
                      "ownedHomes":[{"ownerRole":"JOINT_APPLICANT_SPOUSE"}]}
                     """, 200);
             var original = service.profile(api.memberId());
-            api.put("""
-                    {"revision":0,"clientSchemaVersion":2,"spouseResetConfirmed":true,"spouse":{"ownsHome":false}}
-                    """, 400);
+            for (String status : List.of("", "\"maritalStatus\":null,", "\"maritalStatus\":\"SINGLE\",")) {
+                api.put("""
+                        {"revision":0,"clientSchemaVersion":2,%s"spouseResetConfirmed":true,"spouse":{"ownsHome":false}}
+                        """.formatted(status), 400);
+                assertThat(service.profile(api.memberId())).isEqualTo(original);
+            }
             api.put("""
                     {"revision":0,"clientSchemaVersion":2,"applyingWith":"ALONE","maritalStatus":null}
                     """, 409);
@@ -251,6 +254,10 @@ class ProfileCreationIntegrationTest {
             assertThat(result.path("revision").longValue()).isOne();
             assertThat(result.path("ownedHomes").size()).isZero();
             assertThat(result.path("disposedHomeOn").asString()).isEqualTo("2025-03-01");
+            assertThat(result.path("ownedHomePreviously")).isEqualTo(json.readTree("true"));
+            assertThat(result.path("ownsHome")).isEqualTo(json.readTree("false"));
+            assertThat(result.path("householdOwnedHomeCount")).isEqualTo(json.readTree("0"));
+            assertThat(json.readTree(json.writeValueAsString(service.profile(api.memberId())))).isEqualTo(result);
         }
     }
 
@@ -967,10 +974,110 @@ class ProfileCreationIntegrationTest {
     }
 
     @Test
+    void aloneRejectsSubmittedSpouseCancellationBeforeAnyWrite(@Autowired MemberAuthService auth,
+                                                              @LocalServerPort int port) throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            var api = profileHttp(auth, port, client);
+            for (String mode : List.of("", "\"applyingWith\":\"ALONE\",")) {
+                for (String answer : List.of("\"hasDisqualifiedWinCancellation\":false",
+                        "\"hasDisqualifiedWinCancellation\":true", "\"disqualifiedWonOn\":\"2025-01-01\"")) {
+                    api.put("""
+                            {%s"maritalStatus":"MARRIED","spouse":{%s}}
+                            """.formatted(mode, answer), 400);
+                    assertThat(service.profile(api.memberId()).isEmpty()).isTrue();
+                }
+            }
+            var created = api.put("""
+                    {"maritalStatus":"MARRIED","hasDisqualifiedWinCancellation":true,"disqualifiedWonOn":"2025-01-01",
+                     "spouse":{"ownsHome":false,"hasDisqualifiedWinCancellation":null,"disqualifiedWonOn":null}}
+                    """, 200);
+            assertThat(created.path("applyingWith").asString()).isEqualTo("ALONE");
+            assertThat(created.path("hasDisqualifiedWinCancellation").asBoolean()).isTrue();
+            var original = service.profile(api.memberId());
+            for (int version : List.of(1, 2)) {
+                api.put("""
+                        {"revision":0,"clientSchemaVersion":%d,"maritalStatus":"MARRIED",
+                         "spouse":{"hasDisqualifiedWinCancellation":false}}
+                        """.formatted(version), 400);
+                assertThat(service.profile(api.memberId())).isEqualTo(original);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SPOUSE", "FIANCE"})
+    void legacyOmissionKeepsModeAndAloneClearsOnlyPartnerCancellation(String mode,
+                                                                    @Autowired ProfileAnswerReader reader) {
+        long id = newMember();
+        String status = "SPOUSE".equals(mode) ? "MARRIED" : "PRE_MARRIED";
+        var input = (ObjectNode) json.readTree("""
+                {"clientSchemaVersion":2,"maritalStatus":"%s","applyingWith":"%s","ownsHome":false,
+                 "ownedHomePreviously":false,"householdOwnedHomeCount":1,"hasWinningHistory":false,
+                 "hasDisqualifiedWinCancellation":true,"disqualifiedWonOn":"2024-01-01",
+                 "spouse":{"ownsHome":true,"hasDisqualifiedWinCancellation":true,"disqualifiedWonOn":"2024-02-01",
+                           "subscriptionAccount":{"hasAccount":false}},
+                 "factConfirmationDates":{"housingConfirmedOn":"2025-01-01"}}
+                """.formatted(status, mode));
+        if ("SPOUSE".equals(mode)) {
+            ((ObjectNode) input.get("spouse")).put("marriedOn", "2020-01-01");
+        }
+        var created = service.createProfile(id, input);
+        input.remove("applyingWith");
+        input.remove("spouse");
+        input.remove("factConfirmationDates");
+        input.put("clientSchemaVersion", 1).put("revision", 0);
+        var retained = service.updateProfile(id, input);
+        assertThat(retained.path("applyingWith").asString()).isEqualTo(mode);
+        assertThat(retained.path("spouse")).isEqualTo(created.path("spouse"));
+        assertThat(retained.at("/factConfirmationDates/housingConfirmedOn").asString()).isEqualTo("2025-01-01");
+
+        input.put("revision", 1).put("clientSchemaVersion", 2);
+        var invalid = input.deepCopy();
+        invalid.putObject("spouse").put("hasDisqualifiedWinCancellation", false);
+        rejectUpdate(id, invalid.toString(), 400);
+        if ("SPOUSE".equals(mode)) {
+            input.put("applyingWith", "ALONE");
+            input.putObject("spouse").putNull("hasDisqualifiedWinCancellation").putNull("disqualifiedWonOn");
+        }
+        var alone = service.updateProfile(id, input);
+        assertThat(alone.path("applyingWith").asString()).isEqualTo("ALONE");
+        assertThat(alone.path("revision").longValue()).isEqualTo(2);
+        var expected = (ObjectNode) created.path("spouse").deepCopy();
+        expected.putNull("hasDisqualifiedWinCancellation").putNull("disqualifiedWonOn");
+        assertThat(alone.path("spouse")).isEqualTo(expected);
+        assertThat(service.profile(id)).isEqualTo(alone);
+        var snapshot = reader.findMemberAnswers(id).orElseThrow();
+        assertThat(snapshot.spouse().facts().hasDisqualifiedWinCancellation()).isNull();
+        assertThat(snapshot.spouse().facts().disqualifiedWonOn()).isNull();
+        assertThat(snapshot.applicant().hasDisqualifiedWinCancellation()).isTrue();
+        assertThat(snapshot.applicant().disqualifiedWonOn()).isEqualTo(java.time.LocalDate.of(2024, 1, 1));
+        assertThat(snapshot.confirmationDates().housingConfirmedOn()).isEqualTo(java.time.LocalDate.of(2025, 1, 1));
+    }
+
+    @Test
+    void explicitLegacyAloneStillInvalidatesHousingWhenOtherHousingFactsChange() {
+        long id = newMember();
+        service.createProfile(id, json.readTree("""
+                {"maritalStatus":"MARRIED","applyingWith":"SPOUSE","ownsHome":false,"ownedHomePreviously":false,
+                 "hasWinningHistory":false,"householdOwnedHomeCount":0,
+                 "spouse":{"ownsHome":false,"hasDisqualifiedWinCancellation":false},
+                 "factConfirmationDates":{"housingConfirmedOn":"2025-01-01"}}
+                """));
+        var result = service.updateProfile(id, json.readTree("""
+                {"clientSchemaVersion":1,"revision":0,"applyingWith":"ALONE","ownsHome":true,
+                 "ownedHomePreviously":false,"hasWinningHistory":false}
+                """));
+        assertThat(result.at("/spouse/hasDisqualifiedWinCancellation").isNull()).isTrue();
+        assertThat(result.at("/spouse/ownsHome")).isEqualTo(json.readTree("false"));
+        assertThat(result.has("factConfirmationDates")).isFalse();
+    }
+
+    @Test
     void cancellationAndTaxAnswersAreIndependentOfConfirmationDates(@Autowired ProfileAnswerReader reader) {
         long id = newMember();
         var created = service.createProfile(id, json.readTree("""
-                {"maritalStatus":"MARRIED","paidIncomeTaxForFiveYears":true,"hasDisqualifiedWinCancellation":false,
+                {"maritalStatus":"MARRIED","applyingWith":"SPOUSE",
+                 "paidIncomeTaxForFiveYears":true,"hasDisqualifiedWinCancellation":false,
                  "spouse":{"paidIncomeTaxForFiveYears":false,"hasDisqualifiedWinCancellation":true,
                            "disqualifiedWonOn":"2025-01-01"}}
                 """));
@@ -986,7 +1093,8 @@ class ProfileCreationIntegrationTest {
         assertThat(answers.confirmationDates()).isNull();
         rejectUpdate(id, "{\"revision\":0,\"disqualifiedWonOn\":\"2025-01-01\"}", 400);
         service.updateProfile(id, json.readTree("""
-                {"revision":0,"clientSchemaVersion":2,"maritalStatus":"MARRIED","hasDisqualifiedWinCancellation":true,
+                {"revision":0,"clientSchemaVersion":2,"maritalStatus":"MARRIED","applyingWith":"SPOUSE",
+                 "hasDisqualifiedWinCancellation":true,
                  "disqualifiedWonOn":"2024-02-29","spouse":{"ownsHome":false,"hasDisqualifiedWinCancellation":null}}
                 """));
         var updated = reader.findMemberAnswers(id).orElseThrow();
@@ -1000,7 +1108,7 @@ class ProfileCreationIntegrationTest {
     void ambiguousSpouseChangesPreserveOriginalProfileAndJointOwnership() {
         long id = newMember();
         service.createProfile(id, json.readTree("""
-                {"maritalStatus":"MARRIED","spouse":{"hasDisqualifiedWinCancellation":true},
+                {"maritalStatus":"MARRIED","applyingWith":"SPOUSE","spouse":{"hasDisqualifiedWinCancellation":true},
                  "ownedHomes":[{"ownerRole":"JOINT_APPLICANT_SPOUSE"}]}
                 """));
         for (var status : List.of("", "\"maritalStatus\":null,", "\"maritalStatus\":\"SINGLE\",")) {
@@ -1027,7 +1135,8 @@ class ProfileCreationIntegrationTest {
         for (boolean spouse : List.of(false, true)) {
             long id = newMember();
             var input = (ObjectNode) json.readTree("""
-                    {"clientSchemaVersion":2,"maritalStatus":"MARRIED","ownsHome":false,"ownedHomePreviously":false,
+                    {"clientSchemaVersion":2,"maritalStatus":"MARRIED","applyingWith":"SPOUSE",
+                     "ownsHome":false,"ownedHomePreviously":false,
                      "hasWinningHistory":false,"householdOwnedHomeCount":0,"hasDisqualifiedWinCancellation":false,
                      "spouse":{"hasDisqualifiedWinCancellation":false},
                      "factConfirmationDates":{"housingConfirmedOn":"2025-01-01"}}

@@ -181,6 +181,12 @@ final class ProfileConfirmationPolicy {
                 }
             }
             for (var field : spouse) {
+                // ALONE 전환으로 배우자 제58조 답변만 비우는 것은 주택 사실 변경이 아닙니다.
+                if (ProfileReplacementInput.CANCELLATION_FIELDS.contains(field)
+                        && "ALONE".equals(next.path("applyingWith").asString("ALONE"))
+                        && (!next.path("spouse").has(field) || next.path("spouse").path(field).isNull())) {
+                    continue;
+                }
                 if (!same(before.path("spouse").path(field), next.path("spouse").path(field))) {
                     return true;
                 }

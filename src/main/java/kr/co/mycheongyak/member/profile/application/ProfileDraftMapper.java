@@ -11,7 +11,6 @@ import kr.co.mycheongyak.member.profile.persistence.ProfileSubscription;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -38,8 +37,9 @@ class ProfileDraftMapper {
 
     ProfileDraftStorage.Draft mapMember(JsonNode answers) {
         validator.validateMember(answers);
-        ObjectNode next = (ObjectNode) answers.deepCopy();
-        confirmations.apply(mapper.createObjectNode(), answers, next);
+        var before = mapper.createObjectNode();
+        var next = ProfileReplacementInput.prepare(before, answers);
+        confirmations.apply(before, answers, next);
         return mapValidatedMember(next);
     }
 

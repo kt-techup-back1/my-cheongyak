@@ -7,6 +7,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.Set;
 
 final class ProfileReplacementInput {
+    static final Set<String> CANCELLATION_FIELDS = Set.of("hasDisqualifiedWinCancellation", "disqualifiedWonOn");
     private static final Set<String> EXTENSIONS = Set.of("maritalStatus", "householdMembersComplete",
             "householdOwnedHomeCount", "ownedHomesComplete", "ownedHomes", "monthlyApplicantIncomeWon",
             "unbornChildCount", "isSingleParentHousehold", "employmentStartedOn", "totalEmploymentMonths",
@@ -20,8 +21,22 @@ final class ProfileReplacementInput {
 
     private ProfileReplacementInput() { }
 
-    static ObjectNode merge(JsonNode before, JsonNode request) {
+    /** v1의 생략된 명의를 먼저 복원하고, 저장된 값이 섞이기 전에 직접 제출한 답변만 검사합니다. */
+    static ObjectNode prepare(JsonNode before, JsonNode request) {
         ObjectNode next = (ObjectNode) request.deepCopy();
+        if (request.path("clientSchemaVersion").asInt(1) == 1 && !request.has("applyingWith") && before.has("applyingWith")) {
+            next.set("applyingWith", before.get("applyingWith"));
+        }
+        var spouse = request.path("spouse");
+        if ("ALONE".equals(next.path("applyingWith").asString("ALONE"))
+                && CANCELLATION_FIELDS.stream().anyMatch(field -> spouse.has(field) && !spouse.path(field).isNull())) {
+            throw ApiException.invalidRequest();
+        }
+        return next;
+    }
+
+    static ObjectNode merge(JsonNode before, JsonNode request) {
+        ObjectNode next = prepare(before, request);
         boolean legacy = request.path("clientSchemaVersion").asInt(1) == 1;
         boolean reset = resetsPartner(before, request);
         if (!legacy && !reset && before.has("spouse")) {
@@ -78,9 +93,16 @@ final class ProfileReplacementInput {
         if ("ALONE".equals(mode) && Set.of("MARRIED", "PRE_MARRIED").contains(status) && before.has("spouse")) {
             if (!next.path("spouse").isObject()) {
                 next.set("spouse", before.path("spouse").deepCopy());
-            } else if (!next.path("spouse").has("subscriptionAccount")) {
-                preserve(before.path("spouse"), (ObjectNode) next.path("spouse"), Set.of("subscriptionAccount"));
             }
+            var partner = (ObjectNode) next.path("spouse");
+            var previous = before.path("spouse");
+            if (!"ALONE".equals(before.path("applyingWith").asString("ALONE"))) {
+                // 명의만 바꾸는 경우 배우자의 법적 세대 정보와 통장은 생략해도 유지합니다.
+                preserve(previous, partner, Set.of("marriedOn", "ownsHome", "ownedHomePreviously", "disposedHomeOn",
+                        "sameResidentRegisterAsApplicant", "winningHistory", "hasWinningHistory"));
+            }
+            preserve(previous, partner, Set.of("subscriptionAccount"));
+            CANCELLATION_FIELDS.forEach(partner::remove);
         }
         return next;
     }
