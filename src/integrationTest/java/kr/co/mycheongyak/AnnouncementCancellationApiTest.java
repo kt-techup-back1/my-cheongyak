@@ -33,6 +33,9 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.sql.DriverManager;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -304,33 +307,23 @@ class AnnouncementCancellationApiTest {
         long firstAdminId = jdbc.queryForObject(
                 "select id from member where role = 'ADMIN' order by id desc limit 1", Long.class);
         String secondToken = token("ADMIN");
-        long secondAdminId = jdbc.queryForObject(
-                "select id from member where role = 'ADMIN' order by id desc limit 1", Long.class);
         String firstBody = """
                 {"officialUrl":"https://example.test/cancel-first","publishedOn":"2026-12-16","entireNotice":true}""";
         String secondBody = """
                 {"officialUrl":"https://example.test/cancel-second","publishedOn":"2026-12-16","entireNotice":true}""";
 
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
-            CountDownLatch ready = new CountDownLatch(2);
-            CountDownLatch go = new CountDownLatch(1);
-            Future<Integer> first = pool.submit(() -> {
-                ready.countDown();
-                go.await();
-                return cancel(id, firstToken, firstBody).statusCode();
-            });
-            Future<Integer> second = pool.submit(() -> {
-                ready.countDown();
-                go.await();
-                return cancel(id, secondToken, secondBody).statusCode();
-            });
-            ready.await();
-            go.countDown();
+        // 공고 행을 먼저 잠가 두 요청이 원천 잠금에서 대기하는 순서를 고정하고, 첫 번째 요청이 먼저 확정되게 합니다.
+        try (var c = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
+            c.setAutoCommit(false);
+            c.createStatement().execute("select 1 from announcement where id = " + id + " for update");
+            var first = cancelAsync(id, firstToken, firstBody);
+            waitBlocked(1);
+            var second = cancelAsync(id, secondToken, secondBody);
+            waitBlocked(2);
+            c.commit();
             assertThat(first.get()).isEqualTo(204);
             assertThat(second.get()).isEqualTo(204);
-        } finally {
-            pool.shutdownNow();
         }
 
         assertThat(status(id)).isEqualTo("CANCELED_CONFIRMED");
@@ -338,14 +331,29 @@ class AnnouncementCancellationApiTest {
                 .isEqualTo(2L);
         var saved = new JsonMapper().readTree(jdbc.queryForObject(
                 "select cancellation_evidence::text from announcement where id = ?", String.class, id));
-        long savedAdminId = saved.path("confirmedByAdministratorId").asLong();
-        String savedUrl = saved.path("officialUrl").asString();
-        if (savedAdminId == firstAdminId) {
-            assertThat(savedUrl).isEqualTo("https://example.test/cancel-first");
-        } else {
-            assertThat(savedAdminId).isEqualTo(secondAdminId);
-            assertThat(savedUrl).isEqualTo("https://example.test/cancel-second");
+        assertThat(saved.path("confirmedByAdministratorId").asLong()).isEqualTo(firstAdminId);
+        assertThat(saved.path("officialUrl").asString()).isEqualTo("https://example.test/cancel-first");
+    }
+
+    private void waitBlocked(int count) throws Exception {
+        for (int i = 0; i < 200; i++) {
+            if (jdbc.queryForObject(
+                    "select count(*) from pg_stat_activity where wait_event_type = 'Lock'", Integer.class) >= count) {
+                return;
+            }
+            Thread.sleep(50);
         }
+        throw new AssertionError("요청이 잠금에서 대기하지 않았습니다.");
+    }
+
+    private CompletableFuture<Integer> cancelAsync(long id, String tokenValue, String body) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return cancel(id, tokenValue, body).statusCode();
+            } catch (Exception e) {
+                throw new CompletionException(e);
+            }
+        });
     }
 
     private tools.jackson.databind.JsonNode detail(long id) throws Exception {
