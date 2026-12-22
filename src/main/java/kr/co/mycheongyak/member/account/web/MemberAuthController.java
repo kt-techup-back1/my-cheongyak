@@ -7,7 +7,6 @@ import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
 import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import kr.co.mycheongyak.common.ApiInput;
 import kr.co.mycheongyak.member.account.application.MemberAuthService;
-import kr.co.mycheongyak.member.account.application.MemberAuthService.AccessSession;
 import kr.co.mycheongyak.member.account.application.MemberAuthService.KakaoMode;
 import kr.co.mycheongyak.member.account.application.MemberAuthService.KakaoRedirect;
 import org.springframework.context.annotation.Profile;
@@ -24,7 +23,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.Duration;
 
 /** 계정과 OAuth 요청의 구조·필수값을 검사하고, 응답 상태·쿠키·리다이렉트를 적용합니다. */
 @RestController
@@ -39,22 +37,6 @@ class MemberAuthController {
         this.accounts = accounts;
         this.http = http;
         this.limiter = limiter;
-    }
-
-    @PostMapping("/auth/reissue")
-    ResponseEntity<?> reissue(@CookieValue(name = MemberAuthService.REFRESH_COOKIE, required = false) String refresh) {
-        return switch (accounts.reissue(refresh)) {
-            case AccessSession session -> AuthHttp.token(session);
-            case MemberAuthService.ReissueResult.Rejected.KEEP_COOKIE -> throw ApiException.authenticationRequired();
-            case MemberAuthService.ReissueResult.Rejected.EXPIRE_COOKIE -> ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .header(HttpHeaders.SET_COOKIE, AuthHttp.refreshCookie("", Duration.ZERO))
-                    .body(ApiException.authenticationRequired().error());
-        };
-    }
-
-    @PostMapping("/auth/logout")
-    ResponseEntity<Void> logout(@CookieValue(name = MemberAuthService.REFRESH_COOKIE, required = false) String refresh) {
-        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, accounts.logout(refresh)).build();
     }
 
     @PostMapping("/auth/password-reset/request")
