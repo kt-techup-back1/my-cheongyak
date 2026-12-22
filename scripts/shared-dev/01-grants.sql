@@ -1,5 +1,5 @@
 -- shared-dev 개발 계정 권한 정리(관리자 계정 postgres로 실행). 비밀번호·접속 정보는 이 파일에 없습니다.
--- 다시 실행해도 같은 결과가 되도록(멱등) 작성했습니다. 새 테이블을 만드는 마이그레이션을 적용한 뒤에도 실행합니다.
+-- 다시 실행해도 같은 결과가 되도록(멱등) 작성했습니다. 새 테이블은 4번의 기본 권한으로 받습니다.
 --   psql -X -v ON_ERROR_STOP=1 -f scripts/shared-dev/01-grants.sql
 \set ON_ERROR_STOP on
 BEGIN;
@@ -21,13 +21,11 @@ $check$;
 REVOKE CREATE ON SCHEMA public FROM mc_dongyun, mc_hanuk, mc_minseung, mc_sangmin, mc_younghun, my_cheongyak_dev;
 GRANT USAGE ON SCHEMA public TO my_cheongyak_dev;
 
--- 2. 테이블: 먼저 모두 걷어낸 뒤 앱이 쓰는 테이블에만 DML을 줍니다(TRUNCATE·REFERENCES·TRIGGER 제외).
---    flyway_schema_history는 목록에 없으므로 개발 계정이 읽을 수 없습니다.
+-- 2. 테이블: 먼저 모두 걷어낸 뒤 마이그레이션 이력을 뺀 모든 테이블에 DML을 줍니다(TRUNCATE·REFERENCES·TRIGGER 제외).
+--    테이블 이름을 나열하지 않아 새 마이그레이션이 만든 테이블도 빠지지 않습니다.
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM my_cheongyak_dev;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
-    announcement, announcement_import_batch, announcement_schedule, announcement_supply,
-    guest_draft, housing_model, housing_model_supply, notice_complex
-    TO my_cheongyak_dev;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO my_cheongyak_dev;
+REVOKE ALL ON TABLE public.flyway_schema_history FROM my_cheongyak_dev;
 
 -- 3. 시퀀스: 이 프로젝트는 IDENTITY 컬럼만 쓰므로 시퀀스 권한을 따로 주지 않습니다(INSERT가 내부에서 처리).
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM my_cheongyak_dev;
