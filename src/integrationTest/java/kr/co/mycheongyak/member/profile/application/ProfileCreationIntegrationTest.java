@@ -218,6 +218,30 @@ class ProfileCreationIntegrationTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\"maritalStatus\":null,"})
+    void legacyAloneRejectsUnknownMaritalStatusOverHttp(String status, @Autowired MemberAuthService auth,
+                                                       @LocalServerPort int port) throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            var api = profileHttp(auth, port, client);
+            api.put("""
+                    {"applyingWith":"SPOUSE","spouse":{"ownsHome":true,"hasDisqualifiedWinCancellation":true,
+                     "disqualifiedWonOn":"2025-01-01"}}
+                    """, 200);
+            var before = service.profile(api.memberId());
+            assertThat(before.at("/spouse/ownsHome").asBoolean()).isTrue();
+            assertThat(before.at("/spouse/hasDisqualifiedWinCancellation").asBoolean()).isTrue();
+            assertThat(before.at("/spouse/disqualifiedWonOn").asString()).isEqualTo("2025-01-01");
+            api.put("""
+                    {"revision":0,"clientSchemaVersion":1,%s"applyingWith":"ALONE"}
+                    """.formatted(status), 409);
+            var after = service.profile(api.memberId());
+            assertThat(after.path("spouse")).isEqualTo(before.path("spouse"));
+            assertThat(after).isEqualTo(before);
+            assertThat(databaseRevision(api.memberId())).isZero();
+        }
+    }
+
     @Test
     void jointHomeSurvivesRejectedReplacementAndDisposalOverHttp(@Autowired MemberAuthService auth,
                                                                  @LocalServerPort int port) throws Exception {

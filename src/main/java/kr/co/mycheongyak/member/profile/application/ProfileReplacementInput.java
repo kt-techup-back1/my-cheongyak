@@ -40,10 +40,6 @@ final class ProfileReplacementInput {
         boolean legacy = request.path("clientSchemaVersion").asInt(1) == 1;
         boolean reset = resetsPartner(before, request);
         if (!legacy && !reset && before.has("spouse")) {
-            if ("ALONE".equals(request.path("applyingWith").asString("ALONE"))
-                    && !request.path("maritalStatus").isString()) {
-                throw ApiException.stateConflict();
-            }
             // 배우자를 복원하기 전에 원본 요청에서 공동 소유 주택의 동시 누락을 확인합니다.
             if (!request.path("spouse").isObject() && before.path("ownedHomes").valueStream()
                     .anyMatch(home -> "JOINT_APPLICANT_SPOUSE".equals(home.path("ownerRole").asString())
@@ -89,6 +85,10 @@ final class ProfileReplacementInput {
                 next.set("spouse", request.get("spouse").deepCopy());
             }
             return next;
+        }
+        // v1은 생략한 혼인 상태를 복원한 뒤에도 불명확하면 기존 배우자를 삭제할 수 없습니다.
+        if ("ALONE".equals(mode) && before.has("spouse") && !next.path("maritalStatus").isString()) {
+            throw ApiException.stateConflict();
         }
         if ("ALONE".equals(mode) && Set.of("MARRIED", "PRE_MARRIED").contains(status) && before.has("spouse")) {
             if (!next.path("spouse").isObject()) {
