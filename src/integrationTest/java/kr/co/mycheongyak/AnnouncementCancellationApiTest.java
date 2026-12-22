@@ -192,6 +192,22 @@ class AnnouncementCancellationApiTest {
                 .isEqualTo(evidenceJson);
     }
 
+    /** 취소가 확정된 공고는 상세 조회에서도 CANCELED_CONFIRMED와 취소 공지 URL로 보인다. */
+    @Test
+    void canceledNoticeIsVisibleInDetailWithCancellationUrl() throws Exception {
+        long id = announcement();
+
+        var before = detail(id);
+        assertThat(before.path("sourceStatus").asString()).isEqualTo("ACTIVE");
+        assertThat(before.path("cancellationNoticeUrl").isNull()).isTrue();
+
+        assertThat(cancel(id, token("ADMIN"), EVIDENCE).statusCode()).isEqualTo(204);
+
+        var after = detail(id);
+        assertThat(after.path("sourceStatus").asString()).isEqualTo("CANCELED_CONFIRMED");
+        assertThat(after.path("cancellationNoticeUrl").asString()).isEqualTo("https://example.test/cancel");
+    }
+
     /** 관리자가 취소를 확정한 공고를 같은 원천에서 다시 수집해도 ACTIVE로 돌아오지 않고 근거가 보존된다. */
     @Test
     void canceledNoticeRemainsCanceledAfterReimportFromSameSource() throws Exception {
@@ -221,6 +237,16 @@ class AnnouncementCancellationApiTest {
         assertThat(jdbc.queryForObject(
                 "select cancellation_evidence::text from announcement where id = ?", String.class, id))
                 .isEqualTo(evidenceBefore);
+    }
+
+    private tools.jackson.databind.JsonNode detail(long id) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/announcements/" + id))
+                .header("Origin", ORIGIN)
+                .GET()
+                .build();
+        var response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        return new JsonMapper().readTree(response.body());
     }
 
     private String status(long id) {
