@@ -182,18 +182,25 @@ public class AnnouncementImportService {
         if (evidence == null
                 || !evidence.entireNotice()
                 || !isOfficialCancellationUrl(evidence.officialUrl())
+                || NoticeLinks.publicLink(evidence.officialUrl()) == null
                 || evidence.publishedOn() == null
                 || evidence.publishedOn().isAfter(LocalDate.now(ZoneId.of("Asia/Seoul")))) {
             throw ApiException.invalidRequest();
         }
-        transaction.executeWithoutResult(status -> {
+        String source = announcements.findById(announcementId)
+                .orElseThrow(ApiException::resourceNotFound)
+                .source();
+        Boolean changed = transaction.execute(status -> {
+            if (fence != null) {
+                fence.lockSource(source);
+            }
             Announcement announcement = announcements.findById(announcementId)
                     .orElseThrow(ApiException::resourceNotFound);
-            if (announcement.supersededByAnnouncementId() != null) {
+            if (!source.equals(announcement.source()) || announcement.supersededByAnnouncementId() != null) {
                 throw ApiException.stateConflict();
             }
             if ("CANCELED_CONFIRMED".equals(announcement.sourceStatus())) {
-                return;
+                return false;
             }
             Instant verifiedAt = Instant.now();
             Map<String, Object> evidenceMap = buildCancellationEvidence(
@@ -201,7 +208,11 @@ public class AnnouncementImportService {
             OffsetDateTime changedAt = OffsetDateTime.ofInstant(verifiedAt, ZoneOffset.UTC);
             announcement.applyState("CANCELED_CONFIRMED", evidenceMap, announcement.revision() + 1L, changedAt);
             announcements.save(announcement);
+            return true;
         });
+        if (Boolean.TRUE.equals(changed)) {
+            LOG.info("관리자 공고 전체 취소 확정 announcementId={} administratorId={}", announcementId, administratorId);
+        }
     }
 
     /**
@@ -510,6 +521,7 @@ public class AnnouncementImportService {
         //   - 수집 배치 증거 ID는 공고별 쓰기가 끝난 뒤에 생겨 쓰지 않습니다.
         //   - 값이 있던 항목의 변경과, 원천이 비워 둔 것으로 기록된 항목의 채움(최초 수집 제외)을 기록합니다. 먼저 MissingField에 구조화된 종류(SOURCE_OMITTED 등)를 추가해야 채움을 구분할 수 있습니다.
         //   - 수집 보강(부분 수집·해석 불가였던 항목)과 원천 근거 없는 지문 변경은 기록하지 않습니다.
+        //   - 취소가 확정된(CANCELED_CONFIRMED) 공고에는 정정 사건을 만들지 않습니다(#235·#187 기준).
         if (contentChanged) {
             applyContent(announcement, notice, fingerprint);
             syncChildren(announcement, notice, outcome, authoritativeFacts);

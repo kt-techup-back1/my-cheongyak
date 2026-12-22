@@ -33,6 +33,10 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -73,7 +77,9 @@ class AnnouncementCancellationApiTest {
                 "select id from member where role = 'ADMIN' order by id desc limit 1", Long.class);
         String secondAdminToken = token("ADMIN");
 
-        assertThat(cancel(id, firstAdminToken, EVIDENCE).statusCode()).isEqualTo(204);
+        var firstResponse = cancel(id, firstAdminToken, EVIDENCE);
+        assertThat(firstResponse.statusCode()).isEqualTo(204);
+        assertThat(firstResponse.headers().firstValue("Cache-Control")).contains("no-store");
         String firstEvidenceJson = jdbc.queryForObject(
                 "select cancellation_evidence::text from announcement where id = ?", String.class, id);
         var firstEvidence = new JsonMapper().readTree(firstEvidenceJson);
@@ -87,15 +93,17 @@ class AnnouncementCancellationApiTest {
         String firstVerifiedAt = firstEvidence.path("verifiedAt").asString();
         assertThat(firstVerifiedAt).isNotBlank();
 
-        // 이미 취소된 공고에 다른 관리자가 다시 요청해도 204이며 기존 관리자 ID·확인 시각·revision이 보존됩니다.
-        assertThat(cancel(id, secondAdminToken, EVIDENCE).statusCode()).isEqualTo(204);
+        // 이미 취소된 공고에 다른 관리자가 다른 URL로 다시 요청해도 204이며 기존 근거 JSON 전체와 revision이 보존됩니다.
+        String secondBody = """
+                {"officialUrl":"https://example.test/cancel-second","publishedOn":"2026-12-16","entireNotice":true}""";
+        var secondResponse = cancel(id, secondAdminToken, secondBody);
+        assertThat(secondResponse.statusCode()).isEqualTo(204);
+        assertThat(secondResponse.headers().firstValue("Cache-Control")).contains("no-store");
         String secondEvidenceJson = jdbc.queryForObject(
                 "select cancellation_evidence::text from announcement where id = ?", String.class, id);
-        var secondEvidence = new JsonMapper().readTree(secondEvidenceJson);
         assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, id))
                 .isEqualTo(2L);
-        assertThat(secondEvidence.path("confirmedByAdministratorId").asLong()).isEqualTo(firstAdminId);
-        assertThat(secondEvidence.path("verifiedAt").asString()).isEqualTo(firstVerifiedAt);
+        assertThat(secondEvidenceJson).isEqualTo(firstEvidenceJson);
     }
 
     @Test
@@ -113,6 +121,7 @@ class AnnouncementCancellationApiTest {
             "{}",
             "{\"officialUrl\":\"https://example.test/c\",\"publishedOn\":\"2026-12-16\",\"entireNotice\":false}",
             "{\"officialUrl\":\"javascript:alert(1)\",\"publishedOn\":\"2026-12-16\",\"entireNotice\":true}",
+            "{\"officialUrl\":\"https://user@example.test/cancel\",\"publishedOn\":\"2026-12-16\",\"entireNotice\":true}",
             "{\"officialUrl\":\"https://example.test/c\",\"publishedOn\":\"2026-12-16\",\"entireNotice\":true,\"extra\":1}"})
     void rejectsIncompleteOrUnofficialEvidence(String body) throws Exception {
         long id = announcement();
@@ -237,6 +246,106 @@ class AnnouncementCancellationApiTest {
         assertThat(jdbc.queryForObject(
                 "select cancellation_evidence::text from announcement where id = ?", String.class, id))
                 .isEqualTo(evidenceBefore);
+    }
+
+    /** 수집과 관리자 취소 확정이 동시에 실행되어도 원천 잠금으로 취소가 ACTIVE로 되돌아가지 않는다. */
+    @Test
+    void concurrentCancellationAndImportPreservesCanceledStatus() throws Exception {
+        long id = announcement();
+        String adminToken = token("ADMIN");
+        String houseManageNo = jdbc.queryForObject(
+                "select house_manage_no from announcement where id = ?", String.class, id);
+        String noticeNo = jdbc.queryForObject(
+                "select notice_no from announcement where id = ?", String.class, id);
+        Notice notice = new Notice(new SourceKey(houseManageNo, noticeNo), "공고", "SEOUL",
+                LocalDate.of(2026, 12, 10), "https://example.test/notice", null, "UNKNOWN",
+                null, List.of(), List.of(), List.of(), null);
+        AnnouncementBatch batch = new AnnouncementBatch("MYHOME",
+                new Scope("test-concurrent-import", null, null, Set.of("SEOUL")),
+                Instant.now(),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "test", List.of(new PageEvidence(1, 1, true))),
+                List.of(notice), List.of());
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch go = new CountDownLatch(1);
+            Future<Integer> cancelFuture = pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                return cancel(id, adminToken, EVIDENCE).statusCode();
+            });
+            Future<Void> importFuture = pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                importer.apply(batch);
+                return null;
+            });
+            ready.await();
+            go.countDown();
+            assertThat(cancelFuture.get()).isEqualTo(204);
+            importFuture.get();
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(status(id)).isEqualTo("CANCELED_CONFIRMED");
+        String evidenceJson = jdbc.queryForObject(
+                "select cancellation_evidence::text from announcement where id = ?", String.class, id);
+        assertThat(new JsonMapper().readTree(evidenceJson).path("officialUrl").asString())
+                .isEqualTo("https://example.test/cancel");
+    }
+
+    /** 관리자 두 명이 동시에 서로 다른 URL로 취소를 확정해도 revision은 한 번만 오르고 첫 근거가 보존된다. */
+    @Test
+    void concurrentCancellationsByTwoAdministratorsKeepFirstEvidence() throws Exception {
+        long id = announcement();
+        String firstToken = token("ADMIN");
+        long firstAdminId = jdbc.queryForObject(
+                "select id from member where role = 'ADMIN' order by id desc limit 1", Long.class);
+        String secondToken = token("ADMIN");
+        long secondAdminId = jdbc.queryForObject(
+                "select id from member where role = 'ADMIN' order by id desc limit 1", Long.class);
+        String firstBody = """
+                {"officialUrl":"https://example.test/cancel-first","publishedOn":"2026-12-16","entireNotice":true}""";
+        String secondBody = """
+                {"officialUrl":"https://example.test/cancel-second","publishedOn":"2026-12-16","entireNotice":true}""";
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch go = new CountDownLatch(1);
+            Future<Integer> first = pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                return cancel(id, firstToken, firstBody).statusCode();
+            });
+            Future<Integer> second = pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                return cancel(id, secondToken, secondBody).statusCode();
+            });
+            ready.await();
+            go.countDown();
+            assertThat(first.get()).isEqualTo(204);
+            assertThat(second.get()).isEqualTo(204);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(status(id)).isEqualTo("CANCELED_CONFIRMED");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, id))
+                .isEqualTo(2L);
+        var saved = new JsonMapper().readTree(jdbc.queryForObject(
+                "select cancellation_evidence::text from announcement where id = ?", String.class, id));
+        long savedAdminId = saved.path("confirmedByAdministratorId").asLong();
+        String savedUrl = saved.path("officialUrl").asString();
+        if (savedAdminId == firstAdminId) {
+            assertThat(savedUrl).isEqualTo("https://example.test/cancel-first");
+        } else {
+            assertThat(savedAdminId).isEqualTo(secondAdminId);
+            assertThat(savedUrl).isEqualTo("https://example.test/cancel-second");
+        }
     }
 
     private tools.jackson.databind.JsonNode detail(long id) throws Exception {
