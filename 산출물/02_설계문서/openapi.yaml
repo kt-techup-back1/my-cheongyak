@@ -39,9 +39,6 @@ x-scaffolding-contract:
     - estimateFinances
     - listNearbyFacilities
     - getWalkingRoute
-    - listMyInterests
-    - saveMyInterest
-    - removeMyInterest
     - listMyNotifications
     - markMyNotificationRead
     - getMyNotificationSettings

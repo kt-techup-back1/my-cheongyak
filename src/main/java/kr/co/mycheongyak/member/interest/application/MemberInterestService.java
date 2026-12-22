@@ -2,18 +2,28 @@ package kr.co.mycheongyak.member.interest.application;
 
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.member.interest.persistence.MemberInterestRepository;
+import kr.co.mycheongyak.member.interest.persistence.MemberInterest;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 
-/** 회원 소유 관심 공고의 구현 시작점입니다. 관심 저장소의 해당 회원과 공고 관계를 검증합니다. */
+/** 회원별 즐겨찾기와 신청 상태를 독립적으로 관리합니다. */
 @Service
 public class MemberInterestService {
-    private final MemberInterestRepository interests;
+    private static final List<MemberInterest.Status> APPLICATION_STATUSES = List.of(
+            MemberInterest.Status.PLANNED, MemberInterest.Status.APPLIED,
+            MemberInterest.Status.WON, MemberInterest.Status.NOT_WON);
 
-    MemberInterestService(MemberInterestRepository interests) {
+    private final MemberInterestRepository interests;
+    private final Clock clock;
+
+    MemberInterestService(MemberInterestRepository interests, Clock clock) {
+        this.clock = clock;
         this.interests = interests;
     }
 
@@ -25,25 +35,35 @@ public class MemberInterestService {
         return announcementIds.isEmpty() ? List.of() : List.copyOf(interests.findBookmarkedMemberIds(announcementIds));
     }
 
+    @Transactional(readOnly = true)
     public InterestPage list(long memberId, View view, int page, int size) {
-        // TODO(심민승, #185): 로그인한 회원의 관심 공고 목록을 돌려줍니다.
-        //   - view(즐겨찾기/신청 기록)로 먼저 거른 뒤 정렬하고 페이지를 자릅니다. 순서를 바꾸면 전체 건수가 틀립니다.
-        //   - 새로고침해도 순서가 바뀌지 않게 같은 값끼리의 순서까지 정합니다. 다른 회원의 행은 보이지 않아야 합니다.
-        throw ApiException.notImplemented();
+        var request = PageRequest.of(page, size);
+        var result = switch (view) {
+            case BOOKMARKED -> interests.findByMemberIdAndBookmarkedTrueOrderByUpdatedAtDescIdDesc(memberId, request);
+            case APPLICATIONS -> interests.findByMemberIdAndStatusInOrderByUpdatedAtDescIdDesc(
+                    memberId, APPLICATION_STATUSES, request);
+        };
+        return new InterestPage(result.map(MemberInterestService::toInterest).getContent(),
+                page, size, result.getTotalElements());
     }
 
+    @Transactional
     public Interest save(long memberId, long announcementId, InterestUpdate update) {
-        // TODO(심민승, #185): 관심 공고의 즐겨찾기 여부와 신청 상태를 저장합니다.
-        //   - 없는 공고는 404이고 행을 만들지 않습니다.
-        //   - 즐겨찾기(bookmarked)와 신청 상태(status)는 서로 다른 값입니다.
-        //   - 같은 회원·공고는 반복하거나 동시에 저장해도 한 행입니다.
-        throw ApiException.notImplemented();
+        var status = MemberInterest.Status.valueOf(update.status().name());
+        if (interests.upsert(memberId, announcementId, status, update.bookmarked(), OffsetDateTime.now(clock)) == 0) {
+            throw ApiException.resourceNotFound();
+        }
+        return toInterest(interests.findByMemberIdAndAnnouncementId(memberId, announcementId).orElseThrow());
     }
 
+    @Transactional
     public void removeBookmark(long memberId, long announcementId) {
-        // TODO(심민승, #185): 즐겨찾기만 끕니다. 예: '신청함(APPLIED)' 기록이 있으면 해제 뒤에도 남습니다.
-        //   - 여러 번 호출해도 결과가 같아야 하고, 다른 회원의 행은 바꾸지 않습니다.
-        throw ApiException.notImplemented();
+        interests.clearBookmark(memberId, announcementId, OffsetDateTime.now(clock));
+    }
+
+    private static Interest toInterest(MemberInterest row) {
+        return new Interest(Long.toString(row.announcementId()), Status.valueOf(row.status().name()),
+                row.bookmarked(), row.updatedAt());
     }
 
     public enum Status {
