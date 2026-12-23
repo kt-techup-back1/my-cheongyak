@@ -15,6 +15,14 @@ it.each([
   expect(fromLegacyAddress({ pathname, hash })).toBe(expected);
 });
 
+it.each(['reset-password', 'verify-email'])(
+  '메일 링크 #%s의 토큰을 경로로 옮기지 않는다',
+  (name) => {
+    const moved = fromLegacyAddress({ pathname: '/', hash: `#${name}/secret-token` });
+    expect(moved).toBe('/not-found');
+  },
+);
+
 it('새 주소와 홈은 그대로 둔다', () => {
   expect(fromLegacyAddress({ pathname: '/', hash: '' })).toBeNull();
   expect(fromLegacyAddress({ pathname: '/notice/1024', hash: '#main' })).toBeNull();

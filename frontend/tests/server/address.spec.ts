@@ -26,6 +26,17 @@ test.describe('예전 해시 주소', () => {
   }
 });
 
+test('메일 링크의 토큰은 서버로 보내지 않는다', async ({ page }) => {
+  const urls: string[] = [];
+  page.on('request', (request) => urls.push(request.url()));
+  await page.goto('/#reset-password/secret-token');
+  await expect(page.getByRole('heading', { name: '페이지를 찾을 수 없습니다' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '페이지를 찾을 수 없습니다' })).toBeVisible();
+  // 해시는 브라우저가 서버로 보내지 않으므로 뺍니다.
+  expect(urls.map((url) => url.split('#')[0]).filter((url) => url?.includes('secret'))).toEqual([]);
+});
+
 test('새 주소를 직접 열고 새로고침해도 같은 화면이고, 뒤로 가기가 동작한다', async ({ page }) => {
   await page.goto('/notice/1024');
   await page.reload();
