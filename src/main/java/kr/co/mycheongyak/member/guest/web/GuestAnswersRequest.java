@@ -24,6 +24,7 @@ class GuestAnswersRequest {
     }
 
     GuestAnswers read(HttpServletRequest request) {
+        // TODO(심민승, #250): 초기·확장 검증기가 같은 표본에 같은 판정을 내리는지 매개변수화 테스트로 비교합니다.
         var answers = json.readObject(request);
         if (isFirstIntegrationShape(answers)) {
             return validator.validate(answers);

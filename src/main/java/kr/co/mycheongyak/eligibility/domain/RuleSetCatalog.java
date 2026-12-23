@@ -18,6 +18,8 @@ public class RuleSetCatalog {
     // 등록된 시행 기간 밖에서는 직전 법령을 연장 적용하지 않습니다.
     private static final LawRules MOLIT_1592 = new LawRules("LAW:HSR:MOLIT-1592:PRIVATE_GENERAL",
             LocalDate.of(2026, 6, 15), LocalDate.of(2026, 11, 23), 19);
+    // TODO(박상민, #238): 제1635호(2026-11-24 시행)를 등록합니다. 등록 전에는 이후 공고의 판정이 보류됩니다.
+    // TODO(박상민, #269): 제1635호를 기본 시행분과 유예 시행분(2027-11-25 이후) 두 버전으로 나눕니다.
     private static final List<LawRules> LAWS = validatedLaws(MOLIT_1592);
     private final NoticeRules notice;
 

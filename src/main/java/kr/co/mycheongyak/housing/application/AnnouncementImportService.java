@@ -480,6 +480,7 @@ public class AnnouncementImportService {
                 return recordedNotice(key, promoted.get(), Change.UNCHANGED);
             }
         }
+        // TODO(강영훈, #249): 누락 처리 뒤에 도착한 중간 시각의 과거 관측이 공고를 ACTIVE로 되살리는지 재현하고, 그렇다면 막습니다.
         // 더 최신 관측이 이미 있으면 오래된 배치가 내용을 덮지 않음(다중 인스턴스).
         if (existing.isPresent()
                 && existing.get().lastSeenAt() != null

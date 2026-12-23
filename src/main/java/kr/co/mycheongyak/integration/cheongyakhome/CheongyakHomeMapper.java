@@ -69,6 +69,7 @@ public class CheongyakHomeMapper {
         String region = toStoredRegion(textOrNull(announcement, "SUBSCRPT_AREA_CODE_NM"));
         LocalDate noticeDate = parseDate(announcement, "RCRIT_PBLANC_DE", missingFields);
         String officialUrl = textOrNull(announcement, "PBLANC_URL");
+        // TODO(김동윤, #256): 주소 원문을 카카오 검색으로 검증한 좌표로 바꿉니다. 실패·모호하면 좌표를 null로 두고 임의 좌표를 만들지 않습니다.
         String sourceAddress = textOrNull(announcement, "HSSPLY_ADRES");
         String housingClassification = mapHousingClassification(textOrNull(announcement, "HOUSE_DTL_SECD"));
         // housingAreaCodes: 청약홈 APT 목록·상세 응답에 검증된 주택건설지역 코드 필드가 없어 null 유지(#63).

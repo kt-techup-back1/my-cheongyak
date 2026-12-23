@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+// TODO(강영훈, #296): LhMapperSupport의 매핑 분기 테스트를 보강합니다.
 /**
  * LH 일반 Mapper를 명세 샘플 모양의 가상 표본으로 검증합니다. 실제 공고·키는 아닙니다.
  */

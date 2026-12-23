@@ -219,6 +219,7 @@ public class LhAnnouncementSyncJob {
                         Notice notice = mapper.toNotice(row, detail.body(), supply.body());
                         hasDuplicateKey |= !seenKeys.add(notice.key());
                         notices.add(notice);
+                    // TODO(강영훈, #268): 행 처리 실패를 PAN_ID와 예외 클래스명만으로 기록합니다(서비스 키·URL 제외).
                     } catch (RuntimeException ex) {
                         hasMappingFailure = true;
                     }
@@ -273,6 +274,7 @@ public class LhAnnouncementSyncJob {
     }
 
     private static RegionCode toRegionCode(String region) {
+        // TODO(강영훈, #268): 알 수 없는 sync-regions 값이 조용히 전국 조회가 되지 않게 합니다.
         if (region == null || region.isBlank()) {
             return null;
         }

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+// TODO(김한욱, #295): 정정 공고 추적의 실패·경계 분기 테스트를 보강합니다.
 @Service
 public class AnnouncementLineageService {
     private final AnnouncementLineageRepository lineage;
@@ -111,6 +112,7 @@ public class AnnouncementLineageService {
 
     public enum ChangeCategory { SCHEDULE, PRICE, SUPPLY_VOLUME, ELIGIBILITY, OTHER }
 
+    // TODO(강영훈, #162): 청약홈 원천 식별자를 하나로 정한 뒤 "청약홈"·"CHEONGYAKHOME" 별칭 방어를 정리합니다.
     public enum PrimarySource {
         APPLYHOME("청약홈"), CHEONGYAKHOME("CHEONGYAKHOME"), MYHOME("MYHOME");
 
