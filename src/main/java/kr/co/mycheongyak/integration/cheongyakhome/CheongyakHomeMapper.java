@@ -83,8 +83,16 @@ public class CheongyakHomeMapper {
         }
 
         List<ScheduleSlot> schedules = new ArrayList<>();
-        addRangeSchedule(announcement, "RECEIPT", null, "RECEIPT", null,
-            "RCEPT_BGNDE", "RCEPT_ENDDE", schedules, missingFields);
+        if (textOrNull(announcement, "RCEPT_BGNDE") != null || textOrNull(announcement, "RCEPT_ENDDE") != null) {
+            addRangeSchedule(announcement, "RECEIPT", null, "RECEIPT", null,
+                "RCEPT_BGNDE", "RCEPT_ENDDE", schedules, missingFields);
+        } else {
+            // 잔여세대·임의공급 응답은 RCEPT_* 대신 SUBSCRPT_RCEPT_*를 사용합니다(#209).
+            addRangeSchedule(announcement, "RECEIPT", null, "RECEIPT", null,
+                "SUBSCRPT_RCEPT_BGNDE", "SUBSCRPT_RCEPT_ENDDE", schedules, missingFields);
+        }
+        addRangeSchedule(announcement, "GENERAL_RECEIPT", "GENERAL", "RECEIPT", null,
+            "GNRL_RCEPT_BGNDE", "GNRL_RCEPT_ENDDE", schedules, missingFields);
         addRangeSchedule(announcement, "SPECIAL_RECEIPT", null, "SPECIAL_RECEIPT", null,
             "SPSPLY_RCEPT_BGNDE", "SPSPLY_RCEPT_ENDDE", schedules, missingFields);
         addRangeSchedule(announcement, "GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",

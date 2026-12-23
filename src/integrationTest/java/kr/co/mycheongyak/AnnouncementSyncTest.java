@@ -158,56 +158,96 @@ class AnnouncementSyncTest {
                 .isEqualTo(2);
     }
 
-    /** 잔여세대 배치는 모집 유형·세부 구분과 함께 저장되고, 재수집해도 행이 늘지 않으며 본청약과 같은 번호여도 별도 공고입니다(#209). */
+    /** 실호출 표본(무순위·불법행위 재공급·임의공급)을 저장·재수집하고 일정 유형별 저장과 본청약 분리를 확인합니다(#209). */
     @Test
     void remainingBatchStoresRecruitmentMetadataAndStaysSeparateFromMain() throws Exception {
         clearAnnouncementTables();
         var json = new tools.jackson.databind.ObjectMapper();
-        var row = json.readTree("""
-                {"HOUSE_MANAGE_NO":"2099000001","PBLANC_NO":"2099000001","HOUSE_SECD":"04",
-                 "HOUSE_NM":"잔여세대 표본","SUBSCRPT_AREA_CODE_NM":"서울","RCRIT_PBLANC_DE":"2026-12-10",
-                 "PBLANC_URL":"https://www.applyhome.co.kr/detail","HSSPLY_ADRES":"서울특별시",
-                 "RCEPT_BGNDE":"2026-12-15","RCEPT_ENDDE":"2026-12-15",
-                 "PRZWNER_PRESNATN_DE":"2026-12-18","CNTRCT_CNCLS_BGNDE":"2026-12-21","CNTRCT_CNCLS_ENDDE":"2026-12-21"}""");
-        var modelRow = json.readTree("""
-                {"HOUSE_MANAGE_NO":"2099000001","PBLANC_NO":"2099000001","MODEL_NO":"01",
-                 "HOUSE_TY":"084.9900A","LTTOT_TOP_AMOUNT":"100000","SUPLY_HSHLDCO":12}""");
-        var recruitment = new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
-                RemainingSupplyKind.POST_UNRANKED, null, null);
-        Notice remainingNotice = new CheongyakHomeMapper().toNotice(row, List.of(modelRow), recruitment);
+        var fixture = json.readTree(java.nio.file.Files.readString(
+                java.nio.file.Path.of("fixtures/cheongyakhome-remaining-optional-sample.json")));
+        CheongyakHomeMapper mapper = new CheongyakHomeMapper();
+
+        // 1) 무순위(04) + 불법행위 재공급(06) 표본 저장 및 재수집
+        var postNode = fixture.get("remainingPost");
+        List<tools.jackson.databind.JsonNode> postModels = new java.util.ArrayList<>();
+        postNode.get("models").forEach(postModels::add);
+        Notice postNotice = mapper.toNotice(postNode.get("announcement"), postModels,
+                new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
+                        RemainingSupplyKind.POST_UNRANKED, null, null));
+
+        var illegalNode = fixture.get("remainingIllegal");
+        Notice illegalNotice = mapper.toNotice(illegalNode.get("announcement"), List.of(illegalNode.get("models")),
+                new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
+                        RemainingSupplyKind.ILLEGAL_RESUPPLY, null, null));
+
         var remainingBatch = new AnnouncementBatch("CHEONGYAKHOME_REMAINING", defaultScope(),
-                Instant.parse("2026-12-16T00:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
-                List.of(remainingNotice), List.of());
+                Instant.parse("2026-12-23T00:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 2, 2, 2, "matchCount", List.of(new PageEvidence(1, 2, true))),
+                List.of(postNotice, illegalNotice), List.of());
 
-        SyncResult first = importService.apply(remainingBatch);
-        SyncResult second = importService.apply(remainingBatch);
+        assertThat(importService.apply(remainingBatch)).isEqualTo(new SyncResult(2, 0, 0, 0, 0));
+        assertThat(importService.apply(remainingBatch)).isEqualTo(new SyncResult(0, 0, 2, 0, 0));
 
-        assertThat(first).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
-        assertThat(second).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
-        assertThat(jdbc.queryForObject("""
-                        select recruitment_type || '/' || remaining_supply_kind from announcement
-                        where source = 'CHEONGYAKHOME_REMAINING' and house_manage_no = '2099000001'""",
-                String.class)).isEqualTo("REMAINING/POST_UNRANKED");
-        Long remainingId = jdbc.queryForObject("""
+        Long postId = jdbc.queryForObject("""
                         select id from announcement
-                        where source = 'CHEONGYAKHOME_REMAINING' and house_manage_no = '2099000001'""",
+                        where source = 'CHEONGYAKHOME_REMAINING' and house_manage_no = '2026910314'""",
                 Long.class);
+        assertThat(jdbc.queryForObject(
+                "select recruitment_type || '/' || remaining_supply_kind from announcement where id = ?",
+                String.class, postId)).isEqualTo("REMAINING/POST_UNRANKED");
         assertThat(jdbc.queryForObject("select count(*) from housing_model where announcement_id = ?",
-                Integer.class, remainingId)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("""
-                        select count(*) from announcement_schedule
-                        where announcement_id = ? and event_key = 'RECEIPT'""",
-                Integer.class, remainingId)).isEqualTo(1);
+                Integer.class, postId)).isEqualTo(2);
+        assertThat(jdbc.queryForList(
+                "select event_key from announcement_schedule where announcement_id = ? order by event_key",
+                String.class, postId)).containsExactly("CONTRACT", "RECEIPT", "WINNER");
 
-        // 같은 관리번호의 본청약 배치는 원천이 달라 별도 공고로 저장됩니다.
-        Notice mainNotice = new CheongyakHomeMapper().toNotice(row, List.of(modelRow));
+        Long illegalId = jdbc.queryForObject("""
+                        select id from announcement
+                        where source = 'CHEONGYAKHOME_REMAINING' and house_manage_no = '2026930047'""",
+                Long.class);
+        assertThat(jdbc.queryForObject(
+                "select recruitment_type || '/' || remaining_supply_kind from announcement where id = ?",
+                String.class, illegalId)).isEqualTo("REMAINING/ILLEGAL_RESUPPLY");
+        assertThat(jdbc.queryForList(
+                "select event_key from announcement_schedule where announcement_id = ? order by event_key",
+                String.class, illegalId)).containsExactly("CONTRACT", "GENERAL_RECEIPT", "RECEIPT", "WINNER");
+
+        // 2) 임의공급(11) 표본 저장 및 재수집 불변 확인
+        var optNode = fixture.get("optionalSupply");
+        List<tools.jackson.databind.JsonNode> optModels = new java.util.ArrayList<>();
+        optNode.get("models").forEach(optModels::add);
+        Notice optNotice = mapper.toNotice(optNode.get("announcement"), optModels,
+                new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
+                        RemainingSupplyKind.OPTIONAL_SUPPLY, null, null));
+        var optBatch = new AnnouncementBatch("CHEONGYAKHOME_OPTIONAL", defaultScope(),
+                Instant.parse("2026-12-23T00:10:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(optNotice), List.of());
+
+        assertThat(importService.apply(optBatch)).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        assertThat(importService.apply(optBatch)).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+
+        Long optId = jdbc.queryForObject("""
+                        select id from announcement
+                        where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = '2026940275'""",
+                Long.class);
+        assertThat(jdbc.queryForObject(
+                "select recruitment_type || '/' || remaining_supply_kind from announcement where id = ?",
+                String.class, optId)).isEqualTo("REMAINING/OPTIONAL_SUPPLY");
+        assertThat(jdbc.queryForObject("select count(*) from housing_model where announcement_id = ?",
+                Integer.class, optId)).isEqualTo(3);
+        assertThat(jdbc.queryForList(
+                "select event_key from announcement_schedule where announcement_id = ? order by event_key",
+                String.class, optId)).containsExactly("CONTRACT", "RECEIPT", "WINNER");
+
+        // 3) 같은 관리번호의 본청약 배치는 원천이 달라 별도 공고로 저장됩니다.
+        Notice mainNotice = mapper.toNotice(postNode.get("announcement"), postModels);
         importService.apply(new AnnouncementBatch("CHEONGYAKHOME", defaultScope(),
-                Instant.parse("2026-12-16T01:00:00Z"),
+                Instant.parse("2026-12-23T01:00:00Z"),
                 new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
                 List.of(mainNotice), List.of()));
         assertThat(jdbc.queryForObject("""
-                        select count(*) from announcement where house_manage_no = '2099000001'""",
+                        select count(*) from announcement where house_manage_no = '2026910314'""",
                 Integer.class)).isEqualTo(2);
     }
 

@@ -44,6 +44,12 @@ public class AnnouncementSyncJob {
     private static final String COUNT_BASIS = "matchCount";
     /** 임시 상한. 공고 페이지와 주택형 페이지 각각 이 수를 넘기면 실패로 처리함. */
     private static final int MAX_PAGES = 100;
+    /** 청약홈 전국 조회에서 정상 필터링 대상으로 인정하는 광역 지역명(표준 17개 시·도 + 저장 코드). */
+    private static final Set<String> KNOWN_REGIONS = Set.of(
+        "서울", "경기", "인천", "부산", "대구", "광주", "대전", "울산", "세종",
+        "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주",
+        "SEOUL", "GYEONGGI"
+    );
 
     private final CheongyakHomeClient client;
     private final CheongyakHomeMapper mapper;
@@ -167,6 +173,7 @@ public class AnnouncementSyncJob {
         List<PageEvidence> pageEvidences = new ArrayList<>();
         List<Notice> notices = new ArrayList<>();
         Set<SourceKey> seenKeys = new HashSet<>();
+        Set<SourceKey> allSeenKeys = new HashSet<>();
 
         int totalReceivedRows = 0;
         int totalExpectedRows = 0;
@@ -218,11 +225,34 @@ public class AnnouncementSyncJob {
                         }
                         String houseManageNo = textOrNull(row, "HOUSE_MANAGE_NO");
                         String noticeNo = textOrNull(row, "PBLANC_NO");
-                        if (kind != FetchKind.MAIN && !scope.regions().isEmpty()
-                                && scope.regions().stream().noneMatch(r ->
-                                    sameRegion(r, textOrNull(row, "SUBSCRPT_AREA_CODE_NM")))) {
-                            // 전국 조회에서 범위 밖 지역 행은 주택형을 조회하지 않고 거릅니다(정상 필터링이라 PARTIAL 사유가 아닙니다).
-                            continue;
+                        if (kind != FetchKind.MAIN) {
+                            if (houseManageNo == null || noticeNo == null) {
+                                hasMappingFailure = true;
+                                continue;
+                            }
+                            if (!allSeenKeys.add(new SourceKey(houseManageNo, noticeNo))) {
+                                hasDuplicateKey = true;
+                            }
+                            if (!scope.regions().isEmpty()) {
+                                if (hasUnreadableTextField(row, "SUBSCRPT_AREA_CODE_NM")) {
+                                    hasMappingFailure = true;
+                                    continue;
+                                }
+                                String rawRegion = textOrNull(row, "SUBSCRPT_AREA_CODE_NM");
+                                if (rawRegion == null) {
+                                    hasMappingFailure = true;
+                                    continue;
+                                }
+                                boolean inTargetRegion = scope.regions().stream()
+                                    .anyMatch(r -> sameRegion(r, rawRegion));
+                                if (!inTargetRegion) {
+                                    if (!KNOWN_REGIONS.contains(rawRegion.trim())) {
+                                        // 지역 표기를 알 수 없으면 누락 위험이 있으므로 PARTIAL로 남깁니다.
+                                        hasMappingFailure = true;
+                                    }
+                                    continue;
+                                }
+                            }
                         }
                         ModelFetchResult modelResult = fetchAllModels(kind, houseManageNo, noticeNo);
                         if (!modelResult.succeeded()) {
@@ -279,18 +309,14 @@ public class AnnouncementSyncJob {
         }
 
         Integer expectedRows = expectedCountKnown ? totalExpectedRows : null;
-        Outcome outcome = kind == FetchKind.MAIN
-            ? determineOutcome(
+        int distinctKeys = kind == FetchKind.MAIN ? seenKeys.size() : allSeenKeys.size();
+        Outcome outcome = determineOutcome(
                 allPagesSucceeded && allRegionCountsMatched, allModelPagesSucceeded, expectedCountKnown,
                 countDrifted, hasDuplicateKey, hasOutOfScopeRow, hasMappingFailure,
-                expectedRows, totalReceivedRows, seenKeys.size())
-            : determineNationwideOutcome(
-                allPagesSucceeded, allModelPagesSucceeded, expectedCountKnown,
-                countDrifted, hasDuplicateKey, hasOutOfScopeRow, hasMappingFailure,
-                expectedRows, totalReceivedRows);
+                expectedRows, totalReceivedRows, distinctKeys);
 
         Evidence evidence = new Evidence(
-                outcome, totalReceivedRows, seenKeys.size(), expectedRows, COUNT_BASIS, pageEvidences);
+                outcome, totalReceivedRows, distinctKeys, expectedRows, COUNT_BASIS, pageEvidences);
         List<Cancellation> cancellations = reviewedCancellations == null ? List.of() : reviewedCancellations;
         return new AnnouncementBatch(kind.sourceName, scope, clock.instant(), evidence, notices, cancellations);
     }
@@ -313,27 +339,6 @@ public class AnnouncementSyncJob {
         return notice.noticeDate() != null
             && (scope.from() == null || !notice.noticeDate().isBefore(scope.from()))
             && (scope.to() == null || !notice.noticeDate().isAfter(scope.to()));
-    }
-
-    /** 전국 조회 수집의 완전성 판정. 지역 필터로 걸러진 행은 distinctKeys에서만 빠지고 완전성을 깨지 않습니다. */
-    private Outcome determineNationwideOutcome(boolean allPagesSucceeded, boolean allModelPagesSucceeded,
-                                               boolean expectedCountKnown, boolean countDrifted,
-                                               boolean hasDuplicateKey, boolean hasOutOfScopeRow,
-                                               boolean hasMappingFailure,
-                                               Integer expectedRows, int receivedRows) {
-        boolean complete = allPagesSucceeded
-                && allModelPagesSucceeded
-                && expectedCountKnown
-                && !countDrifted
-                && !hasDuplicateKey
-                && !hasOutOfScopeRow
-                && !hasMappingFailure
-                && expectedRows != null
-                && receivedRows == expectedRows;
-        if (complete) {
-            return Outcome.COMPLETE;
-        }
-        return receivedRows > 0 ? Outcome.PARTIAL : Outcome.FAILED;
     }
 
     /**
