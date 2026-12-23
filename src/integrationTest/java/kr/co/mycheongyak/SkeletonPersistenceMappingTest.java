@@ -963,6 +963,7 @@ class SkeletonPersistenceMappingTest {
     /** 같은 원천의 수집 요청은 하나만 받고, 실패 처리하면 다시 요청할 수 있는지 확인합니다. */
     @Test
     void syncQueueAllowsOneStartAndReleasesSourceAfterFailure() throws Exception {
+        // TODO(김한욱, #271): findRunningStartedBefore의 기준 시각 직전·동일·직후 경계를 직접 확인하고 findLongRunning 유지 여부를 정합니다.
         var now = sessions.databaseTime();
         long admin = members.save(new MemberAccount(null, null, now)).id();
         var source = kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.Source.MYHOME;

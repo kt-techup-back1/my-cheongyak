@@ -582,9 +582,13 @@ class FirstIntegrationTest {
                 if (definition.path("responses").has("501")) {
                     skeletons.add(operation);
                 }
-                var response = callOperation(verb, path.getKey(), operation,
-                        Set.of("requestAnnouncementSync", "confirmAnnouncementCancellation").contains(operation)
-                                ? admin : user);
+                var principal = switch (operation) {
+                    case "requestAnnouncementSync", "confirmAnnouncementCancellation" -> admin;
+                    // 앞선 프로필 PUT의 실행 순서와 무관하게 미작성 회원의 자동 이관을 검사합니다.
+                    case "importGuestDraft" -> newAccessToken("USER");
+                    default -> user;
+                };
+                var response = callOperation(verb, path.getKey(), operation, principal);
                 if (listed.contains(operation)) {
                     verifyError(response, 501, "NOT_IMPLEMENTED");
                 } else {

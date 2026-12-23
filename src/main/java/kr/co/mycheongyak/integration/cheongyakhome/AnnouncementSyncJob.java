@@ -87,6 +87,7 @@ public class AnnouncementSyncJob {
      */
     @Scheduled(fixedDelayString = "${my-cheongyak.cheongyakhome.sync-delay:PT1H}")
     public void syncScheduled() {
+        // TODO: 정기 수집에 잔여세대·임의공급 단계를 포함합니다(#297). #215 판정 가드 병합 뒤에 켭니다.
         if (!syncEnabled) {
             return;
         }
