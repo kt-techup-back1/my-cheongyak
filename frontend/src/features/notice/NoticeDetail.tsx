@@ -1,0 +1,106 @@
+import { useMemo } from 'react';
+import { Link } from 'react-router';
+import type { AnnouncementDetail } from '../../shared/api/types';
+import { isDraftEnabled } from '../../shared/config/runtime';
+import { regionName, sourceStatusName, supplyName } from '../../shared/domain/labels';
+import { priceText, UNKNOWN } from '../../shared/lib/format';
+import { ExternalLink } from '../../shared/ui/Links';
+import { PageHeading } from '../../shared/ui/PageHeading';
+import { Complexes } from './Complexes';
+import { DetailPanels } from './DetailPanels';
+import { NoticeLocation } from './NoticeLocation';
+import { NoticeSchedule } from './NoticeSchedule';
+import { QualificationCard } from './QualificationCard';
+import { toScheduleEntries } from './schedule-entries';
+
+function priceRange({ complexes, unassignedHousingModels }: AnnouncementDetail): string | null {
+  const prices = [
+    ...complexes.flatMap(({ housingModels }) => housingModels ?? []),
+    ...(unassignedHousingModels ?? []),
+  ].flatMap(({ topPriceWon }) => (topPriceWon == null ? [] : [topPriceWon]));
+  if (!prices.length) return null;
+  const lowest = Math.min(...prices);
+  const highest = Math.max(...prices);
+  return lowest === highest ? priceText(lowest) : `${priceText(lowest)}~${priceText(highest)}`;
+}
+
+export function NoticeDetail({ notice }: { notice: AnnouncementDetail }) {
+  const supplyLabels = useMemo(
+    () => new Map(notice.supplies.map(({ id, type }) => [id, supplyName(type)])),
+    [notice.supplies],
+  );
+  const schedule = useMemo(
+    () => toScheduleEntries(notice.schedules, supplyLabels),
+    [notice.schedules, supplyLabels],
+  );
+  const prices = priceRange(notice);
+  const address = notice.noticeAddress?.trim() ?? '';
+  return (
+    <>
+      <PageHeading
+        title={notice.title}
+        titleId="notice-title"
+        description={`${regionName[notice.region] ?? '지역 미확인'} · ${notice.noticeAddress ?? '주소 미확인'}`}
+        descriptionId="notice-address"
+      />
+      {prices && <p className="notice-price-summary">주택형별 최고가 {prices}</p>}
+      <p className="note">
+        백엔드 조회 · {sourceStatusName(notice.sourceStatus)} · 모집공고일{' '}
+        {notice.noticeDate ?? UNKNOWN}
+      </p>
+      <p className="links">
+        {isDraftEnabled() && (
+          <Link className="button" to={`/analysis/${notice.id}`}>
+            내 자격 분석하기
+          </Link>
+        )}{' '}
+        <ExternalLink url={notice.officialUrl}>공식 공고문 ↗</ExternalLink>{' '}
+        <ExternalLink url={notice.cancellationNoticeUrl}>취소 공고문 ↗</ExternalLink>
+      </p>
+      <DetailPanels
+        facilities={
+          <section className="neighborhood-panel" aria-labelledby="neighborhood-title">
+            <header className="neighborhood-header">
+              <div>
+                <h2 id="neighborhood-title">주변 생활환경</h2>
+              </div>
+            </header>
+            <div className="neighborhood-grid">
+              <NoticeLocation address={address} />
+              <div className="neighborhood-sidebar">
+                <div className="neighborhood-availability">
+                  <h3>주변 시설</h3>
+                  <p>시설 위치와 도보 시간은 준비 중입니다.</p>
+                </div>
+                <QualificationCard noticeId={notice.id} />
+              </div>
+            </div>
+          </section>
+        }
+        schedule={
+          <div id="notice-schedule">
+            <NoticeSchedule entries={schedule} />
+          </div>
+        }
+      >
+        <Complexes notice={notice} supplyLabels={supplyLabels} />
+        <section>
+          <h2>공식 신청 안내</h2>
+          <Link to="/guide">청약 신청 절차 보기</Link>
+        </section>
+        {notice.missingFields?.length > 0 && (
+          <section>
+            <h2>원천 데이터 누락</h2>
+            <ul>
+              {notice.missingFields.map(({ field, cause }) => (
+                <li key={`${field}-${cause}`}>
+                  {field} · {cause}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </DetailPanels>
+    </>
+  );
+}
