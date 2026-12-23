@@ -111,21 +111,6 @@ class MvpFeatureAcceptanceTest {
     }
 
     @Test
-    @Disabled("미구현: #185 즐겨찾기를 해제해도 신청 기록 유지")
-    void unbookmarkKeepsApplicationState() {
-        // TODO(심민승, #185): 즐겨찾기를 해제해도 신청 기록이 남는지 확인합니다.
-        //   - 예방하려는 오류: 별표를 껐더니 '신청함' 기록까지 지워지는 문제.
-        //   - 추가 테스트 항목: 반복 저장은 한 행인지, 없는 공고는 404인지, 다른 회원의 행은 보이지 않는지.
-
-        // Given: 회원이 한 공고를 즐겨찾기하고 신청 상태를 APPLIED(신청함)로 기록한 상태
-
-        // When: DELETE /interests/{announcementId}를 두 번 호출
-
-        // Then: 두 번 모두 성공, bookmarked=false, 상태는 APPLIED 그대로
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: bookmarked=false, 신청 상태 APPLIED는 그대로");
-    }
-
-    @Test
     @Disabled("미구현: #186 달력의 날짜별 건수와 상세 목록 일치")
     void calendarMonthAndDayUseSameOfficialEvents() {
         // TODO(심민승, #186): 달력의 날짜별 건수와 그 날짜의 상세 목록이 일치하는지 확인합니다.

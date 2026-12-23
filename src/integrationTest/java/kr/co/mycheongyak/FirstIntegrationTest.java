@@ -180,9 +180,11 @@ class FirstIntegrationTest {
         assertThat(withBearer(valid).statusCode()).isEqualTo(200);
         verifyError(request("GET", "/api/v1/interests", null, null), 401, "AUTHENTICATION_REQUIRED");
         verifyError(interestRequest("GET", "/api/v1/interests?size=0", valid, null), 400, "INVALID_REQUEST");
-        verifyError(interestRequest("GET", "/api/v1/interests", valid, null), 501, "NOT_IMPLEMENTED");
-        verifyError(interestRequest("PUT", "/api/v1/interests/1024", valid, null), 501, "NOT_IMPLEMENTED");
-        verifyError(interestRequest("PUT", "/api/v1/interests/1024", valid, ORIGIN), 501, "NOT_IMPLEMENTED");
+        assertThat(interestRequest("GET", "/api/v1/interests", valid, null).statusCode()).isEqualTo(200);
+        verifyError(interestRequest("PUT", "/api/v1/interests/" + Long.MAX_VALUE, valid, null),
+                404, "RESOURCE_NOT_FOUND");
+        verifyError(interestRequest("PUT", "/api/v1/interests/" + Long.MAX_VALUE, valid, ORIGIN),
+                404, "RESOURCE_NOT_FOUND");
         verifyError(withBearer(sign(claims.build(), new SecureRandom().generateSeed(32))), 401, "AUTHENTICATION_REQUIRED");
         verifyError(withBearer(sign(claims.issuer("https://other.example.test").build(), ACCESS_TEST_KEY)),
                 401, "AUTHENTICATION_REQUIRED");
