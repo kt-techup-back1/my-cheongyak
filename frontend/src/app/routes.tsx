@@ -1,5 +1,5 @@
 import type { RouteObject } from 'react-router';
-import { AccountPage, SignUpPage } from '../pages/AccountPage';
+import { AccountPage, PasswordResetRequestPage, SignUpPage } from '../pages/AccountPage';
 import { AnalysisPage } from '../pages/AnalysisPage';
 import { CalendarPage } from '../pages/CalendarPage';
 import { ExamplePage } from '../pages/ExamplePage';
@@ -26,6 +26,7 @@ export const pageRoutes: RouteObject[] = [
   { path: 'guide', element: <GuidePage /> },
   { path: 'dashboard', element: <DashboardPage /> },
   { path: 'account', element: <AccountPage /> },
+  { path: 'account/password', element: <PasswordResetRequestPage /> },
   { path: 'signup', element: <SignUpPage /> },
   { path: 'saved', element: <SavedPage /> },
   { path: '*', element: <MissingPage /> },

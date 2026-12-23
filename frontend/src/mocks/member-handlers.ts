@@ -1,14 +1,18 @@
 import { http, HttpResponse } from 'msw/http';
-import type { Credentials, SignUpRequest } from '../shared/api/types';
+import type { Credentials, PasswordReset, SignUpRequest, TokenRequest } from '../shared/api/types';
 
 export const failure = (status: number, code: string, message: string) =>
   HttpResponse.json({ code, message }, { status });
 export const done = (status = 204) => new HttpResponse(null, { status });
 
+/** 메일 링크에 담겨 오는 토큰과 같은 형식의 가짜 값입니다. 한 번 쓰면 무효가 됩니다. */
+export const mockTokens = { reset: 'R'.repeat(43), verify: 'V'.repeat(43) };
+
 /** 가상 회원입니다. 화면을 새로고침하면 처음 상태로 돌아갑니다. */
 const initial = () => ({
   accounts: new Map([['member@example.com', 'mock-password']]),
   signedIn: false,
+  tokens: new Set(Object.values(mockTokens)),
 });
 let state = initial();
 export const resetMember = () => {
@@ -16,6 +20,7 @@ export const resetMember = () => {
 };
 
 const unauthorized = () => failure(401, 'AUTHENTICATION_REQUIRED', '로그인이 필요합니다.');
+const badRequest = () => failure(400, 'INVALID_REQUEST', '요청을 확인해 주세요.');
 const session = () => {
   state.signedIn = true;
   return HttpResponse.json({
@@ -42,5 +47,20 @@ export const memberHandlers = [
   http.post('/api/v1/auth/logout', () => {
     state.signedIn = false;
     return done();
+  }),
+  http.post('/api/v1/auth/password-reset/request', () => done(202)),
+  http.post('/api/v1/auth/password-reset/confirm', async ({ request }) => {
+    const { token, newPassword } = (await request.json()) as PasswordReset;
+    if (token !== mockTokens.reset || !state.tokens.delete(token)) return badRequest();
+    state.accounts.set('member@example.com', newPassword);
+    state.signedIn = false;
+    return done();
+  }),
+  http.post('/api/v1/auth/email-verification/request', () =>
+    state.signedIn ? done(202) : unauthorized(),
+  ),
+  http.post('/api/v1/auth/email-verification/confirm', async ({ request }) => {
+    const { token } = (await request.json()) as TokenRequest;
+    return token === mockTokens.verify && state.tokens.delete(token) ? done() : badRequest();
   }),
 ];

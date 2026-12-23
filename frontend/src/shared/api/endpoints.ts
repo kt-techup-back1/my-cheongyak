@@ -39,6 +39,30 @@ export const endpoints = {
   signUp: { method: 'POST', path: '/auth/signup', auth: 'none', private: true },
   login: { method: 'POST', path: '/auth/login', auth: 'none', private: true },
   logout: { method: 'POST', path: '/auth/logout', auth: 'none', private: true },
+  requestPasswordReset: {
+    method: 'POST',
+    path: '/auth/password-reset/request',
+    auth: 'none',
+    private: true,
+  },
+  confirmPasswordReset: {
+    method: 'POST',
+    path: '/auth/password-reset/confirm',
+    auth: 'none',
+    private: true,
+  },
+  requestEmailVerification: {
+    method: 'POST',
+    path: '/auth/email-verification/request',
+    auth: 'required',
+    private: true,
+  },
+  confirmEmailVerification: {
+    method: 'POST',
+    path: '/auth/email-verification/confirm',
+    auth: 'none',
+    private: true,
+  },
 } as const satisfies Record<string, Endpoint>;
 
 export type EndpointKey = keyof typeof endpoints;

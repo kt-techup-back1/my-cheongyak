@@ -100,6 +100,26 @@ export const catalog: Record<InspectionKey, Item> = {
     action: '내 계정에서 로그아웃',
     fields: 'HTTP 204 → 로그인 화면',
   }),
+  requestPasswordReset: live('requestPasswordReset', {
+    title: '비밀번호 재설정 메일',
+    action: '비밀번호 재설정 화면에서 메일 받기',
+    fields: 'HTTP 202 → 가입 여부와 무관한 접수 안내',
+  }),
+  confirmPasswordReset: live('confirmPasswordReset', {
+    title: '비밀번호 재설정',
+    action: '메일 링크에서 새 비밀번호 저장',
+    fields: 'HTTP 204 → 로그인 화면',
+  }),
+  requestEmailVerification: live('requestEmailVerification', {
+    title: '이메일 확인 메일',
+    action: '내 계정에서 확인 메일 받기',
+    fields: 'HTTP 202 → 접수 안내',
+  }),
+  confirmEmailVerification: live('confirmEmailVerification', {
+    title: '이메일 확인',
+    action: '메일 링크에서 확인',
+    fields: 'HTTP 204 → 확인 완료 안내',
+  }),
   map: planned('GET', '/announcements/map', '지도', '공고 좌표 → 지도 표시'),
   calendar: planned('GET', '/announcements/calendar', '청약 일정', '날짜별 집계 → 일정 목록'),
   finance: planned(

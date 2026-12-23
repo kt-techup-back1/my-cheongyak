@@ -39,12 +39,12 @@ export function ProfileLink({ restore = false, ...props }: ProfileLinkProps) {
 }
 
 interface AccountLinkProps {
-  to?: '/account' | '/signup';
+  to?: '/account' | '/account/password' | '/signup';
   className?: string;
   children: ReactNode;
 }
 
-const accountScreens = ['/account', '/signup'];
+const accountScreens = ['/account', '/account/password', '/signup'];
 
 /** 로그인한 뒤 돌아올 화면을 남깁니다. 로그인과 가입을 오가도 처음 보던 화면을 기억합니다. */
 export function AccountLink({ to = '/account', ...props }: AccountLinkProps) {

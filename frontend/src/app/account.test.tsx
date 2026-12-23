@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { handlers } from '../mocks/handlers';
-import { resetMember } from '../mocks/member-handlers';
+import { mockTokens, resetMember } from '../mocks/member-handlers';
 import { openScreen, signOutScreen } from '../mocks/open-screen';
 
 /** 회원 화면을 Mock 응답으로 확인합니다. 실제 서버와의 연동은 tests/server의 E2E가 확인합니다. */
@@ -138,4 +138,57 @@ it('로그인한 채로 가입 화면을 열면 내 계정을 보여준다', asy
   await screen.findByRole('heading', { level: 1, name: '내 계정' });
   await router.navigate('/signup');
   await waitFor(() => expect(router.state.location.pathname).toBe('/account'));
+});
+
+it('메일의 재설정 링크로 비밀번호를 바꾸고, 새 비밀번호로 로그인한다', async () => {
+  const { user, router } = openScreen(`/#reset-password/${mockTokens.reset}`);
+  expect(document.body.textContent).not.toContain(mockTokens.reset);
+  await user.type(await screen.findByLabelText('새 비밀번호'), 'changed');
+  await submit(user, '비밀번호 바꾸기');
+  await screen.findByText(/비밀번호를 바꿨습니다/);
+  expect(router.state.location).toMatchObject({ pathname: '/account', hash: '' });
+  expect(sent('POST /auth/password-reset/confirm')[0]?.body).toEqual({
+    token: mockTokens.reset,
+    newPassword: 'changed',
+  });
+  await fillLogin(user, 'member@example.com', 'changed');
+  await submit(user, '로그인');
+  await screen.findByRole('heading', { level: 1, name: '내 계정' });
+});
+
+it('쓸 수 없는 재설정 링크면 새 메일을 받도록 안내한다', async () => {
+  const { user, router } = openScreen(`/#reset-password/${'x'.repeat(43)}`);
+  await user.type(await screen.findByLabelText('새 비밀번호'), 'changed');
+  await submit(user, '비밀번호 바꾸기');
+  expect(await screen.findByRole('alert')).toHaveTextContent('만료됐거나 이미 사용한 링크');
+  await user.click(screen.getByRole('link', { name: '재설정 메일 다시 받기' }));
+  await user.type(await screen.findByLabelText('이메일'), 'nobody@example.com');
+  await submit(user, '재설정 메일 받기');
+  // 가입 여부를 알리지 않습니다.
+  expect(await screen.findByRole('status')).toHaveTextContent('가입된 이메일이면');
+  expect(router.state.location.pathname).toBe('/account/password');
+});
+
+it('형식이 다른 링크는 서버로 보내지 않는다', async () => {
+  openScreen('/#verify-email/short');
+  await screen.findByText(/링크가 올바르지 않습니다/);
+  expect(requests).toHaveLength(0);
+});
+
+it('메일의 확인 링크는 사용자가 누를 때만 쓴다', async () => {
+  const { user, router } = openScreen(`/#verify-email/${mockTokens.verify}`);
+  await screen.findByRole('heading', { level: 1, name: '이메일 확인' });
+  expect(requests).toHaveLength(0);
+  await submit(user, '이메일 확인하기');
+  await screen.findByText(/이메일을 확인했습니다/);
+  expect(router.state.location).toMatchObject({ pathname: '/account', hash: '' });
+});
+
+it('내 계정에서 이메일 확인 메일을 받는다', async () => {
+  const { user } = openScreen('/account');
+  await fillLogin(user);
+  await submit(user, '로그인');
+  await user.click(await screen.findByRole('button', { name: '확인 메일 받기' }));
+  await screen.findByText(/24시간 안에/);
+  expect(sent('POST /auth/email-verification/request')[0]?.token).toBe('Bearer mock-access');
 });
