@@ -107,6 +107,14 @@ my-cheongyak:
   cheongyakhome:
     base-url: https://api.odcloud.kr/api
     service-key: ${DATA_GO_SERVICE_KEY:}
+  # 카카오 도보 길찾기(KakaoWalkingRouteProvider, #190). 키가 비어 있으면 경로는 ROUTE_FAILED입니다.
+  kakao:
+    base-url: https://dapi.kakao.com
+    rest-api-key: ${KAKAO_REST_API_KEY:}
+  # 도보 경로 DB 캐시(walking_route_cache). 대국민 실서비스 공개 전에는 카카오맵 약관을 다시 확인하거나 끕니다(#275).
+  walking:
+    cache-enabled: true
+    cache-ttl: 30d
   # LH 일반·사전청약 Client가 같은 호스트(B552555)를 씁니다. 오퍼레이션만 패키지로 분리합니다.
   lh:
     base-url: https://apis.data.go.kr/B552555

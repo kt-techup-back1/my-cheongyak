@@ -1100,6 +1100,11 @@ class FirstIntegrationTest {
                 .replace("{supplyId}", "2050").replace("{modelId}", "3101").replaceAll("\\{[^}]+}", "1024");
         if ("markMyNotificationRead".equals(operation)) {
             path = "/notifications/" + seedNotification(token) + "/read";
+        } else if ("getWalkingRoute".equals(operation)) {
+            // 표본 단지는 좌표 미확인이라 외부 호출 없이 LOCATION_UNCONFIRMED로 답합니다.
+            jdbc.update("""
+                    insert into facility (id, source, source_key, category, name, latitude, longitude, fetched_at)
+                    values (1024, 'TEST', 'contract', 'PARK', '시설', 37.5, 126.9, now()) on conflict (id) do nothing""");
         } else if ("confirmAnnouncementCancellation".equals(operation)) {
             jdbc.update("""
                     insert into announcement (id, source, house_manage_no, notice_no, title, region, notice_date,

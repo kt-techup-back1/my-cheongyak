@@ -156,21 +156,6 @@ class MvpFeatureAcceptanceTest {
     }
 
     @Test
-    @Disabled("미구현: #190 도보 조회 실패와 10분 초과 구분")
-    void walkingRouteDoesNotTurnProviderFailureIntoIneligibility() {
-        // TODO(김한욱, #190): 도보 조회 실패와 '10분보다 멀다'를 구분하는지 확인합니다.
-        //   - 예방하려는 오류: 지도 API 장애 때문에 가까운 시설이 조건 미달로 표시되는 문제.
-        //   - 추가 테스트 항목: 좌표 없는 단지는 LOCATION_UNCONFIRMED이고 API를 호출하지 않는지.
-
-        // Given: Fake 도보 공급자가 600초 경로, 601초 경로, TOO_FAR_AWAY(HTTP 200)를 돌려줌
-
-        // When: 각 경우에 GET .../facilities/{facilityId}/walking-route 호출
-
-        // Then: 600초는 MET, 601초는 NOT_MET, TOO_FAR_AWAY는 ROUTE_FAILED
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 600초는 MET, 601초는 NOT_MET, 조회 실패는 ROUTE_FAILED");
-    }
-
-    @Test
     @Disabled("미구현: #191 정보가 부족하면 가점 총점을 만들지 않음")
     void scoreSeparatesConfirmedTotalAndPartialPoints() {
         // TODO(박상민, #191): 정보가 부족할 때 가점 총점을 지어내지 않는지 확인합니다.

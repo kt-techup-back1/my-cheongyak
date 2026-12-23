@@ -30,6 +30,10 @@ public class WalkingRouteCache {
         return durationSeconds;
     }
 
+    public OffsetDateTime fetchedAt() {
+        return fetchedAt;
+    }
+
     @Embeddable
     public record Key(long complexId, long facilityId) {
     }
