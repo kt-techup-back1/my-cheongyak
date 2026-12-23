@@ -1,0 +1,51 @@
+import type { AnnouncementDetail, EligibilityResult, Schedule, SupplyType } from '../api/types';
+
+/** 계약에 새 값이 늘어도 화면이 깨지지 않도록, 모르는 값은 원래 코드를 그대로 보여줍니다. */
+const lookup =
+  <K extends string>(names: Partial<Record<K, string>>) =>
+  (code: K): string =>
+    names[code] ?? code;
+
+export const regionName: Record<AnnouncementDetail['region'], string> = {
+  SEOUL: '서울',
+  GYEONGGI: '경기',
+};
+
+export const supplyName = lookup<SupplyType>({
+  GENERAL: '일반공급',
+  INSTITUTION_RECOMMENDATION: '기관추천',
+  MULTI_CHILD: '다자녀',
+  NEWLYWED: '신혼부부',
+  ELDERLY_PARENT_SUPPORT: '노부모부양',
+  FIRST_TIME_BUYER: '생애최초',
+  NEWBORN: '신생아',
+});
+
+export const scheduleName = lookup<Schedule['type']>({
+  RECEIPT: '접수',
+  WINNER: '당첨자 발표',
+  PRIORITY_1_RECEIPT: '1순위 접수',
+  PRIORITY_2_RECEIPT: '2순위 접수',
+  SPECIAL_RECEIPT: '특별공급 접수',
+  CONTRACT: '계약',
+});
+
+export const scheduleAreaName = lookup<NonNullable<Schedule['area']>>({
+  LOCAL: '해당지역',
+  PROVINCE: '경기지역',
+  OTHER_AREA: '기타지역',
+});
+
+export const priorityName = lookup<EligibilityResult['priorityGroup']>({
+  LOCAL: '해당지역',
+  PROVINCE: '경기지역',
+  METROPOLITAN_OTHER: '수도권 기타지역',
+  UNKNOWN: '확인 불가',
+});
+
+export const sourceStatusName = (status: AnnouncementDetail['sourceStatus']) =>
+  ({
+    ACTIVE: '활성',
+    MISSING_UNCONFIRMED: '원천 상태 미확인',
+    CANCELED_CONFIRMED: '취소 확인',
+  })[status] ?? '상태 미확인';

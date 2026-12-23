@@ -13,7 +13,9 @@ export default defineConfig(({ mode }) => {
     port,
     strictPort: true,
     // Origin 헤더를 그대로 넘깁니다. 백엔드의 SERVICE_ORIGIN이 이 화면 주소와 같아야 저장할 수 있습니다.
-    proxy: mock ? undefined : { '/api': { target: backend, timeout: 15_000, proxyTimeout: 15_000 } },
+    proxy: mock
+      ? undefined
+      : { '/api': { target: backend, timeout: 15_000, proxyTimeout: 15_000 } },
   };
   return {
     plugins: [

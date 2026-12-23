@@ -40,7 +40,8 @@ export function serverPage({ inspection, draft, mapClientId }: ServerPageOptions
       const page = resolve(server.config.root, server.config.build.outDir, 'index.html');
       server.middlewares.use((request, response, next) => {
         const path = new URL(request.url ?? '/', 'http://localhost').pathname;
-        const screen = request.method === 'GET' && !path.startsWith('/api/') && !/\.\w+$/.test(path);
+        const screen =
+          request.method === 'GET' && !path.startsWith('/api/') && !/\.\w+$/.test(path);
         if (!screen) {
           next();
           return;
