@@ -35,8 +35,17 @@ class ProfileDraftMapper {
         return mapValidated(answers);
     }
 
+    ProfileDraftStorage.Draft mapForImport(JsonNode answers) {
+        validator.validateGuest(answers);
+        return mapNewProfile(answers);
+    }
+
     ProfileDraftStorage.Draft mapMember(JsonNode answers) {
         validator.validateMember(answers);
+        return mapNewProfile(answers);
+    }
+
+    private ProfileDraftStorage.Draft mapNewProfile(JsonNode answers) {
         var before = mapper.createObjectNode();
         var next = ProfileReplacementInput.prepare(before, answers);
         confirmations.apply(before, answers, next);

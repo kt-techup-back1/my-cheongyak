@@ -5,6 +5,7 @@ import kr.co.mycheongyak.member.account.application.MemberAccountAccess;
 import kr.co.mycheongyak.member.answer.application.ProfileCollectionPolicy;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import kr.co.mycheongyak.member.profile.persistence.MemberPreference;
+import kr.co.mycheongyak.member.profile.persistence.ProfileDraftImport;
 import kr.co.mycheongyak.member.profile.persistence.ProfileDraftImportRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberPreferenceRepository;
 import org.springframework.transaction.annotation.Isolation;
@@ -81,23 +82,48 @@ public class MemberProfileService {
                 : updateProfile(memberId, input.answers());
     }
 
+    @Transactional
     public ImportResult importDraft(long memberId, UUID key, DraftImport input, String guestCookie) {
+        accounts.lock(memberId);
         var completed = imports.findByMemberIdAndIdempotencyKey(memberId, key.toString());
         if (completed.isPresent()) {
             if (!completed.get().matchesRequestHash(input.requestHash())) {
                 throw ApiException.stateConflict();
             }
-            // TODO(심민승, #184): 같은 Idempotency-Key로 이미 끝난 이관을 다시 요청한 경우입니다.
-            //   - 아무것도 저장하지 않고 현재 프로필을 돌려줍니다. 임시 입력 쿠키도 만료시키지 않습니다(expireGuestCookie=false).
-            throw ApiException.notImplemented();
+            // 재시도 시 쿠키가 새 초안을 가리킬 수 있으므로 조회하거나 만료시키지 않습니다.
+            return new ImportResult(profile(memberId), false);
         }
-        privacy.requireAllowed(drafts.requireActiveAnswers(guestCookie).json());
-        // TODO(심민승, #184): 비회원 때 입력한 임시 답변을 회원 프로필로 처음 옮깁니다.
-        //   - 회원 행을 잠근 뒤 완료 기록·임시 답변·revision을 다시 확인합니다.
-        //   - 프로필 저장, 완료 기록, 임시 답변 삭제를 한 트랜잭션에 묶습니다. 하나라도 실패하면 셋 다 되돌립니다.
-        //   - 성공하면 임시 쿠키를 만료시킵니다. 거절하면 기존 프로필과 임시 답변을 그대로 둡니다.
-        //   - 사례별 상태·오류 코드는 fixtures/s07-profile-import.json과 07 명세 3절 '이관 판단표'를 따릅니다.
-        throw ApiException.notImplemented();
+
+        var answers = drafts.requireActiveAnswersForImport(guestCookie).json();
+        privacy.requireAllowed(answers);
+        var before = profile(memberId);
+        if (!before.isEmpty() && !input.overwriteExisting()) {
+            throw ApiException.profileExists();
+        }
+        Long revision = before.isEmpty() ? null : before.required("revision").longValue();
+        ProfileWritePreflight.requireRevision(revision, input.revision());
+
+        var now = OffsetDateTime.now(clock);
+        if (revision == null) {
+            profileStorage.insert(memberId, answers, now);
+        } else {
+            replacement.replaceFromDraft(memberId, before, answers, now);
+        }
+        importHousingTypes(memberId, answers);
+        imports.save(new ProfileDraftImport(memberId, key.toString(), input.requestHash(), now));
+        drafts.deleteImportedDraft(guestCookie);
+        return new ImportResult(profile(memberId), true);
+    }
+
+    private void importHousingTypes(long memberId, JsonNode answers) {
+        var types = answers.path("preferences").path("preferredHousingTypes");
+        if (!types.isArray() || types.isEmpty()) {
+            return;
+        }
+        // 선호 저장은 전체 교체이므로 회원이 저장해 둔 지역과 시설을 유지합니다.
+        var current = readPreferences(memberId);
+        savePreferences(memberId, new Preferences(current.preferredRegions(), current.facilityCategories(),
+                types.valueStream().map(JsonNode::asString).toList()));
     }
 
     @Transactional(readOnly = true)
@@ -118,6 +144,11 @@ public class MemberProfileService {
     public Preferences replacePreferences(long memberId, Preferences input) {
         // 최초 저장에는 잠글 선호 행이 없으므로 회원 행을 먼저 잠급니다.
         accounts.lock(memberId);
+        savePreferences(memberId, input);
+        return readPreferences(memberId);
+    }
+
+    private void savePreferences(long memberId, Preferences input) {
         var now = OffsetDateTime.now(clock);
         var preferences = preferencesStore.findById(memberId).orElseGet(() -> new MemberPreference(memberId, now));
         preferences.replace(
@@ -126,7 +157,6 @@ public class MemberProfileService {
                 input.preferredHousingTypes().stream().map(MemberPreference.HousingType::valueOf).collect(Collectors.toSet()),
                 now);
         preferencesStore.save(preferences);
-        return readPreferences(memberId);
     }
 
     /** v1과 v2의 필드 생략 여부를 유지한 검증 입력입니다. */
