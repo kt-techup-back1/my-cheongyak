@@ -85,6 +85,21 @@ export const catalog: Record<InspectionKey, Item> = {
     action: '공급 유형·주택형 선택 후 분석',
     outputs: [['checks', '조건별 판정', 'eligibility-result']],
   }),
+  signUp: live('signUp', {
+    title: '이메일 가입',
+    action: '회원가입 화면에서 가입',
+    fields: 'HTTP 201 → 바로 로그인',
+  }),
+  login: live('login', {
+    title: '이메일 로그인',
+    action: '로그인 화면에서 로그인',
+    fields: 'accessToken → 메모리의 로그인 상태(화면에 표시하지 않음)',
+  }),
+  logout: live('logout', {
+    title: '로그아웃',
+    action: '내 계정에서 로그아웃',
+    fields: 'HTTP 204 → 로그인 화면',
+  }),
   map: planned('GET', '/announcements/map', '지도', '공고 좌표 → 지도 표시'),
   calendar: planned('GET', '/announcements/calendar', '청약 일정', '날짜별 집계 → 일정 목록'),
   finance: planned(
@@ -96,5 +111,4 @@ export const catalog: Record<InspectionKey, Item> = {
   dashboard: planned('GET', '/dashboard', '내 청약 준비', '대시보드 응답 → 개인 요약', true),
   interests: planned('GET', '/interests', '관심 공고', '관심 공고 → 관심 목록', true),
   notifications: planned('GET', '/notifications', '맞춤형 알림', '알림 → 알림 목록', true),
-  account: planned('POST', '/auth/login', '회원 로그인', '인증 결과 → 회원 상태', true),
 };

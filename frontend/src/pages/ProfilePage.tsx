@@ -3,7 +3,7 @@ import { useNoticeSearch } from '../features/explore/search';
 import { ProfileForm } from '../features/profile/ProfileForm';
 import { isDraftEnabled } from '../shared/config/runtime';
 import { useInspectionContext } from '../shared/inspection/port';
-import type { ProfileLinkState } from '../shared/ui/Links';
+import type { ReturnState } from '../shared/ui/Links';
 import { PageHeading } from '../shared/ui/PageHeading';
 
 function ProfileUnavailable() {
@@ -23,7 +23,7 @@ function ProfileUnavailable() {
 
 export function ProfilePage({ restore = false }: { restore?: boolean }) {
   const navigate = useNavigate();
-  const { state } = useLocation() as { state: Partial<ProfileLinkState> | null };
+  const { state } = useLocation() as { state: Partial<ReturnState> | null };
   const { update, markDraftSaved } = useNoticeSearch();
   if (!isDraftEnabled()) return <ProfileUnavailable />;
 

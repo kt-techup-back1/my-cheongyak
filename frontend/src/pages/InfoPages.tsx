@@ -19,19 +19,8 @@ export function GuidePage() {
   );
 }
 
-/** 회원 화면(#199)을 연결하기 전까지 보여주는 안내입니다. */
-export function AccountPage({ title }: { title: string }) {
-  useInspectionContext(['account']);
-  return (
-    <>
-      <PageHeading title={title} description="회원 인증 연동 준비 중입니다." />
-      <ProfileLink>비회원 청약 정보 입력</ProfileLink>
-    </>
-  );
-}
-
 export function SavedPage() {
-  useInspectionContext(['interests', 'account']);
+  useInspectionContext(['interests']);
   return (
     <>
       <PageHeading title="즐겨찾기" description="관심 공고와 신청 현황을 모아보는 공간입니다." />

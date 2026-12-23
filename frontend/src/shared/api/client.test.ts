@@ -283,3 +283,55 @@ describe('회원 토큰과 재발급', () => {
     expect(JSON.stringify(traces)).not.toContain('secret-token');
   });
 });
+
+describe('새로고침 뒤 로그인 복원', () => {
+  /** 새로고침처럼 모듈을 새로 불러옵니다. */
+  async function reload() {
+    vi.resetModules();
+    return {
+      session: await import('../auth/session'),
+      client: await import('./client'),
+    };
+  }
+  afterEach(() => localStorage.clear());
+
+  it('로그인한 적이 없으면 복원하지 않고, 있으면 토큰 없이 복원 대기 상태로 시작한다', async () => {
+    expect((await reload()).session.getSessionStatus()).toBe('signedOut');
+    startSession('secret-token');
+    expect(JSON.stringify({ ...localStorage })).not.toContain('secret-token');
+    expect((await reload()).session.getSessionStatus()).toBe('restoring');
+    endSession();
+    expect((await reload()).session.getSessionStatus()).toBe('signedOut');
+  });
+
+  it('복원하는 동안 보낸 선택 인증 요청은 회원으로 보낸다', async () => {
+    startSession('old');
+    const { client, session } = await reload();
+    respond(Response.json({ accessToken: 'restored' }), Response.json({ checks: [] }));
+    await client.request('eligibility', { params: { announcementId: '1024', supplyId: '2050' } });
+    expect(calls).toEqual([
+      ['POST', REISSUE, null],
+      ['POST', ELIGIBILITY, 'Bearer restored'],
+    ]);
+    expect(session.getSessionStatus()).toBe('signedIn');
+  });
+
+  it('세션이 끝났으면 비회원으로 돌아간다', async () => {
+    startSession('old');
+    const { client, session } = await reload();
+    respond(fail(401), fail(401));
+    await expect(client.restoreSession()).resolves.toBeNull();
+    expect(session.getSessionStatus()).toBe('signedOut');
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it('서버 장애로 복원하지 못하면 로그인 기록을 남겨 다음에 다시 시도한다', async () => {
+    startSession('old');
+    const { client, session } = await reload();
+    respond(fail(503));
+    await expect(client.restoreSession()).rejects.toMatchObject({ status: 503 });
+    session.pauseRestore();
+    expect(session.getSessionStatus()).toBe('signedOut');
+    expect((await reload()).session.getSessionStatus()).toBe('restoring');
+  });
+});

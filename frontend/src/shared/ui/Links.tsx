@@ -19,7 +19,8 @@ export function BackLink({ to, children }: { to: string; children: string }) {
   );
 }
 
-export interface ProfileLinkState {
+/** 볼일을 마친 뒤 돌아올 화면입니다. */
+export interface ReturnState {
   returnTo: string;
 }
 
@@ -33,6 +34,21 @@ interface ProfileLinkProps {
 /** 답변 입력을 닫거나 저장한 뒤 돌아올 화면을 방문 기록에 남깁니다. 새로고침해도 유지됩니다. */
 export function ProfileLink({ restore = false, ...props }: ProfileLinkProps) {
   const { pathname } = useLocation();
-  const state: ProfileLinkState = { returnTo: pathname };
+  const state: ReturnState = { returnTo: pathname };
   return <Link {...props} to={restore ? '/profile/restore' : '/profile'} state={state} />;
+}
+
+interface AccountLinkProps {
+  to?: '/account' | '/signup';
+  className?: string;
+  children: ReactNode;
+}
+
+const accountScreens = ['/account', '/signup'];
+
+/** 로그인한 뒤 돌아올 화면을 남깁니다. 로그인과 가입을 오가도 처음 보던 화면을 기억합니다. */
+export function AccountLink({ to = '/account', ...props }: AccountLinkProps) {
+  const { pathname, state } = useLocation() as { pathname: string; state: ReturnState | null };
+  const returnTo = accountScreens.includes(pathname) ? state?.returnTo : pathname;
+  return <Link {...props} to={to} state={returnTo ? { returnTo } : null} />;
 }

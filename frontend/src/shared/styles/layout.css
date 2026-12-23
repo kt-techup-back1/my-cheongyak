@@ -43,7 +43,7 @@
 }
 [data-layout] .header-inner {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto 1fr auto;
   min-height: 4.1rem;
   gap: 1.5rem;
 }
@@ -652,7 +652,7 @@
 
 @media (max-width: 48rem) {
   [data-layout] .header-inner {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr auto;
     gap: 0.5rem;
   }
   [data-layout] nav {
@@ -1610,6 +1610,75 @@
 }
 [data-layout] nav a[aria-current] {
   color: var(--soft-text);
+}
+.header-account {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.text-field {
+  display: grid;
+  gap: 0.3rem;
+}
+.text-field > p {
+  font-size: 0.86rem;
+}
+.text-field input {
+  width: 100%;
+}
+.text-field input[aria-invalid] {
+  border-color: var(--error-text);
+}
+.field-error,
+.text-field > .field-error {
+  color: var(--error-text);
+  font-size: 0.86rem;
+}
+.password-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+.password-field > button {
+  align-self: start;
+  margin-top: 1.67rem;
+}
+.choice-field {
+  display: grid;
+  gap: 0.3rem;
+}
+.choice-field > p:first-child {
+  color: var(--ink);
+  font-weight: 650;
+  font-size: 0.88rem;
+}
+.choice-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+[data-layout] .choice-options label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--control-height);
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+[data-layout] .choice-options label:has(:checked) {
+  border-color: var(--primary);
+  background: var(--soft);
+}
+.choice-options input {
+  width: 1.1rem;
+  height: 1.1rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--primary);
 }
 [data-layout] .home-search-panel {
   padding-block: clamp(1.75rem, 5vw, 4rem);

@@ -5,11 +5,13 @@ export type {
   AnnouncementSummary,
   Complex,
   ConditionCheck,
+  Credentials,
   EligibilityResult,
   GuestAnswers,
   GuestDraft,
   HousingModel,
   Schedule,
+  SignUpRequest,
   Supply,
   SupplyType,
 } from './generated/openapi';

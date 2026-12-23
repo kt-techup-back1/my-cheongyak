@@ -36,6 +36,9 @@ export const endpoints = {
     auth: 'optional',
     private: true,
   },
+  signUp: { method: 'POST', path: '/auth/signup', auth: 'none', private: true },
+  login: { method: 'POST', path: '/auth/login', auth: 'none', private: true },
+  logout: { method: 'POST', path: '/auth/logout', auth: 'none', private: true },
 } as const satisfies Record<string, Endpoint>;
 
 export type EndpointKey = keyof typeof endpoints;

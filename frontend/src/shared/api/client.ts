@@ -1,4 +1,10 @@
-import { endSession, getAccessToken, getSessionId, renewSession } from '../auth/session';
+import {
+  endSession,
+  getAccessToken,
+  getSessionId,
+  getSessionStatus,
+  renewSession,
+} from '../auth/session';
 import {
   endpoints,
   type BodyOf,
@@ -134,12 +140,16 @@ async function reissue(session: number): Promise<string | null> {
   return accessToken;
 }
 
+/** 새로고침으로 사라진 로그인을 되살립니다. 세션이 끝났으면 null입니다. */
+export const restoreSession = () => renewToken(getSessionId());
+
 async function sendWithSession(raw: RawRequest, auth: 'none' | 'optional' | 'required') {
   if (auth === 'none') return send(raw, null);
   const session = getSessionId();
   let token = getAccessToken();
   let renewed = false;
-  if (!token && auth === 'required') {
+  // 로그인을 되살리는 중에는 회원 요청이 비회원으로 나가지 않도록 기다립니다.
+  if (!token && (auth === 'required' || getSessionStatus() === 'restoring')) {
     token = await renewToken(session);
     raw.signal?.throwIfAborted();
     renewed = true;

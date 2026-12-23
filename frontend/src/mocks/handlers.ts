@@ -8,6 +8,7 @@ import type {
 } from '../shared/api/types';
 import eligibility from './data/eligibility-1024.json';
 import notice from './data/notice-1024.json';
+import { failure, memberHandlers } from './member-handlers';
 
 /** 로컬 서버의 표본 공고(1024) 응답을 저장한 값입니다. 자격은 다시 계산하지 않고 항상 같은 결과를 줍니다. */
 const detail = notice as AnnouncementDetail;
@@ -19,8 +20,6 @@ const page: AnnouncementPage = {
   totalElements: 1,
 };
 
-const failure = (status: number, code: string, message: string) =>
-  HttpResponse.json({ code, message }, { status });
 const missingDraft = () =>
   failure(404, 'GUEST_DRAFT_NOT_FOUND', '저장한 임시 답변이 없거나 만료됐습니다.');
 
@@ -58,6 +57,7 @@ export const handlers = [
     draft = null;
     return new HttpResponse(null, { status: 204 });
   }),
+  ...memberHandlers,
   // 준비하지 않은 API는 서버의 미구현 응답처럼 드러냅니다.
   http.all('/api/*', () => failure(501, 'NOT_IMPLEMENTED', '아직 구현되지 않은 기능입니다.')),
 ];

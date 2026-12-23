@@ -1,10 +1,11 @@
 import type { RouteObject } from 'react-router';
+import { AccountPage, SignUpPage } from '../pages/AccountPage';
 import { AnalysisPage } from '../pages/AnalysisPage';
 import { CalendarPage } from '../pages/CalendarPage';
 import { ExamplePage } from '../pages/ExamplePage';
 import { ExplorePage } from '../pages/ExplorePage';
 import { HomePage } from '../pages/HomePage';
-import { AccountPage, DashboardPage, GuidePage, SavedPage } from '../pages/InfoPages';
+import { DashboardPage, GuidePage, SavedPage } from '../pages/InfoPages';
 import { MissingPage } from '../pages/MissingPage';
 import { NoticePage } from '../pages/NoticePage';
 import { ProfilePage } from '../pages/ProfilePage';
@@ -24,8 +25,8 @@ export const pageRoutes: RouteObject[] = [
   { path: 'analysis/:noticeId?/:supplyId?/:modelId?', element: <AnalysisPage />, handle: analysis },
   { path: 'guide', element: <GuidePage /> },
   { path: 'dashboard', element: <DashboardPage /> },
-  { path: 'account', element: <AccountPage title="로그인" /> },
-  { path: 'signup', element: <AccountPage title="회원가입" /> },
+  { path: 'account', element: <AccountPage /> },
+  { path: 'signup', element: <SignUpPage /> },
   { path: 'saved', element: <SavedPage /> },
   { path: '*', element: <MissingPage /> },
 ];

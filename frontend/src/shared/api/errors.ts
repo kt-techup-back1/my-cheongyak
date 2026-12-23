@@ -36,3 +36,26 @@ export function commonErrorMessage(error: unknown): string | undefined {
   if (isNotImplemented(error)) return '아직 구현되지 않은 기능입니다.';
   return undefined;
 }
+
+/** 화면별 안내가 없는 오류까지 우리말로 바꿉니다. 화면은 뜻이 다른 상태만 messages로 넘깁니다. */
+export function errorMessage(
+  error: unknown,
+  messages: Partial<Record<number, string>> = {},
+  fallback = '요청을 완료하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+): string {
+  const status = statusOf(error);
+  const specific = status === undefined ? undefined : messages[status];
+  if (specific) return specific;
+  const common = commonErrorMessage(error);
+  if (common) return common;
+  switch (status) {
+    case 400:
+      return '입력값을 확인해 주세요.';
+    case 401:
+      return '로그인이 끝났습니다. 다시 로그인해 주세요.';
+    case 403:
+      return '서버가 현재 주소의 요청을 허용하지 않습니다.';
+    default:
+      return fallback;
+  }
+}
