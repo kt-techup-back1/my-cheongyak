@@ -71,3 +71,25 @@ export async function fillDate(page: Page, label: string, [year, month, day]: st
   await page.getByLabel(`${label} 월`, { exact: true }).fill(month ?? '');
   await page.getByLabel(`${label} 일`, { exact: true }).fill(day ?? '');
 }
+
+export const PASSWORD = 'e2e-only-password';
+
+/** 로컬 DB에만 만드는 가상 회원입니다. 요청 한도 때문에 서버를 E2E용 설정으로 켜야 합니다(frontend/README.md). */
+export async function signUp(page: Page): Promise<string> {
+  const email = `e2e-${crypto.randomUUID()}@example.com`;
+  await page.goto('/signup');
+  await page.getByLabel('이메일', { exact: true }).fill(email);
+  await page.getByLabel('비밀번호', { exact: true }).fill(PASSWORD);
+  for (const channel of ['화면 안 알림', '이메일 알림']) {
+    await page.getByRole('radiogroup', { name: channel }).getByLabel('받지 않을게요').check();
+  }
+  await page.getByRole('button', { name: '가입하기' }).click();
+  await expect(page.getByText('가입을 마쳤습니다.')).toBeVisible();
+  return email;
+}
+
+export async function logIn(page: Page, email: string, password = PASSWORD) {
+  await page.getByLabel('이메일', { exact: true }).fill(email);
+  await page.getByLabel('비밀번호', { exact: true }).fill(password);
+  await page.getByRole('main').getByRole('button', { name: '로그인' }).click();
+}

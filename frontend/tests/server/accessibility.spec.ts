@@ -23,6 +23,14 @@ const screens = {
   '신청 안내': open('/guide'),
   '내 청약 준비': open('/dashboard'),
   로그인: open('/account'),
+  '로그인 입력 오류': open('/account?invalid', async (page) => {
+    await page.getByRole('main').getByRole('button', { name: '로그인' }).click();
+    await expect(page.getByText('이메일을 입력해 주세요.')).toBeVisible();
+  }),
+  회원가입: open('/signup'),
+  '비밀번호 재설정': open('/account/password'),
+  '메일의 재설정 링크': open(`/#reset-password/${'x'.repeat(43)}`),
+  '메일의 확인 링크': open(`/#verify-email/${'x'.repeat(43)}`),
 };
 
 for (const width of [320, 1440]) {
@@ -42,6 +50,10 @@ for (const width of [320, 1440]) {
         const { violations } = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
           .analyze();
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          '가로 넘침',
+        ).toBe(true);
         expect(
           violations.map(
             ({ id, nodes }) => `${id}: ${nodes.map((node) => node.target).join(', ')}`,
