@@ -252,6 +252,11 @@ class ProfileChangeRegressionTest {
         assertThat(spouse.assumedCurrentStateGroups()).containsExactly(EligibilityResult.AssumedGroup.HOUSING);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "2026-11-13, false, NOT_MET",
+            "2026-11-14, true, UNKNOWN"
+    })
     void legacyDateAppliesToBothApplicants(LocalDate legacy, boolean assumed, String spouseStatus) {
         var base = profile(D, List.of(), null, D.minusYears(4));
         var dates = new ProfileAnswersSnapshot.ConfirmationDates(legacy, null, null, null, null, null, null);
