@@ -55,6 +55,7 @@ class DatabaseOutageErrorLogTest {
             assertThat(response.statusCode()).as("body=%s", response.body()).isEqualTo(500);
             var body = new JsonMapper().readTree(response.body());
             assertThat(body.path("code").asString()).isEqualTo("INTERNAL_ERROR");
+            assertThat(body.required("message").asString()).isEqualTo("요청을 처리하는 중 문제가 발생했습니다.");
             // 연결 대기 상한 5초가 적용되면 5.2초 안팎(실측)에 끝납니다. 기본값 30초였다면 이 범위를 크게 넘습니다.
             assertThat(elapsedMillis).isLessThan(12_000);
 
@@ -62,10 +63,16 @@ class DatabaseOutageErrorLogTest {
                     .orElseThrow(() -> new AssertionError("요청 실패 로그가 없습니다:\n" + output.getAll()));
             // 새 연결이 거부되면 ConnectException, 기존 연결이 끊기면 EOFException이 발생할 수 있습니다.
             // PostgreSQL이 종료를 알리는 오류를 보내면 PSQLException에 SQLState 57P01이 기록됩니다.
-            assertThat(logLine).contains("Request GET /api/v1/announcements/1 failed with")
-                    .containsPattern("\\(root cause (java\\.net\\.ConnectException|java\\.io\\.EOFException"
-                            + "|org\\.postgresql\\.util\\.PSQLException, SQLState 57P01)\\)")
-                    .doesNotContain(POSTGRES.getHost(), POSTGRES.getUsername(), "?");
+            String request = "Request GET /api/v1/announcements/1 failed with ";
+            assertThat(logLine).contains(request).doesNotContain(POSTGRES.getHost(), POSTGRES.getUsername(), "?");
+            // 컨테이너 중지로 소켓이 끊긴 경우에는 트랜잭션 생성 실패까지 함께 확인한다.
+            if (logLine.contains("(root cause java.net.SocketException)")) {
+                assertThat(logLine).contains(request + "org.springframework.transaction.CannotCreateTransactionException"
+                        + " (root cause java.net.SocketException)");
+            } else {
+                assertThat(logLine).containsPattern("\\(root cause (java\\.net\\.ConnectException|java\\.io\\.EOFException"
+                        + "|org\\.postgresql\\.util\\.PSQLException, SQLState 57P01)\\)");
+            }
             // #104: Tomcat이 예외 메시지(접속 주소 등)를 담아 따로 남기는 로그는 없어야 합니다.
             assertThat(output.getAll()).doesNotContain("Servlet.service() for servlet");
         }
