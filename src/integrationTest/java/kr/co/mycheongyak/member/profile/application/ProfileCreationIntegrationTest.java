@@ -1112,8 +1112,8 @@ class ProfileCreationIntegrationTest {
         assertThat(answers.applicant().disqualifiedWonOn()).isNull();
         assertThat(answers.spouse().facts().hasDisqualifiedWinCancellation()).isTrue();
         assertThat(answers.spouse().facts().disqualifiedWonOn()).isEqualTo(java.time.LocalDate.of(2025, 1, 1));
-        assertThat(answers.applicant().paidIncomeTaxFiveYears()).isTrue();
-        assertThat(answers.spouse().facts().paidIncomeTaxFiveYears()).isFalse();
+        assertThat(answers.applicant().paidIncomeTaxForFiveYears()).isTrue();
+        assertThat(answers.spouse().facts().paidIncomeTaxForFiveYears()).isFalse();
         assertThat(answers.confirmationDates()).isNull();
         rejectUpdate(id, "{\"revision\":0,\"disqualifiedWonOn\":\"2025-01-01\"}", 400);
         service.updateProfile(id, json.readTree("""
@@ -1195,8 +1195,8 @@ class ProfileCreationIntegrationTest {
         service.updateProfile(id, input.put("revision", 0));
         var result = reader.findMemberAnswers(id).orElseThrow();
         assertThat(result.confirmationDates()).isNull();
-        assertThat(result.applicant().paidIncomeTaxFiveYears()).isFalse();
-        assertThat(result.spouse().facts().paidIncomeTaxFiveYears()).isTrue();
+        assertThat(result.applicant().paidIncomeTaxForFiveYears()).isFalse();
+        assertThat(result.spouse().facts().paidIncomeTaxForFiveYears()).isTrue();
     }
 
     @Test

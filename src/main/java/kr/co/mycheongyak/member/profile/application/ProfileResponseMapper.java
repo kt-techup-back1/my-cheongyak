@@ -46,9 +46,6 @@ class ProfileResponseMapper {
         var household = profile.putArray("household");
         for (var member : answers.household()) {
             var row = facts(member.facts()).put("memberKey", member.memberKey());
-            if (row.has("ownedHomePreviously")) {
-                row.set("ownsHomePreviously", row.remove("ownedHomePreviously"));
-            }
             row.putArray("winningHistory");
             members.put(member.memberKey(), row);
             household.add(row);
@@ -75,11 +72,7 @@ class ProfileResponseMapper {
     }
 
     private ObjectNode facts(Record facts) {
-        ObjectNode node = facts == null ? json.createObjectNode() : json.valueToTree(facts);
-        if (node.has("paidIncomeTaxFiveYears")) {
-            node.set("paidIncomeTaxForFiveYears", node.remove("paidIncomeTaxFiveYears"));
-        }
-        return node;
+        return facts == null ? json.createObjectNode() : json.valueToTree(facts);
     }
 
     private void addDetails(ObjectNode person, Residence residence, Subscription subscription) {
