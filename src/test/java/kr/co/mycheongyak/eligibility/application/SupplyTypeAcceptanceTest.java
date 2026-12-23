@@ -5,6 +5,7 @@ import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 import kr.co.mycheongyak.eligibility.domain.EligibilityEvaluator;
 import kr.co.mycheongyak.eligibility.domain.FamilySupply;
+import kr.co.mycheongyak.eligibility.domain.GeneralNoticeFixture;
 import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
@@ -28,6 +29,8 @@ import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -72,6 +75,45 @@ class SupplyTypeAcceptanceTest {
         expect(result, "SUBSCRIPTION_ACCOUNT_PERIOD", "MET");
         expect(result, "SUBSCRIPTION_ACCOUNT_AMOUNT", "MET");
         expect(result, "HOUSEHOLD_HOMELESS", "NOT_MET");
+    }
+
+    @ParameterizedTest(name = "1주택 세대의 일반공급 가점제 제외 여부, 규제지역={0}")
+    @ValueSource(booleans = {true, false})
+    void excludesOneHomeFromPointsOnlyForRegulatedNotice(boolean regulated) {
+        // Given: 06-2 §7 제28조제6항. 최근 가점제 당첨 이력이 없는 동일한 1주택 세대다.
+        ownHome(null);
+        var source = new EligibilitySource(1024, 1, "fixture:2026000560", DATE,
+                "https://example.com/notice", "SEOUL", "ACTIVE", "PRIVATE", List.of("11"), 2050,
+                "GENERAL", new EligibilitySource.Model(3101, new BigDecimal("84.9409"), 1, "CONFIRMED"),
+                List.of(), new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null),
+                HousingType.PRIVATE_APT);
+        var rules = regulated ? new RuleSetCatalog() : GeneralNoticeFixture.nonRegulated(source);
+        var selection = rules.selectMember(source);
+        assertThat(selection.noticeRuleSetKey()).isNotNull();
+        assertThat(rules.isRegulatedArea(source, selection)).isEqualTo(regulated);
+        var announcements = mock(AnnouncementQueryService.class);
+        var profiles = mock(ProfileAnswerReader.class);
+        when(announcements.requireEligibilitySource(1024, 2050, null)).thenReturn(source);
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile()));
+        var clock = Clock.fixed(Instant.parse("2026-12-17T00:00:00Z"), ZoneOffset.UTC);
+        var service = new MemberEligibilityService(announcements, profiles, rules, new EligibilityEvaluator(rules), clock);
+
+        // When
+        var result = service.score(new AnalysisIdentity.Member(42), 1024, 2050);
+
+        // Then: 양쪽 모두 1순위이며 비규제 공고비율에서는 1주택만으로 가점제에서 제외하지 않는다.
+        assertThat(result.rank()).isEqualTo("FIRST");
+        assertThat(result.ruleVersion()).isEqualTo(selection.noticeRuleSetKey());
+        if (regulated) {
+            assertThat(result.status()).isEqualTo(EligibilityMvpContract.ScoreResultStatus.NOT_APPLICABLE);
+            assertThat(result.notApplicableReason()).contains("1주택");
+            assertThat(result.items()).isEmpty();
+        } else {
+            assertThat(result.status()).isNotEqualTo(EligibilityMvpContract.ScoreResultStatus.NOT_APPLICABLE);
+            assertThat(result.notApplicableReason()).isNull();
+            assertThat(result.items()).extracting(EligibilityMvpContract.ScoreItem::name)
+                    .containsExactlyInAnyOrder("POINT-HOME", "POINT-DEP", "POINT-ACCOUNT");
+        }
     }
 
     @Test
@@ -125,7 +167,7 @@ class SupplyTypeAcceptanceTest {
         expect(result, "HOUSEHOLDER", "MET");
         expect(result, "NO_RECENT_WIN", "MET");
         expect(result, "SUBSCRIPTION_ACCOUNT_PERIOD", "MET");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
     }
 
     @Test
@@ -219,7 +261,7 @@ class SupplyTypeAcceptanceTest {
         var result = analyze(GoldenCase.W04, 2053, "NEWLYWED");
         assertThat(expect(result, "INCOME_OR_REAL_ESTATE", "MET").reason()).contains("추첨공급");
         expect(result, "SP-MARRY", "MET");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
     }
 
     @Test
@@ -241,7 +283,7 @@ class SupplyTypeAcceptanceTest {
         child(LocalDate.of(2007, 11, 14), null);
         account = savings(LocalDate.of(2026, 5, 13), 3_000_000L);
         var result = analyze(GoldenCase.M01, 2052, "MULTI_CHILD");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
         expect(result, "SP-MULTI", "MET");
         expect(result, "HOUSEHOLD_HOMELESS", "MET");
         expect(result, "SUBSCRIPTION_ACCOUNT_PERIOD", "MET");
@@ -285,7 +327,7 @@ class SupplyTypeAcceptanceTest {
     void e01InLawAtBothBoundaries() {
         marry(DATE.minusYears(5), false);
         parent(Relationship.SPOUSE_LINEAL_ASCENDANT, LocalDate.of(1961, 11, 13), THREE_YEARS, false, false);
-        assertThat(elder(GoldenCase.E01, "MET").reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(elder(GoldenCase.E01, "MET").reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
     }
 
     @Test
@@ -366,7 +408,7 @@ class SupplyTypeAcceptanceTest {
         child(LocalDate.of(2024, 11, 13), null);
         income = 9_793_892L;
         var result = newborn(GoldenCase.N01, "MET");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
         assertThat(expect(result, "INCOME_OR_REAL_ESTATE", "MET").reason()).contains("우선공급", "130%");
     }
 
@@ -477,8 +519,7 @@ class SupplyTypeAcceptanceTest {
         if (id == 2050 || id >= 2052 && id <= 2056) {
             expect(result, "MINIMUM_ADULT_AGE", "MET");
             expect(result, "APPLICATION_RESIDENCE", "MET");
-            assertThat(expect(result, "DISQUALIFIED_WIN", "UNKNOWN").unknownCause())
-                    .isEqualTo("OUT_OF_INPUT_SCOPE");
+            assertThat(expect(result, "DISQUALIFIED_WIN", "MET").unknownCause()).isNull();
             String history = spouse != null && spouse.facts().marriedOn() == null ? "NOT_ANSWERED" : "MET";
             expect(result, "REWINNING_RESTRICTION", history);
             if (id != 2050) {
@@ -486,7 +527,7 @@ class SupplyTypeAcceptanceTest {
             }
         }
         scenario.verify(result);
-        // #183 연결 전 실제 응답을 먼저 검증하고, 같은 공고·답변에 #252 입력만 추가해 전체 판정을 다시 실행한다.
+        // 이력 없음으로 검증한 공고에 제58조 답변만 바꿔 전체 판정을 다시 실행한다.
         assertAll(scenario.name(), Arrays.stream(Cancellation.values()).map(input -> () -> {
             var answers = new DisqualifiedWinPolicy.Answers(input.history, null);
             var connected = service.evaluate(source, snapshot, ApplicantRole.SELF, LocalDate.now(clock),
@@ -508,7 +549,7 @@ class SupplyTypeAcceptanceTest {
         var applicant = new Applicant(DATE.minusYears(35), true, owns, false, null, false,
                 1 + members.size() + (spouse == null ? 0 : 1), children, true, (short) homes.size(), true,
                 income, unborn, null, employment, null, null, taxFiveYears, income, null, assets,
-                null, false, null, null, null, null, null);
+                null, false, null, null, null, null, null, false, null);
         var dates = new ConfirmationDates(DATE, DATE, DATE, DATE, DATE, (short) 2025, (short) 2026);
         var area = new Residence("11", null, ProfileAnswersSnapshot.OverseasStay.NO, null, true,
                 "11", seoulSince, null, null);
@@ -524,7 +565,7 @@ class SupplyTypeAcceptanceTest {
 
     private void marry(LocalDate date, boolean previouslyOwned) {
         spouse = new Spouse(new SpouseFacts(date, true, false, previouslyOwned, null, false, 0L,
-                DATE.minusYears(35), false, null), null, null);
+                DATE.minusYears(35), false, null, false, null), null, null);
     }
 
     private void child(LocalDate birth, LocalDate adopted) {
@@ -639,7 +680,6 @@ class SupplyTypeAcceptanceTest {
         // #192 입력이나 지원 범위가 확장되면 해당 사례만 제거하고 수기 정답은 유지한다.
         private String knownDeferral() {
             return switch (this) {
-                case G01, G02, G05, F01, W01, W04, M01, E01, N01 -> "PARTIAL_RULES";
                 case I01, I02, I03, R01, R02, R03 -> "UNSUPPORTED_SUPPLY";
                 case N03, N04 -> "RULE_NOT_VERIFIED";
                 default -> null;

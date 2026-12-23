@@ -40,6 +40,14 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
     }
 
     Check evaluate(ProfileAnswersSnapshot input, ApplicantRole role) {
+        return evaluate(input, role, false);
+    }
+
+    Check fewerThanTwo(ProfileAnswersSnapshot input, ApplicantRole role) {
+        return evaluate(input, role, true);
+    }
+
+    private Check evaluate(ProfileAnswersSnapshot input, ApplicantRole role, boolean forRank) {
         if (!role.sharesHousehold(input, policy.date())) {
             return pending(input.spouse() == null ? "NOT_ANSWERED" : "RULE_NOT_VERIFIED");
         }
@@ -48,18 +56,16 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
                 || input.maritalStatus() == null || !completeHomes(input)) {
             return pending("NOT_ANSWERED");
         }
-        if (role == ApplicantRole.SPOUSE) {
-            for (var member : policy.registeredMembers(input.household())) {
-                var facts = role.relative(input, member.facts());
-                if (facts.relationship() == Relationship.LINEAL_DESCENDANT
-                        && !Boolean.TRUE.equals(facts.sameResidentRegister())) {
-                    return pending("RULE_NOT_VERIFIED");
-                }
-            }
-        }
+        boolean reviewFamily = role == ApplicantRole.SPOUSE && policy.registeredMembers(input.household()).stream()
+                .map(member -> role.relative(input, member.facts()))
+                .anyMatch(facts -> facts.relationship() == Relationship.LINEAL_DESCENDANT
+                        && !Boolean.TRUE.equals(facts.sameResidentRegister()));
         // 법적 세대가 같을 때도 주택은 원래 소유자 키로 한 번만 센다.
         var owners = applicantOwners(applicant);
-        if (!addFamily(input, owners)) {
+        if (reviewFamily) {
+            // 등본이 다른 자녀의 세대 편입과 무관하게 부부의 확정 소유만 먼저 판단한다.
+            owners.add(spouseOwner(input.spouse().facts()));
+        } else if (!addFamily(input, owners)) {
             return pending("NOT_ANSWERED");
         }
 
@@ -69,7 +75,9 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
         boolean changed = owners.stream().anyMatch(o -> o.disposed() != null && !o.disposed().isBefore(policy.date()));
         // 처분 주택의 취득일을 모르면 1호 한정 예외를 확정하지 않는다.
         boolean unknownAcquisition = atNotice.stream().anyMatch(h -> h.facts().acquiredOn() == null);
-        Integer count = changed || unknownAcquisition ? null : atNotice.size();
+        // 부부 소유만으로 두 채 이상이면 자녀 편입 여부와 무관하게 1호 한정 예외를 배제한다.
+        boolean uncertainSingleHome = reviewFamily && atNotice.size() == 1;
+        Integer count = uncertainSingleHome || changed || unknownAcquisition ? null : atNotice.size();
         if (!changed && mixedSmallHomes(atNotice)) {
             return pending("RULE_NOT_VERIFIED");
         }
@@ -80,6 +88,9 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
             if (owner.owns() == null || owner.owns() != listed) {
                 return pending("NOT_ANSWERED");
             }
+            if (forRank) {
+                continue;
+            }
             var held = new ArrayList<HeldHome>();
             for (Home home : homes) {
                 var facts = home.facts();
@@ -87,6 +98,12 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
                 held.add(new HeldHome(facts.acquiredOn(), exemption));
             }
             decisions.add(policy.homeless(owner.owns(), owner.previous(), owner.disposed(), held));
+        }
+        if (forRank) {
+            return countForRank(owners, atNotice, changed, count, reviewFamily);
+        }
+        if (reviewFamily) {
+            decisions.add(pending("RULE_NOT_VERIFIED"));
         }
         var result = combine(decisions);
         if ("UNKNOWN".equals(policy.householdComplete(true).status()) && "MET".equals(result.status())) {
@@ -100,35 +117,51 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
     }
 
     /** 공고일의 법적 세대에 속한 물리 주택을 공동 소유자 수와 무관하게 한 번씩 센다. */
-    Check fewerThanTwo(ProfileAnswersSnapshot input, Check household) {
-        if ("UNKNOWN".equals(household.status()) || input.applicant() == null) {
-            return pending(household.unknownCause());
-        }
-        var applicant = input.applicant();
-        var owners = applicantOwners(applicant);
-        if (!addFamily(input, owners)) {
-            return pending("NOT_ANSWERED");
-        }
-        if (owners.stream().anyMatch(o -> o.disposed() != null && !o.disposed().isBefore(policy.date()))) {
+    private Check countForRank(List<Owner> owners, List<Home> homes, boolean changed, Integer count,
+                               boolean reviewFamily) {
+        if (changed) {
             return pending("CHANGED_AFTER_REFERENCE_DATE");
         }
-        var homes = input.homes().stream().filter(h -> owners.stream().anyMatch(o -> o.holds(h)))
-                .filter(h -> h.facts().acquiredOn() == null || !h.facts().acquiredOn().isAfter(policy.date())).toList();
-        if (homes.stream().anyMatch(h -> h.facts().acquiredOn() == null)) {
+        var members = policy.householdComplete(true);
+        int confirmed = 0;
+        boolean uncertain = false;
+        for (var home : homes) {
+            if (home.facts().acquiredOn() == null) {
+                continue;
+            }
+            var owner = owners.stream().filter(o -> o.holds(home)).findFirst().orElseThrow();
+            var exemption = article.evaluate(home.facts(), count, owner.ascendant(), owner.birth(), owner.previous());
+            if (exemption == Exemption.DOES_NOT_APPLY) {
+                confirmed++;
+                if (confirmed == 2) {
+                    return new Check(AssumedGroup.HOUSING, "NOT_MET", members.assumedCurrentState(), null);
+                }
+            }
+            uncertain |= exemption == Exemption.UNKNOWN;
+        }
+
+        // 부부만으로 비예외 2채가 확정되지 않으면 자녀의 세대 편입 여부를 먼저 확인한다.
+        if (reviewFamily) {
+            return pending("RULE_NOT_VERIFIED");
+        }
+        if ("UNKNOWN".equals(members.status())) {
             return pending("NOT_ANSWERED");
         }
-        int counted = 0;
-        for (var home : homes) {
-            var owner = owners.stream().filter(o -> o.holds(home)).findFirst().orElseThrow();
-            var exemption = article.evaluate(home.facts(), homes.size(), owner.ascendant(), owner.birth(), owner.previous());
-            if (exemption == Exemption.UNKNOWN && homes.size() >= 2) {
-                return pending("RULE_NOT_VERIFIED");
-            }
-            if (exemption == Exemption.DOES_NOT_APPLY) {
-                counted++;
+        boolean assumed = members.assumedCurrentState();
+        for (var owner : owners) {
+            if (Boolean.FALSE.equals(owner.owns())) {
+                var clear = policy.homeless(false, owner.previous(), owner.disposed(), List.of());
+                if ("UNKNOWN".equals(clear.status())) {
+                    return pending(clear.unknownCause());
+                }
+                assumed |= clear.assumedCurrentState();
             }
         }
-        return new Check(AssumedGroup.HOUSING, counted < 2 ? "MET" : "NOT_MET", household.assumedCurrentState(), null);
+        // 완전한 목록이 최대 한 채이면 취득일과 제53조 예외 여부는 결과를 바꾸지 않는다.
+        if (homes.size() >= 2 && (count == null || uncertain)) {
+            return pending(count == null ? "NOT_ANSWERED" : "RULE_NOT_VERIFIED");
+        }
+        return new Check(AssumedGroup.HOUSING, "MET", assumed, null);
     }
 
     private Check combine(List<Check> decisions) {
@@ -224,6 +257,11 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
         return java.util.Optional.of(keys);
     }
 
+    private static Owner spouseOwner(ProfileAnswersSnapshot.SpouseFacts spouse) {
+        return new Owner(HomeOwner.SPOUSE, null, spouse.ownsHome(), spouse.ownedHomePreviously(),
+                spouse.disposedHomeOn(), false, spouse.birthDate());
+    }
+
     private boolean addFamily(ProfileAnswersSnapshot input, List<Owner> owners) {
         boolean married = input.maritalStatus() == MaritalStatus.MARRIED;
         if (married) {
@@ -233,8 +271,7 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
             }
             married = policy.spouseAtNotice(spouse).isPresent();
             if (married) {
-                owners.add(new Owner(HomeOwner.SPOUSE, null, spouse.ownsHome(), spouse.ownedHomePreviously(),
-                        spouse.disposedHomeOn(), false, spouse.birthDate()));
+                owners.add(spouseOwner(spouse));
             }
         }
         for (var member : policy.registeredMembers(input.household())) {
@@ -267,7 +304,7 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
                 continue;
             }
             owners.add(new Owner(HomeOwner.HOUSEHOLD_MEMBER, member.memberKey(), facts.ownsHome(),
-                    facts.ownedHomePreviously(), facts.disposedHomeOn(),
+                    facts.ownsHomePreviously(), facts.disposedHomeOn(),
                     facts.relationship() == Relationship.LINEAL_ASCENDANT
                             || facts.relationship() == Relationship.SPOUSE_LINEAL_ASCENDANT, facts.birthDate()));
         }

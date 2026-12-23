@@ -45,6 +45,21 @@ class ReferenceDateAcceptanceTest {
     }
 
     @Test
+    void legacyDateOnNoticeConfirmsAllSnapshotGroups() {
+        var dates = new ConfirmationDates(NOTICE, null, null, null, null, null, null);
+        var legacy = new ReferenceDatePolicy(NOTICE, dates);
+        var head = legacy.householder(true);
+        var home = legacy.homeless(false, null, null, List.of());
+        var deposit = legacy.deposit(account(NOTICE.minusYears(3)), DEPOSIT);
+
+        assertDecision(head, "MET", false);
+        assertDecision(home, "MET", false);
+        assertDecision(deposit, "MET", false);
+        assertThat(deposit.needsRankCertificate()).isFalse();
+        assertThat(ReferenceDatePolicy.assumedGroups(head, home, deposit)).isEmpty();
+    }
+
+    @Test
     void legacyDateAloneStillAllowsAssumptions() {
         var dates = new ConfirmationDates(NOV_20, null, null, null, null, null, null);
         var legacy = new ReferenceDatePolicy(NOTICE, dates);
@@ -155,7 +170,7 @@ class ReferenceDateAcceptanceTest {
 
     @Test
     void doesNotApplyMarriageRetroactively() {
-        var spouse = new SpouseFacts(NOV_20, false, true, null, null, null, null, null, null, null);
+        var spouse = new SpouseFacts(NOV_20, false, true, null, null, null, null, null, null, null, null, null);
 
         assertDecision(policy.marriage(spouse.marriedOn()), "NOT_MET", false);
         assertThat(policy.spouseAtNotice(spouse)).isEmpty();

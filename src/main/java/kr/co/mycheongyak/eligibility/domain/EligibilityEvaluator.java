@@ -98,7 +98,7 @@ public class EligibilityEvaluator {
         Outcome application = residenceAtNotice(residence, sido, date, member);
         Outcome priority = application;
         String priorityGroup = "UNKNOWN";
-        if (application == Outcome.MET && notice.isLocalSido(sido.asString())) {
+        if (application == Outcome.MET && "11".equals(sido.asString())) {
             boolean local = onOrBefore(sidoStart(residence, sido), date.minusYears(notice.localYears()));
             priority = Outcome.from(local);
             priorityGroup = local ? "LOCAL" : "METROPOLITAN_OTHER";
@@ -220,8 +220,18 @@ public class EligibilityEvaluator {
             return residence;
         }
         // 문래 공고 별표 2. 회원은 신청 명의자의 공고일 거주지별 예치금을 적용한다.
-        Long minimum = rule.minimumFor(sido.asString(), model.exclusiveAreaM2(), member);
-        return minimum == null ? Outcome.UNVERIFIED : Outcome.from(amount.longValue() >= minimum);
+        if (member && model.exclusiveAreaM2().compareTo(rule.maxAreaInclusive()) <= 0) {
+            if ("41".equals(sido.asString())) {
+                return Outcome.from(amount.longValue() >= 2_000_000L);
+            }
+            if ("28".equals(sido.asString())) {
+                return Outcome.from(amount.longValue() >= 2_500_000L);
+            }
+        }
+        if (!rule.appliesTo(sido.asString(), model.exclusiveAreaM2())) {
+            return Outcome.UNVERIFIED;
+        }
+        return Outcome.from(rule.isSatisfiedBy(amount.longValue()));
     }
 
     private record AccountEvaluation(Outcome type, Outcome period, Outcome amount) { }

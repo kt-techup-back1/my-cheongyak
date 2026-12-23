@@ -62,9 +62,9 @@ class ProfileChangeRegressionTest {
             "A05,true,2025-11-14,2026-11-13,NOT_MET,",
             "A06,true,,,UNKNOWN,RULE_NOT_VERIFIED",
             "A07,,,,NOT_ANSWERED,",
-            "A08-missing,false,,,UNKNOWN,RULE_NOT_VERIFIED",
-            "A08-before,false,,2026-11-12,UNKNOWN,RULE_NOT_VERIFIED",
-            "A08-after,false,,2026-11-14,UNKNOWN,RULE_NOT_VERIFIED",
+            "A08-missing,false,,,MET,",
+            "A08-before,false,,2026-11-12,MET,",
+            "A08-after,false,,2026-11-14,MET,",
             "A09,true,2026-11-14,2026-11-15,UNKNOWN,RULE_NOT_VERIFIED"
     })
     void cancellationUsesOnlyHousingConfirmation(String id, Boolean canceled, LocalDate won,
@@ -74,6 +74,9 @@ class ProfileChangeRegressionTest {
         var check = condition(result, "DISQUALIFIED_WIN");
         assertThat(check.status()).as(id).isEqualTo(expected);
         assertThat(check.unknownCause()).isEqualTo(cause);
+        if (Boolean.FALSE.equals(canceled)) {
+            assertThat(check.assumedCurrentState()).isEqualTo(!D.equals(confirmed));
+        }
         if ("UNKNOWN".equals(expected)) {
             assertThat(result.deferralCauses()).contains(EligibilityResult.DeferralCause.RULE_UNVERIFIED);
         } else if ("NOT_ANSWERED".equals(expected)) {
@@ -162,9 +165,9 @@ class ProfileChangeRegressionTest {
         var home = new Home("shared", owner, null, facts, pending);
         var applicant = new ProfileAnswersSnapshot.Applicant(D.minusYears(35), true, joint, false, null,
                 false, 2, 0, true, (short) 1, true, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null);
         var spouse = new Spouse(new SpouseFacts(D.minusYears(4), true, true, false, null,
-                false, null, D.minusYears(33), false, null), null, null);
+                false, null, D.minusYears(33), false, null, null, null), null, null);
         return new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE, base.maritalStatus(),
                 applicant, base.confirmationDates(), base.residence(), base.subscription(), spouse,
                 List.of(), List.of(home), List.of());
@@ -220,7 +223,7 @@ class ProfileChangeRegressionTest {
                                                   LocalDate married) {
         var applicant = new ProfileAnswersSnapshot.Applicant(D.minusYears(35), true, false, sale != null, sale,
                 !wins.isEmpty(), married == null ? 1 : 2, 0, true, (short) 0, true, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         var dates = new ProfileAnswersSnapshot.ConfirmationDates(D, D, housing, null, D, null, null);
         var residence = new ProfileAnswersSnapshot.Residence("11", null, ProfileAnswersSnapshot.OverseasStay.NO,
                 null, true, "11", D.minusYears(3), null, null);
@@ -228,7 +231,7 @@ class ProfileChangeRegressionTest {
                 ProfileAnswersSnapshot.AccountType.HOUSING_SUBSCRIPTION_SAVINGS, D.minusYears(3),
                 null, D.minusYears(3), null, null, 3_000_000L, false);
         var spouse = married == null ? null : new Spouse(new SpouseFacts(married, true, false, false, null,
-                false, null, D.minusYears(33), false, null), residence, account);
+                false, null, D.minusYears(33), false, null, null, null), residence, account);
         return new ProfileAnswersSnapshot(married == null ? ProfileAnswersSnapshot.ApplyingWith.ALONE
                 : ProfileAnswersSnapshot.ApplyingWith.SPOUSE, married == null ? ProfileAnswersSnapshot.MaritalStatus.SINGLE
                 : ProfileAnswersSnapshot.MaritalStatus.MARRIED, applicant, dates, residence, account, spouse,

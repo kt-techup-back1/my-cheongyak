@@ -568,16 +568,18 @@ class SkeletonPersistenceMappingTest {
         }
 
         // When: 보류, 단독 보유, 확인된 공동 보유 및 실제 처분을 각각 적용합니다.
-        assertThat(reconfirmation.apply(member, 0, "reconfirm-0",
-                new OwnedHomeReconfirmationStore.StillUncertain())).isZero();
-        assertThat(reconfirmation.apply(member, 0, "reconfirm-1",
-                new OwnedHomeReconfirmationStore.KeepSole())).isEqualTo(1);
-        assertThat(reconfirmation.apply(member, 1, "reconfirm-2",
-                new OwnedHomeReconfirmationStore.KeepJoint(household, new BigDecimal("45.50"), true))).isEqualTo(2);
-        assertThatThrownBy(() -> reconfirmation.apply(member, 1, "reconfirm-3",
-                new OwnedHomeReconfirmationStore.Disposed(LocalDate.of(2026, 8, 14)))).isInstanceOf(ApiException.class);
-        assertThat(reconfirmation.apply(member, 2, "reconfirm-3",
-                new OwnedHomeReconfirmationStore.Disposed(LocalDate.of(2026, 8, 14)))).isEqualTo(3);
+        var disposal = new OwnedHomeReconfirmationStore.Disposed(LocalDate.of(2026, 8, 14));
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status ->
+                reconfirmation.apply(member, 1, "reconfirm-3", disposal)))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(409));
+        transaction.executeWithoutResult(status -> {
+            reconfirmation.apply(member, 0, "reconfirm-0", new OwnedHomeReconfirmationStore.StillUncertain());
+            reconfirmation.apply(member, 0, "reconfirm-1", new OwnedHomeReconfirmationStore.KeepSole());
+            reconfirmation.apply(member, 0, "reconfirm-2",
+                    new OwnedHomeReconfirmationStore.KeepJoint(household, new BigDecimal("45.50"), true));
+            reconfirmation.apply(member, 0, "reconfirm-3", disposal);
+        });
+        assertThat(profiles.findById(member).orElseThrow().revision()).isZero();
 
         // Then: 대기 중인 주택 및 정상 보유는 남고 실제 처분만 반영됩니다.
         var kept = ownedHomes.findByMemberIdOrderBySortOrder(member);
@@ -624,6 +626,32 @@ class SkeletonPersistenceMappingTest {
         assertThat(savedHome.householdMemberId()).isEqualTo(savedMember.id());
         assertThat(winningRecords.findByMemberIdOrderById(member)).singleElement()
                 .extracting(MemberWinningRecord::householdMemberId).isEqualTo(savedMember.id());
+    }
+
+    @Test
+    void storesDisqualifiedWinFactsIndependentlyForApplicantAndSpouse() {
+        var now = sessions.databaseTime();
+        long member = members.save(new MemberAccount(null, null, now)).id();
+        var applicantFacts = json.treeToValue(json.readTree("""
+                {"hasDisqualifiedWinCancellation":false}
+                """), MemberProfile.Facts.class);
+        var spouseFacts = json.treeToValue(json.readTree("""
+                {"hasDisqualifiedWinCancellation":true,"disqualifiedWonOn":"2026-01-01"}
+                """), MemberProfileSpouse.Facts.class);
+
+        transaction.executeWithoutResult(status -> {
+            var profile = new MemberProfile(member, MemberProfile.ApplyingWith.ALONE, MemberProfile.MaritalStatus.MARRIED, now);
+            profile.replaceFacts(applicantFacts, null, null, null, now);
+            profiles.save(profile);
+            spouses.save(new MemberProfileSpouse(member, spouseFacts, null, null));
+        });
+
+        var applicant = profiles.findById(member).orElseThrow().facts();
+        var spouse = spouses.findById(member).orElseThrow().facts();
+        assertThat(applicant.hasDisqualifiedWinCancellation()).isFalse();
+        assertThat(applicant.disqualifiedWonOn()).isNull();
+        assertThat(spouse.hasDisqualifiedWinCancellation()).isTrue();
+        assertThat(spouse.disqualifiedWonOn()).isEqualTo(LocalDate.of(2026, 1, 1));
     }
 
     /** 다른 저장 작업 안에서 읽어도 확정(커밋)된 회원 답변을 읽는지 확인합니다. */

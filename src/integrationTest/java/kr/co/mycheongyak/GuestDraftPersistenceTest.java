@@ -12,6 +12,9 @@ import kr.co.mycheongyak.member.guest.application.GuestAnswersValidator;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +56,46 @@ class GuestDraftPersistenceTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    TransactionTemplate transaction;
+
+    @Test
+    void importLocksDraftUntilCallerFinishesAndDeletionRollsBackWithCaller() {
+        var input = JsonMapper.builder().build().readTree("{}");
+        var created = drafts.create(validator.validate(input), null);
+        var concurrent = new TransactionTemplate(transaction.getTransactionManager());
+        concurrent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        assertThrows(IllegalTransactionStateException.class,
+                () -> drafts.requireActiveAnswersForImport(created.token()));
+        assertThrows(IllegalTransactionStateException.class,
+                () -> drafts.deleteImportedDraft(created.token()));
+
+        transaction.executeWithoutResult(status -> {
+            assertThat(drafts.requireActiveAnswersForImport(created.token()).json()).isEqualTo(input);
+            var timeout = assertThrows(org.springframework.dao.DataAccessException.class,
+                    () -> concurrent.executeWithoutResult(other -> {
+                        jdbc.execute("SET LOCAL lock_timeout = '250ms'");
+                        jdbc.update("UPDATE guest_draft SET answers = '{}'::jsonb WHERE expires_at = ?",
+                                created.draft().expiresAt());
+                    }));
+            assertThat(timeout.getMostSpecificCause()).isInstanceOf(java.sql.SQLException.class);
+            assertThat(((java.sql.SQLException) timeout.getMostSpecificCause()).getSQLState()).isEqualTo("55P03");
+            drafts.deleteImportedDraft(created.token());
+            status.setRollbackOnly();
+        });
+        assertThat(drafts.get(created.token()).answers().json()).isEqualTo(input);
+
+        transaction.executeWithoutResult(status -> {
+            drafts.requireActiveAnswersForImport(created.token());
+            drafts.deleteImportedDraft(created.token());
+        });
+        assertThat(assertThrows(ApiException.class, () -> transaction.executeWithoutResult(
+                status -> drafts.requireActiveAnswersForImport(created.token()))).status()).isEqualTo(404);
+        assertThat(assertThrows(ApiException.class, () -> transaction.executeWithoutResult(
+                status -> drafts.deleteImportedDraft(created.token()))).status()).isEqualTo(409);
+    }
 
     /** DB에는 쿠키 토큰 원문이 아닌 해시만 저장되는지 확인합니다. DB가 유출돼도 남의 초안을 열 수 없어야 합니다. */
     @Test

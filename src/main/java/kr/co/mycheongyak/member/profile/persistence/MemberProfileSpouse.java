@@ -16,8 +16,6 @@ public class MemberProfileSpouse {
     private Long memberId;
     @Embedded
     private Facts facts;
-    private Boolean hasDisqualifiedWinCancellation;
-    private LocalDate disqualifiedWonOn;
     @Embedded
     private ProfileResidence residence;
     @Embedded
@@ -50,6 +48,7 @@ public class MemberProfileSpouse {
     public record Facts(
             LocalDate marriedOn, Boolean sameResidentRegisterAsApplicant, Boolean ownsHome,
             Boolean ownedHomePreviously, LocalDate disposedHomeOn, Boolean hasWinningHistory,
-            Long monthlyIncomeWon, LocalDate birthDate, Boolean isHouseholder, Boolean paidIncomeTaxFiveYears) {
+            Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn,
+            Long monthlyIncomeWon, LocalDate birthDate, Boolean isHouseholder, Boolean paidIncomeTaxForFiveYears) {
     }
 }

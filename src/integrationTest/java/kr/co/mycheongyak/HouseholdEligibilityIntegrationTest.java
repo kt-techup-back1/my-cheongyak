@@ -225,14 +225,14 @@ class HouseholdEligibilityIntegrationTest {
                 insert into member_profile (member_id, revision, updated_at, marital_status, applying_with,
                     birth_date, is_householder, owns_home, owned_home_previously, household_members_complete,
                     household_owned_home_count, owned_homes_complete, household_confirmed_on, housing_confirmed_on,
-                    income_asset_confirmed_on, paid_income_tax_five_years, has_winning_history)
+                    income_asset_confirmed_on, paid_income_tax_for_five_years, has_winning_history)
                 values (?, 0, now(), 'MARRIED', 'ALONE', '1990-01-01', true, false, false, true, 0, true,
                         '2026-11-13', '2026-11-13', '2026-11-13', true, false)
                 """, id);
         jdbc.update("""
                 insert into member_profile_spouse (member_id, married_on, same_resident_register_as_applicant,
                     birth_date, is_householder, owns_home, owned_home_previously, disposed_home_on,
-                    paid_income_tax_five_years, has_winning_history)
+                    paid_income_tax_for_five_years, has_winning_history)
                 values (?, '2023-11-13', false, '1991-01-01', true, false, true, '2023-11-12', false, false)
                 """, id);
 
@@ -296,11 +296,11 @@ class HouseholdEligibilityIntegrationTest {
         jdbc.update("update member_winning_record set rewinning_restriction_until='2026-11-12' where member_id=?", id);
         var generalExpired = analyze(token, 2050);
         assertThat(status(generalExpired, "REWINNING_RESTRICTION")).isEqualTo("MET");
-        assertThat(status(generalExpired, "DISQUALIFIED_WIN")).isEqualTo("UNKNOWN");
+        assertThat(status(generalExpired, "DISQUALIFIED_WIN")).isEqualTo("NOT_ANSWERED");
         assertThat(generalExpired.path("reason").asString()).isEqualTo("MORE_INPUT_REQUIRED");
         var expired = analyze(token, 2055);
         assertThat(status(expired, "REWINNING_RESTRICTION")).isEqualTo("MET");
-        assertThat(status(expired, "DISQUALIFIED_WIN")).isEqualTo("UNKNOWN");
+        assertThat(status(expired, "DISQUALIFIED_WIN")).isEqualTo("NOT_ANSWERED");
         jdbc.update("update member_winning_record set supply_category='SP_MULTI' where member_id=?", id);
         var prior = analyze(token, 2055, "", "NOT_MET");
         assertThat(status(prior, "SPECIAL_SUPPLY_ONCE")).isEqualTo("NOT_MET");
@@ -308,24 +308,24 @@ class HouseholdEligibilityIntegrationTest {
 
     @Test
     void generalRankAndPriorityFollowApplicantWithoutChangingDefault(@Autowired JdbcTemplate jdbc) throws Exception {
-        String token = coupleToken(jdbc);
-        var implicit = analyze(token, 2050);
-        var spouse = analyze(token, 2050, "&applicant=SPOUSE");
-        var self = analyze(token, 2050, "&applicant=SELF");
+        String token = coupleWithoutCancellation(jdbc);
+        var implicit = analyze(token, 2050, "", "MET");
+        var spouse = analyze(token, 2050, "&applicant=SPOUSE", "MET");
+        var self = analyze(token, 2050, "&applicant=SELF", "MET");
 
         assertThat(self).isEqualTo(implicit);
         for (var result : java.util.List.of(self, spouse)) {
             assertThat(status(result, "SUBSCRIPTION_ACCOUNT_AVAILABLE")).isEqualTo("MET");
             assertThat(status(result, "REWINNING_RESTRICTION")).isEqualTo("MET");
         }
-        assertFinal(self, "SELF", "PARTIAL_RULES", "FIRST", "LOCAL");
-        assertFinal(spouse, "SPOUSE", "PARTIAL_RULES", "SECOND", "METROPOLITAN_OTHER");
+        assertFinal(self, "SELF", "ALL_REQUIRED_CONDITIONS_MET", "FIRST", "LOCAL");
+        assertFinal(spouse, "SPOUSE", "ALL_REQUIRED_CONDITIONS_MET", "SECOND", "METROPOLITAN_OTHER");
         assertThat(self.required("receiptRouteScheduleIds").toString()).isEqualTo("[\"4103\"]");
         assertThat(spouse.required("receiptRouteScheduleIds").toString()).isEqualTo("[\"4106\"]");
         assertThat(status(self, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("MET");
         assertThat(status(spouse, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_MET");
-        assertThat(status(self, "DISQUALIFIED_WIN")).isEqualTo("UNKNOWN");
-        assertThat(status(spouse, "DISQUALIFIED_WIN")).isEqualTo("UNKNOWN");
+        assertThat(status(self, "DISQUALIFIED_WIN")).isEqualTo("MET");
+        assertThat(status(spouse, "DISQUALIFIED_WIN")).isEqualTo("MET");
     }
 
     @Test
@@ -362,6 +362,31 @@ class HouseholdEligibilityIntegrationTest {
     }
 
     // 분리 세대의 두 세대주가 같은 가족·소득 정보를 공유하되 예치금과 전입일은 다르다.
+    @Test
+    void appliesDisqualifiedWinOnlyToTheApplicantWhoReportedIt(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = insertCouple(jdbc);
+        String token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        jdbc.update("update member_profile set has_disqualified_win_cancellation=false where member_id=?", id);
+        jdbc.update("""
+                update member_profile_spouse set has_disqualified_win_cancellation=true, disqualified_won_on='2025-11-14'
+                where member_id=?
+                """, id);
+
+        var self = analyze(token, 2050, "&applicant=SELF", "MET");
+        var spouse = analyze(token, 2050, "&applicant=SPOUSE", "NOT_MET");
+
+        assertThat(status(self, "DISQUALIFIED_WIN")).isEqualTo("MET");
+        assertThat(status(spouse, "DISQUALIFIED_WIN")).isEqualTo("NOT_MET");
+        assertThat(spouse.required("receiptRouteScheduleIds").values()).isEmpty();
+    }
+
+    private static String coupleWithoutCancellation(JdbcTemplate jdbc) throws Exception {
+        long id = insertCouple(jdbc);
+        jdbc.update("update member_profile set has_disqualified_win_cancellation=false where member_id=?", id);
+        jdbc.update("update member_profile_spouse set has_disqualified_win_cancellation=false where member_id=?", id);
+        return FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+    }
+
     private static String coupleToken(JdbcTemplate jdbc) throws Exception {
         return FirstIntegrationTest.sessionToken(jdbc, insertCouple(jdbc), "USER");
     }
@@ -406,19 +431,19 @@ class HouseholdEligibilityIntegrationTest {
 
     @Test
     void receiptCandidatesAppearForEachApplicantAtSeoulNoticeMidnight(@Autowired JdbcTemplate jdbc) throws Exception {
-        var token = coupleToken(jdbc);
+        var token = coupleWithoutCancellation(jdbc);
         atSeoulTime(BEFORE_NOTICE);
         for (var role : ApplicantRole.values()) {
             var future = analyze(token, 2050, "&applicant=" + role);
             assertProjected(future);
-            assertFinal(future, role.name(), "PARTIAL_RULES", "UNKNOWN",
+            assertFinal(future, role.name(), "FUTURE_REFERENCE_DATE", "UNKNOWN",
                     role == ApplicantRole.SELF ? "LOCAL" : "METROPOLITAN_OTHER", "FUTURE_REFERENCE_DATE");
             assertThat(future.required("assumedCurrentStateGroups").toString()).isEqualTo("[]");
         }
 
         atSeoulTime(NOTICE_MIDNIGHT);
-        var self = analyze(token, 2050);
-        var spouse = analyze(token, 2050, "&applicant=SPOUSE");
+        var self = analyze(token, 2050, "", "MET");
+        var spouse = analyze(token, 2050, "&applicant=SPOUSE", "MET");
         for (var current : java.util.List.of(self, spouse)) {
             assertThat(current.required("evaluationBasis").asString()).isEqualTo("CONFIRMED");
             assertThat(current.required("deferralCauses").toString()).isEqualTo("[]");
@@ -555,7 +580,7 @@ class HouseholdEligibilityIntegrationTest {
             var household = condition(result, "HOUSEHOLD_HOMELESS");
             assertThat(household.required("status").asString()).isEqualTo("NOT_MET");
             assertThat(household.required("assumedCurrentState").asBoolean()).isFalse();
-            assertThat(status(result, "DISQUALIFIED_WIN")).isEqualTo("UNKNOWN");
+            assertThat(status(result, "DISQUALIFIED_WIN")).isEqualTo("NOT_ANSWERED");
             assertThat(result.required("receiptRouteScheduleIds").toString()).isEqualTo("[]");
         }
     }
@@ -616,20 +641,23 @@ class HouseholdEligibilityIntegrationTest {
         for (String query : java.util.List.of("housingModelId=", "housingModelId=03101", "housingModelId=-1",
                 "housingModelId=9223372036854775808", "housingModelId=3101&housingModelId=3101",
                 "applicant=self", "applicant=SELF&applicant=SELF", "applicant=SPOUSE&memberId=1")) {
-            MemberEligibilityResponseContract.error(post(token, GENERAL + "?" + query, ORIGIN), 400, "INVALID_REQUEST");
+            var response = post(token, GENERAL + "?" + query, ORIGIN);
+            assertThat(MemberEligibilityResponseContract.errorCode(response, 400)).isEqualTo("INVALID_REQUEST");
         }
         for (String path : java.util.List.of("0/supplies/2050/eligibility", "1024/supplies/abc/eligibility",
                 "1024/supplies/9223372036854775808/eligibility")) {
-            MemberEligibilityResponseContract.error(post(token, path, ORIGIN), 400, "INVALID_REQUEST");
+            var response = post(token, path, ORIGIN);
+            assertThat(MemberEligibilityResponseContract.errorCode(response, 400)).isEqualTo("INVALID_REQUEST");
         }
     }
 
     @Test
     void invalidAuthenticationAndForeignOriginCannotReturnAnalysis(@Autowired JdbcTemplate jdbc) throws Exception {
-        MemberEligibilityResponseContract.error(post("invalid", GENERAL, ORIGIN), 401, "AUTHENTICATION_REQUIRED");
+        var invalid = post("invalid", GENERAL, ORIGIN);
+        assertThat(MemberEligibilityResponseContract.errorCode(invalid, 401)).isEqualTo("AUTHENTICATION_REQUIRED");
         var token = coupleToken(jdbc);
-        MemberEligibilityResponseContract.error(post(token, GENERAL, "https://other.example.com"),
-                403, "REQUEST_ORIGIN_REJECTED");
+        var rejected = post(token, GENERAL, "https://other.example.com");
+        assertThat(MemberEligibilityResponseContract.errorCode(rejected, 403)).isEqualTo("REQUEST_ORIGIN_REJECTED");
     }
 
     @Test
@@ -638,7 +666,7 @@ class HouseholdEligibilityIntegrationTest {
         for (var role : ApplicantRole.values()) {
             for (String path : java.util.List.of("2059/eligibility?housingModelId=3101", "2050/eligibility?housingModelId=3109")) {
                 var response = post(token, "1024/supplies/" + path + "&applicant=" + role, ORIGIN);
-                MemberEligibilityResponseContract.error(response, 404, "RESOURCE_NOT_FOUND");
+                assertThat(MemberEligibilityResponseContract.errorCode(response, 404)).isEqualTo("RESOURCE_NOT_FOUND");
             }
         }
     }

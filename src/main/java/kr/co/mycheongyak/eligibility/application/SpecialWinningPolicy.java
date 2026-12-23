@@ -99,7 +99,7 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
         checks.add(rewinningRestriction(effective, pending, assumed));
         var restriction = new DisqualifiedWinPolicy(policy.date(), url);
         checks.add(cancellations.map(answers -> restriction.evaluate(role, answers.self(), answers.spouse(),
-                policy.dates().housingConfirmedOn())).orElseGet(restriction::unavailable));
+                policy.effectiveConfirmationDate(policy.dates().housingConfirmedOn()))).orElseGet(restriction::unavailable));
         if (family == null) {
             return checks;
         }
@@ -160,8 +160,9 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
             if (result == Decision.MISSING) {
                 message += " 다른 당첨 이력의 제한 종료일도 확인하세요.";
             }
+            // 확정된 종료일로 판정한 제한에는 세대 확인일에 따른 추정 표시를 붙이지 않는다.
             return new ConditionCheck("REWINNING_RESTRICTION", "재당첨 제한", "APPLICATION", "NOT_MET",
-                    message, url, null, assumed);
+                    message, url, null, false);
         }
         return check("REWINNING_RESTRICTION", "재당첨 제한", result, assumed,
                 "청약홈에서 당첨일과 재당첨 제한 종료일을 확인하세요.");

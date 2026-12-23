@@ -27,8 +27,6 @@ public class MemberProfile {
     private MaritalStatus maritalStatus;
     @Embedded
     private Facts facts;
-    private Boolean hasDisqualifiedWinCancellation;
-    private LocalDate disqualifiedWonOn;
     @Embedded
     private ConfirmationDates confirmationDates;
     @Embedded
@@ -95,11 +93,13 @@ public class MemberProfile {
     @Embeddable
     public record Facts(
             LocalDate birthDate, Boolean isHouseholder, Boolean ownsHome, Boolean ownedHomePreviously,
-            LocalDate disposedHomeOn, Boolean hasWinningHistory, Integer householdSize, Integer childCount,
+            LocalDate disposedHomeOn, Boolean hasWinningHistory,
+            Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn,
+            Integer householdSize, Integer childCount,
             Boolean householdMembersComplete, Short householdOwnedHomeCount, Boolean ownedHomesComplete,
             Long monthlyApplicantIncomeWon, Short unbornChildCount, Boolean isSingleParentHousehold,
             LocalDate employmentStartedOn, Short totalEmploymentMonths, LocalDate marriagePlannedOn,
-            Boolean paidIncomeTaxFiveYears, Long monthlyHouseholdIncomeWon, Long householdAssetsWon,
+            Boolean paidIncomeTaxForFiveYears, Long monthlyHouseholdIncomeWon, Long householdAssetsWon,
             Long realEstateAssetsWon, Long carValueWon, Boolean dualIncome,
             @Enumerated(EnumType.STRING) YouthStatus youthStatus,
             LocalDate graduatedOn, Long monthlyParentIncomeWon, Long parentAssetsWon, String supportStatus) {

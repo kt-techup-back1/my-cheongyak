@@ -1,10 +1,11 @@
 package kr.co.mycheongyak.eligibility.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.eligibility.application.DisqualifiedWinPolicy.Answers;
+import kr.co.mycheongyak.eligibility.application.DisqualifiedWinPolicy.History;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.AnalysisCounts;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ProfileScore;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResult;
-import kr.co.mycheongyak.eligibility.application.EligibilitySummary.Outcome;
 import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 import kr.co.mycheongyak.eligibility.domain.EligibilityEvaluator;
@@ -12,7 +13,6 @@ import kr.co.mycheongyak.eligibility.domain.FamilySupply;
 import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
-import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateNotice;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
@@ -25,6 +25,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /** 인증된 회원의 동일 프로필에서 신청 명의에 맞는 개인 조건과 법적 세대 조건을 평가한다. */
@@ -52,6 +53,8 @@ public class MemberEligibilityService {
 
     public EligibilityResult analyzeSupply(AnalysisIdentity.Member member, long announcementId, long supplyId,
                                            Long housingModelId, ApplicantRole role) {
+        Objects.requireNonNull(member, "member");
+        Objects.requireNonNull(role, "role");
         var source = announcements.requireEligibilitySource(announcementId, supplyId, housingModelId);
         var profile = profiles.findMemberAnswers(member.memberId()).orElse(null);
         return evaluate(source, profile, role, today());
@@ -60,6 +63,7 @@ public class MemberEligibilityService {
     /** 동일한 공고 버전·프로필·한국 날짜로 두 명의의 조건을 각각 계산한다. */
     public Map<ApplicantRole, EligibilityResult> analyzeByApplicant(AnalysisIdentity.Member member, long announcementId,
                                                                    long supplyId, Long housingModelId) {
+        Objects.requireNonNull(member, "member");
         var source = announcements.requireEligibilitySource(announcementId, supplyId, housingModelId);
         var profile = profiles.findMemberAnswers(member.memberId()).orElse(null);
         var today = today();
@@ -73,12 +77,19 @@ public class MemberEligibilityService {
 
     private EligibilityResult evaluate(EligibilitySource source, ProfileAnswersSnapshot profile,
                                        ApplicantRole role, LocalDate today) {
-        // TODO(박상민, #192): #183 공개 답변을 명의별로 매핑한다. 연결 후에는 미응답도 Answers에 담는다.
-        return evaluate(source, profile, role, today, Optional.empty());
+        var applicant = profile == null ? null : profile.applicant();
+        var spouse = profile == null || profile.applyingWith() == ProfileAnswersSnapshot.ApplyingWith.ALONE
+                || profile.spouse() == null ? null : profile.spouse().facts();
+        // 미응답도 판정 대상이다. ALONE은 배우자의 제58조 답변만 제외하고 세대 정보는 유지한다.
+        var self = applicant == null ? new History(null, null)
+                : new History(applicant.hasDisqualifiedWinCancellation(), applicant.disqualifiedWonOn());
+        var partner = spouse == null ? new History(null, null)
+                : new History(spouse.hasDisqualifiedWinCancellation(), spouse.disqualifiedWonOn());
+        return evaluate(source, profile, role, today, new Answers(self, partner));
     }
 
     EligibilityResult evaluate(EligibilitySource source, ProfileAnswersSnapshot profile, ApplicantRole role,
-                               LocalDate today, Optional<DisqualifiedWinPolicy.Answers> cancellations) {
+                               LocalDate today, Answers cancellations) {
         var selection = new RuleSetCatalog.Selection(null, null);
         var checks = new ArrayList<ConditionCheck>();
         var dated = new ArrayList<ReferenceDatePolicy.Check>();
@@ -184,7 +195,7 @@ public class MemberEligibilityService {
                                    List<ConditionCheck> checks, List<ReferenceDatePolicy.Check> dated,
                                    Integer priceYear, FamilySupply family, ApplicantRole role,
                                    ApplicantRole.Personal personal,
-                                   Optional<DisqualifiedWinPolicy.Answers> cancellations) {
+                                   Answers cancellations) {
         var dates = profile.confirmationDates();
         var policy = new ReferenceDatePolicy(source.noticeDate(), dates == null
                 ? new ProfileAnswersSnapshot.ConfirmationDates(null, null, null, null, null, null, null) : dates);
@@ -213,7 +224,13 @@ public class MemberEligibilityService {
                 "SUBSCRIPTION_ACCOUNT", available, source.officialUrl()));
         var restrictions = new SpecialWinningPolicy(policy, family, role, source.officialUrl());
         var memberKeys = homes.winningMemberKeys(profile);
-        checks.addAll(restrictions.evaluate(profile, memberKeys, cancellations));
+        var winningChecks = restrictions.evaluate(profile, memberKeys, Optional.of(cancellations));
+        checks.addAll(winningChecks);
+        for (var check : winningChecks) {
+            if ("DISQUALIFIED_WIN".equals(check.conditionCode()) && Boolean.TRUE.equals(check.assumedCurrentState())) {
+                dated.add(new ReferenceDatePolicy.Check(EligibilityResult.AssumedGroup.HOUSING, check.status(), true, null));
+            }
+        }
         if (family == null) {
             var wins = role.sharesHousehold(profile, source.noticeDate()) && memberKeys.isPresent()
                     ? new GeneralRankPolicy(source.noticeDate()).recentWins(profile, policy, memberKeys.get())
@@ -222,7 +239,7 @@ public class MemberEligibilityService {
             checks.add(condition("NO_RECENT_WIN", "세대 내 최근 5년 당첨 없음", scope, wins, source.officialUrl()));
         }
         if (family == null) {
-            var count = homes.fewerThanTwo(profile, household);
+            var count = homes.fewerThanTwo(profile, role);
             checks.add(condition("HOUSEHOLD_UNDER_TWO_HOMES", "세대 2주택 미만", scope, count, source.officialUrl()));
         }
         if (family == FamilySupply.FIRST_TIME_BUYER) {
@@ -230,7 +247,7 @@ public class MemberEligibilityService {
             dated.add(history);
             checks.add(condition(family.code(), family.label(), scope, history, source.officialUrl()));
             var first = new FirstPurchasePolicy(policy);
-            checks.add(first.tax(personal.paidIncomeTaxFiveYears(), source.officialUrl()));
+            checks.add(first.tax(personal.paidIncomeTaxForFiveYears(), source.officialUrl()));
             var area = first.singleHouseholdArea(profile, role, source.model());
             dated.add(area);
             checks.add(condition("FIRST_SINGLE_AREA", "단독세대 전용면적 60㎡ 이하", scope, area, source.officialUrl()));
@@ -289,133 +306,30 @@ public class MemberEligibilityService {
                 missing ? null : check.unknownCause(), check.assumedCurrentState());
     }
 
-    private ProfileAnswersSnapshot readProfile(AnalysisIdentity identity) {
-        if (identity == null) {
-            throw ApiException.authenticationRequired();
-        }
-        return switch (identity) {
-            case AnalysisIdentity.Member member -> profiles.findMemberAnswers(member.memberId()).orElse(null);
-            case AnalysisIdentity.Guest guest -> profiles.fromGuestAnswers(guest.answers());
-            case AnalysisIdentity.Anonymous ignored -> throw ApiException.authenticationRequired();
-        };
-    }
-
     public AnalysisCounts summarize(AnalysisIdentity identity) {
-        var profile = readProfile(identity);
-        LocalDate today = today();
-        var summary = new EligibilitySummary();
-        long cursor = 0;
-        int batchSize = 100;
-        while (true) {
-            var batch = announcements.findActiveCandidates(cursor, batchSize);
-            for (var notice : batch) {
-                if (!notice.receiptsClosed(today)) {
-                    summary.add(notice, summarizeNotice(notice, profile, today));
-                }
-            }
-            if (batch.size() < batchSize) {
-                return summary.counts();
-            }
-            cursor = batch.getLast().announcementId();
-        }
-    }
-
-    private Outcome summarizeNotice(CandidateNotice notice, ProfileAnswersSnapshot profile, LocalDate today) {
-        var roles = profile != null && profile.spouse() != null
-                ? List.of(ApplicantRole.SELF, ApplicantRole.SPOUSE) : List.of(ApplicantRole.SELF);
-        var sources = notice.eligibilitySources();
-        if (sources.isEmpty()) {
-            return Outcome.NEEDS_REVIEW;
-        }
-        Outcome outcome = Outcome.NOT_MET;
-        for (var source : sources) {
-            if (!confirmedQuantity(source)) {
-                outcome = Outcome.NEEDS_REVIEW;
-                continue;
-            }
-            for (var role : roles) {
-                outcome = outcome.include(evaluate(source, profile, role, today));
-                if (outcome == Outcome.MET) {
-                    return outcome;
-                }
-            }
-        }
-        return outcome;
+        // TODO(박상민, #191): 지원할 수 있는 공고 수를 요약합니다.
+        //   - 활성 공고를 나눠 읽고 본인·배우자 명의와 공급별 결과를 모읍니다. 공급이 여러 개여도 같은 공고는 한 번만 셉니다.
+        //   - 미래 기준일 공고(PROJECTED_FUTURE)는 확정 후보와 따로 셉니다.
+        //   - 판정 규칙은 #192를 다시 씁니다. 공고일 이후 처분은 보류, 현재 상태로 가정한 값은 '추정' 표시, 잔여세대 등 모집 유형과 가족 요건은 확인된 범위까지만 판정합니다.
+        throw ApiException.notImplemented();
     }
 
     /** 대시보드(#194)가 쓰는 기본 가점의 공개 계약입니다. 공고를 읽지 않습니다. */
     public ProfileScore profileScore(AnalysisIdentity identity) {
-        LocalDate today = today();
-        var profile = identity instanceof AnalysisIdentity.Member member
-                ? profiles.findMemberAnswers(member.memberId()).orElse(null) : null;
-        return ProfileScoreCalculator.calculate(profile, today);
+        // TODO(박상민, #191): 프로필만으로 계산한 기본 가점을 돌려줍니다.
+        //   - score()와 같은 계산 규칙으로 오늘(KST) 기준 가점을 산정합니다. status는 NOT_APPLICABLE을 쓰지 않습니다.
+        //   - 필수 입력이 부족하면 NEEDS_REVIEW·totalPoints=null과 missingItemCodes를 돌려줍니다.
+        throw ApiException.notImplemented();
     }
 
     public ScoreResult score(AnalysisIdentity identity, long announcementId, long supplyId) {
-        var source = announcements.requireEligibilitySource(announcementId, supplyId, null);
-        var profile = readProfile(identity);
-        var today = today();
-        var eligibility = evaluate(source, profile, ApplicantRole.SELF, today);
-        if (profile != null && "GENERAL".equals(source.supplyType()) && eligibility.noticeRuleSetKey() != null
-                && eligibility.evaluationBasis() == EligibilityResult.EvaluationBasis.CONFIRMED) {
-            // 주택형을 받지 않는 API이므로 같은 버전의 모든 공급 주택형에서 일치하는 순위만 노출한다.
-            var models = announcements.findActiveCandidatesByIds(List.of(announcementId)).stream()
-                    .filter(n -> n.revision() == source.revision() && n.announcementId() == announcementId)
-                    .flatMap(n -> n.eligibilitySources().stream())
-                    .filter(s -> s.supplyId() == supplyId).toList();
-            if (!models.isEmpty() && models.stream().allMatch(MemberEligibilityService::confirmedQuantity)) {
-                var results = models.stream().map(s -> evaluate(s, profile, ApplicantRole.SELF, today)).toList();
-                if (results.stream().map(EligibilityResult::rankGroup).distinct().count() == 1) {
-                    var requirements = new AnnouncementScore.Requirements(commonDepositMinimum(profile, models, results),
-                            accountPeriodMetOn(profile, models, results), residenceMetOn(profile, source, results));
-                    return AnnouncementScore.calculate(source, profile, eligibility, results.getFirst().rankGroup(), requirements);
-                }
-            }
-        }
-        return AnnouncementScore.calculate(source, profile, eligibility, eligibility.rankGroup(),
-                AnnouncementScore.Requirements.NONE);
-    }
-
-    private static boolean confirmedQuantity(EligibilitySource source) {
-        var model = source.model();
-        return model != null && "CONFIRMED".equals(model.quantityStatus())
-                && model.householdCount() != null && model.householdCount() > 0;
-    }
-
-    private static boolean allConfirmedNotMet(List<EligibilityResult> results, String code) {
-        return !results.isEmpty() && results.stream().allMatch(result -> result.checks().stream().anyMatch(
-                check -> code.equals(check.conditionCode()) && "NOT_MET".equals(check.status())
-                        && !Boolean.TRUE.equals(check.assumedCurrentState())));
-    }
-
-    private LocalDate residenceMetOn(ProfileAnswersSnapshot profile, EligibilitySource source,
-                                    List<EligibilityResult> results) {
-        var residence = profile.residence();
-        if (residence == null || residence.currentSidoCode() == null
-                || !residence.currentSidoCode().equals(residence.continuousSidoCode())
-                || !allConfirmedNotMet(results, "REGIONAL_RESIDENCE_PRIORITY")) {
-            return null;
-        }
-        return rules.generalResidenceMetOn(source, residence.currentSidoCode(), residence.continuousSidoSince());
-    }
-
-    private LocalDate accountPeriodMetOn(ProfileAnswersSnapshot profile, List<EligibilitySource> models,
-                                        List<EligibilityResult> results) {
-        if (profile.subscription() == null || !allConfirmedNotMet(results, "SUBSCRIPTION_ACCOUNT_PERIOD")) {
-            return null;
-        }
-        var joined = profile.subscription().accountQualifyingJoinedOn();
-        var dates = models.stream().map(model -> rules.generalAccountPeriodMetOn(model, joined)).distinct().toList();
-        return dates.size() == 1 ? dates.getFirst() : null;
-    }
-
-    private Long commonDepositMinimum(ProfileAnswersSnapshot profile, List<EligibilitySource> models,
-                                      List<EligibilityResult> results) {
-        if (profile.residence() == null || !allConfirmedNotMet(results, "SUBSCRIPTION_ACCOUNT_AMOUNT")) {
-            return null;
-        }
-        var minimums = models.stream().map(model -> rules.memberDepositMinimum(model, profile.residence().currentSidoCode()))
-                .distinct().toList();
-        return minimums.size() == 1 ? minimums.getFirst() : null;
+        announcements.requireEligibilitySource(announcementId, supplyId, null);
+        // TODO(박상민, #191): 선택한 공고·공급의 가점을 계산합니다(무주택 기간·부양가족·통장 가입기간).
+        //   - 모든 항목이 확인되면 totalPoints만, 일부만 확인되면 partialConfirmedPoints만 채웁니다. 모르는 값을 0점으로 치지 않습니다.
+        //   - 기혼자가 본인만 신청(ALONE)해도 배우자 통장 가산(50%)은 반영합니다.
+        //   - 현재 상태로 가정한 항목은 assumedCurrentStateGroups에, 부족한 정보는 결과의 근거에 남깁니다.
+        //   - 가점제를 적용하지 않는 공급은 NOT_APPLICABLE과 이유(notApplicableReason)를 돌려줍니다.
+        //   - #194 대시보드가 쓸 profileScore(공고 없이 프로필만으로 계산)를 먼저 만들고 같은 계산을 씁니다. 2026-12-17 #191 합의이며 계약 문서는 아직 반영 전입니다.
+        throw ApiException.notImplemented();
     }
 }

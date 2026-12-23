@@ -80,7 +80,8 @@ class ProfileWritePreflightTest {
         assertThatCode(() -> guard.check(1L, update(null, 2, """
                 {"household":[{"memberKey":"known"}],"ownedHomes":[{"homeKey":"pending","ownerMemberKey":"known"}]}
                 """))).doesNotThrowAnyException();
-        assertThatCode(() -> guard.check(1L, update(null, 2, "{}"))).doesNotThrowAnyException();
+        reject(null, 2, "{}", 409);
+        reject(null, 2, "{\"ownedHomes\":null}", 409);
     }
 
     private void existing(long version) {

@@ -11,25 +11,43 @@ import kr.co.mycheongyak.member.profile.persistence.ProfileSubscription;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** 검증된 임시 답변의 안정 키와 명시적 사실을 유지하면서 첫 저장 형식으로 변환합니다. */
+/** 각 입력 스키마로 검증한 후 안정 키와 명시적 사실을 첫 저장 형식으로 변환합니다. */
 @Component
 class ProfileDraftMapper {
     private final JsonMapper mapper;
     private final ProfileAnswerValidator validator;
+    private final ProfileConfirmationPolicy confirmations;
 
-    public ProfileDraftMapper(JsonMapper mapper, ProfileAnswerValidator validator) {
+    public ProfileDraftMapper(JsonMapper mapper, ProfileAnswerValidator validator, ProfileConfirmationPolicy confirmations) {
         this.mapper = mapper;
         this.validator = validator;
+        this.confirmations = confirmations;
     }
 
     ProfileDraftStorage.Draft map(JsonNode answers) {
         validator.validateGuest(answers);
+        return mapValidated(answers);
+    }
+
+    ProfileDraftStorage.Draft mapMember(JsonNode answers) {
+        validator.validateMember(answers);
+        ObjectNode next = (ObjectNode) answers.deepCopy();
+        confirmations.apply(mapper.createObjectNode(), answers, next);
+        return mapValidatedMember(next);
+    }
+
+    ProfileDraftStorage.Draft mapValidatedMember(JsonNode answers) {
+        return mapValidated(answers);
+    }
+
+    private ProfileDraftStorage.Draft mapValidated(JsonNode answers) {
         var household = new ArrayList<ProfileDraftStorage.HouseholdMember>();
         var winnings = new ArrayList<ProfileDraftStorage.Winning>();
         readWins(winnings, answers, MemberWinningRecord.OwnerRole.APPLICANT, null);

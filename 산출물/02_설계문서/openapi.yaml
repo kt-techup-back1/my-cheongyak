@@ -23,11 +23,7 @@ x-scaffolding-contract:
     - completeKakaoLogin
     - completeKakaoLink
     - withdrawMember
-    - getMyProfile
-    - replaceMyProfile
     - importGuestDraft
-    - getMyPreferences
-    - replaceMyPreferences
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
@@ -826,6 +822,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Profile'}
+              examples:
+                empty:
+                  value: {}
+                minimal:
+                  value: {revision: 0, applyingWith: ALONE, maritalStatus: SINGLE, winningHistory: [], household: [], ownedHomes: []}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
@@ -855,7 +856,16 @@ paths:
               schema: {$ref: '#/components/schemas/Profile'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
-        '409': {$ref: '#/components/responses/Conflict'}
+        '409':
+          description: 프로필 revision 충돌
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              examples:
+                revisionConflict:
+                  value: {code: STATE_CONFLICT, message: 현재 상태와 충돌하는 요청입니다.}
         '429': {$ref: '#/components/responses/TooManyRequests'}
   /members/me/profile/import-draft:
     post:
@@ -933,6 +943,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Preferences'}
+              examples:
+                empty:
+                  value: {preferredRegions: [], facilityCategories: [], preferredHousingTypes: []}
+                saved:
+                  value: {preferredRegions: [GYEONGGI, SEOUL], facilityCategories: [PARK, SUBWAY], preferredHousingTypes: [HAPPY_RENTAL, PRIVATE_APT]}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
@@ -959,6 +974,9 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Preferences'}
+              examples:
+                replaced:
+                  value: {preferredRegions: [GYEONGGI, SEOUL], facilityCategories: [PARK, SUBWAY], preferredHousingTypes: [HAPPY_RENTAL, PRIVATE_APT]}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
@@ -1228,6 +1246,7 @@ paths:
       - FR-11
       summary: 입력에 따른 공고별 자격 분류 건수
       description: 접수 마감이 확인된 공고를 제외하고 모집 유형별로 공고당 한 번 집계합니다. 본인 및 답변이 있는 배우자의 공급·주택형 중 확정 충족이 하나라도 있으면 met, 모두 확정 미충족이면 notMet, 미래 기준일과 그 밖의 보류는 needsReview에 포함합니다.
+      x-approval-sample-input: '문래 fixture, 2026-11-12 23:59:59 KST. 공고 1024의 공고일은 2026-11-13이며 공급이 여러 개여도 미래 공고 한 건을 needsReview로 집계합니다.'
       security:
       - bearerAuth: []
       - guestDraft: []
@@ -1241,6 +1260,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AnalysisCounts'}
+              example:
+                groups:
+                  - {type: MAIN, total: 1, met: 0, needsReview: 1, notMet: 0}
+                  - {type: REMAINING, total: 0, met: 0, needsReview: 0, notMet: 0}
+                  - {type: RENTAL, total: 0, met: 0, needsReview: 0, notMet: 0}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -1256,6 +1280,7 @@ paths:
       - FR-06
       summary: 공급별 순위와 가점 분석
       description: 공고일 기준 민영주택 가점을 산정합니다. 가점표 미적용 시 NOT_APPLICABLE과 사유를 반환합니다. 미래 기준일이나 근거 미확인은 NEEDS_REVIEW로 구분하며, 점수 산정 완료도는 scoreCompleteness로 표시합니다. 가점은 신청 자격이나 당첨을 보장하지 않습니다.
+      x-approval-sample-input: '문래 fixture, 2026-12-19 00:00 KST, 공고 1024 / 일반공급 2050, 공고일 2026-11-13. 공고일 기준 무주택 기간 6년 이상 7년 미만(14점), 부양가족 0명(5점), 통장 가입기간 5년 이상 6년 미만(7점)입니다.'
       security:
       - bearerAuth: []
       - guestDraft: []
@@ -1277,6 +1302,23 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ScoreResult'}
+              example:
+                status: NEEDS_REVIEW
+                notApplicableReason: null
+                rank: UNKNOWN
+                totalPoints: 26
+                assumedCurrentStateGroups: [HOUSEHOLD, SUBSCRIPTION]
+                scoreCompleteness: CONFIRMED
+                partialConfirmedPoints: null
+                missingItemCodes: []
+                improvementHints: []
+                items:
+                  - {name: POINT-HOME, points: 14, reason: 무주택 기간 기준 14점}
+                  - {name: POINT-DEP, points: 5, reason: 부양가족 수 기준 5점}
+                  - {name: POINT-ACCOUNT, points: 7, reason: 청약통장 가입기간 기준 7점}
+                ruleVersion: 'NOTICE:CHEONGYAKHOME:2026000560:2026000560:GENERAL@v1'
+                referenceDate: '2026-11-13'
+                officialUrl: 'https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1'
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}

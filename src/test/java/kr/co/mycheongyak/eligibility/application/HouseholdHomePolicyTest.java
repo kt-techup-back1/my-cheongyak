@@ -127,11 +127,11 @@ class HouseholdHomePolicyTest {
         var input = new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE, MaritalStatus.MARRIED,
                 applicant, dates, null, null, spouse(DATE), List.of(), List.of(first, second), List.of());
 
-        assertThat(policy.fewerThanTwo(input, policy.evaluate(input)).status()).isEqualTo("NOT_MET");
+        assertThat(policy.fewerThanTwo(input, ApplicantRole.SELF).status()).isEqualTo("NOT_MET");
         when(second.facts().acquiredOn()).thenReturn(DATE.plusDays(1));
-        assertThat(policy.fewerThanTwo(input, policy.evaluate(input)).status()).isEqualTo("MET");
+        assertThat(policy.fewerThanTwo(input, ApplicantRole.SELF).status()).isEqualTo("MET");
         when(second.facts().acquiredOn()).thenReturn(null);
-        assertThat(policy.fewerThanTwo(input, policy.evaluate(input)).status()).isEqualTo("UNKNOWN");
+        assertThat(policy.fewerThanTwo(input, ApplicantRole.SELF).status()).isEqualTo("UNKNOWN");
     }
 
     @Test
@@ -139,7 +139,7 @@ class HouseholdHomePolicyTest {
         when(applicant.householdOwnedHomeCount()).thenReturn((short) 0);
         var facts = mock(ProfileAnswersSnapshot.HouseholdFacts.class);
         when(facts.relationship()).thenReturn(ProfileAnswersSnapshot.Relationship.LINEAL_DESCENDANT);
-        when(facts.ownedHomePreviously()).thenReturn(true);
+        when(facts.ownsHomePreviously()).thenReturn(true);
         when(facts.sameResidentRegister()).thenReturn(true);
         when(facts.isUnmarried()).thenReturn(true);
         when(facts.actuallyResidingTogether()).thenReturn(true);
@@ -208,7 +208,7 @@ class HouseholdHomePolicyTest {
         when(facts.isUnmarried()).thenReturn(true);
         when(facts.actuallyResidingTogether()).thenReturn(true);
         when(facts.joinedHouseholdOn()).thenReturn(DATE.minusYears(2));
-        when(facts.ownedHomePreviously()).thenReturn(previous);
+        when(facts.ownsHomePreviously()).thenReturn(previous);
         when(facts.disposedHomeOn()).thenReturn(disposed);
         return new ProfileAnswersSnapshot.HouseholdMember(key, facts);
     }
@@ -220,7 +220,8 @@ class HouseholdHomePolicyTest {
     }
 
     private static Spouse spouse(LocalDate married) {
-        return new Spouse(new SpouseFacts(married, false, true, false, null, null, null, null, null, null), null, null);
+        return new Spouse(new SpouseFacts(married, false, true, false, null, null, null, null, null, null,
+                null, null), null, null);
     }
 
     private static Home home(String key, HomeOwner role, int area, LocalDate acquired) {

@@ -7,12 +7,14 @@ import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -22,6 +24,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import javax.sql.DataSource;
 import java.net.URI;
@@ -62,7 +65,7 @@ class AnnouncementScoreIntegrationTest {
     @Test
     void scoreSeparatesConfirmedTotalAndPartialPoints() throws Exception {
         // Given: 문래 공고일에 무주택 6년, 부양가족 0명이고 통장 인정 가입일만 미확인이다.
-        at("2026-12-18T15:00:00Z");
+        at("2026-12-18T15:00:00Z"); // 2026-12-19 00:00 KST, approved score sample input
         long member = insertMember();
         jdbc.update("update member_profile set account_qualifying_joined_on = null where member_id = ?", member);
 
@@ -175,12 +178,52 @@ class AnnouncementScoreIntegrationTest {
         assertThat(general.required("ruleVersion").asString()).isNotBlank();
         assertThat(general.required("assumedCurrentStateGroups").values()).extracting(JsonNode::asString)
                 .contains("HOUSEHOLD", "SUBSCRIPTION");
+        assertApprovedScoreExample(general);
 
         var multiChild = score(member, 1024, 2052, 200);
         assertThat(multiChild.required("status").asString()).isEqualTo("NOT_APPLICABLE");
         assertThat(multiChild.required("notApplicableReason").asString()).isNotBlank();
         assertThat(multiChild.required("totalPoints").isNull()).isTrue();
         assertThat(multiChild.required("items").values()).isEmpty();
+        assertThat(service.profileScore(caller)).isEqualTo(basic);
+    }
+
+    @ParameterizedTest(name = "{0} / {1} 일반공급에 민영 84점 가점표를 적용하지 않는다")
+    @CsvSource({
+            "PRIVATE_APT, REMAINING, POST_UNRANKED, 잔여세대",
+            "OFFICETEL_URBAN, MAIN,, 오피스텔",
+            "PUBLIC_SALE, MAIN,, 국민주택",
+            "HAPPY_RENTAL, MAIN,, 임대주택",
+            "NATIONAL_RENTAL, MAIN,, 임대주택",
+            "PURCHASE_RENTAL, MAIN,, 임대주택",
+            "JEONSE_RENTAL, MAIN,, 임대주택"
+    })
+    void excludesNonScoringGeneralSupplies(String housing, String recruitment, String remaining,
+                                           String reasonKeyword) throws Exception {
+        // Given: 일반공급의 주택 유형 또는 모집 유형만 바꾸고 회원의 기본 가점은 유지한다.
+        long member = confirmedGeneralApplicant();
+        var caller = new AnalysisIdentity.Member(member);
+        var basic = service.profileScore(caller);
+        assertThat(basic.totalPoints()).isNotNull();
+        var original = jdbc.queryForMap("""
+                select housing_type, recruitment_type, remaining_supply_kind from announcement where id=1024
+                """);
+        String update = """
+                update announcement set housing_type=?, recruitment_type=?, remaining_supply_kind=? where id=1024
+                """;
+        jdbc.update(update, housing, recruitment, remaining);
+        JsonNode result;
+        try {
+            // When
+            result = score(member, 1024, 2050, 200);
+        } finally {
+            jdbc.update(update, original.get("housing_type"), original.get("recruitment_type"),
+                    original.get("remaining_supply_kind"));
+        }
+
+        // Then: 공고별 가점은 미적용 사유만 안내하고 기본 가점은 바뀌지 않는다.
+        assertExcludedFromPoints(result);
+        assertThat(result.required("notApplicableReason").asString()).contains(reasonKeyword);
         assertThat(service.profileScore(caller)).isEqualTo(basic);
     }
 
@@ -290,6 +333,10 @@ class AnnouncementScoreIntegrationTest {
 
         // Then: 현재 순위는 2순위로 유지하고 가입기간 요건의 예상 충족일만 안내한다.
         assertThat(result.required("rank").asString()).isEqualTo("SECOND");
+        assertOneDaySubscriptionGap(result);
+    }
+
+    private static void assertOneDaySubscriptionGap(JsonNode result) {
         assertThat(result.required("improvementHints").values())
                 .filteredOn(h -> "SUBSCRIPTION_ACCOUNT_PERIOD".equals(h.required("conditionCode").asString()))
                 .singleElement().satisfies(h -> {
@@ -345,6 +392,34 @@ class AnnouncementScoreIntegrationTest {
 
         // Then: 지역 우선 요건의 부족 일수와 예상 충족일을 안내하고 일반공급 순위는 유지한다.
         assertThat(result.required("rank").asString()).isEqualTo("FIRST");
+        assertOneDaySeoulResidenceGap(result);
+    }
+
+    @Test
+    void reportsCommonResidenceGapWhenModelRanksDiffer() throws Exception {
+        // Given: 서울 계속 거주는 하루 부족하고 한 주택형만 검증된 예치금 기준(85㎡ 이하)을 벗어난다.
+        long member = confirmedGeneralApplicant();
+        var caller = new AnalysisIdentity.Member(member);
+        jdbc.update("update member_profile set continuous_sido_since='2024-11-14' where member_id=?", member);
+        var area = jdbc.queryForObject("select exclusive_area_m2 from housing_model where id=3103", java.math.BigDecimal.class);
+        jdbc.update("update housing_model set exclusive_area_m2=85.0001 where id=3103");
+        JsonNode result;
+        try {
+            assertThat(service.analyzeSupply(caller, 1024, 2050, 3101L).rankGroup()).isEqualTo("FIRST");
+            assertThat(service.analyzeSupply(caller, 1024, 2050, 3103L).rankGroup()).isEqualTo("UNKNOWN");
+
+            // When: 주택형을 지정하지 않고 같은 일반공급의 가점을 분석한다.
+            result = score(member, 1024, 2050, 200);
+        } finally {
+            jdbc.update("update housing_model set exclusive_area_m2=? where id=3103", area);
+        }
+
+        // Then: 공통 순위는 확정하지 않아도 모든 주택형에 공통인 거주기간 안내는 한 번 제공한다.
+        assertThat(result.required("rank").asString()).isEqualTo("UNKNOWN");
+        assertOneDaySeoulResidenceGap(result);
+    }
+
+    private static void assertOneDaySeoulResidenceGap(JsonNode result) {
         assertThat(result.required("improvementHints").values())
                 .filteredOn(h -> "REGIONAL_RESIDENCE_PRIORITY".equals(h.required("conditionCode").asString()))
                 .singleElement().satisfies(h -> {
@@ -414,6 +489,27 @@ class AnnouncementScoreIntegrationTest {
         var result = score(member, 1024, 2050, 200);
 
         // Then: 청약홈에서 확인한 제한 종료일을 안내한다.
+        assertRewinningRestrictionEnd(result, until);
+    }
+
+    @ParameterizedTest(name = "세대 확인일 {0}, 공고일 2026-11-13에도 확정된 재당첨 제한 종료일을 안내한다")
+    @ValueSource(strings = {"2026-11-12", "2026-11-14"})
+    void reportsConfirmedRewinningEndWhenHouseholdConfirmationDiffers(LocalDate confirmedOn) throws Exception {
+        // Given: 세대 확인일은 공고 전날 또는 다음 날이고, 제한 종료일은 당첨 이력에 확정돼 있다.
+        var until = LocalDate.of(2026, 11, 14);
+        long member = applicantWithRewinningRestriction(until);
+        at("2026-11-13T15:00:00Z"); // 한국 시각 11월 14일 자정
+        jdbc.update("update member_profile set household_confirmed_on=? where member_id=?", confirmedOn, member);
+
+        // When
+        var result = score(member, 1024, 2050, 200);
+
+        // Then: 세대 정보의 추정 여부와 관계없이 공고일에 유효한 제한의 종료일을 안내한다.
+        assertThat(result.required("referenceDate").asString()).isEqualTo("2026-11-13");
+        assertRewinningRestrictionEnd(result, until);
+    }
+
+    private static void assertRewinningRestrictionEnd(JsonNode result, LocalDate until) {
         assertThat(result.required("improvementHints").values())
                 .filteredOn(h -> "REWINNING_RESTRICTION".equals(h.required("conditionCode").asString()))
                 .singleElement().satisfies(h -> assertThat(h.required("summary").asString())
@@ -456,7 +552,11 @@ class AnnouncementScoreIntegrationTest {
         jdbc.update("update member_profile set account_deposit_won=2999999 where member_id=?", member);
         var second = score(member, 1024, 2050, 200);
         assertThat(second.required("rank").asString()).isEqualTo("SECOND");
-        assertThat(second.required("improvementHints").values())
+        assertOneWonDepositGap(second);
+    }
+
+    private static void assertOneWonDepositGap(JsonNode result) {
+        assertThat(result.required("improvementHints").values())
                 .filteredOn(h -> "SUBSCRIPTION_ACCOUNT_AMOUNT".equals(h.required("conditionCode").asString()))
                 .singleElement().satisfies(h -> {
                     assertThat(h.required("currentValue").asString()).isEqualTo("2999999");
@@ -502,6 +602,53 @@ class AnnouncementScoreIntegrationTest {
     }
 
     @Test
+    void elderSupplyReportsOneDaySubscriptionGap() throws Exception {
+        // Given: 문래 노부모부양 특별공급의 통장 가입기간 24개월을 채우려면 하루가 더 필요하다.
+        long member = elderSupplyApplicant();
+        jdbc.update("update member_profile set account_qualifying_joined_on='2024-11-14' where member_id=?", member);
+
+        // When
+        var result = score(member, 1024, 2054, 200);
+
+        // Then: 가입 인정일 기준 부족 일수와 예상 충족일을 안내한다.
+        assertOneDaySubscriptionGap(result);
+    }
+
+    @Test
+    void elderSupplyReportsOneWonDepositGap() throws Exception {
+        // Given: 서울 거주자의 예치금이 문래 노부모부양 공급의 모든 주택형에서 1원 부족하다.
+        long member = elderSupplyApplicant();
+        jdbc.update("update member_profile set account_deposit_won=2999999 where member_id=?", member);
+
+        // When
+        var result = score(member, 1024, 2054, 200);
+
+        // Then: 현재 예치금, 기준액과 부족 금액을 한 번만 안내한다.
+        assertOneWonDepositGap(result);
+    }
+
+    @Test
+    void elderSupplyOmitsAccountHintsAtThresholds() throws Exception {
+        // Given: 공고일 기준 가입기간 24개월과 서울 예치금 300만원을 정확히 충족한다.
+        long member = elderSupplyApplicant();
+        jdbc.update("update member_profile set account_qualifying_joined_on='2024-11-13' where member_id=?", member);
+
+        // When
+        var result = score(member, 1024, 2054, 200);
+
+        // Then
+        assertThat(result.required("improvementHints").values()).extracting(h -> h.required("conditionCode").asString())
+                .doesNotContain("SUBSCRIPTION_ACCOUNT_PERIOD", "SUBSCRIPTION_ACCOUNT_AMOUNT");
+    }
+
+    private long elderSupplyApplicant() {
+        long member = confirmedGeneralApplicant();
+        jdbc.update("update member_profile set household_size=2 where member_id=?", member);
+        insertDependentParent(member);
+        return member;
+    }
+
+    @Test
     void elderSupplyKeepsParentAndExcludesSpouseAccountBonus() throws Exception {
         at("2026-11-12T15:00:00Z");
         long member = insertMember();
@@ -513,6 +660,14 @@ class AnnouncementScoreIntegrationTest {
                 values (?, '2021-01-01', true, '1991-01-01', false, false, false, true,
                     'HOUSING_SUBSCRIPTION_SAVINGS', '2024-11-13', '2024-11-13', false)
                 """, member);
+        insertDependentParent(member);
+
+        // 무주택 14점, 배우자와 부모 1명 15점, 통장 7점. 일반공급에만 배우자 3점 가산.
+        assertThat(score(member, 1024, 2054, 200).required("totalPoints").asInt()).isEqualTo(36);
+        assertThat(score(member, 1024, 2050, 200).required("totalPoints").asInt()).isEqualTo(39);
+    }
+
+    private void insertDependentParent(long member) {
         jdbc.update("""
                 insert into member_household_member (member_id, member_key, sort_order, relationship, birth_date,
                     owns_home, owns_home_previously, joined_household_on, same_resident_register, registered_with,
@@ -520,10 +675,6 @@ class AnnouncementScoreIntegrationTest {
                 values (?, 'parent', 0, 'LINEAL_ASCENDANT', '1956-01-01', false, false, '2023-11-13',
                     true, 'APPLICANT', true, true, false, 'NO')
                 """, member);
-
-        // 무주택 14점, 배우자와 부모 1명 15점, 통장 7점. 일반공급에만 배우자 3점 가산.
-        assertThat(score(member, 1024, 2054, 200).required("totalPoints").asInt()).isEqualTo(36);
-        assertThat(score(member, 1024, 2050, 200).required("totalPoints").asInt()).isEqualTo(39);
     }
 
     @Test
@@ -570,5 +721,19 @@ class AnnouncementScoreIntegrationTest {
         assertThat(response.statusCode()).isEqualTo(expectedStatus);
         assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
         return new JsonMapper().readTree(response.body());
+    }
+
+    private void assertApprovedScoreExample(JsonNode actual) throws Exception {
+        var resource = new ClassPathResource("contracts/openapi.yaml");
+        JsonNode yaml;
+        try (var input = resource.getInputStream()) {
+            yaml = new YAMLMapper().readTree(input);
+        }
+        var pointer = "/paths/~1announcements~1{announcementId}~1supplies~1{supplyId}~1score"
+                + "/post/responses/200/content/application~1json/example";
+        var approved = yaml.at(pointer);
+        var mapper = new JsonMapper();
+        var jsonApproved = mapper.readTree(mapper.writeValueAsString(approved));
+        assertThat(actual).isEqualTo(jsonApproved);
     }
 }

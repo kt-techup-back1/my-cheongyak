@@ -53,6 +53,14 @@ class ProfileWritePreflight {
 
         Set<String> householdKeys = household.stream().map(MemberHouseholdMember::memberKey).collect(Collectors.toSet());
         Set<String> homeKeys = owned.stream().map(MemberOwnedHome::homeKey).collect(Collectors.toSet());
+        var requestedHomeKeys = checkKeys(answers, householdKeys, homeKeys);
+        if (update.clientSchemaVersion() == 2 && owned.stream()
+                .anyMatch(home -> home.ownershipNeedsReconfirmation() && !requestedHomeKeys.contains(home.homeKey()))) {
+            throw ApiException.stateConflict();
+        }
+    }
+
+    static Set<String> checkKeys(JsonNode answers, Set<String> householdKeys, Set<String> homeKeys) {
         for (var item : answers.path("household")) {
             checkExistingKey(item.path("memberKey"), householdKeys);
         }
@@ -65,10 +73,7 @@ class ProfileWritePreflight {
                 requestedHomeKeys.add(key.asString());
             }
         }
-        if (update.clientSchemaVersion() == 2 && answers.has("ownedHomes") && owned.stream()
-                .anyMatch(home -> home.ownershipNeedsReconfirmation() && !requestedHomeKeys.contains(home.homeKey()))) {
-            throw ApiException.stateConflict();
-        }
+        return requestedHomeKeys;
     }
 
     private static void rejectLegacyOverwrite(JsonNode input, List<MemberHouseholdMember> household,
@@ -86,8 +91,22 @@ class ProfileWritePreflight {
                 || winnings.stream().anyMatch(win -> win.householdMemberId() != null))) {
             throw ApiException.stateConflict();
         }
-        if (input.has("winningHistory") && winnings.stream().anyMatch(ProfileWritePreflight::hasExtendedWin)) {
+        boolean sendsWins = input.has("winningHistory")
+                || (!input.path("spouseResetConfirmed").asBoolean(false) && input.path("spouse").has("winningHistory"))
+                || input.path("household").valueStream().anyMatch(row -> row.has("winningHistory"));
+        if (sendsWins && winnings.stream().anyMatch(ProfileWritePreflight::hasExtendedWin)) {
             throw ApiException.stateConflict();
+        }
+        if (input.has("household")) {
+            var retained = input.path("household").valueStream().map(person -> person.path("memberKey").asString(""))
+                    .collect(Collectors.toSet());
+            for (var member : household) {
+                if (!retained.contains(member.memberKey()) && (hasExtendedFacts(member)
+                        || homes.stream().anyMatch(home -> member.id().equals(home.householdMemberId()))
+                        || winnings.stream().anyMatch(win -> member.id().equals(win.householdMemberId())))) {
+                    throw ApiException.stateConflict();
+                }
+            }
         }
     }
 

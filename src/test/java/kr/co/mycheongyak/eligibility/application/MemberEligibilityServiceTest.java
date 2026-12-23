@@ -51,12 +51,23 @@ class MemberEligibilityServiceTest {
     }
 
     @Test
-    void rejectsNullIdentityWhenScoringValidSupply() {
+    void rejectsNullIdentityBeforeLookingUpValidSupply() {
         when(announcements.requireEligibilitySource(1, 2, null)).thenReturn(source(NOTICE, HousingType.PRIVATE_APT));
 
         assertThatThrownBy(() -> service.score(null, 1, 2))
                 .isInstanceOfSatisfying(ApiException.class, MemberEligibilityServiceTest::assertAuthenticationRequired);
-        verifyNoInteractions(profiles);
+        verifyNoInteractions(announcements, profiles);
+    }
+
+    @Test
+    void rejectsAnonymousIdentityBeforeLookingUpMissingSupply() {
+        // 인증되지 않은 요청에는 공고·공급의 존재 여부를 노출하지 않는다.
+        var anonymous = new AnalysisIdentity.Anonymous();
+        when(announcements.requireEligibilitySource(1, 2, null)).thenThrow(ApiException.resourceNotFound());
+
+        assertThatThrownBy(() -> service.score(anonymous, 1, 2))
+                .isInstanceOfSatisfying(ApiException.class, MemberEligibilityServiceTest::assertAuthenticationRequired);
+        verifyNoInteractions(announcements, profiles);
     }
 
     private static void assertAuthenticationRequired(ApiException exception) {
@@ -73,11 +84,12 @@ class MemberEligibilityServiceTest {
 
         verify(profiles).findMemberAnswers(42);
         verifyNoMoreInteractions(profiles);
-        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.status()).isEqualTo("MET");
         // 가점용 처분일 보류는 신청 자격의 입력 부족 사유가 아니다.
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
         assertThat(result.deferralCauses()).isEmpty();
-        assertThat(result.assumedCurrentStateGroups()).containsExactly(EligibilityResult.AssumedGroup.SUBSCRIPTION);
+        assertThat(result.assumedCurrentStateGroups()).containsExactlyInAnyOrder(
+                EligibilityResult.AssumedGroup.SUBSCRIPTION, EligibilityResult.AssumedGroup.HOUSING);
         assertThat(check(result, "HOUSEHOLDER").assumedCurrentState()).isFalse();
         assertThat(check(result, "APPLICANT_HOMELESS").unknownCause()).isEqualTo("CHANGED_AFTER_REFERENCE_DATE");
         var amount = check(result, "SUBSCRIPTION_ACCOUNT_AMOUNT");
@@ -95,7 +107,8 @@ class MemberEligibilityServiceTest {
 
         assertThat(check(result, "APPLICANT_HOMELESS").status()).isEqualTo("MET");
         assertThat(check(result, "SUBSCRIPTION_ACCOUNT_AMOUNT").assumedCurrentState()).isFalse();
-        assertThat(result.assumedCurrentStateGroups()).isEmpty();
+        assertThat(check(result, "DISQUALIFIED_WIN").assumedCurrentState()).isTrue();
+        assertThat(result.assumedCurrentStateGroups()).containsExactly(EligibilityResult.AssumedGroup.HOUSING);
     }
 
     @Test
@@ -146,7 +159,7 @@ class MemberEligibilityServiceTest {
     void comparesBothApplicantsFromOneReadEvenWhenApplyingAlone() {
         var self = profile(NOTICE.minusDays(1));
         var facts = new ProfileAnswersSnapshot.SpouseFacts(NOTICE.minusYears(3), false, false, false, null,
-                false, null, NOTICE.minusYears(25), false, true);
+                false, null, NOTICE.minusYears(25), false, true, false, null);
         var area = new ProfileAnswersSnapshot.Residence("41", null, ProfileAnswersSnapshot.OverseasStay.NO,
                 null, true, "41", NOTICE.minusYears(1), null, null);
         var account = new ProfileAnswersSnapshot.Subscription(true,
@@ -172,8 +185,8 @@ class MemberEligibilityServiceTest {
         assertThat(check(applicant, "SUBSCRIPTION_ACCOUNT_PERIOD").status()).isEqualTo("MET");
         assertThat(check(spouse, "SUBSCRIPTION_ACCOUNT_PERIOD").status()).isEqualTo("NOT_MET");
         assertThat(check(spouse, "HOUSEHOLD_HOMELESS")).isEqualTo(check(applicant, "HOUSEHOLD_HOMELESS"));
-        assertThat(ApplicantRole.SPOUSE.personal(input).paidIncomeTaxFiveYears()).isTrue();
-        assertThat(ApplicantRole.SELF.personal(input).paidIncomeTaxFiveYears()).isNull();
+        assertThat(ApplicantRole.SPOUSE.personal(input).paidIncomeTaxForFiveYears()).isTrue();
+        assertThat(ApplicantRole.SELF.personal(input).paidIncomeTaxForFiveYears()).isNull();
     }
 
     @Test
@@ -182,8 +195,8 @@ class MemberEligibilityServiceTest {
         when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(NOTICE.minusDays(1))));
         var result = service.analyzeSupply(MEMBER, 1, 2, 3L, ApplicantRole.SPOUSE);
         assertThat(result.reason()).isEqualTo("MORE_INPUT_REQUIRED");
-        assertThat(check(result, "DISQUALIFIED_WIN").unknownCause()).isEqualTo("OUT_OF_INPUT_SCOPE");
-        assertThat(result.checks()).filteredOn(c -> !"DISQUALIFIED_WIN".equals(c.conditionCode()))
+        assertThat(check(result, "DISQUALIFIED_WIN").status()).isEqualTo("NOT_ANSWERED");
+        assertThat(result.checks())
                 .isNotEmpty().allSatisfy(check -> assertThat(check.status()).isEqualTo("NOT_ANSWERED"));
         assertThat(result.assumedCurrentStateGroups()).isEmpty();
     }
@@ -232,7 +245,7 @@ class MemberEligibilityServiceTest {
         var win = new ProfileAnswersSnapshot.Winning(ProfileAnswersSnapshot.WinningOwner.APPLICANT, null, facts);
         var applicant = new ProfileAnswersSnapshot.Applicant(NOTICE.minusYears(35), true, false, false, null,
                 true, 1, 0, true, (short) 0, true, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, false, null);
         var input = new ProfileAnswersSnapshot(base.applyingWith(), base.maritalStatus(), applicant,
                 base.confirmationDates(), base.residence(), base.subscription(), null, List.of(), List.of(), List.of(win));
         when(announcements.requireEligibilitySource(1, 2, 3L)).thenReturn(source(NOTICE, HousingType.PRIVATE_APT));
@@ -402,7 +415,7 @@ class MemberEligibilityServiceTest {
     private static ProfileAnswersSnapshot profile(LocalDate sale) {
         var applicant = new ProfileAnswersSnapshot.Applicant(NOTICE.minusYears(30), true, false, true, sale,
                 false, 1, 0, true, (short) 0, true, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, false, null);
         var dates = new ProfileAnswersSnapshot.ConfirmationDates(NOTICE, NOTICE, null, null,
                 sale.isAfter(NOTICE) ? sale : NOTICE, null, null);
         var residence = new ProfileAnswersSnapshot.Residence("11", null, ProfileAnswersSnapshot.OverseasStay.NO,

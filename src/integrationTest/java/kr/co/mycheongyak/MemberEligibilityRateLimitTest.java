@@ -50,7 +50,7 @@ class MemberEligibilityRateLimitTest {
             assertThat(result.required("applicant").asString()).isEqualTo(role);
         }
         var limited = client.send(request.uri(URI.create(url + "SELF")).build(), HttpResponse.BodyHandlers.ofString());
-        MemberEligibilityResponseContract.error(limited, 429, "RATE_LIMITED");
+        assertThat(MemberEligibilityResponseContract.errorCode(limited, 429)).isEqualTo("RATE_LIMITED");
         assertThat(limited.headers().firstValue("Retry-After").orElseThrow()).matches("[1-9][0-9]*");
     }
 }
