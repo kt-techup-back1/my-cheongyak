@@ -160,6 +160,29 @@ class SupplyTypeAcceptanceTest {
     })
     void separatedSpouseRankUsesConfirmedCoupleHomes(boolean withChild, boolean spouseOwns,
                                                      String status, String rank, String schedule) {
+        var result = separatedSpouseAnalysis(withChild, spouseOwns);
+        var count = expect(result, "HOUSEHOLD_UNDER_TWO_HOMES", status);
+        assertThat(count.unknownCause()).isEqualTo(schedule == null ? "RULE_NOT_VERIFIED" : null);
+        assertThat(result.rankGroup()).isEqualTo(rank);
+        assertThat(result.priorityGroup()).isEqualTo("LOCAL");
+        assertThat(result.receiptRouteScheduleIds()).isEqualTo(schedule == null ? List.of() : List.of(schedule));
+    }
+
+    @Test
+    void assumedHouseholdDoesNotConfirmSecondRankForSeparatedSpouseWithTwoHomes() {
+        dates = new ConfirmationDates(DATE, DATE.minusDays(1), DATE, DATE, DATE, (short) 2025, (short) 2026);
+        var result = separatedSpouseAnalysis(true, true);
+
+        var count = expect(result, "HOUSEHOLD_UNDER_TWO_HOMES", "NOT_MET");
+        assertThat(count.assumedCurrentState()).isTrue();
+        assertThat(count.unknownCause()).isNull();
+        assertThat(result.assumedCurrentStateGroups()).containsExactly(AssumedGroup.HOUSEHOLD);
+        assertThat(result.rankGroup()).isEqualTo("UNKNOWN");
+        assertThat(result.priorityGroup()).isEqualTo("LOCAL");
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    private EligibilityResult separatedSpouseAnalysis(boolean withChild, boolean spouseOwns) {
         ownHome(null);
         if (withChild) {
             child(TEN_YEARS_OLD, null);
@@ -171,13 +194,7 @@ class SupplyTypeAcceptanceTest {
                 DATE.minusYears(35), true, null, null, null);
         spouse = new Spouse(facts, profile().residence(), account);
 
-        var result = generalWithHistory(Cancellation.NONE, ApplicantRole.SPOUSE);
-
-        var count = expect(result, "HOUSEHOLD_UNDER_TWO_HOMES", status);
-        assertThat(count.unknownCause()).isEqualTo(schedule == null ? "RULE_NOT_VERIFIED" : null);
-        assertThat(result.rankGroup()).isEqualTo(rank);
-        assertThat(result.priorityGroup()).isEqualTo("LOCAL");
-        assertThat(result.receiptRouteScheduleIds()).isEqualTo(schedule == null ? List.of() : List.of(schedule));
+        return generalWithHistory(Cancellation.NONE, ApplicantRole.SPOUSE);
     }
 
     private EligibilityResult generalWithHistory(Cancellation input) {

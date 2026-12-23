@@ -72,6 +72,42 @@ class HouseholdHomePolicyTest {
     }
 
     @Test
+    void missingSmallHomePriceDoesNotHideTwoHomesOwnedBySeparatedCouple() {
+        var small = home("small", HomeOwner.SPOUSE, 59, DATE);
+        when(small.facts().officialPriceWon()).thenReturn(null);
+        var article = new Article53(DATE, Article53.Purpose.GENERAL, 2026);
+        assertThat(article.smallAndCheap(small.facts())).isEqualTo(ReferenceDatePolicy.Exemption.UNKNOWN);
+
+        // 소형·저가 1호 예외는 부부 소유만으로 2채가 확인되면 적용되지 않는다.
+        var input = separatedFamily(small, home("other", HomeOwner.APPLICANT, 90, DATE));
+        var result = policy.fewerThanTwo(input, ApplicantRole.SPOUSE);
+        assertThat(result.status()).isEqualTo("NOT_MET");
+        assertThat(result.unknownCause()).isNull();
+        assertThat(result.assumedCurrentState()).isFalse();
+    }
+
+    @Test
+    void missingOwnershipAnswerPrecedesSeparatedChildReview() {
+        var input = separatedFamily(home("partner", HomeOwner.SPOUSE, 90, DATE));
+        when(applicant.ownsHome()).thenReturn(null);
+        var result = policy.fewerThanTwo(input, ApplicantRole.SPOUSE);
+        assertThat(result.status()).isEqualTo("UNKNOWN");
+        assertThat(result.unknownCause()).isEqualTo("NOT_ANSWERED");
+        assertThat(result.assumedCurrentState()).isFalse();
+    }
+
+    @Test
+    void laterDisposalPrecedesSeparatedChildReview() {
+        var input = separatedFamily(home("partner", HomeOwner.SPOUSE, 90, DATE));
+        when(applicant.ownedHomePreviously()).thenReturn(true);
+        when(applicant.disposedHomeOn()).thenReturn(DATE.plusDays(1));
+        var result = policy.fewerThanTwo(input, ApplicantRole.SPOUSE);
+        assertThat(result.status()).isEqualTo("UNKNOWN");
+        assertThat(result.unknownCause()).isEqualTo("CHANGED_AFTER_REFERENCE_DATE");
+        assertThat(result.assumedCurrentState()).isFalse();
+    }
+
+    @Test
     void separatedChildHomeCannotBeCountedAsSecondSpouseHouseholdHome() {
         var facts = home("held", HomeOwner.HOUSEHOLD_MEMBER, 90, DATE).facts();
         var input = separatedFamily(home("a", HomeOwner.APPLICANT, 90, DATE),
