@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -85,27 +86,52 @@ class ArchitectureTest {
     }
 
     /**
-     * 다른 도메인과 다른 하위 모듈은 공개 경계(application)로만 부르게 합니다.
+     * 다른 도메인은 공개 경계(application)로만 부르게 합니다.
      * <p>금지할 패키지를 나열하면 새 패키지나 도메인 루트의 타입을 놓치므로, 허용할 위치만 정하고 나머지는 모두 막습니다.
      */
     @Test
-    void otherModulesUseOnlyPublicBoundary() {
-        checkPublicBoundary(CLASSES);
+    void otherDomainsDoNotReachIntoInternalLayers() {
+        checkDomainBoundary(CLASSES);
     }
 
-    /** {@link ArchitectureBoundaryTest}가 합성 위반 예시로 같은 규칙을 확인할 수 있게 검사 대상을 인자로 받습니다. */
+    /** member 하위 모듈끼리는 application으로만 연결되게 합니다. */
+    @Test
+    void memberModulesExposeOnlyApplication() {
+        checkModuleBoundary(CLASSES, "member");
+    }
+
+    /** 외부 연동 모듈끼리는 application과 이름으로 허용한 공유 계약으로만 연결되게 합니다. */
+    @Test
+    void integrationModulesExposeOnlyApplication() {
+        checkModuleBoundary(CLASSES, "integration");
+    }
+
+    /** {@link ArchitectureBoundaryTest}가 합성 예시로 위 세 테스트와 같은 규칙을 확인할 수 있게 검사 대상을 인자로 받습니다. */
     static void checkPublicBoundary(JavaClasses classes) {
-        classes().that().resideInAPackage(ROOT + "..").should(dependOnlyOnPublicBoundaryOfOtherModules()).check(classes);
+        checkDomainBoundary(classes);
+        MODULAR_DOMAINS.forEach(domain -> checkModuleBoundary(classes, domain));
     }
 
-    private static ArchCondition<JavaClass> dependOnlyOnPublicBoundaryOfOtherModules() {
-        return new ArchCondition<>("다른 도메인·하위 모듈의 application만 사용") {
+    private static void checkDomainBoundary(JavaClasses classes) {
+        classes().that().resideInAPackage(ROOT + "..").should(dependOnlyOnPublicBoundary("다른 도메인",
+                (caller, target) -> !domainOf(caller).equals(domainOf(target)))).check(classes);
+    }
+
+    private static void checkModuleBoundary(JavaClasses classes, String domain) {
+        classes().that().resideInAPackage(ROOT + "." + domain + "..").should(dependOnlyOnPublicBoundary("다른 하위 모듈",
+                (caller, target) -> domainOf(target).equals(domain) && !moduleOf(caller).equals(moduleOf(target))))
+                .allowEmptyShould(true).check(classes);
+    }
+
+    private static ArchCondition<JavaClass> dependOnlyOnPublicBoundary(
+            String scope, BiPredicate<JavaClass, JavaClass> crossesBoundary) {
+        return new ArchCondition<>(scope + "의 application만 사용") {
             @Override
             public void check(JavaClass caller, ConditionEvents events) {
                 for (Dependency dependency : caller.getDirectDependenciesFromSelf()) {
                     JavaClass target = dependency.getTargetClass().getBaseComponentType();
                     if (target.getPackageName().startsWith(ROOT + ".")
-                            && !moduleOf(caller).equals(moduleOf(target)) && !isPublicTo(caller, target)) {
+                            && crossesBoundary.test(caller, target) && !isPublicTo(caller, target)) {
                         events.add(SimpleConditionEvent.violated(dependency, dependency.getDescription()));
                     }
                 }
@@ -115,17 +141,21 @@ class ArchitectureTest {
 
     private static boolean isPublicTo(JavaClass caller, JavaClass target) {
         List<String> path = packagePath(target);
-        String domain = path.getFirst();
+        String domain = domainOf(target);
         if ("common".equals(domain)) {
             return true;
         }
-        if ("integration".equals(domain) && "integration".equals(packagePath(caller).getFirst())
+        if ("integration".equals(domain) && "integration".equals(domainOf(caller))
                 && INTEGRATION_CONTRACTS.contains(target.getName().split("\\$")[0])) {
             return true;
         }
         int layer = MODULAR_DOMAINS.contains(domain) ? 2 : 1;
         return path.size() > layer && "application".equals(path.get(layer))
                 && path.stream().noneMatch(INTERNAL_LAYERS::contains);
+    }
+
+    private static String domainOf(JavaClass type) {
+        return packagePath(type).getFirst();
     }
 
     /** 경계의 단위입니다. 예: {@code housing}, {@code member.profile}. 도메인 루트의 타입은 {@code member}처럼 도메인 자체에 속합니다. */
