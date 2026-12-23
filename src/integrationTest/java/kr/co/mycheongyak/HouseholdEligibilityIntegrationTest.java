@@ -837,6 +837,143 @@ class HouseholdEligibilityIntegrationTest {
                 .containsExactly(route);
     }
 
+    @Test
+    void legacyDateConfirmsBothApplicantsAndSurvivesUnchangedV1Put(
+            @Autowired JdbcTemplate jdbc, @Autowired ProfileAnswerReader profiles) throws Exception {
+        var body = legacyProfile();
+        var member = createGeneralProfile(jdbc, body);
+        assertLegacyRoutes(member, profiles);
+
+        body.remove("factAsOfDate");
+        body.put("revision", 0);
+        putProfile(member.token(), body.toString(), 200);
+        assertLegacyRoutes(member, profiles);
+    }
+
+    private void assertLegacyRoutes(SavedProfile member, ProfileAnswerReader profiles) throws Exception {
+        var dates = profiles.findMemberAnswers(member.id()).orElseThrow().confirmationDates();
+        assertThat(dates.factAsOfDate()).isEqualTo("2026-11-13");
+        assertThat(dates.housingConfirmedOn()).isNull();
+        assertThat(dates.householdConfirmedOn()).isNull();
+        assertThat(dates.subscriptionConfirmedOn()).isNull();
+        assertEligibleRoute(analyze(member.token(), 2050, "", "MET"), false, "SELF", "FIRST", "LOCAL", "4103");
+        assertEligibleRoute(analyze(member.token(), 2050, "&applicant=SPOUSE", "MET"), false,
+                "SPOUSE", "SECOND", "METROPOLITAN_OTHER", "4106");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"CLEAR_LEGACY", "CLEAR_ALL", "CLEAR_HOUSING", "CHANGE_SPOUSE"})
+    void legacyDateCannotReturnAfterClearOrChangedAnswer(String change,
+            @Autowired JdbcTemplate jdbc, @Autowired ProfileAnswerReader profiles) throws Exception {
+        var body = legacyProfile();
+        var member = createGeneralProfile(jdbc, body);
+        assertLegacyRoutes(member, profiles);
+
+        body.put("revision", 0);
+        if ("CLEAR_LEGACY".equals(change)) {
+            body.putNull("factAsOfDate");
+        } else if ("CLEAR_ALL".equals(change)) {
+            body.putNull("factConfirmationDates");
+        } else if ("CLEAR_HOUSING".equals(change)) {
+            body.putObject("factConfirmationDates").putNull("housingConfirmedOn");
+        } else {
+            body.withObject("/spouse").put("hasDisqualifiedWinCancellation", true)
+                    .put("disqualifiedWonOn", "2026-03-10");
+        }
+        putProfile(member.token(), body.toString(), 200);
+        var saved = profiles.findMemberAnswers(member.id()).orElseThrow();
+        var dates = saved.confirmationDates();
+        if (dates != null) {
+            assertThat(dates.factAsOfDate()).isNull();
+            assertThat(dates.housingConfirmedOn()).isNull();
+        }
+        assertThat(saved.applicant().hasDisqualifiedWinCancellation()).isFalse();
+        var self = analyze(member.token(), 2050);
+        var check = condition(self, "DISQUALIFIED_WIN");
+        assertThat(check.required("status").asString()).isEqualTo("MET");
+        assertThat(check.required("assumedCurrentState").asBoolean()).isTrue();
+        assertThat(self.required("assumedCurrentStateGroups").values()).extracting(n -> n.asString())
+                .containsExactly("HOUSING");
+        assertThat(self.required("rankGroup").asString()).isEqualTo("UNKNOWN");
+        assertThat(self.required("receiptRouteScheduleIds").size()).isZero();
+        if ("CHANGE_SPOUSE".equals(change)) {
+            assertThat(saved.spouse().facts().hasDisqualifiedWinCancellation()).isTrue();
+            var spouse = analyze(member.token(), 2050, "&applicant=SPOUSE");
+            assertThat(status(spouse, "DISQUALIFIED_WIN")).isEqualTo("UNKNOWN");
+            assertThat(condition(spouse, "DISQUALIFIED_WIN").required("unknownCause").asString())
+                    .isEqualTo("RULE_NOT_VERIFIED");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SELF", "SPOUSE"})
+    void legacyMigrationKeepsOtherGroupsWhenCancellationChanges(ApplicantRole changed,
+            @Autowired JdbcTemplate jdbc, @Autowired ProfileAnswerReader profiles) throws Exception {
+        var member = createGeneralProfile(jdbc, legacyProfile());
+        assertLegacyRoutes(member, profiles);
+        var body = generalProfile("2026-11-13").put("revision", 0);
+        putProfile(member.token(), body.toString(), 200);
+        var dates = profiles.findMemberAnswers(member.id()).orElseThrow().confirmationDates();
+        assertThat(dates.factAsOfDate()).isNull();
+        assertThat(dates.housingConfirmedOn()).isEqualTo("2026-11-13");
+
+        // 같은 확인일을 재전송해도 답변이 바뀌면 새 확인으로 인정하지 않는다.
+        var owner = changed == ApplicantRole.SELF ? body : body.withObject("/spouse");
+        owner.put("hasDisqualifiedWinCancellation", true).put("disqualifiedWonOn", "2026-03-10");
+        body.put("revision", 1);
+        putProfile(member.token(), body.toString(), 200);
+        var updated = profiles.findMemberAnswers(member.id()).orElseThrow().confirmationDates();
+        assertThat(updated.factAsOfDate()).isNull();
+        assertThat(updated.housingConfirmedOn()).isNull();
+        assertThat(updated.householdConfirmedOn()).isEqualTo("2026-11-13");
+        assertThat(updated.subscriptionConfirmedOn()).isEqualTo("2026-11-13");
+
+        var pending = analyze(member.token(), 2050, "&applicant=" + changed);
+        assertThat(status(pending, "DISQUALIFIED_WIN")).isEqualTo("UNKNOWN");
+        assertThat(pending.required("reason").asString()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(pending.required("assumedCurrentStateGroups").size()).isZero();
+        assertThat(pending.required("receiptRouteScheduleIds").size()).isZero();
+        if (changed == ApplicantRole.SELF) {
+            assertEligibleRoute(analyze(member.token(), 2050, "&applicant=SPOUSE", "MET"), true,
+                    "SPOUSE", "SECOND", "METROPOLITAN_OTHER", "4106");
+        } else {
+            assertEligibleRoute(analyze(member.token(), 2050, "", "MET"), true, "SELF", "FIRST", "LOCAL", "4103");
+        }
+    }
+
+    @Test
+    void legacyMigrationDistinguishesOmittedAndClearedHousingDate(
+            @Autowired JdbcTemplate jdbc, @Autowired ProfileAnswerReader profiles) throws Exception {
+        var member = createGeneralProfile(jdbc, legacyProfile());
+        var body = generalProfile("2026-11-13").put("revision", 0);
+        putProfile(member.token(), body.toString(), 200);
+
+        var dates = body.withObject("/factConfirmationDates");
+        dates.remove("housingConfirmedOn");
+        body.put("revision", 1);
+        putProfile(member.token(), body.toString(), 200);
+        var retained = profiles.findMemberAnswers(member.id()).orElseThrow().confirmationDates();
+        assertThat(retained.factAsOfDate()).isNull();
+        assertThat(retained.housingConfirmedOn()).isEqualTo("2026-11-13");
+        assertEligibleRoute(analyze(member.token(), 2050, "", "MET"), false, "SELF", "FIRST", "LOCAL", "4103");
+
+        dates.putNull("housingConfirmedOn");
+        body.put("revision", 2);
+        putProfile(member.token(), body.toString(), 200);
+        var cleared = profiles.findMemberAnswers(member.id()).orElseThrow().confirmationDates();
+        assertThat(cleared.factAsOfDate()).isNull();
+        assertThat(cleared.housingConfirmedOn()).isNull();
+        assertEligibleRoute(analyze(member.token(), 2050, "", "MET"), true, "SELF", "FIRST", "LOCAL", "4103");
+        assertEligibleRoute(analyze(member.token(), 2050, "&applicant=SPOUSE", "MET"), true,
+                "SPOUSE", "SECOND", "METROPOLITAN_OTHER", "4106");
+    }
+
+    private static ObjectNode legacyProfile() {
+        var body = generalProfile(null);
+        body.remove("factConfirmationDates");
+        return body.put("clientSchemaVersion", 1).put("factAsOfDate", "2026-11-13");
+    }
+
     private record SavedProfile(long id, String token) { }
 
     private String saveGeneralProfile(JdbcTemplate jdbc, ObjectNode body) throws Exception {
