@@ -149,6 +149,24 @@ class MemberEmailAuthIntegrationTest {
         assertThat(mail.committedAtSend).containsExactly(true);
     }
 
+    /** 계정 조회도 응답 뒤에 해야 합니다. 요청 스레드에서 조회하면 가입한 주소만 늦어져 가입 여부가 드러납니다. */
+    @Test
+    void respondsWithoutWaitingForTheAccountRow() throws Exception {
+        String email = member();
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            lockRow(holder, "select id from member where email = ? for update", email);
+            var pending = HTTP.sendAsync(post("/auth/password-reset/request", Map.of("email", email)),
+                    HttpResponse.BodyHandlers.ofString());
+            try {
+                assertThat(pending.get(3, TimeUnit.SECONDS).statusCode()).isEqualTo(202);
+            } finally {
+                holder.rollback();
+            }
+        }
+        awaitMail();
+    }
+
     /** 재설정 링크는 한 번만 성공하고, 성공하면 그 회원의 모든 로그인만 끊기는지 확인합니다. */
     @Test
     void passwordResetTokenIsConsumedOnceAndEndsEverySession() throws Exception {
@@ -310,6 +328,21 @@ class MemberEmailAuthIntegrationTest {
         assertThat(requestVerification(session).statusCode()).isEqualTo(202);
         awaitMail();
         assertThat(mail.sent).isEmpty();
+    }
+
+    /** 만료된 확인 링크는 400이고 이메일은 미확인으로 남습니다. */
+    @Test
+    void rejectsExpiredVerificationToken() throws Exception {
+        String email = member();
+        String token = verificationToken(login(email, PASSWORD));
+        jdbc.update("""
+                update member_one_time_token set created_at = now() - interval '25 hours',
+                    expires_at = now() - interval '1 second'
+                where member_id = (select id from member where email = ?)
+                """, email);
+
+        assertInvalid(confirmVerification(token));
+        assertThat(verified(email)).isFalse();
     }
 
     /** 로그인하지 않으면 확인 메일을 요청할 수 없습니다. */
