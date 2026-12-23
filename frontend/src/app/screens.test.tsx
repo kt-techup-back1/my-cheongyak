@@ -53,6 +53,20 @@ it('공고 상세의 오류를 알리고 다시 조회할 수 있다', async () 
   await screen.findByRole('heading', { level: 1, name: '해링턴 플레이스 문래' });
 });
 
+it('화면을 쓰다가 연결이 끊겨도 멈춰 기다리지 않고 조회 실패를 알린다', async () => {
+  const { router } = open('/');
+  await screen.findByRole('heading', { level: 1 });
+  server.use(http.get('/api/v1/announcements/1024', () => HttpResponse.error()));
+  window.dispatchEvent(new Event('offline'));
+  try {
+    await router.navigate('/notice/1024');
+    await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: '다시 조회' })).toBeEnabled();
+  } finally {
+    window.dispatchEvent(new Event('online'));
+  }
+});
+
 it('요청이 많으면 기다릴 시간을 안내한다', async () => {
   failWith('/api/v1/announcements/1024', 429, 'RATE_LIMITED', { 'Retry-After': '30' });
   open('/notice/1024');

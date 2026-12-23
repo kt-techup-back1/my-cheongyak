@@ -125,18 +125,22 @@ test('검증 패널을 여닫아도 검색을 유지하고 너비마다 배치�
 test('화면을 옮길 때 200ms만 움직이고, 움직임 줄이기에서는 움직이지 않는다', async ({ page }) => {
   await page.goto('/explore');
   await page.getByRole('searchbox').fill('서울');
-  /** 링크를 누른 직후 다음 화면 주소가 되었을 때의 본문 애니메이션 길이입니다. */
+  /**
+   * 화면을 옮긴 직후 본문의 애니메이션 길이입니다. 앱은 새 화면을 그린 뒤 본문에 초점을 옮기고 이어서
+   * 움직이므로, 주소나 프레임 수가 아니라 초점을 기다립니다.
+   */
   const motion = (name: string) =>
     page
       .getByRole('link', { name, exact: true })
       .first()
       .evaluate(async (link: HTMLElement) => {
-        const previous = location.pathname;
-        link.click();
-        while (location.pathname === previous) await new Promise(requestAnimationFrame);
-        await new Promise(requestAnimationFrame);
-        const main = document.querySelector('main');
-        return main?.getAnimations().map((animation) => animation.effect?.getTiming().duration);
+        const main = document.querySelector('main')!;
+        main.blur();
+        await new Promise((resolve) => {
+          main.addEventListener('focus', resolve, { once: true });
+          link.click();
+        });
+        return main.getAnimations().map((animation) => animation.effect?.getTiming().duration);
       });
   expect(await motion('청약 캘린더')).toEqual([200]);
   await page.emulateMedia({ reducedMotion: 'reduce' });
