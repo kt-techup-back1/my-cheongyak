@@ -41,9 +41,7 @@ class ProfileWritePreflight {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public void check(long memberId, MemberProfileService.ProfileUpdate update) {
         Long actualRevision = profiles.findById(memberId).map(MemberProfile::revision).orElse(null);
-        if (!Objects.equals(actualRevision, update.revision())) {
-            throw ApiException.stateConflict();
-        }
+        requireRevision(actualRevision, update.revision());
         var answers = update.answers();
         var household = households.findByMemberIdOrderBySortOrder(memberId);
         var owned = homes.findByMemberIdOrderBySortOrder(memberId);
@@ -58,6 +56,29 @@ class ProfileWritePreflight {
                 .anyMatch(home -> home.ownershipNeedsReconfirmation() && !requestedHomeKeys.contains(home.homeKey()))) {
             throw ApiException.stateConflict();
         }
+    }
+
+    static void requireRevision(Long actual, Long expected) {
+        if (!Objects.equals(actual, expected)) {
+            throw ApiException.stateConflict();
+        }
+    }
+
+    void checkDraft(long memberId, JsonNode answers) {
+        var household = households.findByMemberIdOrderBySortOrder(memberId);
+        var owned = homes.findByMemberIdOrderBySortOrder(memberId);
+        // 초안과 회원 프로필은 키를 독립 발급하므로 같은 키만으로 기존 항목을 갱신할 수 없습니다.
+        var existingMembers = household.stream().map(MemberHouseholdMember::memberKey).collect(Collectors.toSet());
+        var existingHomes = owned.stream().map(MemberOwnedHome::homeKey).collect(Collectors.toSet());
+        if (hasCollision(answers.path("household"), "memberKey", existingMembers)
+                || hasCollision(answers.path("ownedHomes"), "homeKey", existingHomes)) {
+            throw ApiException.stateConflict();
+        }
+        rejectLegacyOverwrite(answers, household, owned, winnings.findByMemberIdOrderById(memberId));
+    }
+
+    private static boolean hasCollision(JsonNode rows, String field, Set<String> existing) {
+        return rows.valueStream().anyMatch(row -> existing.contains(row.path(field).asString("")));
     }
 
     static Set<String> checkKeys(JsonNode answers, Set<String> householdKeys, Set<String> homeKeys) {

@@ -3,6 +3,8 @@ package kr.co.mycheongyak.integration.cheongyakhome;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.MissingField;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentMetadata;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RemainingSupplyKind;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.ScheduleSlot;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.integration.lh.LhMapperSupport;
@@ -13,6 +15,7 @@ import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -50,6 +53,11 @@ public class CheongyakHomeMapper {
      * @return 정규화된 공고
      */
     public Notice toNotice(JsonNode announcement, List<JsonNode> models) {
+        return toNotice(announcement, models, null);
+    }
+
+    /** 모집 메타데이터를 함께 담아 공고를 만듭니다. 잔여세대·임의공급(#209)에서 사용합니다. */
+    public Notice toNotice(JsonNode announcement, List<JsonNode> models, RecruitmentMetadata recruitment) {
         List<MissingField> missingFields = new ArrayList<>();
 
         SourceKey key = new SourceKey(
@@ -61,6 +69,7 @@ public class CheongyakHomeMapper {
         String region = toStoredRegion(textOrNull(announcement, "SUBSCRPT_AREA_CODE_NM"));
         LocalDate noticeDate = parseDate(announcement, "RCRIT_PBLANC_DE", missingFields);
         String officialUrl = textOrNull(announcement, "PBLANC_URL");
+        // TODO(김동윤, #256): 주소 원문을 카카오 검색으로 검증한 좌표로 바꿉니다. 실패·모호하면 좌표를 null로 두고 임의 좌표를 만들지 않습니다.
         String sourceAddress = textOrNull(announcement, "HSSPLY_ADRES");
         String housingClassification = mapHousingClassification(textOrNull(announcement, "HOUSE_DTL_SECD"));
         // housingAreaCodes: 청약홈 APT 목록·상세 응답에 검증된 주택건설지역 코드 필드가 없어 null 유지(#63).
@@ -75,8 +84,16 @@ public class CheongyakHomeMapper {
         }
 
         List<ScheduleSlot> schedules = new ArrayList<>();
-        addRangeSchedule(announcement, "RECEIPT", null, "RECEIPT", null,
-            "RCEPT_BGNDE", "RCEPT_ENDDE", schedules, missingFields);
+        if (textOrNull(announcement, "RCEPT_BGNDE") != null || textOrNull(announcement, "RCEPT_ENDDE") != null) {
+            addRangeSchedule(announcement, "RECEIPT", null, "RECEIPT", null,
+                "RCEPT_BGNDE", "RCEPT_ENDDE", schedules, missingFields);
+        } else {
+            // 잔여세대·임의공급 응답은 RCEPT_* 대신 SUBSCRPT_RCEPT_*를 사용합니다(#209).
+            addRangeSchedule(announcement, "RECEIPT", null, "RECEIPT", null,
+                "SUBSCRPT_RCEPT_BGNDE", "SUBSCRPT_RCEPT_ENDDE", schedules, missingFields);
+        }
+        addRangeSchedule(announcement, "GENERAL_RECEIPT", "GENERAL", "RECEIPT", null,
+            "GNRL_RCEPT_BGNDE", "GNRL_RCEPT_ENDDE", schedules, missingFields);
         addRangeSchedule(announcement, "SPECIAL_RECEIPT", null, "SPECIAL_RECEIPT", null,
             "SPSPLY_RCEPT_BGNDE", "SPSPLY_RCEPT_ENDDE", schedules, missingFields);
         addRangeSchedule(announcement, "GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
@@ -107,8 +124,18 @@ public class CheongyakHomeMapper {
             null,
             mappedModels,
             schedules,
-            missingFields
+            missingFields,
+            recruitment
         );
+    }
+
+    /** 잔여세대 HOUSE_SECD(04 무순위·06 불법행위 재공급)를 세부 구분으로 매핑합니다. 알 수 없으면 null입니다. */
+    static RemainingSupplyKind remainingKindOf(String houseSecd) {
+        return switch (houseSecd == null ? "" : houseSecd.trim()) {
+            case "04" -> RemainingSupplyKind.POST_UNRANKED;
+            case "06" -> RemainingSupplyKind.ILLEGAL_RESUPPLY;
+            default -> null;
+        };
     }
 
     /**
@@ -118,10 +145,11 @@ public class CheongyakHomeMapper {
         if (raw == null) {
             return null;
         }
-        return switch (raw) {
+        String trimmed = raw.trim();
+        return switch (trimmed) {
             case "서울", "SEOUL" -> "SEOUL";
             case "경기", "GYEONGGI" -> "GYEONGGI";
-            default -> raw;
+            default -> trimmed;
         };
     }
 
@@ -289,11 +317,17 @@ public class CheongyakHomeMapper {
         if (raw == null) {
             return null;
         }
+        String value = raw.trim();
         try {
-            return LocalDate.parse(raw.trim());
+            return LocalDate.parse(value);
         } catch (DateTimeParseException e) {
-            missingFields.add(new MissingField(field, "날짜 형식을 해석할 수 없습니다: " + raw));
-            return null;
+            try {
+                // 임의공급(getOPT*)은 YYYYMMDD 형식을 씁니다(실호출 확인).
+                return LocalDate.parse(value, DateTimeFormatter.BASIC_ISO_DATE);
+            } catch (DateTimeParseException e2) {
+                missingFields.add(new MissingField(field, "날짜 형식을 해석할 수 없습니다: " + raw));
+                return null;
+            }
         }
     }
 

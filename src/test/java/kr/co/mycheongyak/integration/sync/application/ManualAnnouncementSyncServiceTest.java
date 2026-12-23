@@ -65,11 +65,39 @@ class ManualAnnouncementSyncServiceTest {
         service.request(1L, new SyncRequest(Source.APPLYHOME));
 
         ArgumentCaptor<Scope> scopeCaptor = ArgumentCaptor.forClass(Scope.class);
-        verify(applyHomeJob).syncWithEvidence(eq(run), scopeCaptor.capture(), eq(List.of()));
+        verify(applyHomeJob).syncWithEvidence(eq(run), eq(Stage.APPLYHOME_MAIN), scopeCaptor.capture(), eq(List.of()));
+        verify(applyHomeJob, never()).syncWithEvidence(
+            eq(run), eq(Stage.APPLYHOME_REMAINING), any(Scope.class), eq(List.of()));
+        verify(applyHomeJob, never()).syncWithEvidence(
+            eq(run), eq(Stage.APPLYHOME_OPTIONAL), any(Scope.class), eq(List.of()));
         assertEquals("수동-APPLYHOME", scopeCaptor.getValue().key());
         assertEquals(Set.of("서울", "경기"), scopeCaptor.getValue().regions());
         verify(queue).finish(run, now);
         verify(queue, never()).fail(any(Long.class), any());
+        verifyNoInteractions(lhJob);
+    }
+
+    @Test
+    void applyHomeWithRemainingEnabledRunsAllThreeStages() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, lhJob, FIXED_CLOCK, DIRECT_EXECUTOR, true);
+
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        ManualImportRun run = new ManualImportRun(11L, UUID.randomUUID());
+        Set<Stage> applyHomeStages = Set.of(
+            Stage.APPLYHOME_MAIN, Stage.APPLYHOME_REMAINING, Stage.APPLYHOME_OPTIONAL);
+        when(queue.enqueue(Source.APPLYHOME, 1L, now)).thenReturn(Optional.of(11L));
+        when(queue.start(11L, applyHomeStages, now)).thenReturn(Optional.of(run));
+
+        service.request(1L, new SyncRequest(Source.APPLYHOME));
+
+        verify(applyHomeJob).syncWithEvidence(eq(run), eq(Stage.APPLYHOME_MAIN), any(Scope.class), eq(List.of()));
+        verify(applyHomeJob).syncWithEvidence(eq(run), eq(Stage.APPLYHOME_REMAINING), any(Scope.class), eq(List.of()));
+        verify(applyHomeJob).syncWithEvidence(eq(run), eq(Stage.APPLYHOME_OPTIONAL), any(Scope.class), eq(List.of()));
+        verify(queue).finish(run, now);
         verifyNoInteractions(lhJob);
     }
 
@@ -136,7 +164,7 @@ class ManualAnnouncementSyncServiceTest {
         ManualImportRun run = new ManualImportRun(30L, UUID.randomUUID());
         when(queue.enqueue(Source.APPLYHOME, 1L, now)).thenReturn(Optional.of(30L));
         when(queue.start(30L, Set.of(Stage.APPLYHOME_MAIN), now)).thenReturn(Optional.of(run));
-        when(applyHomeJob.syncWithEvidence(eq(run), any(Scope.class), eq(List.of())))
+        when(applyHomeJob.syncWithEvidence(eq(run), eq(Stage.APPLYHOME_MAIN), any(Scope.class), eq(List.of())))
             .thenThrow(new IllegalStateException("수집기 실패"));
 
         service.request(1L, new SyncRequest(Source.APPLYHOME));

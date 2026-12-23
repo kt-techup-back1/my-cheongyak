@@ -11,7 +11,6 @@ import kr.co.mycheongyak.member.profile.persistence.ProfileSubscription;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -36,10 +35,20 @@ class ProfileDraftMapper {
         return mapValidated(answers);
     }
 
+    ProfileDraftStorage.Draft mapForImport(JsonNode answers) {
+        validator.validateGuest(answers);
+        return mapNewProfile(answers);
+    }
+
     ProfileDraftStorage.Draft mapMember(JsonNode answers) {
         validator.validateMember(answers);
-        ObjectNode next = (ObjectNode) answers.deepCopy();
-        confirmations.apply(mapper.createObjectNode(), answers, next);
+        return mapNewProfile(answers);
+    }
+
+    private ProfileDraftStorage.Draft mapNewProfile(JsonNode answers) {
+        var before = mapper.createObjectNode();
+        var next = ProfileReplacementInput.prepare(before, answers);
+        confirmations.apply(before, answers, next);
         return mapValidatedMember(next);
     }
 
@@ -104,10 +113,9 @@ class ProfileDraftMapper {
     private <T extends Record> T facts(JsonNode source, Class<T> type) {
         var target = mapper.createObjectNode();
         for (var component : type.getRecordComponents()) {
-            String column = component.getName();
-            String input = "paidIncomeTaxFiveYears".equals(column) ? "paidIncomeTaxForFiveYears" : column;
-            if (source.has(input)) {
-                target.set(column, source.path(input));
+            String name = component.getName();
+            if (source.has(name)) {
+                target.set(name, source.path(name));
             }
         }
         return target.isEmpty() ? null : mapper.treeToValue(target, type);

@@ -2,14 +2,6 @@ package kr.co.mycheongyak;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
-
-import java.io.IOException;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -38,22 +30,6 @@ class MvpFeatureAcceptanceTest {
     }
 
     @Test
-    @Disabled("미구현: #181 비밀번호 재설정 링크는 한 번만 사용")
-    void passwordResetTokenIsConsumedOnce() {
-        // TODO(김한욱, #181): 비밀번호 재설정 링크가 한 번만 쓰이는지 확인합니다.
-        //   - 예방하려는 오류: 옛 메일의 링크로 비밀번호가 다시 바뀌거나, 바꾼 뒤에도 기존 로그인이 살아 있는 문제.
-        //   - 추가 테스트 항목: 가입·미가입 이메일의 요청 응답이 같은지, 만료·교체된 토큰이 실패하는지.
-
-        // Given: 로그인 중인 회원이 유효한 재설정 토큰을 받은 상태
-
-        // When: POST /auth/password-reset/confirm을 같은 토큰으로 두 번 호출
-
-        // Then: 첫 번째만 성공, 두 번째는 실패
-        //   바꾸기 전에 받은 Access·Refresh는 모두 401
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 두 번째 사용은 실패하고 기존 로그인은 모두 끊김");
-    }
-
-    @Test
     @Disabled("미구현: #182 탈퇴하면 본인 데이터만 모두 삭제")
     void withdrawalDeletesAllOwnedRows() {
         // TODO(김한욱, #182): 탈퇴하면 그 회원의 데이터만 모두 지워지는지 확인합니다.
@@ -67,47 +43,6 @@ class MvpFeatureAcceptanceTest {
         // Then: A 소유 테이블은 모두 0건, B의 데이터와 공고는 그대로
         //   A의 기존 토큰은 401
         fail("아직 작성하지 않은 테스트입니다. 확인할 것: 본인 데이터는 0건, 다른 회원과 공고는 그대로");
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("draftImportScenarios")
-    @Disabled("미구현: #184 임시 입력을 프로필로 옮긴 결과 (S07 시나리오)")
-    void draftImportMatchesS07(String scenarioId, JsonNode scenario) {
-        // TODO(심민승, #184): 임시 입력을 회원 프로필로 옮기는 8가지 상황의 결과를 확인합니다.
-        //   - 상황: 첫 이관, 같은 키 재시도, 오래된 revision, 덮어쓰기 거부 등. fixtures/s07-profile-import.json의 각 항목이 테스트 1건입니다.
-        //   - 예방하려는 오류: 기존 프로필이 덮어써지거나, 실패했는데 임시 입력이 지워지는 문제.
-
-        // Given: 시나리오의 profileRevisionBefore(기존 프로필의 수정 번호, null이면 프로필 없음),
-        //   draftExists(임시 입력 유무), completedBodyForSameKey(같은 키로 끝낸 이전 요청)대로 DB 준비
-
-        // When: 로그인 인증, Origin, Idempotency-Key 헤더와 scenario.body로 POST /members/me/profile/import-draft 호출
-
-        // Then: scenario.expected와 비교: HTTP 상태, 오류 코드, 쓰기 횟수, 이관 후 수정 번호,
-        //   임시 입력 잔존(draftExists), 임시 쿠키 만료(expireCookie)
-        fail("아직 작성하지 않은 테스트입니다. S07 " + scenarioId + " 시나리오의 기대 결과: " + scenario.path("expected"));
-    }
-
-    static Stream<Arguments> draftImportScenarios() throws IOException {
-        try (var input = MvpFeatureAcceptanceTest.class.getResourceAsStream("/fixtures/s07-profile-import.json")) {
-            return new JsonMapper().readTree(input).path("scenarios").valueStream()
-                    .map(scenario -> Arguments.of(scenario.path("id").asString(), scenario));
-        }
-    }
-
-    @Test
-    @Disabled("미구현: #184 가져오기 중복 요청·중간 실패 처리")
-    void concurrentDraftImportIsAtomic() {
-        // TODO(심민승, #184): 이관이 동시에 들어오거나 중간에 실패해도 반쯤 옮겨지지 않는지 확인합니다.
-        //   - 예방하려는 오류: '가져오기' 버튼을 두 번 눌러 두 번 저장되거나, 저장에 실패했는데 임시 입력만 사라지는 문제.
-
-        // Given: 비회원으로 답변을 입력한 뒤 로그인한 회원 (아직 이관한 적 없음)
-
-        // When: (1) 같은 Idempotency-Key의 이관 요청 두 개를 동시에 보냄
-        //   (2) 별도 실행에서 프로필 저장 뒤 완료 기록이나 임시 입력 삭제가 실패하게 만듦
-
-        // Then: (1) 저장은 한 번만
-        //   (2) 프로필·완료 기록·임시 입력이 모두 이관 전 상태
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 저장은 한 번만, 실패하면 모두 이전 상태");
     }
 
     @Test

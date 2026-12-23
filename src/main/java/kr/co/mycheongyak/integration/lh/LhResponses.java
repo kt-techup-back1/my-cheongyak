@@ -118,6 +118,7 @@ public final class LhResponses {
     }
 
     private static void collectArray(JsonNode node, String field, List<JsonNode> rows, boolean strict) {
+        // TODO(강영훈, #268): 깨진 dsList(객체·문자열)를 정상 빈 페이지로 처리하지 않습니다.
         if (node == null) {
             return;
         }

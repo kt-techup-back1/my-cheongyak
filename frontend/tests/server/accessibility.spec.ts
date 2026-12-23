@@ -1,0 +1,53 @@
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+import { expect, failListAsUnimplemented, test } from '../fixtures';
+
+const open = (address: string, ready?: (page: Page) => Promise<void>) => ({ address, ready });
+const screens = {
+  홈: open('/'),
+  '공고 탐색': open('/explore', (page) =>
+    expect(page.locator('.notice-row').first()).toBeAttached(),
+  ),
+  '공고 목록 미구현': open('/explore?unimplemented', async (page) => {
+    await expect(page.getByText('공고 목록은 아직 구현되지 않은 기능입니다.')).toBeVisible();
+    await page.getByRole('button', { name: '지역 전체' }).click();
+  }),
+  캘린더: open('/calendar'),
+  '공고 상세': open('/notice/1024', (page) => expect(page.locator('#notice-title')).toBeVisible()),
+  '공고 상세 오류': open('/notice/999999', (page) => expect(page.getByRole('alert')).toBeVisible()),
+  '예시 상세': open('/example/1'),
+  '자격 분석': open('/analysis/1024/2050/3101', (page) =>
+    expect(page.getByText('저장한 답변이 없거나 만료됐습니다.')).toBeVisible(),
+  ),
+  '답변 입력': open('/profile'),
+  '신청 안내': open('/guide'),
+  '내 청약 준비': open('/dashboard'),
+  로그인: open('/account'),
+};
+
+for (const width of [320, 1440]) {
+  test.describe(`${width}px 접근성(WCAG 2.2 A·AA)`, () => {
+    test.use({ viewport: { width, height: 900 } });
+    for (const [name, { address, ready }] of Object.entries(screens)) {
+      test(name, async ({ page }) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        if (address.endsWith('?unimplemented')) await failListAsUnimplemented(page);
+        await page.goto(address);
+        await expect(page.locator('main h1').first()).toBeVisible();
+        await ready?.(page);
+        // 색이 바뀌는 도중에 대비를 재지 않도록 전환이 끝나기를 기다립니다.
+        await page.evaluate(() =>
+          Promise.all(document.getAnimations().map((animation) => animation.finished)),
+        );
+        const { violations } = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+        expect(
+          violations.map(
+            ({ id, nodes }) => `${id}: ${nodes.map((node) => node.target).join(', ')}`,
+          ),
+        ).toEqual([]);
+      });
+    }
+  });
+}

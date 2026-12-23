@@ -52,6 +52,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  *   <tr><td>공고 목록</td><td>허용</td><td>403</td><td>허용</td></tr>
  *   <tr><td>비회원 임시 답변, 자격 분석</td><td>허용</td><td>403</td><td>403</td></tr>
  *   <tr><td>Swagger, 검증 화면</td><td>허용</td><td>허용</td><td>403</td></tr>
+ *   <tr><td>화면 주소와 빌드 자산({@code /assets/**} 등)</td><td>허용</td><td>허용</td><td>허용(API 검증 패널은 404)</td></tr>
  *   <tr><td>/error 직접 호출</td><td>403</td><td>403</td><td>403</td></tr>
  *   <tr><td>등록되지 않은 모든 경로</td><td>404</td><td>404</td><td>404</td></tr>
  * </table>
@@ -129,10 +130,16 @@ class ApiSecurity {
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/login"),
                 refreshCookieApi);
         boolean signInOpen = environment.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class, false);
-        RequestMatcher authWrites = new OrRequestMatcher(signIn,
+        // emailAuth: 메일이 필요한 재설정·소유 확인. 발신 도메인과 화면이 준비된 환경에서만 설정으로 켭니다.
+        RequestMatcher emailAnonymous = new OrRequestMatcher(
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/password-reset/request"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/password-reset/confirm"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/email-verification/confirm"));
+        RequestMatcher verificationRequest =
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/email-verification/request");
+        RequestMatcher emailAuth = new OrRequestMatcher(emailAnonymous, verificationRequest);
+        boolean emailOpen = environment.getProperty("my-cheongyak.auth.email-enabled", Boolean.class, false);
+        RequestMatcher authWrites = new OrRequestMatcher(signIn, emailAnonymous);
         RequestMatcher authApi = new OrRequestMatcher(authWrites,
                 paths.matcher(HttpMethod.GET, "/api/v1/auth/kakao"),
                 paths.matcher(HttpMethod.GET, "/api/v1/auth/kakao/callback"));
@@ -173,7 +180,8 @@ class ApiSecurity {
                 .exceptionHandling(exceptions -> exceptions
                         // 로그인하지 않은(익명) 사용자가 denyAll 규칙에 막히면 이 진입점이 호출됩니다.
                         .authenticationEntryPoint((request, response, failure) -> {
-                            if (development && (memberApi.matches(request) || adminApi.matches(request))) {
+                            if (development && (memberApi.matches(request) || adminApi.matches(request))
+                                    || emailOpen && verificationRequest.matches(request)) {
                                 ApiException required = ApiException.authenticationRequired();
                                 response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
                                 errors.write(response, required.status(), required.error());
@@ -197,7 +205,8 @@ class ApiSecurity {
                 .addFilterBefore(new PersonalRequestFilter(personal, guest, development, origin, errors),
                         CsrfFilter.class)
                 .addFilterBefore(new MvpRequestFilter(mvpApi,
-                                request -> development || signInOpen && signIn.matches(request),
+                                request -> development || signInOpen && signIn.matches(request)
+                                        || emailOpen && emailAuth.matches(request),
                                 originRequired, cookieFreeWrites, origin, errors),
                         PersonalRequestFilter.class)
                 .addFilterAfter(new MemberAccessTokenFilter(new AndRequestMatcher(
@@ -213,15 +222,19 @@ class ApiSecurity {
                     // Tomcat 내부 오류 전달(ERROR 디스패치)로 들어온 /error만 허용 → JSON 오류 본문을 만들 수 있게 함.
                     authorize.requestMatchers(new AndRequestMatcher(
                             new DispatcherTypeRequestMatcher(DispatcherType.ERROR), error)).permitAll();
-                    // 화면과 빌드에 포함된 공개 자산만 허용합니다. 운영에서 검증 스크립트는 계속 닫힙니다.
+                    // 화면 주소(FrontendController와 같은 목록)와 화면 빌드 결과만 허용합니다.
+                    // manifest·Service Worker·아이콘은 PWA(#201)가 쓸 자리이며, 파일이 없으면 404입니다.
                     for (HttpMethod method : new HttpMethod[]{HttpMethod.GET, HttpMethod.HEAD}) {
-                        authorize.requestMatchers(method, "/", "/prototype-layout", "/first-integration",
-                                "/style.css", "/layout.css", "/app.js", "/layout.js", "/api.js", "/data.js",
-                                "/naver-map.js", "/notice-location.js", "/mark.svg", "/layout-map.webp",
-                                "/notice-neighborhood.webp").permitAll();
-                        if (docs) {
-                            authorize.requestMatchers(method, "/inspection.js").permitAll();
+                        if (!docs) {
+                            // API 검증 패널은 /assets/** 허용보다 먼저 막아 운영에서 내려받을 수 없게 합니다.
+                            authorize.requestMatchers(method, "/assets/inspection-*").denyAll();
                         }
+                        authorize.requestMatchers(method, "/", "/prototype-layout", "/first-integration",
+                                "/explore", "/calendar", "/notice/**", "/example/**", "/analysis/**",
+                                "/profile/**", "/guide", "/dashboard", "/account/**", "/signup/**",
+                                "/saved/**", "/not-found").permitAll();
+                        authorize.requestMatchers(method, "/assets/**", "/manifest.webmanifest", "/sw.js",
+                                "/icons/**").permitAll();
                     }
                     if (development) {
                         authorize.requestMatchers(adminApi).hasRole("ADMIN");
@@ -230,6 +243,10 @@ class ApiSecurity {
                     }
                     if (signInOpen) {
                         authorize.requestMatchers(signIn).permitAll();
+                    }
+                    if (emailOpen) {
+                        authorize.requestMatchers(verificationRequest).authenticated();
+                        authorize.requestMatchers(emailAnonymous).permitAll();
                     }
                     // 공개 공고 상세는 모든 환경에서 허용. (GET 외 메서드는 CSRF 검사에서 403이 됩니다.)
                     authorize.requestMatchers(paths.matcher("/api/v1/announcements/{announcementId}")).permitAll();

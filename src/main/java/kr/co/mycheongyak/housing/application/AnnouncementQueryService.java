@@ -95,6 +95,17 @@ public class AnnouncementQueryService {
                 repository.findByIdInAndSourceStatusAndSupersededByAnnouncementIdIsNullOrderById(ids, "ACTIVE"));
     }
 
+    /**
+     * 취소가 확정된 공고 ID를 ID 오름차순으로 읽습니다(#187 취소 알림). 정정본으로 대체된 공고도 포함합니다.
+     * 낮은 ID가 나중에 취소될 수 있으므로 호출자는 실행마다 0에서 시작하고, 마지막 ID를 다음 커서로 씁니다.
+     */
+    public List<Long> findCanceledAnnouncementIds(long afterId, int limit) {
+        if (afterId < 0 || limit < 1 || limit > 200) {
+            throw new IllegalArgumentException("공고 조회 커서 또는 배치 크기가 올바르지 않습니다.");
+        }
+        return repository.findCanceledIdsAfter(afterId, org.springframework.data.domain.Limit.of(limit));
+    }
+
     public Optional<NoticeIdentity> findNoticeIdentity(String source, AnnouncementImportService.SourceKey key) {
         return repository.findBySourceAndHouseManageNoAndNoticeNo(source, key.houseManageNo(), key.noticeNo())
                 .map(AnnouncementQueryService::identityOf);

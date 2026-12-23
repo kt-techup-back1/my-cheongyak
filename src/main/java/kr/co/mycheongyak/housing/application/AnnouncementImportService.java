@@ -129,7 +129,9 @@ public class AnnouncementImportService {
      * event_key → 원천 날짜 필드. 파싱 실패로 슬롯이 빠진 경우 기존 일정을 지우지 않기 위해 씀.
      */
     private static final Map<String, List<String>> SCHEDULE_SOURCE_DATE_FIELDS = Map.ofEntries(
-        Map.entry("RECEIPT", List.of("RCEPT_BGNDE", "RCEPT_ENDDE")),
+        Map.entry("RECEIPT", List.of("RCEPT_BGNDE", "RCEPT_ENDDE",
+            "SUBSCRPT_RCEPT_BGNDE", "SUBSCRPT_RCEPT_ENDDE")),
+        Map.entry("GENERAL_RECEIPT", List.of("GNRL_RCEPT_BGNDE", "GNRL_RCEPT_ENDDE")),
         Map.entry("SPECIAL_RECEIPT", List.of("SPSPLY_RCEPT_BGNDE", "SPSPLY_RCEPT_ENDDE")),
         Map.entry("GENERAL_RANK1_LOCAL", List.of("GNRL_RNK1_CRSPAREA_RCPTDE", "GNRL_RNK1_CRSPAREA_ENDDE")),
         Map.entry("GENERAL_RANK1_PROVINCE", List.of("GNRL_RNK1_ETC_GG_RCPTDE", "GNRL_RNK1_ETC_GG_ENDDE")),
@@ -478,6 +480,7 @@ public class AnnouncementImportService {
                 return recordedNotice(key, promoted.get(), Change.UNCHANGED);
             }
         }
+        // TODO(강영훈, #249): 누락 처리 뒤에 도착한 중간 시각의 과거 관측이 공고를 ACTIVE로 되살리는지 재현하고, 그렇다면 막습니다.
         // 더 최신 관측이 이미 있으면 오래된 배치가 내용을 덮지 않음(다중 인스턴스).
         if (existing.isPresent()
                 && existing.get().lastSeenAt() != null

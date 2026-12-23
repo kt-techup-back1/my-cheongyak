@@ -102,6 +102,11 @@ public final class ApiException extends RuntimeException {
         return new ApiException(409, "STATE_CONFLICT", "현재 상태와 충돌하는 요청입니다.");
     }
 
+    /** 409 · 기존 프로필의 덮어쓰기에 동의하지 않았습니다. */
+    public static ApiException profileExists() {
+        return new ApiException(409, "PROFILE_EXISTS", "기존 프로필이 있습니다. 덮어쓸지 선택해 주세요.");
+    }
+
     /** 409 · 이미 가입된 이메일입니다. */
     public static ApiException emailExists() {
         return new ApiException(409, "EMAIL_EXISTS", "이미 가입된 이메일입니다.");

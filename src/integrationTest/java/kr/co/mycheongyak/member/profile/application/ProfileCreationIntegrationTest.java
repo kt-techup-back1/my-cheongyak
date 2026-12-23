@@ -7,6 +7,8 @@ import kr.co.mycheongyak.common.validation.RequestSchemaValidator;
 import kr.co.mycheongyak.member.account.application.MemberAuthService;
 import kr.co.mycheongyak.member.account.persistence.MemberAccount;
 import kr.co.mycheongyak.member.account.persistence.MemberAccountRepository;
+import kr.co.mycheongyak.member.guest.application.GuestAnswers;
+import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import kr.co.mycheongyak.member.profile.persistence.MemberHouseholdMemberRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHomeRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberProfileRepository;
@@ -905,6 +907,65 @@ class ProfileCreationIntegrationTest {
             assertThat(sql.getMessage()).contains("sort_order");
         });
         assertThat(service.profile(id)).isEqualTo(before);
+    }
+
+    @Test
+    void overwriteAssignsNewKeysAndResolvesOnlyDraftOwners(@Autowired GuestDraftService drafts) {
+        long id = newMember();
+        var initial = drafts.create(new GuestAnswers(json.readTree("{}")), null);
+        var created = service.importDraft(id, UUID.randomUUID(),
+                new MemberProfileService.DraftImport(false, null), initial.token());
+        var family = json.readTree("""
+                {"household":[{"relationship":"OTHER"}],
+                 "ownedHomes":[{"ownerRole":"HOUSEHOLD_MEMBER","householdMemberIndex":0}]}
+                """);
+        var draft = drafts.create(new GuestAnswers(family), null);
+        var saved = service.importDraft(id, UUID.randomUUID(),
+                new MemberProfileService.DraftImport(true, created.profile().required("revision").longValue()), draft.token());
+        var memberKey = saved.profile().at("/household/0/memberKey").asString("");
+        assertThat(memberKey).isNotBlank();
+        assertThat(saved.profile().at("/ownedHomes/0/homeKey").asString("")).isNotBlank();
+        assertThat(saved.profile().at("/ownedHomes/0/ownerMemberKey").asString()).isEqualTo(memberKey);
+
+        var invalid = json.readTree("""
+                {"ownedHomes":[{"ownerRole":"HOUSEHOLD_MEMBER","ownerMemberKey":"%s"}]}
+                """.formatted(memberKey));
+        var other = drafts.create(new GuestAnswers(invalid), null);
+        var overwrite = new MemberProfileService.DraftImport(true, saved.profile().required("revision").longValue());
+        var key = UUID.randomUUID();
+        assertThatThrownBy(() -> service.importDraft(id, key, overwrite, other.token()))
+                .isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.status()).isEqualTo(400));
+        assertThat(service.profile(id)).isEqualTo(saved.profile());
+        assertThat(drafts.get(other.token()).answers().json()).isEqualTo(invalid);
+    }
+
+    @Test
+    void importPreservesFamilyKeysAndRejectsAmbiguousOrLossyReplacement(@Autowired GuestDraftService drafts) {
+        long id = newMember();
+        var family = json.readTree("""
+                {"household":[{"memberKey":"source-member-key","relationship":"LINEAL_ASCENDANT",
+                    "registeredWith":"APPLICANT","winningHistory":[{"wonOn":"2020-01-01"}]}],
+                 "ownedHomes":[{"homeKey":"source-home-key","ownerRole":"HOUSEHOLD_MEMBER",
+                    "ownerMemberKey":"source-member-key","assetKind":"HOUSE","housingKind":"MULTI_USER"}]}
+                """);
+        var token = drafts.create(new GuestAnswers(family), null).token();
+        var saved = service.importDraft(id, UUID.randomUUID(), new MemberProfileService.DraftImport(false, null), token);
+        var person = saved.profile().at("/household/0");
+        assertThat(person.path("memberKey").asString()).isEqualTo("source-member-key");
+        assertThat(person.path("registeredWith").asString()).isEqualTo("APPLICANT");
+        assertThat(person.at("/winningHistory/0/wonOn").asString()).isEqualTo("2020-01-01");
+        assertThat(saved.profile().at("/ownedHomes/0/homeKey").asString()).isEqualTo("source-home-key");
+        assertThat(saved.profile().at("/ownedHomes/0/ownerMemberKey").asString()).isEqualTo("source-member-key");
+        var overwrite = new MemberProfileService.DraftImport(true, saved.profile().required("revision").longValue());
+        for (var input : List.of(family, json.readTree("{\"household\":[]}"),
+                json.readTree("{\"ownedHomes\":[{\"homeKey\":\"source-home-key\",\"ownerRole\":\"APPLICANT\"}]}"))) {
+            var other = drafts.create(new GuestAnswers(input), null).token();
+            var key = UUID.randomUUID();
+            assertThatThrownBy(() -> service.importDraft(id, key, overwrite, other))
+                    .isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.error().code()).isEqualTo("STATE_CONFLICT"));
+            assertThat(service.profile(id)).isEqualTo(saved.profile());
+            assertThat(drafts.get(other).answers().json()).isEqualTo(input);
+        }
     }
 
     private long newMember() {

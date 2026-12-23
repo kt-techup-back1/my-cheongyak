@@ -15,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -100,5 +101,19 @@ class AnnouncementQueryServiceTest {
                     assertThat(error.status()).isEqualTo(404);
                     assertThat(error.error().code()).isEqualTo("RESOURCE_NOT_FOUND");
                 });
+    }
+
+    /** 잘못된 커서·배치 크기는 DB를 조회하기 전에 거부합니다. */
+    @Test
+    void rejectsInvalidCanceledNoticeCursorOrBatchSize() {
+        var repository = mock(AnnouncementRepository.class);
+        var service = new AnnouncementQueryService(repository);
+        assertThatThrownBy(() -> service.findCanceledAnnouncementIds(-1, 100))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.findCanceledAnnouncementIds(0, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.findCanceledAnnouncementIds(0, 201))
+                .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(repository);
     }
 }

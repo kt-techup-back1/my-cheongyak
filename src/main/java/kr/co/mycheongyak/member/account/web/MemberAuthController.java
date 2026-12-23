@@ -39,34 +39,6 @@ class MemberAuthController {
         this.limiter = limiter;
     }
 
-    @PostMapping("/auth/password-reset/request")
-    @ResponseStatus(HttpStatus.ACCEPTED)
-    void requestPasswordReset(HttpServletRequest request) {
-        String normalizedEmail = AuthHttp.email(http.body("EmailRequest", request));
-        limiter.requireEmail("email-target", normalizedEmail);
-        accounts.requestPasswordReset(normalizedEmail);
-    }
-
-    @PostMapping("/auth/password-reset/confirm")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    void confirmPasswordReset(HttpServletRequest request) {
-        var input = http.body("PasswordReset", request);
-        accounts.confirmPasswordReset(input.path("token").asString(), input.path("newPassword").asString());
-    }
-
-    @PostMapping("/auth/email-verification/request")
-    @ResponseStatus(HttpStatus.ACCEPTED)
-    void requestEmailVerification(@AuthenticationPrincipal AuthenticatedMember member) {
-        limiter.requireIdentity("email-target", member.memberId());
-        accounts.requestEmailVerification(member.memberId());
-    }
-
-    @PostMapping("/auth/email-verification/confirm")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    void confirmEmailVerification(HttpServletRequest request) {
-        accounts.confirmEmailVerification(http.body("TokenRequest", request).path("token").asString());
-    }
-
     @GetMapping("/auth/kakao")
     ResponseEntity<Void> startKakaoLogin(@RequestParam(defaultValue = "LOGIN") KakaoMode mode,
                                          @RequestParam(required = false) String notifyInApp,

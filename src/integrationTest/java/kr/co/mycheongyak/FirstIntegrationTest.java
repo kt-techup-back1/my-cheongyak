@@ -94,6 +94,7 @@ class FirstIntegrationTest {
     private static final JsonMapper JSON = new JsonMapper();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final byte[] ACCESS_TEST_KEY = new SecureRandom().generateSeed(32);
+    private static final String ONE_TIME_TOKEN = "A".repeat(43);
     private static final String JWT_ISSUER = "https://issuer.example.test";
     private static final String JWT_AUDIENCE = "mycheongyak-integration";
 
@@ -468,6 +469,14 @@ class FirstIntegrationTest {
         assertThat(request("GET", "/error", null, null).statusCode()).isEqualTo(403);
     }
 
+    /** 개발 환경에서는 화면이 답변 입력과 검증 패널을 켠 채로 열리는지 확인합니다. */
+    @Test
+    void opensDraftAndInspectionOnDevelopmentScreens() throws Exception {
+        assertThat(request("GET", "/notice/1024", null, null).body())
+                .contains("data-draft=\"on\"", "data-inspection=\"on\"");
+        assertThat(request("GET", "/assets/inspection-fixture.js", null, null).statusCode()).isEqualTo(200);
+    }
+
     /** test 프로필에서 Swagger 문서와 확인 페이지가 열리는지 확인합니다. */
     @Test
     void servesSwaggerAndVerificationPageOnTheApiOrigin() throws Exception {
@@ -578,27 +587,19 @@ class FirstIntegrationTest {
                 if (definition.path("responses").has("501")) {
                     skeletons.add(operation);
                 }
-                var response = callOperation(verb, path.getKey(), operation,
-                        Set.of("requestAnnouncementSync", "confirmAnnouncementCancellation").contains(operation)
-                                ? admin : user);
-                if ("confirmAnnouncementCancellation".equals(operation)) {
-                    jdbc.update("""
-                            update announcement set source_status='ACTIVE', revision=1,
-                                updated_at='2026-12-08T00:00:00+09:00', last_seen_at='2026-12-08T00:00:00+09:00',
-                                cancellation_evidence=?::jsonb where id=1026
-                            """, "{\"key\":{\"houseManageNo\":\"case-active\",\"noticeNo\":\"case-02\"},"
-                                    + "\"officialUrl\":\"https://example.org/fixtures/partial-cancellation\","
-                                    + "\"publishedOn\":\"2026-12-07\",\"verifiedAt\":\"2026-12-07T15:00:00Z\","
-                                    + "\"entireNotice\":false}");
-                }
+                var principal = switch (operation) {
+                    case "requestAnnouncementSync", "confirmAnnouncementCancellation" -> admin;
+                    // 앞선 프로필 PUT의 실행 순서와 무관하게 미작성 회원의 자동 이관을 검사합니다.
+                    case "importGuestDraft" -> newAccessToken("USER");
+                    default -> user;
+                };
+                var response = callOperation(verb, path.getKey(), operation, principal);
                 if (listed.contains(operation)) {
                     try {
                         verifyError(response, 501, "NOT_IMPLEMENTED");
                     } catch (AssertionError failure) {
                         throw new AssertionError("scaffolding operation " + operation + " failed", failure);
                     }
-                } else if ("getWalkingRoute".equals(operation)) {
-                    verifyError(response, 404, "RESOURCE_NOT_FOUND");
                 } else {
                     assertThat(response.statusCode()).as("%s response: %s", operation, response.body()).isBetween(200, 399);
                 }
@@ -1078,14 +1079,37 @@ class FirstIntegrationTest {
                 ACCESS_TEST_KEY);
     }
 
+    private void seedOneTimeToken(String purpose) throws Exception {
+        long member = jdbc.queryForObject(
+                "insert into member (created_at, updated_at) values (now(), now()) returning id", Long.class);
+        byte[] hash = MessageDigest.getInstance("SHA-256")
+                .digest(ONE_TIME_TOKEN.getBytes(StandardCharsets.US_ASCII));
+        jdbc.update("delete from member_one_time_token where token_hash = ?", hash);
+        jdbc.update("""
+                insert into member_one_time_token (member_id, purpose, token_hash, created_at, expires_at)
+                values (?, ?, ?, now(), now() + interval '30 minutes')
+                """, member, purpose, hash);
+    }
+
     private HttpResponse<String> callOperation(String verb, String template, String operation, String token) throws Exception {
         String path = template.replace("{date}", "2026-11-20").replace("{complexId}", "1101")
                 .replace("{supplyId}", "2050").replace("{modelId}", "3101").replaceAll("\\{[^}]+}", "1024");
         if ("markMyNotificationRead".equals(operation)) {
             path = "/notifications/" + seedNotification(token) + "/read";
-        }
-        if ("confirmAnnouncementCancellation".equals(operation)) {
-            path = "/admin/announcements/1026/cancellation";
+        } else if ("getWalkingRoute".equals(operation)) {
+            // 표본 단지는 좌표 미확인이라 외부 호출 없이 LOCATION_UNCONFIRMED로 답합니다.
+            jdbc.update("""
+                    insert into facility (id, source, source_key, category, name, latitude, longitude, fetched_at)
+                    values (1024, 'TEST', 'contract', 'PARK', '시설', 37.5, 126.9, now()) on conflict (id) do nothing""");
+        } else if (Set.of("confirmPasswordReset", "confirmEmailVerification").contains(operation)) {
+            seedOneTimeToken("confirmPasswordReset".equals(operation) ? "PASSWORD_RESET" : "EMAIL_VERIFICATION");
+        } else if ("confirmAnnouncementCancellation".equals(operation)) {
+            jdbc.update("""
+                    insert into announcement (id, source, house_manage_no, notice_no, title, region, notice_date,
+                        source_status, revision, notice_fingerprint, updated_at, last_seen_at)
+                    values (999901, 'MYHOME', 'CANCEL-TMP', 'CANCEL-TMP', '임시 공고', 'SEOUL', date '2026-12-01',
+                        'ACTIVE', 1, 'cancel-tmp', now(), now()) on conflict (id) do nothing""");
+            path = "/admin/announcements/999901/cancellation";
         }
         path += switch (operation) {
             case "listAnnouncementMapPins" -> "?bbox=126.9&bbox=37.4&bbox=127.0&bbox=37.6";
@@ -1099,8 +1123,8 @@ class FirstIntegrationTest {
                 Map.entry("signUp", "{\"email\":\"fixture@example.test\",\"password\":\"fixture\",\"notificationChoice\":{\"inApp\":false,\"email\":false}}"),
                 Map.entry("login", "{\"email\":\"fixture@example.test\",\"password\":\"fixture\"}"),
                 Map.entry("requestPasswordReset", "{\"email\":\"fixture@example.test\"}"),
-                Map.entry("confirmPasswordReset", "{\"token\":\"fixture\",\"newPassword\":\"fixture\"}"),
-                Map.entry("confirmEmailVerification", "{\"token\":\"fixture\"}"),
+                Map.entry("confirmPasswordReset", "{\"token\":\"" + ONE_TIME_TOKEN + "\",\"newPassword\":\"fixture\"}"),
+                Map.entry("confirmEmailVerification", "{\"token\":\"" + ONE_TIME_TOKEN + "\"}"),
                 Map.entry("completeKakaoLink", "{\"consent\":true}"),
                 Map.entry("withdrawMember", "{\"confirmation\":\"WITHDRAW\"}"),
                 Map.entry("replaceMyProfile", "{}"),

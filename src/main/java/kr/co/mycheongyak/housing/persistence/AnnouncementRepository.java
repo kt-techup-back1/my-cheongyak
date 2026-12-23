@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
+// TODO(김동윤, #141): 목록 정렬·총건수·깊은 페이지의 실행 계획을 측정하고 인덱스 필요 여부를 이슈에 남깁니다.
 /**
  * 공고 Entity를 DB에서 읽는 Repository(저장소)입니다.
  *
@@ -83,6 +84,13 @@ public interface AnnouncementRepository extends Repository<Announcement, Long> {
             order by id limit :limit
             """, nativeQuery = true)
     List<Announcement> findActiveAfter(@Param("afterId") long afterId, @Param("limit") int limit);
+
+    @Query("""
+            select a.id from Announcement a
+            where a.id > :afterId and a.sourceStatus = 'CANCELED_CONFIRMED'
+            order by a.id
+            """)
+    List<Long> findCanceledIdsAfter(@Param("afterId") long afterId, org.springframework.data.domain.Limit limit);
 
     @Query("select m from NoticeHousingModel m where m.announcementId in :noticeIds order by m.id")
     List<NoticeHousingModel> findModelsForNotices(@Param("noticeIds") List<Long> noticeIds);
