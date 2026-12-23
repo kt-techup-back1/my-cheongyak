@@ -71,6 +71,8 @@ class ProfileReplacement {
         preflight.checkDraft(memberId, answers);
         ObjectNode request = (ObjectNode) answers.deepCopy();
         request.remove("preferences");
+        // 첫 통합 초안에서만 받던 호환 필드는 회원 프로필에 저장하지 않습니다.
+        request.remove("firstTimeBuyer");
         applyReplacement(memberId, before, request, now, before.required("revision").longValue());
     }
 

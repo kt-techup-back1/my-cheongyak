@@ -59,7 +59,7 @@ public class ProfileDraftStorage {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void insert(long memberId, JsonNode answers, OffsetDateTime now) {
-        var draft = mapper.map(answers);
+        var draft = mapper.mapForImport(answers);
         lockUnwrittenProfile(memberId);
         persist(memberId, draft, now);
     }

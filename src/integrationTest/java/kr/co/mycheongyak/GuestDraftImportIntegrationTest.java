@@ -68,6 +68,10 @@ class GuestDraftImportIntegrationTest {
     private static final String ORIGIN = "http://localhost:8080";
     private static final String ISSUER = "https://issuer.example.test";
     private static final String AUDIENCE = "mycheongyak-integration";
+    private static final String OVERWRITE = """
+            {"consent":true,"overwriteExisting":true,"revision":0}
+            """;
+
     private static final String CREATE = """
             {"consent":true,"overwriteExisting":false}
             """;
@@ -282,9 +286,7 @@ class GuestDraftImportIntegrationTest {
         } else {
             doThrow(ApiException.stateConflict()).when(imports).save(any(ProfileDraftImport.class));
         }
-        var response = send(member, token, """
-                {"consent":true,"overwriteExisting":true,"revision":0}
-                """);
+        var response = send(member, token, OVERWRITE);
         assertThat(response.statusCode()).isEqualTo(409);
         assertCookie(response, false);
         verify(imports).save(any(ProfileDraftImport.class));
@@ -293,6 +295,75 @@ class GuestDraftImportIntegrationTest {
         }
         assertThat(state(member)).isEqualTo(before);
         assertThat(drafts.get(token).answers().json()).isEqualTo(ANSWERS);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "{\"qualifyingIncomeTaxPaymentYears\":5}"})
+    void overwriteAcceptsLegacyFirstTimeBuyer(String firstTimeBuyer) throws Exception {
+        var member = member();
+        seedProfile(member, 0);
+        var answers = JSON.readTree("""
+                {"birthDate":"1990-01-01","firstTimeBuyer":%s}
+                """.formatted(firstTimeBuyer));
+        var token = drafts.create(new GuestAnswers(answers), null).token();
+
+        var response = send(member, token, OVERWRITE);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        var profile = JSON.readTree(response.body());
+        assertThat(profile.has("firstTimeBuyer")).isFalse();
+        assertThat(profile.path("birthDate").asString()).isEqualTo("1990-01-01");
+        assertThat(revision(member)).isOne();
+        assertThat(draftCount()).isZero();
+        assertCookie(response, true);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void confirmationDateWithoutFactsLeavesDraftUntouched(boolean existing) throws Exception {
+        var member = member();
+        if (existing) {
+            seedProfile(member, 0);
+        }
+        var answers = JSON.readTree("""
+                {"factConfirmationDates":{"housingConfirmedOn":"2026-01-01"}}
+                """);
+        var token = drafts.create(new GuestAnswers(answers), null).token();
+        var before = state(member);
+
+        var response = send(member, token, existing ? OVERWRITE : CREATE);
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo("INVALID_REQUEST");
+        assertThat(state(member)).isEqualTo(before);
+        assertThat(drafts.get(token).answers().json()).isEqualTo(answers);
+        assertCookie(response, false);
+        verify(imports, never()).save(any());
+        verify(draftSpy, never()).deleteImportedDraft(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"preferredHousingTypes\":[]"})
+    void overwriteRetainsHousingTypesWhenOmittedOrEmpty(String housingTypes) throws Exception {
+        var member = member();
+        seedProfile(member, 0);
+        jdbc.update("insert into member_preferred_housing_type(member_id, housing_type) values (?, 'PUBLIC_SALE')",
+                member.id());
+        var answers = JSON.readTree("""
+                {"preferences":{"preferredRegions":["SEOUL"],"facilityCategories":["PARK"]%s}}
+                """.formatted(housingTypes));
+        var token = drafts.create(new GuestAnswers(answers), null).token();
+
+        var response = send(member, token, OVERWRITE);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(revision(member)).isOne();
+        assertThat(jdbc.queryForList("select housing_type from member_preferred_housing_type where member_id = ?",
+                String.class, member.id())).containsExactly("PUBLIC_SALE");
+        assertThat(jdbc.queryForList("select region from member_preferred_region where member_id = ?",
+                String.class, member.id())).containsExactly("GYEONGGI");
+        assertThat(jdbc.queryForList("select category from member_preferred_facility where member_id = ?",
+                String.class, member.id())).isEmpty();
     }
 
     @ParameterizedTest
@@ -366,18 +437,37 @@ class GuestDraftImportIntegrationTest {
     }
 
     @Test
-    void pendingHomeCannotBeRemovedByDraft() throws Exception {
+    void overwriteKeepsPendingHomeWhenHomesAreOmitted() throws Exception {
         var member = member();
+        seedPendingHome(member);
+        var token = drafts.create(new GuestAnswers(JSON.readTree("{}")), null).token();
+
+        var response = send(member, token, OVERWRITE);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        var homes = JSON.readTree(response.body()).path("ownedHomes");
+        assertThat(homes.size()).isOne();
+        assertThat(homes.at("/0/homeKey").asString()).isEqualTo("pending");
+        assertThat(homes.at("/0/ownershipNeedsReconfirmation").asBoolean()).isTrue();
+        assertThat(jdbc.queryForObject("select ownership_needs_reconfirmation from member_owned_home where member_id = ?",
+                Boolean.class, member.id())).isTrue();
+    }
+
+    private void seedPendingHome(Member member) {
         seedProfile(member, 0);
         jdbc.update("""
                 insert into member_owned_home (member_id, home_key, sort_order, owner_role, ownership_needs_reconfirmation)
                 values (?, 'pending', 0, 'JOINT_APPLICANT_SPOUSE', true)
                 """, member.id());
+    }
+
+    @Test
+    void pendingHomeCannotBeRemovedByDraft() throws Exception {
+        var member = member();
+        seedPendingHome(member);
         var token = drafts.create(new GuestAnswers(JSON.readTree("{\"ownedHomes\":[]}")), null).token();
         var original = state(member);
-        var response = send(member, token, """
-                {"consent":true,"overwriteExisting":true,"revision":0}
-                """);
+        var response = send(member, token, OVERWRITE);
         assertThat(response.statusCode()).isEqualTo(409);
         assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo("STATE_CONFLICT");
         assertThat(state(member)).isEqualTo(original);
