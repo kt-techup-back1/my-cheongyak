@@ -52,6 +52,7 @@ test('새 주소를 직접 열고 새로고침해도 같은 화면이고, 뒤로
 });
 
 test('없는 주소는 안내 화면을 보여준다', async ({ page }) => {
-  await page.goto('/nope');
+  // 서버는 화면 주소에만 index.html을 주므로, 허용한 주소 아래의 없는 화면으로 확인합니다.
+  await page.goto('/notice/1024/nope');
   await expect(page.getByRole('heading', { name: '페이지를 찾을 수 없습니다' })).toBeVisible();
 });

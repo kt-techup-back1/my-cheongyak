@@ -1,11 +1,13 @@
 package kr.co.mycheongyak.common.web;
 
 import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -14,7 +16,12 @@ import org.springframework.web.bind.annotation.RestController;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
-/** 브라우저 진입점을 제공합니다. 화면 내부 경로는 해시를 사용합니다. */
+/**
+ * 화면 주소마다 같은 index.html을 돌려줍니다. 어떤 화면을 그릴지는 브라우저의 라우터가 주소를 보고 정합니다.
+ *
+ * <p>index.html은 Gradle의 {@code buildFrontend}가 만들어 {@code bootRun}·{@code bootJar}에만 넣습니다.
+ * 스크립트·이미지는 {@code static/}에서 Spring의 정적 리소스 처리기가 제공합니다.
+ */
 @RestController
 class FrontendController {
     private static final String CSP = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
@@ -24,54 +31,53 @@ class FrontendController {
             + " https://map.pstatic.net; img-src 'self' data: blob: https://*.map.naver.com https://*.pstatic.net"
             + "; connect-src 'self' https://*.map.naver.com https://*.pstatic.net https://maps.apigw.ntruss.com"
             + "; style-src 'self' 'unsafe-inline'";
-    private final boolean inspection;
-    private final boolean draftEnabled;
-    private final boolean maps;
-    private final String layout;
-    private final String comparison;
+    /** bootRun에서 화면 빌드에 실패했거나 건너뛰었고, 전에 성공한 결과도 없을 때 보여 줍니다. */
+    private static final String NOT_BUILT = """
+            <!doctype html>
+            <html lang="ko">
+              <head><meta charset="utf-8"><title>화면 준비 실패 · 마이청약</title></head>
+              <body>
+                <h1>화면 준비 실패</h1>
+                <p>화면 빌드 결과가 없습니다. 서버 로그의 buildFrontend 메시지에서 원인을 확인하세요.</p>
+                <p>API와 <a href="/swagger-ui.html">Swagger</a>는 그대로 사용할 수 있습니다.</p>
+              </body>
+            </html>
+            """;
+    private final ResponseEntity<String> page;
 
-    FrontendController(Environment environment) throws IOException {
-        inspection = environment.matchesProfiles(ScaffoldingProfiles.DOCUMENTATION);
-        draftEnabled = environment.matchesProfiles(ScaffoldingProfiles.DEVELOPMENT);
+    FrontendController(Environment environment, @Value("classpath:frontend/index.html") Resource index)
+            throws IOException {
         String clientId = environment.getProperty("NAVER_MAPS_WEB_CLIENT_ID", "").strip();
         if (!clientId.isEmpty() && !clientId.matches("[A-Za-z0-9_-]{1,100}")) {
             throw new IllegalArgumentException("NAVER_MAPS_WEB_CLIENT_ID 형식을 확인하세요.");
         }
-        maps = !clientId.isEmpty();
-        layout = readPage("layout.html").replace("data-naver-map-client-id=\"\"",
-                "data-naver-map-client-id=\"" + clientId + "\"");
-        comparison = readPage("index.html");
-    }
-
-    @GetMapping(value = {"/", "/prototype-layout"}, produces = MediaType.TEXT_HTML_VALUE)
-    ResponseEntity<String> layout() {
-        return page(layout, maps);
-    }
-
-    @GetMapping(value = "/first-integration", produces = MediaType.TEXT_HTML_VALUE)
-    ResponseEntity<String> comparison() {
-        return page(comparison, false);
-    }
-
-    @GetMapping(value = "/inspection.js", produces = "text/javascript")
-    ResponseEntity<Resource> inspection() {
-        if (!inspection) {
-            return ResponseEntity.notFound().build();
+        if (index.exists()) {
+            page = response(HttpStatus.OK, render(index.getContentAsString(StandardCharsets.UTF_8), environment,
+                    clientId), !clientId.isEmpty());
+        } else {
+            LoggerFactory.getLogger(FrontendController.class).warn("화면 빌드 결과가 없어 안내 화면을 제공합니다.");
+            page = response(HttpStatus.SERVICE_UNAVAILABLE, NOT_BUILT, false);
         }
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new ClassPathResource("frontend/inspection.js"));
     }
 
-    private String readPage(String filename) throws IOException {
-        var html = new ClassPathResource("frontend/" + filename).getContentAsString(StandardCharsets.UTF_8);
-        if (!draftEnabled) {
-            html = html.replace("data-draft=\"on\"", "data-draft=\"off\"");
-        }
-        return inspection ? html.replace("data-inspection=\"off\"", "data-inspection=\"on\"") : html;
+    /** 주소를 추가하면 {@code ApiSecurity}의 허용 목록과 {@code ScaffoldingProfileIntegrationTest}도 함께 고칩니다. */
+    @GetMapping(value = {"/", "/prototype-layout", "/first-integration", "/explore", "/calendar", "/notice/**",
+            "/example/**", "/analysis/**", "/profile/**", "/guide", "/dashboard", "/account/**", "/signup/**",
+            "/saved/**", "/not-found"}, produces = MediaType.TEXT_HTML_VALUE)
+    ResponseEntity<String> page() {
+        return page;
     }
 
-    private ResponseEntity<String> page(String html, boolean mapsEnabled) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+    private static String render(String html, Environment environment, String clientId) {
+        String inspection = environment.matchesProfiles(ScaffoldingProfiles.DOCUMENTATION) ? "on" : "off";
+        String draft = environment.matchesProfiles(ScaffoldingProfiles.DEVELOPMENT) ? "on" : "off";
+        return html.replace("data-inspection=\"off\"", "data-inspection=\"" + inspection + "\"")
+                .replace("data-draft=\"on\"", "data-draft=\"" + draft + "\"")
+                .replace("data-naver-map-client-id=\"\"", "data-naver-map-client-id=\"" + clientId + "\"");
+    }
+
+    private static ResponseEntity<String> response(HttpStatus status, String html, boolean mapsEnabled) {
+        return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
                 .header("Content-Security-Policy", mapsEnabled ? MAP_CSP : CSP)
                 .header("Referrer-Policy", mapsEnabled ? "strict-origin-when-cross-origin" : "no-referrer")
                 .header(HttpHeaders.CONTENT_TYPE, "text/html; charset=utf-8")

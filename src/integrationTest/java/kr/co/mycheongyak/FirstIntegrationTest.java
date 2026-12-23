@@ -472,6 +472,14 @@ class FirstIntegrationTest {
         assertThat(request("GET", "/error", null, null).statusCode()).isEqualTo(403);
     }
 
+    /** 개발 환경에서는 화면이 답변 입력과 검증 패널을 켠 채로 열리는지 확인합니다. */
+    @Test
+    void opensDraftAndInspectionOnDevelopmentScreens() throws Exception {
+        assertThat(request("GET", "/notice/1024", null, null).body())
+                .contains("data-draft=\"on\"", "data-inspection=\"on\"");
+        assertThat(request("GET", "/assets/inspection-fixture.js", null, null).statusCode()).isEqualTo(200);
+    }
+
     /** test 프로필에서 Swagger 문서와 확인 페이지가 열리는지 확인합니다. */
     @Test
     void servesSwaggerAndVerificationPageOnTheApiOrigin() throws Exception {
