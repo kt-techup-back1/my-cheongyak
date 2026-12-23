@@ -69,21 +69,6 @@ class MvpFeatureAcceptanceTest {
         fail("아직 작성하지 않은 테스트입니다. 확인할 것: 본인 데이터는 0건, 다른 회원과 공고는 그대로");
     }
 
-    @Test
-    @Disabled("미구현: #183 구버전 저장이 주택 소유 관계를 지우지 않음")
-    void oldProfileCannotReplaceVersionTwoOwnership() {
-        // TODO(심민승, #183): 구버전 화면의 저장이 새 버전에서 입력한 소유 관계를 지우지 않는지 확인합니다.
-        //   - 예방하려는 오류: 구버전 요청에는 memberKey(세대원 식별값)가 없어, 통째로 교체하면 '누구 소유의 집인지'가 사라지는 문제.
-        //   - 참고: 입력 검사 단계의 단위 테스트는 ProfileWritePreflightTest에 있습니다. 여기서는 DB에 남은 값을 봅니다.
-
-        // Given: 회원이 세대원과 그 세대원 소유의 주택을 v2 형식으로 저장한 상태
-
-        // When: memberKey 없는 household를 clientSchemaVersion=1로 PUT /members/me/profile 호출
-
-        // Then: 409 STATE_CONFLICT이며 저장된 세대원·주택·소유 관계는 그대로
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 409를 주고 세대원·주택·소유 관계는 그대로");
-    }
-
     @ParameterizedTest(name = "{0}")
     @MethodSource("draftImportScenarios")
     @Disabled("미구현: #184 임시 입력을 프로필로 옮긴 결과 (S07 시나리오)")
@@ -123,21 +108,6 @@ class MvpFeatureAcceptanceTest {
         // Then: (1) 저장은 한 번만
         //   (2) 프로필·완료 기록·임시 입력이 모두 이관 전 상태
         fail("아직 작성하지 않은 테스트입니다. 확인할 것: 저장은 한 번만, 실패하면 모두 이전 상태");
-    }
-
-    @Test
-    @Disabled("미구현: #185 즐겨찾기를 해제해도 신청 기록 유지")
-    void unbookmarkKeepsApplicationState() {
-        // TODO(심민승, #185): 즐겨찾기를 해제해도 신청 기록이 남는지 확인합니다.
-        //   - 예방하려는 오류: 별표를 껐더니 '신청함' 기록까지 지워지는 문제.
-        //   - 추가 테스트 항목: 반복 저장은 한 행인지, 없는 공고는 404인지, 다른 회원의 행은 보이지 않는지.
-
-        // Given: 회원이 한 공고를 즐겨찾기하고 신청 상태를 APPLIED(신청함)로 기록한 상태
-
-        // When: DELETE /interests/{announcementId}를 두 번 호출
-
-        // Then: 두 번 모두 성공, bookmarked=false, 상태는 APPLIED 그대로
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: bookmarked=false, 신청 상태 APPLIED는 그대로");
     }
 
     @Test

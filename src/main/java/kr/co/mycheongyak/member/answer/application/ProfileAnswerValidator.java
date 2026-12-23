@@ -34,21 +34,27 @@ public class ProfileAnswerValidator {
 
     public void validateMember(JsonNode answers) {
         validate("Profile", answers);
+        if (answers.path("spouseResetConfirmed").asBoolean(false) && answers.path("spouse").isObject()
+                && !Set.of("MARRIED", "PRE_MARRIED").contains(answers.path("maritalStatus").asString(""))) {
+            throw ApiException.invalidRequest();
+        }
     }
 
     private void validate(String schema, JsonNode answers) {
         privacy.requireAllowed(answers);
         schemas.validate(schema, answers);
-        String maritalStatus = answers.path("maritalStatus").asString("");
-        String applyingWith = answers.path("applyingWith").asString("ALONE");
-        if ((SINGLE_STATUS.contains(maritalStatus) && !"ALONE".equals(applyingWith))
-                || ("MARRIED".equals(maritalStatus) && "FIANCE".equals(applyingWith))
-                || ("PRE_MARRIED".equals(maritalStatus) && "SPOUSE".equals(applyingWith))) {
-            throw ApiException.invalidRequest();
-        }
+        validateMaritalStatus(answers);
         var today = LocalDate.now(clock.withZone(SEOUL));
+        if ("Profile".equals(schema)) {
+            validateCancellation(answers, today);
+            validateCancellation(answers.path("spouse"), today);
+        }
         rejectFuture(answers.path("factAsOfDate"), today);
         var dates = answers.path("factConfirmationDates");
+        if ("Profile".equals(schema) && (dates.path("incomeReferenceYear").asInt(0) > today.getYear()
+                || dates.path("assetReferenceYear").asInt(0) > today.getYear())) {
+            throw ApiException.invalidRequest();
+        }
         for (String group : Set.of("householdConfirmedOn", "housingConfirmedOn",
                 "incomeAssetConfirmedOn", "subscriptionConfirmedOn")) {
             rejectFuture(dates.path(group), today);
@@ -56,6 +62,33 @@ public class ProfileAnswerValidator {
         ResidenceValidator.validate(answers.path("residence"), false);
         ResidenceValidator.validate(answers.path("spouse").path("residence"), false);
         validateHomeReferences(answers, "Profile".equals(schema), today);
+    }
+
+    /** 새로 수집한 원본 입력은 이미 검사했습니다. 서버가 보존한 주택을 포함한 크기와 복원한 혼인 상태를 확인합니다. */
+    public void validateMergedMember(JsonNode answers) {
+        schemas.validate("Profile", answers);
+        validateMaritalStatus(answers);
+        var today = LocalDate.now(clock.withZone(SEOUL));
+        validateCancellation(answers, today);
+        validateCancellation(answers.path("spouse"), today);
+    }
+
+    private static void validateCancellation(JsonNode person, LocalDate today) {
+        var date = person.path("disqualifiedWonOn");
+        if (date.isString() && !person.path("hasDisqualifiedWinCancellation").asBoolean(false)) {
+            throw ApiException.invalidRequest();
+        }
+        rejectFuture(date, today);
+    }
+
+    private static void validateMaritalStatus(JsonNode answers) {
+        String maritalStatus = answers.path("maritalStatus").asString("");
+        String applyingWith = answers.path("applyingWith").asString("ALONE");
+        if ((SINGLE_STATUS.contains(maritalStatus) && !"ALONE".equals(applyingWith))
+                || ("MARRIED".equals(maritalStatus) && "FIANCE".equals(applyingWith))
+                || ("PRE_MARRIED".equals(maritalStatus) && "SPOUSE".equals(applyingWith))) {
+            throw ApiException.invalidRequest();
+        }
     }
 
     private static void validateHomeReferences(JsonNode answers, boolean memberProfile, LocalDate today) {

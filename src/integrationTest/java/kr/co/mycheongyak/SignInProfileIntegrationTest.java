@@ -58,7 +58,7 @@ class SignInProfileIntegrationTest {
             var member = HttpRequest.newBuilder(uri(app, "/interests"))
                     .header("Authorization", "Bearer " + token).GET().build();
             assertThat(client.send(member, HttpResponse.BodyHandlers.ofString()).statusCode())
-                    .isEqualTo(profiles.isEmpty() ? 403 : 501);
+                    .isEqualTo(profiles.isEmpty() ? 403 : 200);
         }
     }
 

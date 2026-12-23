@@ -316,7 +316,7 @@ class MemberAuthIntegrationTest {
         String user = accessToken("role-check@example.test");
 
         assertThat(withBearer("GET", "/announcements", user).statusCode()).isEqualTo(200);
-        assertThat(withBearer("GET", "/interests", user).statusCode()).isEqualTo(501);
+        assertThat(withBearer("GET", "/interests", user).statusCode()).isEqualTo(200);
         verifyError(syncRequest(user), 403, "ACCESS_DENIED");
 
         jdbc.update("update member set role = 'ADMIN' where email = 'role-check@example.test'");
