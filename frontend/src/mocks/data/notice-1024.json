@@ -1,0 +1,262 @@
+{
+  "id": "1024",
+  "title": "해링턴 플레이스 문래",
+  "region": "SEOUL",
+  "noticeDate": "2026-11-13",
+  "officialUrl": "https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1",
+  "sourceStatus": "ACTIVE",
+  "supplyTypes": [
+    "GENERAL",
+    "INSTITUTION_RECOMMENDATION",
+    "MULTI_CHILD",
+    "NEWLYWED",
+    "ELDERLY_PARENT_SUPPORT",
+    "FIRST_TIME_BUYER",
+    "NEWBORN"
+  ],
+  "updatedAt": "2026-12-08T00:00:00+09:00",
+  "announcementRevision": 1,
+  "lastSeenAt": "2026-12-08T00:00:00+09:00",
+  "noticeAddress": "서울특별시 영등포구 문래동3가 27-1번지 일원",
+  "cancellationNoticeUrl": null,
+  "complexes": [
+    {
+      "id": "1101",
+      "name": "해링턴 플레이스 문래",
+      "address": "서울특별시 영등포구 문래동3가 27-1번지 일원",
+      "associationStatus": "VERIFIED",
+      "housingModels": [
+        {
+          "id": "3101",
+          "name": "084.9409A",
+          "exclusiveAreaM2": 84.9409,
+          "topPriceWon": 1827000000,
+          "specialHouseholdTotal": 59,
+          "supplyQuantities": [
+            {
+              "supplyId": "2050",
+              "householdCount": 51,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2051",
+              "householdCount": 11,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2052",
+              "householdCount": 11,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2053",
+              "householdCount": 16,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2054",
+              "householdCount": 3,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2055",
+              "householdCount": 7,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2056",
+              "householdCount": 11,
+              "status": "CONFIRMED"
+            }
+          ]
+        },
+        {
+          "id": "3102",
+          "name": "084.9708B",
+          "exclusiveAreaM2": 84.9708,
+          "topPriceWon": 1785000000,
+          "specialHouseholdTotal": 29,
+          "supplyQuantities": [
+            {
+              "supplyId": "2050",
+              "householdCount": 25,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2051",
+              "householdCount": 5,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2052",
+              "householdCount": 5,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2053",
+              "householdCount": 8,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2054",
+              "householdCount": 2,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2055",
+              "householdCount": 4,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2056",
+              "householdCount": 5,
+              "status": "CONFIRMED"
+            }
+          ]
+        },
+        {
+          "id": "3103",
+          "name": "084.9894C",
+          "exclusiveAreaM2": 84.9894,
+          "topPriceWon": 1775000000,
+          "specialHouseholdTotal": 29,
+          "supplyQuantities": [
+            {
+              "supplyId": "2050",
+              "householdCount": 25,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2051",
+              "householdCount": 5,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2052",
+              "householdCount": 5,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2053",
+              "householdCount": 8,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2054",
+              "householdCount": 2,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2055",
+              "householdCount": 4,
+              "status": "CONFIRMED"
+            },
+            {
+              "supplyId": "2056",
+              "householdCount": 5,
+              "status": "CONFIRMED"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unassignedHousingModels": [],
+  "supplies": [
+    {
+      "id": "2050",
+      "type": "GENERAL"
+    },
+    {
+      "id": "2051",
+      "type": "INSTITUTION_RECOMMENDATION"
+    },
+    {
+      "id": "2052",
+      "type": "MULTI_CHILD"
+    },
+    {
+      "id": "2053",
+      "type": "NEWLYWED"
+    },
+    {
+      "id": "2054",
+      "type": "ELDERLY_PARENT_SUPPORT"
+    },
+    {
+      "id": "2055",
+      "type": "FIRST_TIME_BUYER"
+    },
+    {
+      "id": "2056",
+      "type": "NEWBORN"
+    }
+  ],
+  "schedules": [
+    {
+      "id": "4101",
+      "supplyId": null,
+      "type": "RECEIPT",
+      "startsOn": "2026-11-23",
+      "endsOn": "2026-11-26",
+      "area": null
+    },
+    {
+      "id": "4102",
+      "supplyId": null,
+      "type": "SPECIAL_RECEIPT",
+      "startsOn": "2026-11-23",
+      "endsOn": "2026-11-23",
+      "area": null
+    },
+    {
+      "id": "4103",
+      "supplyId": "2050",
+      "type": "PRIORITY_1_RECEIPT",
+      "startsOn": "2026-11-24",
+      "endsOn": "2026-11-24",
+      "area": "LOCAL"
+    },
+    {
+      "id": "4104",
+      "supplyId": "2050",
+      "type": "PRIORITY_1_RECEIPT",
+      "startsOn": "2026-11-25",
+      "endsOn": "2026-11-25",
+      "area": "OTHER_AREA"
+    },
+    {
+      "id": "4105",
+      "supplyId": "2050",
+      "type": "PRIORITY_2_RECEIPT",
+      "startsOn": "2026-11-26",
+      "endsOn": "2026-11-26",
+      "area": "LOCAL"
+    },
+    {
+      "id": "4106",
+      "supplyId": "2050",
+      "type": "PRIORITY_2_RECEIPT",
+      "startsOn": "2026-11-26",
+      "endsOn": "2026-11-26",
+      "area": "OTHER_AREA"
+    },
+    {
+      "id": "4107",
+      "supplyId": null,
+      "type": "WINNER",
+      "startsOn": "2026-12-02",
+      "endsOn": "2026-12-02",
+      "area": null
+    },
+    {
+      "id": "4108",
+      "supplyId": null,
+      "type": "CONTRACT",
+      "startsOn": "2026-12-14",
+      "endsOn": "2026-12-16",
+      "area": null
+    }
+  ],
+  "missingFields": []
+}

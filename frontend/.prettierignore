@@ -1,0 +1,10 @@
+# 전환 전 화면은 #198에서 서비스 경로가 바뀔 때까지 그대로 둡니다.
+public/
+server.js
+test/
+# 서버가 <html> 속성을 문자열로 찾아 바꾸므로 줄바꿈을 고정합니다.
+index.html
+src/shared/api/generated/
+dist/
+*.md
+package-lock.json

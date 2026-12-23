@@ -1,0 +1,91 @@
+import { useSyncExternalStore } from 'react';
+import { observeRequests, type RequestTrace } from '../../shared/api/client';
+import {
+  connectInspection,
+  type InspectionKey,
+  type InspectionRetries,
+} from '../../shared/inspection/port';
+
+interface InspectionState {
+  open: boolean;
+  current: readonly InspectionKey[];
+  selected: InspectionKey | undefined;
+  retries: InspectionRetries;
+  traces: Partial<Record<InspectionKey, RequestTrace>>;
+  results: Partial<Record<InspectionKey, string>>;
+}
+
+let state: InspectionState = {
+  open: false,
+  current: [],
+  selected: undefined,
+  retries: {},
+  traces: {},
+  results: {},
+};
+let highlighted: Element | null = null;
+const listeners = new Set<() => void>();
+
+function update(change: Partial<InspectionState>) {
+  state = { ...state, ...change };
+  for (const listener of listeners) listener();
+}
+
+function clearHighlight() {
+  highlighted?.classList.remove('inspection-highlight');
+  highlighted = null;
+}
+
+/** 응답이 반영된 화면 요소로 이동해 표시합니다. */
+export function highlight(elementId: string) {
+  clearHighlight();
+  highlighted = document.getElementById(elementId);
+  highlighted?.classList.add('inspection-highlight');
+  highlighted?.scrollIntoView({ block: 'center', inline: 'nearest' });
+}
+
+export function select(key: InspectionKey) {
+  if (!state.current.includes(key)) return;
+  if (state.selected !== key) clearHighlight();
+  update({ selected: key });
+}
+
+export function setOpen(open: boolean) {
+  if (!open) clearHighlight();
+  document.documentElement.toggleAttribute('data-inspecting', open);
+  update({ open });
+}
+
+export function startInspection() {
+  observeRequests((key, trace) => {
+    const results = { ...state.results };
+    if (trace.state === '요청 중') delete results[key];
+    update({ traces: { ...state.traces, [key]: trace }, results });
+    if (trace.state === '요청 중') select(key);
+  });
+  connectInspection({
+    select,
+    result(key, text, { local = false } = {}) {
+      const traces = { ...state.traces };
+      if (local) delete traces[key];
+      update({ traces, results: { ...state.results, [key]: text } });
+    },
+    context(keys, retries = {}) {
+      if (!keys.length) clearHighlight();
+      const selected = state.selected && keys.includes(state.selected) ? state.selected : keys[0];
+      update({ current: keys, retries, selected });
+    },
+    isOpen: () => state.open,
+  });
+}
+
+export const useInspectionState = () =>
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    () => state,
+  );
