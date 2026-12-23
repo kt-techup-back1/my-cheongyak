@@ -147,3 +147,126 @@ it('확인일은 그 묶음의 필수 답변이 모두 있을 때만 남길 수 
     '자산 기준연도',
   ]);
 });
+
+it('혼인이 끝나 숨겨진 맞벌이 답을 비우고, 확인일에 배우자 소득을 요구하지 않는다', () => {
+  const draft: Profile = { ...married, maritalStatus: 'DIVORCED', dualIncome: true };
+  expect(toRequest(married, draft).dualIncome).toBeNull();
+  expect(missingForConfirmation('income', draft)).not.toContain('배우자 정보의 월평균 소득');
+  expect(toRequest(married, { ...married, dualIncome: true }).dualIncome).toBe(true);
+});
+
+it('가족의 앞선 답이나 관계를 바꿔 숨긴 답은 비운다', () => {
+  const send = (member: object) =>
+    toRequest({}, { household: [{ relationship: 'LINEAL_DESCENDANT', ...member }] }).household?.[0];
+  expect(
+    send({
+      isAdopted: false,
+      adoptedOn: '2020-01-01',
+      ownsHomePreviously: false,
+      disposedHomeOn: '2020-01-01',
+      spouseOwnsHome: true,
+    }),
+  ).toMatchObject({
+    isAdopted: false,
+    adoptedOn: null,
+    disposedHomeOn: null,
+    spouseOwnsHome: null,
+  });
+  expect(
+    send({
+      relationship: 'LINEAL_ASCENDANT',
+      isAdopted: true,
+      adoptedOn: '2020-01-01',
+      spouseOwnsHome: true,
+    }),
+  ).toMatchObject({ isAdopted: null, adoptedOn: null, spouseOwnsHome: true });
+  const kept = {
+    isAdopted: true,
+    adoptedOn: '2020-01-01',
+    ownsHomePreviously: true,
+    disposedHomeOn: '2021-01-01',
+  };
+  expect(send(kept)).toEqual({ relationship: 'LINEAL_DESCENDANT', ...kept });
+});
+
+const pending = home({
+  ownershipNeedsReconfirmation: true,
+  ownerRole: 'JOINT_APPLICANT_SPOUSE',
+  ownershipSharePercent: 50,
+  assetKind: 'HOUSE',
+});
+const divorced: Profile = {
+  revision: 4,
+  maritalStatus: 'DIVORCED',
+  ownsHome: true,
+  ownedHomePreviously: false,
+  householdOwnedHomeCount: 1,
+  ownedHomes: [pending],
+};
+const resolve = (change: object, extra: Profile = {}): Profile => ({
+  ...divorced,
+  ...extra,
+  ownedHomes: [{ ...pending, ...change }],
+});
+
+it('재확인한 주택을 내 단독 소유로 바꾸면 목록을 다 확인한 것으로 보낸다', () => {
+  const request = toRequest(
+    divorced,
+    resolve({ reconfirmationResolution: 'KEEP_AS_SOLE_APPLICANT' }),
+  );
+  expect(request.ownedHomes).toEqual([
+    {
+      homeKey: 'h1',
+      ownerRole: 'APPLICANT',
+      ownerMemberKey: null,
+      ownershipSharePercent: 50,
+      assetKind: 'HOUSE',
+      reconfirmationResolution: 'KEEP_AS_SOLE_APPLICANT',
+    },
+  ]);
+  expect(request.ownedHomesComplete).toBe(true);
+});
+
+it('처분한 주택은 서버가 계산하는 주택 답변을 빼고 보낸다', () => {
+  const draft = resolve({
+    reconfirmationResolution: 'DISPOSED',
+    reconfirmedDisposedOn: '2026-11-01',
+  });
+  const request = toRequest(divorced, draft);
+  expect(request.ownedHomes?.[0]).toMatchObject({
+    ownerRole: 'JOINT_APPLICANT_SPOUSE',
+    reconfirmationResolution: 'DISPOSED',
+    reconfirmedDisposedOn: '2026-11-01',
+  });
+  for (const name of [
+    'ownsHome',
+    'ownedHomePreviously',
+    'disposedHomeOn',
+    'householdOwnedHomeCount',
+  ]) {
+    expect(request).not.toHaveProperty(name);
+  }
+  expect(request.ownedHomesComplete).toBe(true);
+  expect(profileProblem(draft, divorced)).toBeUndefined();
+  expect(profileProblem({ ...draft, householdOwnedHomeCount: 0 }, divorced)).toMatch(/먼저 저장/);
+});
+
+it('재확인에 필요한 답이 빠지면 무엇이 빠졌는지 알린다', () => {
+  const problem = (change: object) => profileProblem(resolve(change), divorced);
+  expect(problem({})).toBeUndefined();
+  expect(problem({ reconfirmationResolution: 'DISPOSED' })).toMatch(/처분일/);
+  expect(
+    problem({ reconfirmationResolution: 'KEEP_AS_JOINT', hasDifferingCoOwnerTerms: false }),
+  ).toMatch(/공동 소유자/);
+  const joint = {
+    reconfirmationResolution: 'KEEP_AS_JOINT',
+    ownerRole: 'JOINT_WITH_HOUSEHOLD',
+    ownerMemberKey: 'm1',
+  };
+  expect(problem(joint)).toMatch(/지분/);
+  expect(problem({ ...joint, hasDifferingCoOwnerTerms: false })).toBeUndefined();
+});
+
+it('화면이 기본으로 골라 둔 "본인만"도 답으로 보낸다', () => {
+  expect(toRequest({}, { maritalStatus: 'SINGLE' }).applyingWith).toBe('ALONE');
+});

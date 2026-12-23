@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { Profile } from '../../src/shared/api/types';
 import { expect, signUp, test } from '../fixtures';
 
 const PROFILE_API = '/api/v1/members/me/profile';
@@ -125,3 +126,86 @@ test('선호를 저장하면 요약에 보여준다', async ({ page }) => {
   await expect(page.getByRole('region', { name: '선호' })).toContainText('경기');
   await expect(page.getByRole('region', { name: '선호' })).toContainText('공원');
 });
+
+/** 저장한 뒤 요약 화면이 다시 조회한 실제 프로필입니다. */
+async function saveAndRead(page: Page) {
+  const loaded = page.waitForResponse(
+    (response) => response.url().endsWith(PROFILE_API) && response.request().method() === 'GET',
+  );
+  await save(page);
+  await expect(page.getByText('저장했습니다.')).toBeVisible();
+  return (await (await loaded).json()) as Profile;
+}
+
+test('다른 묶음의 답을 바꾸면 그 묶음의 확인일은 비운 채로 둔다', async ({ page }) => {
+  await signUp(page);
+  await page.goto('/profile/edit/household');
+  await answer(page, '현재 혼인 상태', '미혼');
+  await page.getByLabel('세대원 수').fill('1');
+  await page.getByLabel('자녀 수').fill('0');
+  await answer(page, '등본에 있는 가족을 모두 적었나요?', '예');
+  await page.getByLabel(/오늘 기준으로 모두 확인했어요/).check();
+  expect((await saveAndRead(page)).factConfirmationDates?.householdConfirmedOn).toBeTruthy();
+
+  const confirmBasics = async (birthDate: string, city: string) => {
+    await page.goto('/profile/edit/basic');
+    await page.getByLabel('생년월일').fill(birthDate);
+    await page.getByLabel('시·도', { exact: true }).selectOption({ label: '인천광역시' });
+    await page.getByLabel('시·군·구').selectOption({ label: city });
+    await page.getByLabel('청약통장 종류').selectOption({ label: '청약통장 없음' });
+    await page.getByLabel(/오늘 기준으로 모두 확인했어요/).check();
+    return (await saveAndRead(page)).factConfirmationDates;
+  };
+  await confirmBasics('1990-01-01', '제물포구');
+  // 가구 묶음을 다시 확인한 뒤, 같은 날 기본 정보를 고쳐 확인일을 두 번 보내게 합니다.
+  await page.goto('/profile/edit/household');
+  await page.getByLabel(/오늘 기준으로 모두 확인했어요/).check();
+  expect((await saveAndRead(page)).factConfirmationDates?.householdConfirmedOn).toBeTruthy();
+  const dates = await confirmBasics('1991-02-03', '검단구');
+  expect(dates?.subscriptionConfirmedOn).toBeTruthy();
+  expect(dates?.householdConfirmedOn).toBeFalsy();
+});
+
+for (const [choice, expected] of [
+  ['나 혼자 가지고 있어요', { homes: ['APPLICANT'], count: 1, ownsHome: true }],
+  ['함께 가지고 있어요', { homes: ['JOINT_WITH_HOUSEHOLD'], count: 1, ownsHome: true }],
+  ['이미 처분했어요', { homes: [], count: 0, ownsHome: false }],
+] as const) {
+  test(`이혼으로 재확인 대상이 된 공동 주택: ${choice}`, async ({ page }) => {
+    await signUp(page);
+    await page.goto('/profile/edit/household');
+    await answer(page, '현재 혼인 상태', '기혼');
+    await page.getByRole('button', { name: '가족 추가' }).click();
+    await page.getByLabel('가족 생년월일').fill('1995-05-05');
+    await saveAndRead(page);
+    await page.goto('/profile/edit/spouse');
+    await page.getByLabel('혼인신고일').fill('2020-01-01');
+    await saveAndRead(page);
+    await page.goto('/profile/edit/housing');
+    await answer(page, '지금 가진 주택이 있나요?', '예');
+    await page.getByLabel('세대가 가진 주택 수').fill('1');
+    await page.getByRole('button', { name: '주택 추가' }).click();
+    await page.getByLabel('소유자').selectOption({ label: '나와 배우자 공동' });
+    await saveAndRead(page);
+    await page.goto('/profile/edit/household');
+    await answer(page, '현재 혼인 상태', '이혼');
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+    await page.getByRole('button', { name: '배우자 정보 지우고 저장' }).click();
+    await expect(page.getByText('저장했습니다.')).toBeVisible();
+
+    await page.goto('/profile/edit/housing');
+    await page.getByLabel('지금 소유 관계').selectOption({ label: choice });
+    if (choice === '함께 가지고 있어요') {
+      await page.getByLabel('함께 가진 사람').selectOption({ label: '가족 1(자녀·손자녀)과 공동' });
+      await page.getByLabel('내 지분').fill('50');
+      await answer(page, '공동 소유자끼리 지분이나 취득 이유가 다른가요?', '아니요');
+    }
+    if (choice === '이미 처분했어요') await page.getByLabel('이 주택의 처분일').fill('2026-11-01');
+    const profile = await saveAndRead(page);
+    expect(profile.ownedHomes?.map(({ ownerRole }) => ownerRole) ?? []).toEqual(expected.homes);
+    expect(profile.ownedHomes?.some((home) => home.ownershipNeedsReconfirmation)).toBeFalsy();
+    expect(profile.householdOwnedHomeCount).toBe(expected.count);
+    expect(profile.ownsHome).toBe(expected.ownsHome);
+    if (choice === '이미 처분했어요') expect(profile.disposedHomeOn).toBe('2026-11-01');
+  });
+}

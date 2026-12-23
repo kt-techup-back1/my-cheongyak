@@ -107,3 +107,25 @@ it('비어 있음과 조회 실패를 구분한다', async () => {
   await user.click(screen.getByRole('button', { name: '다시 조회' }));
   await screen.findByText('즐겨찾기한 공고가 없습니다.');
 });
+
+it('범위를 넘은 쪽을 열면 마지막 쪽으로 한 번에 옮기고 방문 기록을 남기지 않는다', async () => {
+  for (let id = 1; id <= 12; id += 1) {
+    await api(`/interests/${id}`, 'PUT', { status: 'INTERESTED', bookmarked: true });
+  }
+  signInScreen();
+  const { router } = openScreen('/account');
+  await screen.findByRole('heading', { level: 1, name: '내 계정' });
+  await router.navigate('/saved?page=9');
+  await screen.findByText('2 / 2');
+  expect(router.state.location.search).toBe('?page=2');
+  expect(requests.filter((path) => path === 'GET /interests')).toHaveLength(2);
+  await router.navigate(-1);
+  expect(router.state.location.pathname).toBe('/account');
+});
+
+it('로그인하면 보던 조건까지 그대로 돌아온다', async () => {
+  const { user, router } = openScreen('/saved?view=applications');
+  const main = within(screen.getByRole('main'));
+  await user.click(await main.findByRole('link', { name: '로그인' }));
+  expect(router.state.location.state).toEqual({ returnTo: '/saved?view=applications' });
+});

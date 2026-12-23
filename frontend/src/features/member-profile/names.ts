@@ -78,8 +78,16 @@ export const housingTypeNames: Partial<Record<HousingType, string>> = {
   OFFICETEL_URBAN: '오피스텔·도시형 생활주택',
 };
 
+export const reconfirmationNames: Names<OwnedHome['reconfirmationResolution']> = {
+  KEEP_AS_SOLE_APPLICANT: '나 혼자 가지고 있어요',
+  KEEP_AS_JOINT: '함께 가지고 있어요',
+  DISPOSED: '이미 처분했어요',
+  STILL_UNCERTAIN: '아직 확인하지 못했어요',
+};
+
 /**
- * 서비스 지역인 수도권의 시·군·구입니다. 서버의 residence-codes.properties와 같은 행정안전부 법정동 코드이며,
+ * 서비스 지역인 수도권의 시·군·구입니다. 서버의 residence-codes.properties와 같은 행정안전부 법정동 코드이며
+ * (config/residence-codes.test.ts가 대조합니다),
  * 구가 있는 경기도 시는 거주 기간을 시 단위로 세므로 시 코드만 씁니다.
  */
 export const provinces: Record<string, string> = {
@@ -96,10 +104,15 @@ const gyeonggi =
   '41280고양시 41290과천시 41310구리시 41360남양주시 41370오산시 41390시흥시 41410군포시 41430의왕시 41450하남시 ' +
   '41460용인시 41480파주시 41500이천시 41550안성시 41570김포시 41590화성시 41610광주시 41630양주시 41650포천시 ' +
   '41670여주시 41800연천군 41820가평군 41830양평군';
+/** 2026-07-01 개편 뒤의 구입니다. */
+const incheon =
+  '28125제물포구 28155영종구 28177미추홀구 28185연수구 28200남동구 28237부평구 28245계양구 28275서해구 28290검단구 ' +
+  '28710강화군 28720옹진군';
 const toCities = (list: string) =>
   Object.fromEntries(list.split(' ').map((city) => [city.slice(0, 5), city.slice(5)]));
 export const cities: Record<string, Record<string, string>> = {
   '11': toCities(seoul),
   '41': toCities(gyeonggi),
+  '28': toCities(incheon),
 };
 export const cityName = (code: string) => cities[code.slice(0, 2)]?.[code] ?? code;

@@ -15,13 +15,13 @@ export function SavedPage() {
   useInspectionContext(['interests', 'removeInterest']);
 
   const onPage = useCallback(
-    (next: number) =>
+    (next: number, options?: { replace: boolean }) =>
       setParams((old) => {
         const changed = new URLSearchParams(old);
         if (next === 0) changed.delete('page');
         else changed.set('page', String(next + 1));
         return changed;
-      }),
+      }, options),
     [setParams],
   );
   return (

@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import type { HouseholdMember, OwnedHome, Profile } from '../../shared/api/types';
 import { bind, ChoiceInput, DateInput, NumberInput, SelectInput, YesNoInput } from './inputs';
-import { analyzesPartner, asksPartner, hasPartnerStatus, type Spouse } from './model';
+import { analyzesPartner, asksPartner, hasPartnerStatus, isAscendant, type Spouse } from './model';
 import {
   applyingWithNames,
   assetNames,
   housingKindNames,
   maritalNames,
+  reconfirmationNames,
   relationshipNames,
 } from './names';
 import {
@@ -63,11 +64,6 @@ function FamilyNotice({ items }: { items: string }) {
   );
 }
 
-const ascendants: HouseholdMember['relationship'][] = [
-  'LINEAL_ASCENDANT',
-  'SPOUSE_LINEAL_ASCENDANT',
-];
-
 function MemberFields({
   member,
   onChange,
@@ -101,7 +97,7 @@ function MemberFields({
       {member.ownsHomePreviously && (
         <DateInput {...field('disposedHomeOn')} label="이 가족의 가장 최근 처분일" />
       )}
-      {ascendants.includes(member.relationship) && (
+      {isAscendant(member) && (
         <YesNoInput
           {...field('spouseOwnsHome')}
           label="이 가족의 배우자가 가진 주택이 있나요?"
@@ -249,6 +245,22 @@ function ownerOptions(profile: Profile): Record<string, string> {
   };
 }
 
+function CoOwnerTerms({
+  home,
+  onChange,
+}: {
+  home: OwnedHome;
+  onChange: (next: OwnedHome) => void;
+}) {
+  return (
+    <YesNoInput
+      {...bind(home, onChange)('hasDifferingCoOwnerTerms')}
+      label="공동 소유자끼리 지분이나 취득 이유가 다른가요?"
+      hint="세 명 이상이 함께 가졌어도 '예'를 골라 주세요."
+    />
+  );
+}
+
 function HomeFields({
   home,
   owners,
@@ -268,20 +280,85 @@ function HomeFields({
         value={ownerCode(home)}
         onChange={(code) => {
           const [ownerRole, ownerMemberKey = null] = (code ?? '').split(':');
-          onChange({ ...home, ownerRole, ownerMemberKey } as OwnedHome);
+          // 지분과 공동 소유 조건은 앞 소유자에 대한 답입니다.
+          onChange({
+            ...home,
+            ownerRole,
+            ownerMemberKey,
+            ownershipSharePercent: null,
+            hasDifferingCoOwnerTerms: null,
+          } as OwnedHome);
         }}
       />
-      {home.ownerRole.startsWith('JOINT') && (
-        <YesNoInput
-          {...field('hasDifferingCoOwnerTerms')}
-          label="공동 소유자끼리 지분이나 취득 이유가 다른가요?"
-          hint="세 명 이상이 함께 가졌어도 '예'를 골라 주세요."
-        />
-      )}
+      {home.ownerRole.startsWith('JOINT') && <CoOwnerTerms home={home} onChange={onChange} />}
       <SelectInput {...field('assetKind')} label="형태" options={assetNames} />
       <SelectInput {...field('housingKind')} label="주택 유형" options={housingKindNames} />
       <NumberInput {...field('exclusiveAreaM2')} label="전용면적" unit="㎡" />
       <DateInput {...field('acquiredOn')} label="취득일" />
+    </>
+  );
+}
+
+/** 배우자나 가족 정보가 바뀌어 소유 관계가 불확실해진 주택입니다. 고른 처리만 서버에 보냅니다. */
+function PendingHomeFields({
+  home,
+  owners,
+  onChange,
+}: {
+  home: OwnedHome;
+  owners: Record<string, string>;
+  onChange: (next: OwnedHome) => void;
+}) {
+  const field = bind(home, onChange);
+  const answer = home.reconfirmationResolution;
+  const joint = Object.fromEntries(
+    Object.entries(owners).filter(([code]) => code.startsWith('JOINT')),
+  );
+  const owner = ownerCode(home);
+  return (
+    <>
+      <p>
+        배우자나 가족 정보가 바뀌어 소유 관계를 다시 확인해야 합니다. 확인하기 전에는 이 주택을
+        보관하고 무주택 조건을 판단하지 않습니다.
+      </p>
+      <SelectInput
+        {...field('reconfirmationResolution')}
+        label="지금 소유 관계"
+        options={reconfirmationNames}
+      />
+      {answer === 'KEEP_AS_JOINT' && (
+        <>
+          <p>
+            전 배우자처럼 아래에 없는 사람과 함께 가진 주택은 아직 처리할 수 없습니다. ‘아직
+            확인하지 못했어요’로 두면 지우지 않고 보관합니다.
+          </p>
+          <SelectInput
+            name="ownerRole"
+            label="함께 가진 사람"
+            options={joint}
+            value={Object.hasOwn(joint, owner) ? owner : null}
+            onChange={(code) => {
+              const [ownerRole, ownerMemberKey = null] = (code ?? '').split(':');
+              onChange({ ...home, ownerRole, ownerMemberKey } as OwnedHome);
+            }}
+          />
+          <NumberInput
+            {...field('ownershipSharePercent')}
+            label="내 지분"
+            unit="%"
+            min={0.01}
+            max={100}
+          />
+          <CoOwnerTerms home={home} onChange={onChange} />
+        </>
+      )}
+      {answer === 'DISPOSED' && (
+        <DateInput
+          {...field('reconfirmedDisposedOn')}
+          label="이 주택의 처분일"
+          hint="등기 이전이 끝난 날을 적어 주세요. 저장하면 목록에서 빼고 주택 수와 처분 이력을 고칩니다."
+        />
+      )}
     </>
   );
 }
@@ -305,13 +382,14 @@ function HousingFields({ profile, onChange }: SectionProps) {
       />
       {homes.map((home, index) =>
         home.ownershipNeedsReconfirmation ? (
-          <div key={home.homeKey ?? index} className="note">
-            <p>
-              <strong>주택 {index + 1}</strong>은 배우자나 가족 정보가 바뀌어 소유 관계를 다시
-              확인해야 합니다. 지우지 않고 보관하며, 확인하기 전에는 무주택 조건을 판단하지
-              않습니다.
-            </p>
-          </div>
+          <fieldset key={home.homeKey ?? index} className="answer-item">
+            <legend>주택 {index + 1} · 재확인 필요</legend>
+            <PendingHomeFields
+              home={home}
+              owners={owners}
+              onChange={(next) => setHomes(homes.map((old, at) => (at === index ? next : old)))}
+            />
+          </fieldset>
         ) : (
           <fieldset key={home.homeKey ?? `new-${index}`} className="answer-item">
             <legend>주택 {index + 1}</legend>

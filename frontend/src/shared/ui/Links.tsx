@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, type Location } from 'react-router';
 import { safeExternalUrl } from '../lib/links';
 
 export function ExternalLink({ url, children }: { url?: string | null; children: ReactNode }) {
@@ -66,7 +66,7 @@ const accountScreens = ['/account', '/account/password', '/signup'];
 
 /** 로그인한 뒤 돌아올 화면을 남깁니다. 로그인과 가입을 오가도 처음 보던 화면을 기억합니다. */
 export function AccountLink({ to = '/account', ...props }: AccountLinkProps) {
-  const { pathname, state } = useLocation() as { pathname: string; state: ReturnState | null };
-  const returnTo = accountScreens.includes(pathname) ? state?.returnTo : pathname;
+  const { pathname, search, state } = useLocation() as Location<ReturnState | null>;
+  const returnTo = accountScreens.includes(pathname) ? state?.returnTo : pathname + search;
   return <Link {...props} to={to} state={returnTo ? { returnTo } : null} />;
 }

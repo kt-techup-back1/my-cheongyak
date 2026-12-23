@@ -65,7 +65,7 @@ export function DateInput({ value, onChange, future = false, ...field }: DateInp
 
 const WON_PER_MAN = 10_000;
 interface NumberInputProps extends InputProps<number> {
-  unit: '만 원' | '명' | '회' | '채' | '㎡' | '년';
+  unit: '만 원' | '명' | '회' | '채' | '㎡' | '%' | '년';
   max?: number;
   min?: number;
 }
@@ -77,7 +77,9 @@ export function NumberInput({ value, onChange, unit, min = 0, max, ...field }: N
       ? /^\d{0,9}(\.\d{0,4})?$/
       : unit === '㎡'
         ? /^\d{0,4}(\.\d{0,2})?$/
-        : /^\d{0,4}$/;
+        : unit === '%'
+          ? /^\d{0,3}(\.\d{0,2})?$/
+          : /^\d{0,4}$/;
   const parse = (text: string) =>
     text === '' || text === '.' ? null : Math.round(Number(text) * scale * 100) / 100;
   const [text, setText] = useState('');
@@ -91,7 +93,7 @@ export function NumberInput({ value, onChange, unit, min = 0, max, ...field }: N
         <span className="amount-input-row">
           <input
             id={id}
-            inputMode={unit === '만 원' || unit === '㎡' ? 'decimal' : 'numeric'}
+            inputMode={['만 원', '㎡', '%'].includes(unit) ? 'decimal' : 'numeric'}
             autoComplete="off"
             ref={(input) =>
               input?.setCustomValidity(outside ? `${min}부터 ${max ?? ''}까지 입력해 주세요.` : '')

@@ -1,4 +1,9 @@
-import type { OwnedHome, Profile, SubscriptionAnswer } from '../../shared/api/types';
+import type {
+  HouseholdMember,
+  OwnedHome,
+  Profile,
+  SubscriptionAnswer,
+} from '../../shared/api/types';
 
 export type Spouse = NonNullable<Profile['spouse']>;
 type Marital = Profile['maritalStatus'];
@@ -16,9 +21,17 @@ export const asksPartner = (profile: Profile) =>
 export const endsPartner = (base: Profile, draft: Profile) =>
   isSingleStatus(draft.maritalStatus) && base.spouse != null;
 
+const isResolved = ({ reconfirmationResolution: answer }: OwnedHome) =>
+  answer != null && answer !== 'STILL_UNCERTAIN';
+const isDisposed = (home: OwnedHome) =>
+  Boolean(home.ownershipNeedsReconfirmation) && home.reconfirmationResolution === 'DISPOSED';
+
 export const isHomeListed = ({ ownedHomes, householdOwnedHomeCount: count }: Profile) =>
   count === (ownedHomes?.length ?? 0) &&
-  !ownedHomes?.some(({ ownershipNeedsReconfirmation }) => ownershipNeedsReconfirmation);
+  !ownedHomes?.some((home) => home.ownershipNeedsReconfirmation && !isResolved(home));
+
+const ascendants = ['LINEAL_ASCENDANT', 'SPOUSE_LINEAL_ASCENDANT'];
+export const isAscendant = ({ relationship }: HouseholdMember) => ascendants.includes(relationship);
 
 interface Person {
   ownedHomePreviously?: boolean | null;
@@ -42,19 +55,55 @@ function withoutHiddenAnswers<T extends Person>(person: T): T {
   return next;
 }
 
-/** 재확인 표시는 서버만 쓰는 값이라 요청에 넣으면 거절됩니다. */
-function forRequest(home: OwnedHome): OwnedHome {
+function memberForRequest(member: HouseholdMember): HouseholdMember {
+  const next = { ...member };
+  const child = next.relationship === 'LINEAL_DESCENDANT';
+  if (!child && next.isAdopted != null) next.isAdopted = null;
+  if (!next.isAdopted && next.adoptedOn) next.adoptedOn = null;
+  if (!next.ownsHomePreviously && next.disposedHomeOn) next.disposedHomeOn = null;
+  if (!isAscendant(next) && next.spouseOwnsHome != null) next.spouseOwnsHome = null;
+  return next;
+}
+
+/**
+ * 재확인 표시는 서버만 쓰는 값이라 요청에 넣으면 거절됩니다. 재확인 대기 주택은 고른 처리에 필요한 값만
+ * 바꿀 수 있어 나머지는 저장된 그대로 보냅니다.
+ */
+function homeForRequest(home: OwnedHome, base: Profile): OwnedHome {
   const next = { ...home };
+  if (home.ownershipNeedsReconfirmation) {
+    const { reconfirmationResolution: answer, reconfirmedDisposedOn } = home;
+    const stored = base.ownedHomes?.find(({ homeKey }) => homeKey === home.homeKey);
+    if (answer !== 'KEEP_AS_JOINT') Object.assign(next, stored);
+    if (answer === 'KEEP_AS_SOLE_APPLICANT') {
+      Object.assign(next, { ownerRole: 'APPLICANT', ownerMemberKey: null });
+    }
+    if (answer !== 'DISPOSED') delete next.reconfirmedDisposedOn;
+    else next.reconfirmedDisposedOn = reconfirmedDisposedOn;
+  }
   delete next.ownershipNeedsReconfirmation;
   return next;
 }
+
+/** 처분을 반영하면 서버가 다시 계산하는 답변입니다. 함께 보내면 서버가 거절합니다. */
+const disposalFacts = [
+  'ownsHome',
+  'ownedHomePreviously',
+  'disposedHomeOn',
+  'householdOwnedHomeCount',
+] as const;
 
 /**
  * 고친 프로필로 전체 교체 요청을 만듭니다. 화면이 묻지 않는 항목과 안정 키는 받은 그대로 돌려보내
  * 저장할 때 지워지지 않게 합니다.
  */
 export function toRequest(base: Profile, draft: Profile): Profile {
-  const request: Profile = withoutHiddenAnswers({ ...draft, clientSchemaVersion: 2 });
+  const request: Profile = withoutHiddenAnswers({
+    ...draft,
+    // 화면은 "본인만"을 골라 둔 채로 보여주고, 서버는 가구 확인일에 이 답을 요구합니다.
+    applyingWith: draft.applyingWith ?? 'ALONE',
+    clientSchemaVersion: 2,
+  });
   if (base.revision == null) delete request.revision;
   else request.revision = base.revision;
 
@@ -69,6 +118,9 @@ export function toRequest(base: Profile, draft: Profile): Profile {
     request.marriagePlannedOn = null;
   }
 
+  if (!asksPartner(request) && request.dualIncome != null) request.dualIncome = null;
+  request.household = request.household?.map(memberForRequest);
+
   const ended = isSingleStatus(request.maritalStatus);
   if (ended) delete request.spouse;
   if (endsPartner(base, draft)) request.spouseResetConfirmed = true;
@@ -82,12 +134,42 @@ export function toRequest(base: Profile, draft: Profile): Profile {
     );
   }
   if (request.householdOwnedHomeCount != null) request.ownedHomesComplete = isHomeListed(request);
-  request.ownedHomes = request.ownedHomes?.map(forRequest);
+  if (request.ownedHomes?.some(isDisposed)) {
+    for (const name of disposalFacts) delete request[name];
+  }
+  request.ownedHomes = request.ownedHomes?.map((home) => homeForRequest(home, base));
   return request;
 }
 
+function homeProblem(profile: Profile, base: Profile): string | undefined {
+  const homes = profile.ownedHomes ?? [];
+  for (const [index, home] of homes.entries()) {
+    if (!home.ownershipNeedsReconfirmation) continue;
+    const name = `주택 ${index + 1}`;
+    if (home.reconfirmationResolution === 'DISPOSED' && !home.reconfirmedDisposedOn) {
+      return `${name}의 처분일을 적어 주세요.`;
+    }
+    if (home.reconfirmationResolution !== 'KEEP_AS_JOINT') continue;
+    const withPartner =
+      home.ownerRole === 'JOINT_APPLICANT_SPOUSE' && hasPartnerStatus(profile.maritalStatus);
+    if (!withPartner && !(home.ownerRole === 'JOINT_WITH_HOUSEHOLD' && home.ownerMemberKey)) {
+      return `${name}의 공동 소유자를 골라 주세요.`;
+    }
+    if (home.ownershipSharePercent == null || home.hasDifferingCoOwnerTerms == null) {
+      return `${name}의 내 지분과 공동 소유 조건에 답해 주세요.`;
+    }
+  }
+  if (homes.some(isDisposed) && disposalFacts.some((name) => profile[name] !== base[name])) {
+    return '재확인한 주택의 처분을 먼저 저장한 뒤, 주택 소유 여부와 주택 수는 다시 열어 고쳐 주세요.';
+  }
+  return undefined;
+}
+
+/** 처분은 서버가 주택 답변을 다시 계산하므로, 결과를 보기 전에 확인일을 남길 수 없습니다. */
+export const awaitsDisposal = (profile: Profile) => profile.ownedHomes?.some(isDisposed) ?? false;
+
 /** 서버가 거절할 조합을 저장하기 전에 알려 줍니다. */
-export function profileProblem(profile: Profile): string | undefined {
+export function profileProblem(profile: Profile, base: Profile = {}): string | undefined {
   const { maritalStatus: status, applyingWith = 'ALONE', spouse } = profile;
   if (applyingWith !== 'ALONE' && isSingleStatus(status)) {
     return '배우자와 함께 분석하려면 혼인 상태를 기혼이나 혼인 예정으로 골라 주세요.';
@@ -107,7 +189,8 @@ export function profileProblem(profile: Profile): string | undefined {
     const [province, city] = [since('SIDO'), since('HOUSING_AREA')];
     return !province || !city || city >= province;
   });
-  return inOrder ? undefined : '시·군·구 거주 시작일은 시·도 거주 시작일보다 빠를 수 없습니다.';
+  if (!inOrder) return '시·군·구 거주 시작일은 시·도 거주 시작일보다 빠를 수 없습니다.';
+  return homeProblem(profile, base);
 }
 
 export const confirmationGroups = {
@@ -201,7 +284,7 @@ function incomeRequirements(profile: Profile): Requirement[] {
     ['자산 기준연도', dates?.assetReferenceYear],
   ];
   if (profile.applyingWith === 'SPOUSE') required.push(['맞벌이 여부', profile.dualIncome]);
-  if (profile.dualIncome) {
+  if (profile.dualIncome && asksPartner(profile)) {
     required.push(['배우자 정보의 월평균 소득', profile.spouse?.monthlyIncomeWon]);
   }
   return required;

@@ -9,6 +9,7 @@ import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { ErrorFeedback, LoadingRows } from '../../shared/ui/Feedback';
 import { NumberInput } from './inputs';
 import {
+  awaitsDisposal,
   confirmationGroups,
   endsPartner,
   missingForConfirmation,
@@ -33,19 +34,41 @@ const saveError = (error: unknown) =>
     409: '다른 곳에서 먼저 바뀌었습니다. 입력한 내용은 저장하지 않았습니다.',
   });
 
+/** 답변은 저장됐고 확인일만 남기지 못했습니다. */
+class ConfirmationError extends Error {}
+
+const describeError = (error: unknown) =>
+  error instanceof ConfirmationError
+    ? `답변은 저장했지만 확인일을 남기지 못했습니다. ${
+        isConflict(error.cause)
+          ? '그사이 다른 곳에서 정보가 바뀌었으니 최신 정보를 불러와 다시 확인해 주세요.'
+          : errorMessage(error.cause, {}, '저장을 다시 눌러 주세요.')
+      }`
+    : saveError(error);
+const isConflict = (error: unknown): boolean =>
+  error instanceof ConfirmationError
+    ? isConflict(error.cause)
+    : error instanceof ApiError && error.code === 'STATE_CONFLICT';
+
 /**
  * 서버는 확인일이 이전과 같으면 새로 확인한 것으로 보지 않고 비웁니다. 같은 날 고쳐서 다시 확인했다면
- * 바뀐 답변이 저장된 뒤 확인일만 한 번 더 보냅니다.
+ * 저장된 응답에 이번 묶음의 확인일만 더해 한 번 더 보내야 합니다. 서버가 비운 다른 묶음은 되살리지 않습니다.
  */
-async function save(base: Profile, draft: Profile, group: ConfirmationGroup | undefined) {
-  const saved = await request('replaceProfile', { body: toRequest(base, draft) });
-  const wanted = draft.factConfirmationDates;
-  if (!group || !wanted) return;
+function withConfirmation(saved: Profile, draft: Profile, group: ConfirmationGroup): Profile {
   const name = confirmationGroups[group];
-  if (saved.factConfirmationDates?.[name] === wanted[name]) return;
-  await request('replaceProfile', {
-    body: toRequest(saved, { ...saved, factConfirmationDates: wanted }),
-  });
+  const {
+    incomeReferenceYear,
+    assetReferenceYear,
+    [name]: date,
+  } = draft.factConfirmationDates ?? {};
+  return {
+    ...saved,
+    factConfirmationDates: {
+      ...saved.factConfirmationDates,
+      ...(group === 'income' && { incomeReferenceYear, assetReferenceYear }),
+      [name]: date,
+    },
+  };
 }
 
 interface EditorProps {
@@ -56,15 +79,17 @@ interface EditorProps {
   onReload: () => void;
 }
 
-function Editor({ base, section, question, onSaved, onReload }: EditorProps) {
-  const [draft, setDraft] = useState(base);
+function Editor({ base: loaded, section, question, onSaved, onReload }: EditorProps) {
+  // 답변만 저장되고 확인일이 실패하면 저장된 응답에서 이어 갑니다.
+  const [base, setBase] = useState(loaded);
+  const [draft, setDraft] = useState(loaded);
   const [confirmed, setConfirmed] = useState(false);
   const [asking, setAsking] = useState(false);
   const [conflict, setConflict] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const { busy, error, setError, run } = useAction((reason) => {
-    setConflict(reason instanceof ApiError && reason.code === 'STATE_CONFLICT');
-    return saveError(reason);
+    setConflict(isConflict(reason));
+    return describeError(reason);
   });
   const Fields = sectionFields[section];
   const group = groupOf[section];
@@ -95,14 +120,33 @@ function Editor({ base, section, question, onSaved, onReload }: EditorProps) {
           }
         : draft;
     void run(async () => {
-      await save(base, next, confirmed ? group : undefined);
+      const saved = await request('replaceProfile', { body: toRequest(base, next) });
+      const name = confirmed && group ? confirmationGroups[group] : undefined;
+      if (
+        group &&
+        name &&
+        saved.factConfirmationDates?.[name] !== next.factConfirmationDates?.[name]
+      ) {
+        const rest = withConfirmation(saved, next, group);
+        setBase(saved);
+        setDraft(rest);
+        try {
+          await request('replaceProfile', { body: toRequest(saved, rest) });
+        } catch (reason) {
+          throw new ConfirmationError('확인일 저장 실패', { cause: reason });
+        }
+      }
       onSaved();
     });
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const problem = profileProblem(draft);
+    const problem =
+      profileProblem(draft, base) ??
+      (confirmed && awaitsDisposal(draft)
+        ? '처분을 먼저 저장하고, 바뀐 주택 정보를 확인한 뒤 확인일을 남겨 주세요.'
+        : undefined);
     const missing = confirmed && group ? missingForConfirmation(group, draft) : [];
     if (problem || missing.length) {
       setError(problem ?? `확인일을 남기려면 다음 항목에 답해 주세요: ${missing.join(', ')}`);

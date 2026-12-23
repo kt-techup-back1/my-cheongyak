@@ -109,6 +109,7 @@ export function ImportDraft({ consented, onImported }: Props) {
           </table>
         )}
         {error && <ErrorFeedback message={error} />}
+        <p>가족·주택·당첨 내역의 세부와 확인일은 표에 나오지 않지만, 함께 바뀌거나 지워집니다.</p>
         <div className="form-actions">
           <button
             type="button"

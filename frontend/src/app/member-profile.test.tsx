@@ -6,6 +6,7 @@ import eligibility from '../mocks/data/eligibility-1024.json';
 import { handlers } from '../mocks/handlers';
 import { resetMember } from '../mocks/member-handlers';
 import { openScreen as openGuestScreen, signInScreen, signOutScreen } from '../mocks/open-screen';
+import { todayInSeoul } from '../features/member-profile/model';
 import type { Profile } from '../shared/api/types';
 
 const requests: string[] = [];
@@ -172,6 +173,123 @@ it('묶음의 답이 비어 있으면 확인일을 남기지 않고 빠진 항�
   expect(bodies).toEqual([]);
 });
 
+/** 서버가 바뀐 묶음의 확인일을 비우는 응답입니다. 첫 저장만 이렇게 답합니다. */
+const clearDatesOnce = () =>
+  server.use(
+    http.put(
+      '/api/v1/members/me/profile',
+      async ({ request }) => {
+        const body = (await request.json()) as Profile;
+        delete body.factConfirmationDates;
+        const saved = await api('/members/me/profile', 'PUT', body);
+        return HttpResponse.json((await saved.json()) as Profile);
+      },
+      { once: true },
+    ),
+  );
+const confirmedBasics: Profile = {
+  birthDate: '1990-01-01',
+  residence: { current: { sidoCode: '28', sigunguCode: '28185' } },
+  subscriptionAccount: { hasAccount: false, type: 'NONE' },
+  factConfirmationDates: {
+    subscriptionConfirmedOn: todayInSeoul(),
+    householdConfirmedOn: '2026-01-02',
+  },
+};
+
+it('확인일을 다시 남길 때 서버가 비운 다른 묶음의 확인일은 되살리지 않는다', async () => {
+  await api('/members/me/profile', 'PUT', confirmedBasics);
+  const { user } = openScreen('/profile/edit/basic');
+  const birthDate = await screen.findByLabelText('생년월일');
+  await user.clear(birthDate);
+  await user.type(birthDate, '1991-02-03');
+  await user.click(screen.getByLabelText(/오늘 기준으로 모두 확인했어요/));
+  clearDatesOnce();
+  bodies.length = 0;
+  await user.click(save());
+  await screen.findByText('저장했습니다.');
+  expect(bodies.at(-1)?.factConfirmationDates).toEqual({ subscriptionConfirmedOn: todayInSeoul() });
+});
+
+it('확인일만 남기지 못하면 답변은 저장했다고 알리고, 다시 저장하면 이어서 남긴다', async () => {
+  await api('/members/me/profile', 'PUT', confirmedBasics);
+  const { user } = openScreen('/profile/edit/basic');
+  const birthDate = await screen.findByLabelText('생년월일');
+  await user.clear(birthDate);
+  await user.type(birthDate, '1991-02-03');
+  await user.click(screen.getByLabelText(/오늘 기준으로 모두 확인했어요/));
+  let failing = true;
+  server.use(
+    http.put('/api/v1/members/me/profile', async ({ request }) => {
+      const { revision, factConfirmationDates } = (await request.clone().json()) as Profile;
+      if (!failing || revision !== 1 || !factConfirmationDates) return undefined;
+      failing = false;
+      return HttpResponse.json({ code: 'INTERNAL_ERROR' }, { status: 500 });
+    }),
+  );
+  clearDatesOnce();
+  bodies.length = 0;
+  await user.click(save());
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('답변은 저장했지만 확인일을 남기지 못했습니다');
+  expect(alert).not.toHaveTextContent('저장하지 않았습니다');
+  await user.click(save());
+  await screen.findByText('저장했습니다.');
+  expect((await stored()).factConfirmationDates).toEqual({
+    subscriptionConfirmedOn: todayInSeoul(),
+  });
+});
+
+it('인천에 살면 시·군·구를 골라 확인일을 남길 수 있다', async () => {
+  const { user } = openScreen('/profile/edit/basic');
+  await user.selectOptions(await screen.findByLabelText('시·도'), '인천광역시');
+  await user.selectOptions(screen.getByLabelText('시·군·구'), '제물포구');
+  await user.selectOptions(screen.getByLabelText('청약통장 종류'), '청약통장 없음');
+  await user.click(screen.getByLabelText(/오늘 기준으로 모두 확인했어요/));
+  await user.click(save());
+  await screen.findByText('저장했습니다.');
+  expect(bodies[0]).toMatchObject({
+    residence: { current: { sidoCode: '28', sigunguCode: '28125' } },
+  });
+});
+
+it('소유 관계를 다시 확인할 주택을 처분했다고 답할 수 있다', async () => {
+  server.use(
+    http.get('/api/v1/members/me/profile', () =>
+      HttpResponse.json({
+        revision: 0,
+        maritalStatus: 'DIVORCED',
+        ownsHome: true,
+        householdOwnedHomeCount: 1,
+        ownedHomes: [
+          {
+            homeKey: 'h1',
+            ownerRole: 'JOINT_APPLICANT_SPOUSE',
+            ownershipNeedsReconfirmation: true,
+          },
+        ],
+      }),
+    ),
+    http.put('/api/v1/members/me/profile', () => HttpResponse.json({ revision: 1 })),
+  );
+  const { user } = openScreen('/profile/edit/housing');
+  const resolution = await screen.findByLabelText('지금 소유 관계');
+  await user.selectOptions(resolution, '이미 처분했어요');
+  await user.click(save());
+  expect(await screen.findByRole('alert')).toHaveTextContent('처분일');
+  await user.type(screen.getByLabelText('이 주택의 처분일'), '2026-11-01');
+  await user.click(save());
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0]?.ownedHomes).toEqual([
+    {
+      homeKey: 'h1',
+      ownerRole: 'JOINT_APPLICANT_SPOUSE',
+      reconfirmationResolution: 'DISPOSED',
+      reconfirmedDisposedOn: '2026-11-01',
+    },
+  ]);
+});
+
 it('선호를 여러 개 골라 저장한다', async () => {
   const { user } = openScreen('/profile/edit/preferences');
   await user.click(await screen.findByLabelText('경기'));
@@ -223,7 +341,12 @@ it('동의하지 않으면 옮기지 않고, 나중에 내 청약 정보에서 �
 });
 
 it('계정에 정보가 있으면 바뀌고 지워질 항목을 보여준 뒤 확인받아 교체한다', async () => {
-  await api('/members/me/profile', 'PUT', { birthDate: '1980-01-01', childCount: 2 });
+  await api('/members/me/profile', 'PUT', {
+    birthDate: '1980-01-01',
+    childCount: 2,
+    monthlyApplicantIncomeWon: 3_000_000,
+    subscriptionAccount: { hasAccount: true, recognizedPaymentCount: 24 },
+  });
   await saveDraft();
   bodies.length = keys.length = 0;
   const { user } = openScreen('/profile/import');
@@ -233,6 +356,9 @@ it('계정에 정보가 있으면 바뀌고 지워질 항목을 보여준 뒤 �
   const changes = within(screen.getByRole('table'));
   expect(changes.getByRole('row', { name: /생년월일 1980-01-01 1995-02-03/ })).toBeVisible();
   expect(changes.getByRole('row', { name: /자녀 수 2명 지워짐/ })).toBeVisible();
+  expect(changes.getByRole('row', { name: /인정 납입 회차 24회 지워짐/ })).toBeVisible();
+  expect(changes.getByRole('row', { name: /내 월평균 소득 300만 원 지워짐/ })).toBeVisible();
+  expect(screen.getByText(/가족·주택·당첨 내역의 세부와 확인일/)).toBeVisible();
   expect((await stored()).birthDate).toBe('1980-01-01');
   await user.click(replace);
   await screen.findByText('저장한 답변을 계정으로 옮겼습니다.');

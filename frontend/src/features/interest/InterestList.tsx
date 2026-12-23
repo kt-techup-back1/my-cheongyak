@@ -62,16 +62,17 @@ const emptyTexts: Record<InterestView, string> = {
 interface Props {
   view: InterestView;
   page: number;
-  onPage: (page: number) => void;
+  onPage: (page: number, options?: { replace: boolean }) => void;
 }
 
 export function InterestList({ view, page, onPage }: Props) {
   const { data, error, isFetching, refetch } = useQuery(interestPageQuery(view, page));
-  // 마지막 쪽의 공고를 모두 해제하면 앞쪽으로 옮깁니다.
+  // 마지막 쪽의 공고를 모두 해제했거나 주소의 쪽 번호가 너무 크면 마지막 쪽으로 한 번에 옮깁니다.
   const beyond = data !== undefined && data.items.length === 0 && page > 0;
+  const last = data ? Math.max(Math.ceil(data.totalElements / data.size) - 1, 0) : 0;
   useEffect(() => {
-    if (beyond && !isFetching) onPage(page - 1);
-  }, [beyond, isFetching, onPage, page]);
+    if (beyond && !isFetching) onPage(Math.min(last, page - 1), { replace: true });
+  }, [beyond, isFetching, last, onPage, page]);
 
   if (error && !isFetching) {
     return (
@@ -91,7 +92,6 @@ export function InterestList({ view, page, onPage }: Props) {
       </section>
     );
   }
-  const pages = Math.ceil(data.totalElements / data.size);
   return (
     <>
       <ul className="interest-list" aria-busy={isFetching || undefined}>
@@ -99,15 +99,15 @@ export function InterestList({ view, page, onPage }: Props) {
           <Row key={interest.announcementId} interest={interest} onRemoved={() => void refetch()} />
         ))}
       </ul>
-      {pages > 1 && (
+      {last > 0 && (
         <nav className="notice-pages" aria-label="관심 공고 쪽">
           <button type="button" disabled={page === 0} onClick={() => onPage(page - 1)}>
             이전
           </button>
           <span>
-            {page + 1} / {pages}
+            {page + 1} / {last + 1}
           </span>
-          <button type="button" disabled={page + 1 >= pages} onClick={() => onPage(page + 1)}>
+          <button type="button" disabled={page >= last} onClick={() => onPage(page + 1)}>
             다음
           </button>
         </nav>

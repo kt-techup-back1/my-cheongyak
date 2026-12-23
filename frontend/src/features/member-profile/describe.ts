@@ -10,7 +10,7 @@ import {
   preferredRegionNames,
   provinces,
 } from './names';
-import type { ProfileSection } from './sections';
+import { profileSections, type ProfileSection } from './sections';
 
 /** 값이 없으면 undefined입니다. 0이나 "아니요"는 사용자가 답한 값이므로 그대로 보여줍니다. */
 export type Row = [label: string, value: string | undefined];
@@ -108,12 +108,60 @@ export interface Change {
   after: string | undefined;
 }
 
+const accountDetails = (account: SubscriptionAnswer | undefined): Row[] => [
+  ['가입기간 계산 시작일', account?.qualifyingJoinedOn ?? undefined],
+  ['인정 납입 회차', count(account?.recognizedPaymentCount, '회')],
+  ['인정 납입 금액', won(account?.recognizedPaymentWon)],
+  ['통장으로 당첨된 적', yesNo(account?.wasUsedForWinning, '있음', '없음')],
+];
+const residenceDetails = (residence: Residence | undefined): Row[] => [
+  [
+    '시·군·구 거주 시작일',
+    residence?.continuousSince?.find(({ level }) => level === 'HOUSING_AREA')?.since ?? undefined,
+  ],
+  ['생업 때문에 해외 체류', yesNo(residence?.overseasStayBusinessExempt)],
+  ['현재 국내 체류', yesNo(residence?.currentlyInKorea)],
+];
+const historyDetails = (person: Profile | Spouse | null | undefined): Row[] => [
+  ['최근 주택 처분일', person?.disposedHomeOn ?? undefined],
+  ['부적격 당첨 취소', yesNo(person?.hasDisqualifiedWinCancellation, '있음', '없음')],
+  ['취소된 당첨의 발표일', person?.disqualifiedWonOn ?? undefined],
+];
+
+/** 요약에는 없지만 화면에서 물은 답변입니다. 되돌릴 수 없는 교체를 확인받을 때만 보여줍니다. */
+const describeDetails = (profile: Profile): Record<ProfileSection, Row[]> => ({
+  basic: [...residenceDetails(profile.residence), ...accountDetails(profile.subscriptionAccount)],
+  household: [
+    ['혼인 예정일', profile.marriagePlannedOn ?? undefined],
+    ['한부모가족', yesNo(profile.isSingleParentHousehold)],
+  ],
+  spouse: [
+    ['같은 등본', yesNo(profile.spouse?.sameResidentRegisterAsApplicant)],
+    ['월평균 소득', won(profile.spouse?.monthlyIncomeWon)],
+    ['생년월일', profile.spouse?.birthDate ?? undefined],
+    ['세대주', yesNo(profile.spouse?.isHouseholder)],
+    ['5년 소득세 납부', yesNo(profile.spouse?.paidIncomeTaxForFiveYears)],
+    ...residenceRows(profile.spouse?.residence),
+    ...residenceDetails(profile.spouse?.residence),
+    ...accountDetails(profile.spouse?.subscriptionAccount),
+    ...historyDetails(profile.spouse),
+  ],
+  housing: historyDetails(profile),
+  income: [
+    ['내 월평균 소득', won(profile.monthlyApplicantIncomeWon)],
+    ['맞벌이', yesNo(profile.dualIncome)],
+  ],
+});
+
 /** 프로필을 통째로 바꿀 때 달라지는 항목입니다. 새로 채워지는 항목은 잃는 것이 없어 빼놓습니다. */
 export function findLosses(before: Profile, after: Profile): Change[] {
-  const [old, next] = [describeProfile(before), describeProfile(after)];
-  return (Object.keys(old) as ProfileSection[]).flatMap((section) =>
-    old[section].flatMap(([label, value]) => {
-      const replaced = next[section].find(([name]) => name === label)?.[1];
+  const [old, next] = [before, after].map((profile) => {
+    const [summary, details] = [describeProfile(profile), describeDetails(profile)];
+    return (section: ProfileSection) => [...summary[section], ...details[section]];
+  }) as [(section: ProfileSection) => Row[], (section: ProfileSection) => Row[]];
+  return (Object.keys(profileSections) as ProfileSection[]).flatMap((section) =>
+    old(section).flatMap(([label, value]) => {
+      const replaced = next(section).find(([name]) => name === label)?.[1];
       if (value === undefined || value === replaced) return [];
       return [
         { label: section === 'spouse' ? `배우자 ${label}` : label, before: value, after: replaced },
