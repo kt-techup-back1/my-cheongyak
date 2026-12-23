@@ -129,10 +129,16 @@ class ApiSecurity {
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/login"),
                 refreshCookieApi);
         boolean signInOpen = environment.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class, false);
-        RequestMatcher authWrites = new OrRequestMatcher(signIn,
+        // emailAuth: 메일이 필요한 재설정·소유 확인. 발신 도메인과 화면이 준비된 환경에서만 설정으로 켭니다.
+        RequestMatcher emailAnonymous = new OrRequestMatcher(
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/password-reset/request"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/password-reset/confirm"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/email-verification/confirm"));
+        RequestMatcher verificationRequest =
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/email-verification/request");
+        RequestMatcher emailAuth = new OrRequestMatcher(emailAnonymous, verificationRequest);
+        boolean emailOpen = environment.getProperty("my-cheongyak.auth.email-enabled", Boolean.class, false);
+        RequestMatcher authWrites = new OrRequestMatcher(signIn, emailAnonymous);
         RequestMatcher authApi = new OrRequestMatcher(authWrites,
                 paths.matcher(HttpMethod.GET, "/api/v1/auth/kakao"),
                 paths.matcher(HttpMethod.GET, "/api/v1/auth/kakao/callback"));
@@ -173,7 +179,8 @@ class ApiSecurity {
                 .exceptionHandling(exceptions -> exceptions
                         // 로그인하지 않은(익명) 사용자가 denyAll 규칙에 막히면 이 진입점이 호출됩니다.
                         .authenticationEntryPoint((request, response, failure) -> {
-                            if (development && (memberApi.matches(request) || adminApi.matches(request))) {
+                            if (development && (memberApi.matches(request) || adminApi.matches(request))
+                                    || emailOpen && verificationRequest.matches(request)) {
                                 ApiException required = ApiException.authenticationRequired();
                                 response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
                                 errors.write(response, required.status(), required.error());
@@ -197,7 +204,8 @@ class ApiSecurity {
                 .addFilterBefore(new PersonalRequestFilter(personal, guest, development, origin, errors),
                         CsrfFilter.class)
                 .addFilterBefore(new MvpRequestFilter(mvpApi,
-                                request -> development || signInOpen && signIn.matches(request),
+                                request -> development || signInOpen && signIn.matches(request)
+                                        || emailOpen && emailAuth.matches(request),
                                 originRequired, cookieFreeWrites, origin, errors),
                         PersonalRequestFilter.class)
                 .addFilterAfter(new MemberAccessTokenFilter(new AndRequestMatcher(
@@ -230,6 +238,10 @@ class ApiSecurity {
                     }
                     if (signInOpen) {
                         authorize.requestMatchers(signIn).permitAll();
+                    }
+                    if (emailOpen) {
+                        authorize.requestMatchers(verificationRequest).authenticated();
+                        authorize.requestMatchers(emailAnonymous).permitAll();
                     }
                     // 공개 공고 상세는 모든 환경에서 허용. (GET 외 메서드는 CSRF 검사에서 403이 됩니다.)
                     authorize.requestMatchers(paths.matcher("/api/v1/announcements/{announcementId}")).permitAll();
