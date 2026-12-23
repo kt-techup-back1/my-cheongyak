@@ -8,7 +8,7 @@ import { ErrorFeedback } from '../../shared/ui/Feedback';
 export function LogoutButton() {
   const { signOut } = useAuth();
   const { busy, error, run } = useAction((reason) =>
-    errorMessage(reason, {}, '로그아웃하지 못했습니다. 연결을 확인하고 다시 눌러 주세요.'),
+    errorMessage(reason, {}, '로그아웃하지 못했습니다. 아직 로그인된 상태입니다.'),
   );
   const logout = () =>
     run(async () => {

@@ -27,6 +27,10 @@ export const statusOf = (error: unknown) => (error instanceof ApiError ? error.s
 
 /** 어느 화면에서나 뜻이 같은 오류의 안내입니다. 화면별로 뜻이 다른 상태는 undefined를 돌려줍니다. */
 export function commonErrorMessage(error: unknown): string | undefined {
+  // 응답을 받지 못하면 fetch가 TypeError로 실패합니다.
+  if (error instanceof TypeError) {
+    return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';
+  }
   if (!(error instanceof ApiError)) return undefined;
   if (error.status === 429) {
     return error.retryAfterSeconds
@@ -41,13 +45,14 @@ export function commonErrorMessage(error: unknown): string | undefined {
 export function errorMessage(
   error: unknown,
   messages: Partial<Record<number, string>> = {},
-  fallback = '요청을 완료하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+  fallback?: string,
 ): string {
   const status = statusOf(error);
   const specific = status === undefined ? undefined : messages[status];
   if (specific) return specific;
   const common = commonErrorMessage(error);
-  if (common) return common;
+  // 연결이 끊긴 때는 무엇이 실패했는지도 함께 알립니다.
+  if (common) return status === undefined && fallback ? `${fallback} ${common}` : common;
   switch (status) {
     case 400:
       return '입력값을 확인해 주세요.';
@@ -56,6 +61,6 @@ export function errorMessage(
     case 403:
       return '서버가 현재 주소의 요청을 허용하지 않습니다.';
     default:
-      return fallback;
+      return fallback ?? '요청을 완료하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
   }
 }

@@ -2,10 +2,12 @@ import type { RouteObject } from 'react-router';
 import { AccountPage, PasswordResetRequestPage, SignUpPage } from '../pages/AccountPage';
 import { AnalysisPage } from '../pages/AnalysisPage';
 import { CalendarPage } from '../pages/CalendarPage';
+import { ErrorPage } from '../pages/ErrorPage';
 import { ExamplePage } from '../pages/ExamplePage';
 import { ExplorePage } from '../pages/ExplorePage';
 import { HomePage } from '../pages/HomePage';
-import { DashboardPage, GuidePage } from '../pages/InfoPages';
+import { DashboardPage } from '../pages/DashboardPage';
+import { GuidePage } from '../pages/GuidePage';
 import { MissingPage } from '../pages/MissingPage';
 import { NoticePage } from '../pages/NoticePage';
 import { ProfileEditRoute, ProfileImportRoute, ProfilePage } from '../pages/ProfilePage';
@@ -15,7 +17,7 @@ import type { RouteHandle } from './Layout';
 const analysis: RouteHandle = { mainClass: 'analysis-page' };
 const profile: RouteHandle = { mainClass: 'variant-profile', needsDraft: true };
 
-export const pageRoutes: RouteObject[] = [
+const pages: RouteObject[] = [
   { index: true, element: <HomePage /> },
   { path: 'explore', element: <ExplorePage /> },
   { path: 'calendar', element: <CalendarPage /> },
@@ -34,3 +36,6 @@ export const pageRoutes: RouteObject[] = [
   { path: 'saved', element: <SavedPage /> },
   { path: '*', element: <MissingPage /> },
 ];
+
+/** 화면 하나가 실패해도 메뉴는 남도록 Layout 안쪽에서 오류를 받습니다. */
+export const pageRoutes: RouteObject[] = [{ errorElement: <ErrorPage />, children: pages }];
