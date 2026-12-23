@@ -14,6 +14,7 @@ import tools.jackson.databind.JsonNode;
 import java.net.URI;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -38,6 +39,10 @@ public class CheongyakHomeClient {
     private static final Logger LOG = LoggerFactory.getLogger(CheongyakHomeClient.class);
     private static final String ANNOUNCEMENT_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail";
     private static final String MODEL_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl";
+    private static final String REMAINING_ANNOUNCEMENT_PATH = "/ApplyhomeInfoDetailSvc/v1/getRemndrLttotPblancDetail";
+    private static final String REMAINING_MODEL_PATH = "/ApplyhomeInfoDetailSvc/v1/getRemndrLttotPblancMdl";
+    private static final String OPTIONAL_ANNOUNCEMENT_PATH = "/ApplyhomeInfoDetailSvc/v1/getOPTLttotPblancDetail";
+    private static final String OPTIONAL_MODEL_PATH = "/ApplyhomeInfoDetailSvc/v1/getOPTLttotPblancMdl";
     private static final int DEFAULT_PER_PAGE = 100;
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
     private static final int DEFAULT_MAX_ATTEMPTS = 2;
@@ -81,16 +86,33 @@ public class CheongyakHomeClient {
 
     /** 모집공고일 범위의 공고 한 페이지를 읽습니다. */
     public RawPage fetchAnnouncements(LocalDate from, LocalDate to, String region, int page) {
+        return fetchAnnouncementsAt(ANNOUNCEMENT_PATH, from, to, region, page, DateTimeFormatter.ISO_LOCAL_DATE);
+    }
+
+    /** 잔여세대(무순위·불법행위 재공급) 공고 한 페이지를 읽습니다. 지역 조건은 명세상 미지원이라 응답 후 필터링합니다. */
+    public RawPage fetchRemainingAnnouncements(LocalDate from, LocalDate to, int page) {
+        return fetchAnnouncementsAt(REMAINING_ANNOUNCEMENT_PATH, from, to, null, page,
+            DateTimeFormatter.ISO_LOCAL_DATE);
+    }
+
+    /** 임의공급 공고 한 페이지를 읽습니다. 공고일 조건 형식은 YYYYMMDD입니다(실호출 확인). */
+    public RawPage fetchOptionalAnnouncements(LocalDate from, LocalDate to, int page) {
+        return fetchAnnouncementsAt(OPTIONAL_ANNOUNCEMENT_PATH, from, to, null, page,
+            DateTimeFormatter.BASIC_ISO_DATE);
+    }
+
+    private RawPage fetchAnnouncementsAt(String path, LocalDate from, LocalDate to, String region, int page,
+                                         DateTimeFormatter dateFormat) {
         return fetchPage(page, uriBuilder -> {
-            uriBuilder.path(ANNOUNCEMENT_PATH)
+            uriBuilder.path(path)
                     .queryParam("serviceKey", "{serviceKey}")
                     .queryParam("page", page)
                     .queryParam("perPage", DEFAULT_PER_PAGE);
             if (from != null) {
-                uriBuilder.queryParam("cond[RCRIT_PBLANC_DE::GTE]", from.toString());
+                uriBuilder.queryParam("cond[RCRIT_PBLANC_DE::GTE]", from.format(dateFormat));
             }
             if (to != null) {
-                uriBuilder.queryParam("cond[RCRIT_PBLANC_DE::LTE]", to.toString());
+                uriBuilder.queryParam("cond[RCRIT_PBLANC_DE::LTE]", to.format(dateFormat));
             }
             if (region != null && !region.isBlank()) {
                 uriBuilder.queryParam("cond[SUBSCRPT_AREA_CODE_NM::EQ]", region);
@@ -101,8 +123,22 @@ public class CheongyakHomeClient {
 
     /** 공고 하나의 주택형 한 페이지를 읽습니다. */
     public RawPage fetchModels(String houseManageNo, String noticeNo, int page) {
+        return fetchModelsAt(MODEL_PATH, houseManageNo, noticeNo, page);
+    }
+
+    /** 잔여세대 공고 하나의 주택형 한 페이지를 읽습니다. */
+    public RawPage fetchRemainingModels(String houseManageNo, String noticeNo, int page) {
+        return fetchModelsAt(REMAINING_MODEL_PATH, houseManageNo, noticeNo, page);
+    }
+
+    /** 임의공급 공고 하나의 주택형 한 페이지를 읽습니다. */
+    public RawPage fetchOptionalModels(String houseManageNo, String noticeNo, int page) {
+        return fetchModelsAt(OPTIONAL_MODEL_PATH, houseManageNo, noticeNo, page);
+    }
+
+    private RawPage fetchModelsAt(String path, String houseManageNo, String noticeNo, int page) {
         return fetchPage(page, uriBuilder -> {
-            uriBuilder.path(MODEL_PATH)
+            uriBuilder.path(path)
                     .queryParam("serviceKey", "{serviceKey}")
                     .queryParam("page", page)
                     .queryParam("perPage", DEFAULT_PER_PAGE);

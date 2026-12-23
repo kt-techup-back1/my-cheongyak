@@ -1,0 +1,157 @@
+{
+    "collectedAt":  "2026-12-23",
+    "notes":  [
+                  "getRemndr* RCRIT_PBLANC_DE format: YYYY-MM-DD",
+                  "getOPT* RCRIT_PBLANC_DE format: YYYYMMDD (spec confirmed by live call)",
+                  "cond[SUBSCRPT_AREA_CODE_NM::EQ] returned region-filtered rows for both APIs in live calls (Seoul 56 / Gyeonggi 145 remaining in 2026, Gyeonggi 153 optional in 2026); official spec says region condition unsupported, so collection must still filter by SUBSCRPT_AREA_CODE_NM after fetch",
+                  "getRemndrMdl keys: HOUSE_MANAGE_NO, HOUSE_TY, LTTOT_TOP_AMOUNT, MODEL_NO, PBLANC_NO, SPSPLY_HSHLDCO, SUPLY_AR, SUPLY_HSHLDCO",
+                  "getOPTMdl keys: HOUSE_MANAGE_NO, HOUSE_TY, LTTOT_TOP_AMOUNT, MODEL_NO, PBLANC_NO, SUPLY_HSHLDCO"
+              ],
+    "remainingPost":  {
+                          "announcement":  {
+                                               "BSNS_MBY_NM":  "주식회사 이레에이치앤씨",
+                                               "CNTRCT_CNCLS_BGNDE":  "2026-12-21",
+                                               "CNTRCT_CNCLS_ENDDE":  "2026-12-21",
+                                               "GNRL_RCEPT_BGNDE":  null,
+                                               "GNRL_RCEPT_ENDDE":  null,
+                                               "HMPG_ADRES":  "https://천왕역모아엘가트레뷰.net",
+                                               "HOUSE_MANAGE_NO":  "2026910314",
+                                               "HOUSE_NM":  "천왕역 모아엘가 트레뷰(12차)",
+                                               "HOUSE_SECD":  "04",
+                                               "HOUSE_SECD_NM":  "무순위",
+                                               "HSSPLY_ADRES":  "서울특별시 구로구 오리로 1165",
+                                               "HSSPLY_ZIP":  "08363",
+                                               "MDHS_TELNO":  "0269511232",
+                                               "MVN_PREARNGE_YM":  "202703",
+                                               "NSPRC_NM":  null,
+                                               "PBLANC_NO":  "2026910314",
+                                               "PBLANC_URL":  "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026910314\u0026pblancNo=2026910314",
+                                               "PRZWNER_PRESNATN_DE":  "2026-12-18",
+                                               "RCRIT_PBLANC_DE":  "2026-12-10",
+                                               "SPSPLY_RCEPT_BGNDE":  null,
+                                               "SPSPLY_RCEPT_ENDDE":  null,
+                                               "SUBSCRPT_AREA_CODE":  "100",
+                                               "SUBSCRPT_AREA_CODE_NM":  "서울",
+                                               "SUBSCRPT_RCEPT_BGNDE":  "2026-12-15",
+                                               "SUBSCRPT_RCEPT_ENDDE":  "2026-12-15",
+                                               "TOT_SUPLY_HSHLDCO":  18
+                                           },
+                          "models":  [
+                                         {
+                                             "HOUSE_MANAGE_NO":  "2026910314",
+                                             "HOUSE_TY":  "084.5396A",
+                                             "LTTOT_TOP_AMOUNT":  "107600",
+                                             "MODEL_NO":  "01",
+                                             "PBLANC_NO":  "2026910314",
+                                             "SPSPLY_HSHLDCO":  0,
+                                             "SUPLY_AR":  null,
+                                             "SUPLY_HSHLDCO":  12
+                                         },
+                                         {
+                                             "HOUSE_MANAGE_NO":  "2026910314",
+                                             "HOUSE_TY":  "084.8949B",
+                                             "LTTOT_TOP_AMOUNT":  "108600",
+                                             "MODEL_NO":  "02",
+                                             "PBLANC_NO":  "2026910314",
+                                             "SPSPLY_HSHLDCO":  0,
+                                             "SUPLY_AR":  null,
+                                             "SUPLY_HSHLDCO":  6
+                                         }
+                                     ]
+                      },
+    "remainingIllegal":  {
+                             "announcement":  {
+                                                  "BSNS_MBY_NM":  "청량리제7구역주택재개발정비사업조합",
+                                                  "CNTRCT_CNCLS_BGNDE":  "2026-12-10",
+                                                  "CNTRCT_CNCLS_ENDDE":  "2026-12-10",
+                                                  "GNRL_RCEPT_BGNDE":  "2026-12-02",
+                                                  "GNRL_RCEPT_ENDDE":  "2026-12-02",
+                                                  "HMPG_ADRES":  "https://www.lottecastle.co.kr/APT/AT00395/main/index.do",
+                                                  "HOUSE_MANAGE_NO":  "2026930047",
+                                                  "HOUSE_NM":  "청량리 롯데캐슬 하이루체",
+                                                  "HOUSE_SECD":  "06",
+                                                  "HOUSE_SECD_NM":  "불법행위 재공급",
+                                                  "HSSPLY_ADRES":  "서울특별시 동대문구 청량리동 199번지 일원",
+                                                  "HSSPLY_ZIP":  "02464",
+                                                  "MDHS_TELNO":  "0232955769",
+                                                  "MVN_PREARNGE_YM":  "202612",
+                                                  "NSPRC_NM":  null,
+                                                  "PBLANC_NO":  "2026930047",
+                                                  "PBLANC_URL":  "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026930047\u0026pblancNo=2026930047",
+                                                  "PRZWNER_PRESNATN_DE":  "2026-12-07",
+                                                  "RCRIT_PBLANC_DE":  "2026-11-26",
+                                                  "SPSPLY_RCEPT_BGNDE":  null,
+                                                  "SPSPLY_RCEPT_ENDDE":  null,
+                                                  "SUBSCRPT_AREA_CODE":  "100",
+                                                  "SUBSCRPT_AREA_CODE_NM":  "서울",
+                                                  "SUBSCRPT_RCEPT_BGNDE":  "2026-12-02",
+                                                  "SUBSCRPT_RCEPT_ENDDE":  "2026-12-02",
+                                                  "TOT_SUPLY_HSHLDCO":  1
+                                              },
+                             "models":  {
+                                            "HOUSE_MANAGE_NO":  "2026930047",
+                                            "HOUSE_TY":  "059.9314B",
+                                            "LTTOT_TOP_AMOUNT":  "82383",
+                                            "MODEL_NO":  "01",
+                                            "PBLANC_NO":  "2026930047",
+                                            "SPSPLY_HSHLDCO":  0,
+                                            "SUPLY_AR":  "81.5514",
+                                            "SUPLY_HSHLDCO":  1
+                                        }
+                         },
+    "optionalSupply":  {
+                           "announcement":  {
+                                                "BSNS_MBY_NM":  "(주)일레븐건설",
+                                                "CNTRCT_CNCLS_BGNDE":  "20261231",
+                                                "CNTRCT_CNCLS_ENDDE":  "20261231",
+                                                "GNRL_RCEPT_BGNDE":  null,
+                                                "GNRL_RCEPT_ENDDE":  null,
+                                                "HMPG_ADRES":  "https://www.xi.co.kr/kps",
+                                                "HOUSE_MANAGE_NO":  "2026940275",
+                                                "HOUSE_NM":  "고촌센트럴자이(15차)",
+                                                "HOUSE_SECD":  "11",
+                                                "HOUSE_SECD_NM":  "임의공급",
+                                                "HSSPLY_ADRES":  "경기도 김포시 고촌읍 신곡리 김포신곡6지구 도시개발사업구역 A3BL",
+                                                "HSSPLY_ZIP":  "10130",
+                                                "MDHS_TELNO":  "16443318",
+                                                "MVN_PREARNGE_YM":  "202708",
+                                                "PBLANC_NO":  "2026940275",
+                                                "PBLANC_URL":  "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026940275\u0026pblancNo=2026940275",
+                                                "PRZWNER_PRESNATN_DE":  "20261229",
+                                                "RCRIT_PBLANC_DE":  "20261221",
+                                                "SPSPLY_RCEPT_BGNDE":  null,
+                                                "SPSPLY_RCEPT_ENDDE":  null,
+                                                "SUBSCRPT_AREA_CODE":  "410",
+                                                "SUBSCRPT_AREA_CODE_NM":  "경기",
+                                                "SUBSCRPT_RCEPT_BGNDE":  "20261223",
+                                                "SUBSCRPT_RCEPT_ENDDE":  "20261223",
+                                                "TOT_SUPLY_HSHLDCO":  9
+                                            },
+                           "models":  [
+                                          {
+                                              "HOUSE_MANAGE_NO":  "2026940275",
+                                              "HOUSE_TY":  "084.9109A",
+                                              "LTTOT_TOP_AMOUNT":  "75,840",
+                                              "MODEL_NO":  "01",
+                                              "PBLANC_NO":  "2026940275",
+                                              "SUPLY_HSHLDCO":  4
+                                          },
+                                          {
+                                              "HOUSE_MANAGE_NO":  "2026940275",
+                                              "HOUSE_TY":  "084.3506B",
+                                              "LTTOT_TOP_AMOUNT":  "74,520",
+                                              "MODEL_NO":  "02",
+                                              "PBLANC_NO":  "2026940275",
+                                              "SUPLY_HSHLDCO":  3
+                                          },
+                                          {
+                                              "HOUSE_MANAGE_NO":  "2026940275",
+                                              "HOUSE_TY":  "105.9852 ",
+                                              "LTTOT_TOP_AMOUNT":  "93,780",
+                                              "MODEL_NO":  "03",
+                                              "PBLANC_NO":  "2026940275",
+                                              "SUPLY_HSHLDCO":  2
+                                          }
+                                      ]
+                       }
+}

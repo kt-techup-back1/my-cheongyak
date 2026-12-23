@@ -7,6 +7,9 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Announcem
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentType;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RemainingSupplyKind;
+import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
@@ -362,6 +365,99 @@ class CheongyakHomeFlowTest {
         var captured = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importer).applyWithEvidence(eq(run), eq(stage), captured.capture());
         assertEquals("청약홈", captured.getValue().source());
+    }
+
+    /** 잔여세대 단계는 HOUSE_SECD를 세부 구분으로 매핑하고 서울·경기 밖 행은 완전성을 깨지 않고 거릅니다. */
+    @Test
+    void remainingStageMapsHouseSecdAndFiltersOutOfRegionRows() throws Exception {
+        var client = mock(CheongyakHomeClient.class);
+        var importer = mock(AnnouncementImportService.class);
+        var json = new ObjectMapper();
+        var seoulRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026910314","PBLANC_NO":"2026910314","HOUSE_SECD":"04",
+                 "HOUSE_NM":"천왕역 모아엘가","SUBSCRPT_AREA_CODE_NM":"서울","RCRIT_PBLANC_DE":"2026-12-10",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail",
+                 "SUBSCRPT_RCEPT_BGNDE":"2026-12-15","SUBSCRPT_RCEPT_ENDDE":"2026-12-15"}""");
+        var busanRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026910999","PBLANC_NO":"2026910999","HOUSE_SECD":"06",
+                 "HOUSE_NM":"부산 공고","SUBSCRPT_AREA_CODE_NM":"부산","RCRIT_PBLANC_DE":"2026-12-10",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail",
+                 "SUBSCRPT_RCEPT_BGNDE":"2026-12-15","SUBSCRPT_RCEPT_ENDDE":"2026-12-15"}""");
+        var gyeonggiRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026930049","PBLANC_NO":"2026930049","HOUSE_SECD":"06",
+                 "HOUSE_NM":"불법행위 재공급","SUBSCRPT_AREA_CODE_NM":"경기","RCRIT_PBLANC_DE":"2026-12-02",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail",
+                 "SUBSCRPT_RCEPT_BGNDE":"2026-12-07","SUBSCRPT_RCEPT_ENDDE":"2026-12-07"}""");
+        var modelRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026910314","PBLANC_NO":"2026910314","MODEL_NO":"01",
+                 "HOUSE_TY":"084.9900A","LTTOT_TOP_AMOUNT":"100000","SUPLY_HSHLDCO":10}""");
+        var modelRow2 = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026930049","PBLANC_NO":"2026930049","MODEL_NO":"01",
+                 "HOUSE_TY":"059.9900A","LTTOT_TOP_AMOUNT":"50000","SUPLY_HSHLDCO":3}""");
+        when(client.fetchRemainingAnnouncements(isNull(), isNull(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 3, List.of(seoulRow, busanRow, gyeonggiRow)));
+        when(client.fetchRemainingModels(eq("2026910314"), eq("2026910314"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(modelRow)));
+        when(client.fetchRemainingModels(eq("2026930049"), eq("2026930049"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(modelRow2)));
+        var run = new ManualImportRun(50, java.util.UUID.randomUUID());
+        var stage = ManualImportRun.Stage.APPLYHOME_REMAINING;
+        var evidence = new AnnouncementImportService.RecordedSync(51L, Outcome.COMPLETE, new SyncResult(2, 0, 0, 0, 0));
+        when(importer.applyWithEvidence(eq(run), eq(stage), any())).thenReturn(evidence);
+        var job = new AnnouncementSyncJob(client, new CheongyakHomeMapper(), importer);
+
+        assertEquals(evidence, job.syncWithEvidence(run, stage,
+                new Scope("manual-remaining", null, null, Set.of("서울", "경기")), List.of()));
+
+        var captured = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importer).applyWithEvidence(eq(run), eq(stage), captured.capture());
+        var batch = captured.getValue();
+        assertEquals("CHEONGYAKHOME_REMAINING", batch.source());
+        assertEquals(Outcome.COMPLETE, batch.evidence().outcome());
+        assertEquals(2, batch.announcements().size());
+        assertEquals(RecruitmentType.REMAINING, batch.announcements().get(0).recruitment().recruitmentType());
+        assertEquals(RemainingSupplyKind.POST_UNRANKED,
+                batch.announcements().get(0).recruitment().remainingSupplyKind());
+        assertEquals(RemainingSupplyKind.ILLEGAL_RESUPPLY,
+                batch.announcements().get(1).recruitment().remainingSupplyKind());
+    }
+
+    /** 임의공급 단계는 YYYYMMDD 공고일을 해석하고 OPTIONAL_SUPPLY로 기록합니다. */
+    @Test
+    void optionalStageParsesBasicDateAndMarksOptionalSupply() throws Exception {
+        var client = mock(CheongyakHomeClient.class);
+        var importer = mock(AnnouncementImportService.class);
+        var json = new ObjectMapper();
+        var row = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026940275","PBLANC_NO":"2026940275","HOUSE_SECD":"11",
+                 "HOUSE_NM":"고촌센트럴자이","SUBSCRPT_AREA_CODE_NM":"경기","RCRIT_PBLANC_DE":"20261221",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail",
+                 "SUBSCRPT_RCEPT_BGNDE":"20261223","SUBSCRPT_RCEPT_ENDDE":"20261223"}""");
+        var modelRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026940275","PBLANC_NO":"2026940275","MODEL_NO":"01",
+                 "HOUSE_TY":"084.9900A","LTTOT_TOP_AMOUNT":"100000","SUPLY_HSHLDCO":5}""");
+        when(client.fetchOptionalAnnouncements(isNull(), isNull(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(row)));
+        when(client.fetchOptionalModels(eq("2026940275"), eq("2026940275"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(modelRow)));
+        var run = new ManualImportRun(60, java.util.UUID.randomUUID());
+        var stage = ManualImportRun.Stage.APPLYHOME_OPTIONAL;
+        var evidence = new AnnouncementImportService.RecordedSync(61L, Outcome.COMPLETE, new SyncResult(1, 0, 0, 0, 0));
+        when(importer.applyWithEvidence(eq(run), eq(stage), any())).thenReturn(evidence);
+        var job = new AnnouncementSyncJob(client, new CheongyakHomeMapper(), importer);
+
+        assertEquals(evidence, job.syncWithEvidence(run, stage,
+                new Scope("manual-optional", null, null, Set.of("경기")), List.of()));
+
+        var captured = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importer).applyWithEvidence(eq(run), eq(stage), captured.capture());
+        var batch = captured.getValue();
+        assertEquals("CHEONGYAKHOME_OPTIONAL", batch.source());
+        assertEquals(Outcome.COMPLETE, batch.evidence().outcome());
+        assertEquals(1, batch.announcements().size());
+        assertEquals(LocalDate.of(2026, 12, 21), batch.announcements().get(0).noticeDate());
+        assertEquals(RemainingSupplyKind.OPTIONAL_SUPPLY,
+                batch.announcements().get(0).recruitment().remainingSupplyKind());
     }
 
     /** 자동 수집을 끄면 외부를 호출하지 않고, 켜면 한국 날짜 기준 기간으로 수집하는지 확인합니다. */
@@ -1010,5 +1106,182 @@ class CheongyakHomeFlowTest {
         assertTrue(notice.missingFields().stream().anyMatch(f -> f.field().endsWith("MNYCH_HSHLDCO")));
         assertTrue(notice.missingFields().stream().anyMatch(f -> f.field().endsWith("NWBB_HSHLDCO")));
         assertTrue(AnnouncementSyncJob.hasQuantityMappingFailure(notice));
+    }
+
+    /** 잔여세대·임의공급 Client 4개 메서드가 올바른 경로와 날짜 형식(ISO vs YYYYMMDD)으로 호출하는지 확인합니다(#209). */
+    @Test
+    void remainingAndOptionalClientMethodsUseExpectedPathsAndDateFormats() throws IOException {
+        List<String> paths = new CopyOnWriteArrayList<>();
+        List<String> queries = new CopyOnWriteArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", EMPTY_PORT), 0);
+        server.createContext("/", exchange -> {
+            paths.add(exchange.getRequestURI().getPath());
+            queries.add(decodeQuery(exchange));
+            writeResponse(exchange, 200, "{\"currentCount\":0,\"matchCount\":0,\"totalCount\":0,\"data\":[]}");
+        });
+        server.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            CheongyakHomeClient client = new CheongyakHomeClient(baseUrl, "fake-key", Duration.ofSeconds(1), 1);
+
+            assertTrue(client.fetchRemainingAnnouncements(
+                    LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), 1).succeeded());
+            assertTrue(client.fetchOptionalAnnouncements(
+                    LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), 1).succeeded());
+            assertTrue(client.fetchRemainingModels("2026910314", "2026910314", 1).succeeded());
+            assertTrue(client.fetchOptionalModels("2026940275", "2026940275", 1).succeeded());
+
+            assertEquals(List.of(
+                "/ApplyhomeInfoDetailSvc/v1/getRemndrLttotPblancDetail",
+                "/ApplyhomeInfoDetailSvc/v1/getOPTLttotPblancDetail",
+                "/ApplyhomeInfoDetailSvc/v1/getRemndrLttotPblancMdl",
+                "/ApplyhomeInfoDetailSvc/v1/getOPTLttotPblancMdl"
+            ), paths);
+            assertTrue(queries.get(0).contains("cond[RCRIT_PBLANC_DE::GTE]=2026-12-01"));
+            assertTrue(queries.get(1).contains("cond[RCRIT_PBLANC_DE::GTE]=20261201"));
+            assertTrue(queries.get(2).contains("cond[HOUSE_MANAGE_NO::EQ]=2026910314"));
+            assertTrue(queries.get(3).contains("cond[HOUSE_MANAGE_NO::EQ]=2026940275"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** 알 수 없는 HOUSE_SECD, 비었거나 낯선 지역 표기, 전국 중복 키는 COMPLETE가 아니라 PARTIAL로 처리합니다(#209). */
+    @Test
+    void remainingStageMarksPartialOnUnknownHouseSecdUnknownRegionAndDuplicateKey() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        Scope scope = new Scope("rem-partial", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), Set.of("서울"));
+        ManualImportRun run = new ManualImportRun(1L, java.util.UUID.randomUUID());
+
+        // 1) 알 수 없는 HOUSE_SECD("99")
+        CheongyakHomeClient client1 = mock(CheongyakHomeClient.class);
+        AnnouncementImportService import1 = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job1 = new AnnouncementSyncJob(client1, new CheongyakHomeMapper(), import1);
+        JsonNode unknownSecd = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026900001","PBLANC_NO":"2026900001","HOUSE_SECD":"99",
+                 "HOUSE_NM":"미상유형","SUBSCRPT_AREA_CODE_NM":"서울","RCRIT_PBLANC_DE":"2026-12-10"}""");
+        when(client1.fetchRemainingAnnouncements(any(), any(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(unknownSecd)));
+        when(client1.fetchRemainingModels(eq("2026900001"), eq("2026900001"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        when(import1.applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_REMAINING), any()))
+                .thenReturn(new AnnouncementImportService.RecordedSync(1L, Outcome.PARTIAL, new SyncResult(0, 0, 0, 0, 0)));
+        job1.syncWithEvidence(run, ManualImportRun.Stage.APPLYHOME_REMAINING, scope, List.of());
+        ArgumentCaptor<AnnouncementBatch> cap1 = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(import1).applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_REMAINING), cap1.capture());
+        assertEquals(Outcome.PARTIAL, cap1.getValue().evidence().outcome());
+        assertTrue(cap1.getValue().announcements().isEmpty());
+
+        // 2) 비었거나 표기가 다른 지역("서울특별시")
+        CheongyakHomeClient client2 = mock(CheongyakHomeClient.class);
+        AnnouncementImportService import2 = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job2 = new AnnouncementSyncJob(client2, new CheongyakHomeMapper(), import2);
+        JsonNode weirdRegion = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026900002","PBLANC_NO":"2026900002","HOUSE_SECD":"04",
+                 "HOUSE_NM":"낯선지역","SUBSCRPT_AREA_CODE_NM":"서울특별시","RCRIT_PBLANC_DE":"2026-12-10"}""");
+        when(client2.fetchRemainingAnnouncements(any(), any(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(weirdRegion)));
+        when(import2.applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_REMAINING), any()))
+                .thenReturn(new AnnouncementImportService.RecordedSync(1L, Outcome.PARTIAL, new SyncResult(0, 0, 0, 0, 0)));
+        job2.syncWithEvidence(run, ManualImportRun.Stage.APPLYHOME_REMAINING, scope, List.of());
+        ArgumentCaptor<AnnouncementBatch> cap2 = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(import2).applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_REMAINING), cap2.capture());
+        assertEquals(Outcome.PARTIAL, cap2.getValue().evidence().outcome());
+
+        // 3) 전국 조회에서 필터링된 타지역 행에 중복 키가 있으면 PARTIAL
+        CheongyakHomeClient client3 = mock(CheongyakHomeClient.class);
+        AnnouncementImportService import3 = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job3 = new AnnouncementSyncJob(client3, new CheongyakHomeMapper(), import3);
+        JsonNode busan1 = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026900003","PBLANC_NO":"2026900003","HOUSE_SECD":"04",
+                 "HOUSE_NM":"부산1","SUBSCRPT_AREA_CODE_NM":"부산","RCRIT_PBLANC_DE":"2026-12-10"}""");
+        when(client3.fetchRemainingAnnouncements(any(), any(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 2, List.of(busan1, busan1)));
+        when(import3.applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_REMAINING), any()))
+                .thenReturn(new AnnouncementImportService.RecordedSync(1L, Outcome.PARTIAL, new SyncResult(0, 0, 0, 0, 0)));
+        job3.syncWithEvidence(run, ManualImportRun.Stage.APPLYHOME_REMAINING, scope, List.of());
+        ArgumentCaptor<AnnouncementBatch> cap3 = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(import3).applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_REMAINING), cap3.capture());
+        assertEquals(Outcome.PARTIAL, cap3.getValue().evidence().outcome());
+        assertEquals(1, cap3.getValue().evidence().distinctKeys());
+    }
+
+    /** 잔여세대·임의공급 조회 실패(0건 FAILED, 부분 수신 PARTIAL)를 구분하는지 확인합니다(#209). */
+    @Test
+    void remainingAndOptionalStagesDistinguishFailedAndPartialOnPageError() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        Scope scope = new Scope("opt-err", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), Set.of("경기"));
+        ManualImportRun run = new ManualImportRun(2L, java.util.UUID.randomUUID());
+
+        // 잔여세대 1페이지 실패 → FAILED
+        CheongyakHomeClient client1 = mock(CheongyakHomeClient.class);
+        AnnouncementImportService import1 = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job1 = new AnnouncementSyncJob(client1, new CheongyakHomeMapper(), import1);
+        when(client1.fetchRemainingAnnouncements(any(), any(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, false, null, List.of()));
+        when(import1.applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_REMAINING), any()))
+                .thenReturn(new AnnouncementImportService.RecordedSync(1L, Outcome.PARTIAL, new SyncResult(0, 0, 0, 0, 0)));
+        job1.syncWithEvidence(run, ManualImportRun.Stage.APPLYHOME_REMAINING, scope, List.of());
+        ArgumentCaptor<AnnouncementBatch> cap1 = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(import1).applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_REMAINING), cap1.capture());
+        assertEquals(Outcome.FAILED, cap1.getValue().evidence().outcome());
+
+        // 임의공급 1페이지 성공(1건), 2페이지 실패 → PARTIAL
+        CheongyakHomeClient client2 = mock(CheongyakHomeClient.class);
+        AnnouncementImportService import2 = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job2 = new AnnouncementSyncJob(client2, new CheongyakHomeMapper(), import2);
+        JsonNode optRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026940275","PBLANC_NO":"2026940275","HOUSE_SECD":"11",
+                 "HOUSE_NM":"고촌","SUBSCRPT_AREA_CODE_NM":"경기","RCRIT_PBLANC_DE":"20261221"}""");
+        when(client2.fetchOptionalAnnouncements(any(), any(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 2, List.of(optRow)));
+        when(client2.fetchOptionalAnnouncements(any(), any(), eq(2)))
+                .thenReturn(new CheongyakHomeClient.RawPage(2, false, null, List.of()));
+        when(client2.fetchOptionalModels(eq("2026940275"), eq("2026940275"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        when(import2.applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_OPTIONAL), any()))
+                .thenReturn(new AnnouncementImportService.RecordedSync(1L, Outcome.PARTIAL, new SyncResult(0, 0, 0, 0, 0)));
+        job2.syncWithEvidence(run, ManualImportRun.Stage.APPLYHOME_OPTIONAL, scope, List.of());
+        ArgumentCaptor<AnnouncementBatch> cap2 = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(import2).applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_OPTIONAL), cap2.capture());
+        assertEquals(Outcome.PARTIAL, cap2.getValue().evidence().outcome());
+    }
+
+    /** 지역명에 공백이 붙어도 저장 코드로 정규화되고 대상 지역으로 수집되어 COMPLETE가 되는지 확인합니다(#209). */
+    @Test
+    void trimsRegionWhitespaceWhenMappingAndFiltering() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        CheongyakHomeMapper mapper = new CheongyakHomeMapper();
+        JsonNode announce = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026900010","PBLANC_NO":"2026900010","HOUSE_NM":"공백지역",
+                 "SUBSCRPT_AREA_CODE_NM":"서울 ","RCRIT_PBLANC_DE":"2026-12-10"}""");
+        assertEquals("SEOUL", mapper.toNotice(announce, List.of()).region());
+
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+        JsonNode seoulRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026900010","PBLANC_NO":"2026900010","HOUSE_SECD":"04",
+                 "HOUSE_NM":"공백지역","SUBSCRPT_AREA_CODE_NM":"서울 ","RCRIT_PBLANC_DE":"2026-12-10"}""");
+        JsonNode busanRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026900011","PBLANC_NO":"2026900011","HOUSE_SECD":"04",
+                 "HOUSE_NM":"부산공백","SUBSCRPT_AREA_CODE_NM":"부산 ","RCRIT_PBLANC_DE":"2026-12-10"}""");
+        when(client.fetchRemainingAnnouncements(any(), any(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 2, List.of(seoulRow, busanRow)));
+        when(client.fetchRemainingModels(eq("2026900010"), eq("2026900010"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        ManualImportRun run = new ManualImportRun(3L, java.util.UUID.randomUUID());
+        when(importService.applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_REMAINING), any()))
+                .thenReturn(new AnnouncementImportService.RecordedSync(
+                        1L, Outcome.COMPLETE, new SyncResult(0, 0, 0, 0, 0)));
+        Scope scope = new Scope("rem-trim", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), Set.of("서울"));
+        job.syncWithEvidence(run, ManualImportRun.Stage.APPLYHOME_REMAINING, scope, List.of());
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).applyWithEvidence(
+                eq(run), eq(ManualImportRun.Stage.APPLYHOME_REMAINING), captor.capture());
+        assertEquals(Outcome.COMPLETE, captor.getValue().evidence().outcome());
+        assertEquals(1, captor.getValue().announcements().size());
+        assertEquals("SEOUL", captor.getValue().announcements().getFirst().region());
     }
 }

@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -51,6 +52,8 @@ import java.util.function.Consumer;
 public class ManualAnnouncementSyncService {
     private static final Logger LOG = LoggerFactory.getLogger(ManualAnnouncementSyncService.class);
     private static final Set<String> DEFAULT_REGIONS = Set.of("서울", "경기");
+    private static final Set<Stage> APPLYHOME_STAGES = Set.of(
+        Stage.APPLYHOME_MAIN, Stage.APPLYHOME_REMAINING, Stage.APPLYHOME_OPTIONAL);
 
     private final AnnouncementSyncQueue queue;
     private final AnnouncementSyncJob cheongyakHomeSyncJob;
@@ -58,6 +61,18 @@ public class ManualAnnouncementSyncService {
     private final Clock clock;
     private final Executor executor;
     private final OffsetDateTime startupAt;
+    private final boolean remainingSyncEnabled;
+
+    /**
+     * 테스트에서 기본 설정(잔여세대·임의공급 비활성)으로 사용하는 생성자입니다.
+     */
+    public ManualAnnouncementSyncService(AnnouncementSyncQueue queue,
+                                         AnnouncementSyncJob cheongyakHomeSyncJob,
+                                         LhAnnouncementSyncJob lhSyncJob,
+                                         Clock clock,
+                                         Executor executor) {
+        this(queue, cheongyakHomeSyncJob, lhSyncJob, clock, executor, false);
+    }
 
     /**
      * Spring이 객체를 만들 때 사용하는 생성자입니다.
@@ -67,19 +82,23 @@ public class ManualAnnouncementSyncService {
      * @param lhSyncJob            LH 일반 공고 수집 Job
      * @param clock                요청·종료 시각 기준 시계
      * @param executor             수집을 실행할 스레드 풀
+     * @param remainingSyncEnabled 잔여세대·임의공급 단계 활성화 여부(#215 판정 가드 병합 전 기본 false)
      */
     @Autowired
     public ManualAnnouncementSyncService(AnnouncementSyncQueue queue,
                                          AnnouncementSyncJob cheongyakHomeSyncJob,
                                          LhAnnouncementSyncJob lhSyncJob,
                                          Clock clock,
-                                         @Qualifier("announcementSyncExecutor") Executor executor) {
+                                         @Qualifier("announcementSyncExecutor") Executor executor,
+                                         @Value("${my-cheongyak.cheongyakhome.remaining-enabled:false}")
+                                         boolean remainingSyncEnabled) {
         this.queue = queue;
         this.cheongyakHomeSyncJob = cheongyakHomeSyncJob;
         this.lhSyncJob = lhSyncJob;
         this.clock = clock;
         this.executor = executor;
         this.startupAt = OffsetDateTime.now(clock);
+        this.remainingSyncEnabled = remainingSyncEnabled;
     }
 
     /**
@@ -102,8 +121,8 @@ public class ManualAnnouncementSyncService {
         Source source = request.source();
         Scope scope = new Scope("수동-" + source.name(), null, null, DEFAULT_REGIONS);
         switch (source) {
-            case APPLYHOME -> runQueued(source, administratorId, Set.of(Stage.APPLYHOME_MAIN),
-                run -> cheongyakHomeSyncJob.syncWithEvidence(run, scope, List.of()));
+            case APPLYHOME -> runQueued(source, administratorId, applyHomeStages(),
+                run -> runApplyHome(run, scope));
             // #258에서 LH 원천을 분리하기 전까지의 임시 동작: MYHOME 요청을 LH 일반 공고(LH_NEW)로 실행합니다.
             case MYHOME -> runQueued(source, administratorId, Set.of(Stage.LH_NEW),
                 run -> lhSyncJob.syncWithEvidence(run, scope, List.of()));
@@ -187,8 +206,7 @@ public class ManualAnnouncementSyncService {
         for (var queued : queue.findQueued(10)) {
             Source source = queued.source();
             Scope scope = new Scope("수동-" + source.name(), null, null, DEFAULT_REGIONS);
-            Set<Stage> stages = source == Source.APPLYHOME
-                ? Set.of(Stage.APPLYHOME_MAIN) : Set.of(Stage.LH_NEW);
+            Set<Stage> stages = source == Source.APPLYHOME ? applyHomeStages() : Set.of(Stage.LH_NEW);
             ManualImportRun run = queue.start(queued.requestId(), stages, OffsetDateTime.now(clock))
                 .orElse(null);
             if (run == null) {
@@ -196,7 +214,7 @@ public class ManualAnnouncementSyncService {
             }
             try {
                 if (source == Source.APPLYHOME) {
-                    cheongyakHomeSyncJob.syncWithEvidence(run, scope, List.of());
+                    runApplyHome(run, scope);
                 } else {
                     lhSyncJob.syncWithEvidence(run, scope, List.of());
                 }
@@ -208,6 +226,18 @@ public class ManualAnnouncementSyncService {
             }
         }
         return recovered;
+    }
+
+    private Set<Stage> applyHomeStages() {
+        return remainingSyncEnabled ? APPLYHOME_STAGES : Set.of(Stage.APPLYHOME_MAIN);
+    }
+
+    private void runApplyHome(ManualImportRun run, Scope scope) {
+        cheongyakHomeSyncJob.syncWithEvidence(run, Stage.APPLYHOME_MAIN, scope, List.of());
+        if (remainingSyncEnabled) {
+            cheongyakHomeSyncJob.syncWithEvidence(run, Stage.APPLYHOME_REMAINING, scope, List.of());
+            cheongyakHomeSyncJob.syncWithEvidence(run, Stage.APPLYHOME_OPTIONAL, scope, List.of());
+        }
     }
 
     /** 재시작 직후 이전 인스턴스가 남긴 {@code RUNNING}을 정리하고 남은 {@code QUEUED} 요청을 복구합니다. */
