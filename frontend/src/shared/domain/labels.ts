@@ -11,7 +11,8 @@ export const regionName: Record<AnnouncementDetail['region'], string> = {
   GYEONGGI: '경기',
 };
 
-const supplyNames: Partial<Record<SupplyType, string>> = {
+/** 계약에 공급 유형이 늘면 타입 검사가 이름을 빠뜨렸다고 알려 줍니다. */
+const supplyNames: Record<SupplyType, string> = {
   GENERAL: '일반공급',
   INSTITUTION_RECOMMENDATION: '기관추천',
   MULTI_CHILD: '다자녀',
@@ -19,8 +20,12 @@ const supplyNames: Partial<Record<SupplyType, string>> = {
   ELDERLY_PARENT_SUPPORT: '노부모부양',
   FIRST_TIME_BUYER: '생애최초',
   NEWBORN: '신생아',
+  YOUTH: '청년',
+  RELOCATED_INSTITUTION: '이전기관',
+  SPECIAL_OTHER: '기타 특별공급',
+  RENTAL: '임대',
 };
-export const supplyName = lookup(supplyNames);
+export const supplyName = lookup<SupplyType>(supplyNames);
 export const supplyLabels = Object.values(supplyNames);
 
 export const scheduleName = lookup<Schedule['type']>({

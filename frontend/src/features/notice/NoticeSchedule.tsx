@@ -50,9 +50,17 @@ function Timeline({ entries }: { entries: ScheduleEntry[] }) {
   );
 }
 
-function MonthCalendar({ month, entries }: { month: string; entries: ScheduleEntry[] }) {
+interface MonthCalendarProps {
+  month: string;
+  entries: ScheduleEntry[];
+  /** 고르지 않았다면 그 달의 첫 일정을 보여줍니다. */
+  chosen: string | undefined;
+  onChoose: (date: string) => void;
+}
+
+function MonthCalendar({ month, entries, chosen, onChoose }: MonthCalendarProps) {
   const dates = scheduleDates(entries).filter((date) => date.startsWith(month));
-  const [selected, setSelected] = useState(dates[0]);
+  const selected = chosen ?? dates[0];
   const [year = 0, monthNumber = 1] = month.split('-').map(Number);
   const { firstWeekday, dayCount } = monthShape(year, monthNumber);
   return (
@@ -75,7 +83,7 @@ function MonthCalendar({ month, entries }: { month: string; entries: ScheduleEnt
               data-schedule-date={date}
               aria-label={`${dateText(date)} 일정`}
               aria-pressed={date === selected}
-              onClick={() => setSelected(date)}
+              onClick={() => onChoose(date)}
             >
               {index + 1}
             </button>
@@ -108,6 +116,8 @@ export function NoticeSchedule({ entries }: { entries: ScheduleEntry[] }) {
   );
   const [view, setView] = useState<'timeline' | 'calendar'>('timeline');
   const [chosenMonth, setChosenMonth] = useState<string>();
+  /** 다른 달을 보고 돌아와도 달마다 고른 날짜를 유지합니다. */
+  const [chosenDates, setChosenDates] = useState<Record<string, string>>({});
   const timeline = useRef<HTMLDivElement>(null);
   const calendar = useRef<HTMLDivElement>(null);
   useRevealAnimation(timeline, view === 'timeline');
@@ -154,7 +164,13 @@ export function NoticeSchedule({ entries }: { entries: ScheduleEntry[] }) {
         ) : (
           <p className="detail-calendar-month">{month}</p>
         )}
-        <MonthCalendar key={month} month={month} entries={dated} />
+        <MonthCalendar
+          key={month}
+          month={month}
+          entries={dated}
+          chosen={chosenDates[month]}
+          onChoose={(date) => setChosenDates({ ...chosenDates, [month]: date })}
+        />
       </div>
     </section>
   );

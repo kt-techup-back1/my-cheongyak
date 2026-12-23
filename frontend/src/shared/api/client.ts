@@ -1,4 +1,4 @@
-import { endSession, getAccessToken, getSessionVersion, startSession } from '../auth/session';
+import { endSession, getAccessToken, getSessionId, renewSession } from '../auth/session';
 import {
   endpoints,
   type BodyOf,
@@ -92,49 +92,64 @@ function toError(response: Response, data: unknown) {
   );
 }
 
-let renewal: Promise<string | null> | undefined;
+let renewal: { session: number; token: Promise<string | null> } | undefined;
 
 /**
- * Refresh 쿠키로 토큰을 다시 받습니다. 동시에 만료된 요청은 재발급 하나를 함께 기다립니다.
+ * Refresh 쿠키로 토큰을 다시 받습니다. 같은 로그인에서 동시에 만료된 요청은 재발급 하나를 함께 기다립니다.
+ * 기다리는 사이 로그인·로그아웃으로 세션이 바뀌면 받은 토큰을 버리고 null을 돌려줍니다.
+ */
+function renewToken(session: number): Promise<string | null> {
+  if (renewal?.session !== session) {
+    const current = { session, token: reissue(session) };
+    renewal = current;
+    const clear = () => {
+      if (renewal === current) renewal = undefined;
+    };
+    current.token.then(clear, clear);
+  }
+  return renewal.token;
+}
+
+/**
  * 다른 탭이 먼저 재발급했다면 첫 401 뒤에 바뀐 쿠키로 한 번만 더 시도합니다(OpenAPI reissue).
  * 401이 아닌 실패는 세션이 끝났다는 뜻이 아니므로 로그아웃하지 않고 오류로 알립니다.
  */
-function renewToken(): Promise<string | null> {
-  renewal ??= (async () => {
-    const version = getSessionVersion();
-    const request: RawRequest = { method: 'POST', path: `${BASE}/auth/reissue` };
-    let response = await send(request, null);
-    if (response.status === 401) response = await send(request, null);
-    if (getSessionVersion() !== version) return getAccessToken();
-    if (response.status === 401) {
-      endSession();
-      return null;
-    }
-    const data = await readJson(response);
-    if (!response.ok) throw toError(response, data);
-    if (getSessionVersion() !== version) return getAccessToken();
-    const { accessToken } = data as AccessToken;
-    startSession(accessToken);
-    return accessToken;
-  })().finally(() => {
-    renewal = undefined;
-  });
-  return renewal;
+async function reissue(session: number): Promise<string | null> {
+  const request: RawRequest = { method: 'POST', path: `${BASE}/auth/reissue` };
+  let response = await send(request, null);
+  if (response.status === 401) response = await send(request, null);
+  if (getSessionId() !== session) return null;
+  if (response.status === 401) {
+    endSession();
+    return null;
+  }
+  const data = await readJson(response);
+  if (!response.ok) throw toError(response, data);
+  if (getSessionId() !== session) return null;
+  const accessToken = (data as Partial<AccessToken> | null | undefined)?.accessToken;
+  if (typeof accessToken !== 'string' || !accessToken) {
+    throw new Error('토큰 재발급 응답 형식이 다릅니다.');
+  }
+  renewSession(accessToken);
+  return accessToken;
 }
 
 async function sendWithSession(raw: RawRequest, auth: 'none' | 'optional' | 'required') {
   if (auth === 'none') return send(raw, null);
+  const session = getSessionId();
   let token = getAccessToken();
   let renewed = false;
   if (!token && auth === 'required') {
-    token = await renewToken();
+    token = await renewToken(session);
+    raw.signal?.throwIfAborted();
     renewed = true;
   }
   const response = await send(raw, token);
-  if (response.status !== 401 || !token || renewed) return response;
+  // 그사이 다른 계정으로 로그인했다면 이전 사용자의 요청을 새 토큰으로 다시 보내지 않습니다.
+  if (response.status !== 401 || !token || renewed || getSessionId() !== session) return response;
   // 기다리는 사이 다른 요청이 이미 새 토큰을 받았다면 재발급하지 않고 그 토큰을 씁니다.
   const current = getAccessToken();
-  const next = current && current !== token ? current : await renewToken();
+  const next = current && current !== token ? current : await renewToken(session);
   raw.signal?.throwIfAborted();
   return next ? send(raw, next) : response;
 }

@@ -4,7 +4,8 @@ import markUrl from '../shared/assets/mark.svg';
 import { isDraftEnabled } from '../shared/config/runtime';
 import { isKeptView } from '../shared/lib/keep-view';
 import { animatePage } from '../shared/lib/motion';
-import { fromLegacyAddress } from './legacy-address';
+import { MissingPage } from '../pages/MissingPage';
+import { fromLegacyAddress, isMailLink } from './legacy-address';
 
 export interface RouteHandle {
   mainClass?: string;
@@ -41,7 +42,8 @@ export function Layout({ tools, aside, notice }: Props) {
   const view = useViewNumber();
   const main = useRef<HTMLElement>(null);
   const handle = useMatches().at(-1)?.handle as RouteHandle | undefined;
-  const section = location.pathname.split('/')[1] ?? '';
+  const mailLink = isMailLink(location);
+  const section = mailLink ? 'mail-link' : (location.pathname.split('/')[1] ?? '');
   const moved = fromLegacyAddress(location);
 
   // 처음 열 때는 브라우저 기본 동작을 두고, 화면을 옮길 때만 본문 처음으로 초점을 옮깁니다.
@@ -90,7 +92,7 @@ export function Layout({ tools, aside, notice }: Props) {
       <div className="service-workspace">
         <div className="service-content">
           <main ref={main} id="main" tabIndex={-1} className={mainClass}>
-            <Outlet key={view} />
+            {mailLink ? <MissingPage /> : <Outlet key={view} />}
           </main>
         </div>
         {aside}

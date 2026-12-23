@@ -8,7 +8,13 @@ import {
   type ReactNode,
 } from 'react';
 import type { AccessToken } from '../api/types';
-import { endSession, getAccessToken, startSession, subscribeSession } from './session';
+import {
+  endSession,
+  getAccessToken,
+  getSessionId,
+  startSession,
+  subscribeSession,
+} from './session';
 
 interface Auth {
   signedIn: boolean;
@@ -23,11 +29,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const signedIn = useSyncExternalStore(subscribeSession, () => getAccessToken() !== null);
 
-  // 로그인 상태가 바뀌면 이전 사용자의 응답을 화면에 남기지 않습니다.
+  // 로그인·로그아웃·계정 전환 때 이전 사용자의 응답을 남기지 않습니다. 토큰만 재발급하면 그대로 둡니다.
   useEffect(() => {
-    let previous = getAccessToken() !== null;
+    let previous = getSessionId();
     return subscribeSession(() => {
-      const current = getAccessToken() !== null;
+      const current = getSessionId();
       if (current !== previous) queryClient.clear();
       previous = current;
     });

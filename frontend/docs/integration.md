@@ -75,7 +75,7 @@ API 요청·응답과 오류 코드는 [전체 MVP OpenAPI](../../산출물/02_�
 | `/profile`, `/profile/restore` | `#profile`, `#profile/restore` | 비회원 답변 입력, 이어보기 |
 | `/guide`, `/dashboard`, `/account`, `/signup`, `/saved` | 같은 이름의 해시 | 안내와 준비 중 화면 |
 
-- 해시 주소는 `/`, `/prototype-layout`, `/first-integration`에서, 위 표의 이름만 바꿉니다. 메일 링크(`/#reset-password/{token}`, `/#verify-email/{token}`)는 토큰이 서버 기록에 남지 않도록 경로로 옮기지 않으며, 화면이 생기기 전까지 "찾을 수 없음"을 보여줍니다. #199에서 해시를 직접 읽어 처리합니다. 초기 비교 화면(`/first-integration`)은 탐색 화면과 겹쳐 따로 옮기지 않았습니다.
+- 해시 주소는 `/`, `/prototype-layout`, `/first-integration`에서, 위 표의 이름만 바꿉니다. 메일 링크(`/#reset-password/{token}`, `/#verify-email/{token}`)는 토큰이 서버 기록에 남지 않도록 주소를 그대로 두고, 화면이 생기기 전까지 "찾을 수 없음"을 보여줍니다. #199에서 해시를 직접 읽어 처리합니다. 초기 비교 화면(`/first-integration`)은 탐색 화면과 겹쳐 따로 옮기지 않았습니다.
 - 서버의 401은 로그인한 요청에서만 토큰을 한 번 재발급하고 원래 요청을 한 번 다시 보냅니다. 토큰은 메모리에만 둡니다. 로그인 화면은 #199에서 연결합니다.
 - 429는 `Retry-After`의 초를 안내하고 자동으로 다시 보내지 않습니다. 501은 미구현으로 안내합니다. 전환 전 화면과 달리 공고 목록의 501도 예시 공고로 바꾸지 않습니다.
 - `index.html`의 `data-inspection`, `data-draft`, `data-naver-map-client-id`는 서버가 문자열로 바꾸는 속성입니다. 빌드 뒤에도 남아 있는지 `run build`가 확인합니다.

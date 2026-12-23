@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fromLegacyAddress } from './legacy-address';
+import { fromLegacyAddress, isMailLink } from './legacy-address';
 
 it.each([
   ['/', '#explore', '/explore'],
@@ -16,12 +16,18 @@ it.each([
 });
 
 it.each(['reset-password', 'verify-email'])(
-  '메일 링크 #%s의 토큰을 경로로 옮기지 않는다',
+  '메일 링크 #%s의 토큰을 경로로 옮기거나 지우지 않는다',
   (name) => {
-    const moved = fromLegacyAddress({ pathname: '/', hash: `#${name}/secret-token` });
-    expect(moved).toBe('/not-found');
+    const address = { pathname: '/', hash: `#${name}/secret-token` };
+    expect(isMailLink(address)).toBe(true);
+    expect(fromLegacyAddress(address)).toBeNull();
   },
 );
+
+it('모르는 해시는 값을 버린다', () => {
+  expect(isMailLink({ pathname: '/', hash: '#unknown/value' })).toBe(false);
+  expect(fromLegacyAddress({ pathname: '/', hash: '#unknown/value' })).toBe('/not-found');
+});
 
 it('새 주소와 홈은 그대로 둔다', () => {
   expect(fromLegacyAddress({ pathname: '/', hash: '' })).toBeNull();

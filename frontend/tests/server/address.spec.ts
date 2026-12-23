@@ -26,13 +26,17 @@ test.describe('예전 해시 주소', () => {
   }
 });
 
-test('메일 링크의 토큰은 서버로 보내지 않는다', async ({ page }) => {
+test('메일 링크의 토큰은 서버로 보내지 않고 주소에 그대로 둔다', async ({ page }) => {
   const urls: string[] = [];
   page.on('request', (request) => urls.push(request.url()));
   await page.goto('/#reset-password/secret-token');
   await expect(page.getByRole('heading', { name: '페이지를 찾을 수 없습니다' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { name: '페이지를 찾을 수 없습니다' })).toBeVisible();
+  // #199에서 화면이 읽을 수 있어야 합니다.
+  await expect(page).toHaveURL('/#reset-password/secret-token');
+  await page.getByRole('link', { name: '홈', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '내 집을 향한 첫 청약' })).toBeVisible();
   // 해시는 브라우저가 서버로 보내지 않으므로 뺍니다.
   expect(urls.map((url) => url.split('#')[0]).filter((url) => url?.includes('secret'))).toEqual([]);
 });

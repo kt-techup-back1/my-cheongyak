@@ -206,6 +206,74 @@ describe('회원 토큰과 재발급', () => {
     expect(getAccessToken()).toBeNull();
   });
 
+  it('기다리는 사이 다른 계정으로 로그인하면 이전 요청을 새 토큰으로 보내지 않는다', async () => {
+    startSession('first');
+    const answers: ((response: Response) => void)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((path: string, options: RequestInit) => {
+        calls.push([options.method ?? '', path, new Headers(options.headers).get('Authorization')]);
+        return new Promise<Response>((resolve) => answers.push(resolve));
+      }),
+    );
+    // 첫 응답을 기다리는 사이에 바뀐 경우
+    const beforeRenewal = eligibility();
+    startSession('second');
+    answers[0]?.(fail(401));
+    await expect(beforeRenewal).rejects.toMatchObject({ status: 401 });
+    expect(calls).toEqual([['POST', ELIGIBILITY, 'Bearer first']]);
+
+    // 재발급을 기다리는 사이에 바뀐 경우. 새 사용자의 요청은 이전 재발급을 함께 기다리지 않습니다.
+    const duringRenewal = eligibility();
+    answers[1]?.(fail(401));
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    startSession('third');
+    const next = eligibility();
+    answers[3]?.(fail(401));
+    await vi.waitFor(() => expect(calls).toHaveLength(5));
+    answers[2]?.(token('late'));
+    await expect(duringRenewal).rejects.toMatchObject({ status: 401 });
+    expect(getAccessToken()).toBe('third');
+    answers[4]?.(token('third-renewed'));
+    await vi.waitFor(() => expect(calls).toHaveLength(6));
+    answers[5]?.(Response.json({}));
+    await next;
+    expect(calls.slice(1)).toEqual([
+      ['POST', ELIGIBILITY, 'Bearer second'],
+      ['POST', REISSUE, null],
+      ['POST', ELIGIBILITY, 'Bearer third'],
+      ['POST', REISSUE, null],
+      ['POST', ELIGIBILITY, 'Bearer third-renewed'],
+    ]);
+  });
+
+  it('재발급을 기다리는 사이 화면을 떠나면 원래 요청을 다시 보내지 않는다', async () => {
+    startSession('old');
+    const controller = new AbortController();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((path: string) => {
+        if (path !== REISSUE) return Promise.resolve(fail(401));
+        controller.abort();
+        return Promise.resolve(token('new'));
+      }),
+    );
+    const pending = request('eligibility', {
+      params: { announcementId: '1024', supplyId: '2050' },
+      signal: controller.signal,
+    });
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(getAccessToken()).toBe('new');
+  });
+
+  it('재발급 응답에 토큰이 없으면 저장하지 않고 오류를 알린다', async () => {
+    startSession('old');
+    respond(fail(401), Response.json({}));
+    await expect(eligibility()).rejects.toThrow('재발급 응답 형식');
+    expect(getAccessToken()).toBe('old');
+  });
+
   it('토큰을 브라우저 저장소와 검증 기록에 남기지 않는다', async () => {
     startSession('secret-token');
     respond(Response.json({}));
