@@ -3,6 +3,8 @@ package kr.co.mycheongyak.location.application;
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.integration.WalkingRouteProvider;
 import kr.co.mycheongyak.common.integration.WalkingRouteProvider.Result;
+import kr.co.mycheongyak.common.ratelimit.RateLimitExceeded;
+import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.ComplexLocation;
 import kr.co.mycheongyak.location.application.LocationMvpContract.FacilityCategory;
@@ -17,18 +19,21 @@ import kr.co.mycheongyak.location.persistence.Facility;
 import kr.co.mycheongyak.location.persistence.FacilityRepository;
 import kr.co.mycheongyak.location.persistence.WalkingRouteCache;
 import kr.co.mycheongyak.location.persistence.WalkingRouteCacheRepository;
-import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Comparator;
 import java.util.List;
 
 /** 시설 후보와 도보 조회입니다. 위치가 미확인인 경우 후보 충족으로 분류하지 않습니다. */
 @Service
+@EnableConfigurationProperties(WalkingCacheSettings.class)
 public class LocationMvpService {
     /** 시설 목록과 개별 도보 조회의 직선거리 범위입니다(FR-10). */
     private static final int RADIUS_METERS = 1_500;
@@ -39,27 +44,28 @@ public class LocationMvpService {
     private static final double METERS_PER_DEGREE = 111_000;
     private static final String PROVIDER = "KAKAO_WALK";
 
+    private static final Logger LOG = LoggerFactory.getLogger(LocationMvpService.class);
+
     private final AnnouncementQueryService announcements;
 
     private final FacilityRepository facilities;
 
     private final WalkingRouteCacheRepository cache;
     private final WalkingRouteProvider routes;
+    private final RequestRateLimiter limiter;
     private final Clock clock;
-    private final boolean cacheEnabled;
-    private final Duration cacheTtl;
+    private final WalkingCacheSettings settings;
 
     public LocationMvpService(AnnouncementQueryService announcements, FacilityRepository facilities,
-                              WalkingRouteCacheRepository cache, WalkingRouteProvider routes, Clock clock,
-                              @Value("${my-cheongyak.walking.cache-enabled}") boolean cacheEnabled,
-                              @Value("${my-cheongyak.walking.cache-ttl}") Duration cacheTtl) {
+                              WalkingRouteCacheRepository cache, WalkingRouteProvider routes,
+                              RequestRateLimiter limiter, Clock clock, WalkingCacheSettings settings) {
         this.announcements = announcements;
         this.facilities = facilities;
         this.cache = cache;
         this.routes = routes;
+        this.limiter = limiter;
         this.clock = clock;
-        this.cacheEnabled = cacheEnabled;
-        this.cacheTtl = cacheTtl;
+        this.settings = settings;
     }
 
     /** 확인된 시설 좌표의 후보 조회입니다. 거리 계산·후보 탈락·정렬은 호출자 정책으로 남깁니다. */
@@ -114,24 +120,43 @@ public class LocationMvpService {
             return new WalkingResult(WalkingResultStatus.AVAILABLE, WalkingResultEvaluationState.MET, 0, 0, true);
         }
         var key = new WalkingRouteCache.Key(complexId, facilityId);
+        var origin = new WalkingRouteProvider.Point(location.latitude(), location.longitude());
+        var destination = new WalkingRouteProvider.Point(facility.latitude(), facility.longitude());
         var now = OffsetDateTime.now(clock);
-        if (cacheEnabled) {
-            // 좌표를 다시 확인하기 전에 저장한 경로는 이전 위치 기준이라 쓰지 않습니다.
+        if (settings.cacheEnabled()) {
             var cached = cache.findByKeyAndProviderAndExpiresAtAfter(key, PROVIDER, now)
-                    .filter(row -> !row.fetchedAt().isBefore(location.coordinateVerifiedAt()));
+                    .filter(row -> row.connects(origin, destination));
             if (cached.isPresent()) {
                 return LocationMvpContract.evaluateWalking(
                         new Result.Route(cached.get().distanceMeters(), cached.get().durationSeconds()));
             }
         }
-        Result result = routes.findRoute(
-                new WalkingRouteProvider.Point(location.latitude(), location.longitude()),
-                new WalkingRouteProvider.Point(facility.latitude(), facility.longitude()));
-        if (cacheEnabled && result instanceof Result.Route route) {
-            cache.upsert(complexId, facilityId, route.distanceMeters(), route.durationSeconds(), PROVIDER,
-                    now, now.plus(cacheTtl));
+        Result result = callProvider(origin, destination);
+        if (settings.cacheEnabled() && result instanceof Result.Route route) {
+            save(new WalkingRouteCache(key, route, origin, destination, PROVIDER, now,
+                    now.plus(settings.cacheTtl())));
         }
         return LocationMvpContract.evaluateWalking(result);
+    }
+
+    /** 서비스 전체 일 한도는 실제 호출만 셉니다. 서비스를 직접 부르는 다른 기능에도 같은 한도가 걸립니다. */
+    private Result callProvider(WalkingRouteProvider.Point origin, WalkingRouteProvider.Point destination) {
+        try {
+            limiter.requireService("walking-service");
+        } catch (RateLimitExceeded exhausted) {
+            return Result.Unavailable.QUOTA_EXCEEDED;
+        }
+        return routes.findRoute(origin, destination);
+    }
+
+    /** 캐시 저장에 실패해도 이미 받은 경로는 돌려줍니다. */
+    private void save(WalkingRouteCache row) {
+        try {
+            cache.upsert(row);
+        } catch (DataAccessException failure) {
+            // 예외 메시지에는 좌표가 든 SQL 값이 있을 수 있어 클래스 이름만 남깁니다.
+            LOG.warn("도보 경로 캐시 저장 실패: exception={}", failure.getClass().getSimpleName());
+        }
     }
 
     /** 하버사인 직선거리(m)입니다. */

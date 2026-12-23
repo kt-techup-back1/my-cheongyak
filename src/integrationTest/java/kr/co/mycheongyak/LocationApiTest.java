@@ -28,9 +28,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -71,12 +76,21 @@ class LocationApiTest {
     }
 
     static class FakeProvider implements WalkingRouteProvider {
-        final List<Point[]> calls = new ArrayList<>();
+        final List<Point[]> calls = new CopyOnWriteArrayList<>();
         volatile Result next;
+        /** 두 요청이 함께 캐시를 놓치게 할 때만 설정합니다. */
+        volatile CyclicBarrier together;
 
         @Override
-        public synchronized Result findRoute(Point origin, Point destination) {
+        public Result findRoute(Point origin, Point destination) {
             calls.add(new Point[]{origin, destination});
+            if (together != null) {
+                try {
+                    together.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException | BrokenBarrierException | TimeoutException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
             return next;
         }
     }
@@ -93,6 +107,7 @@ class LocationApiTest {
         jdbc.update("delete from walking_route_cache");
         jdbc.update("delete from facility");
         routes.calls.clear();
+        routes.together = null;
         routes.next = new Result.Route(500, 600);
         announcement = announcement();
         complex = complex(announcement, true);
@@ -194,7 +209,7 @@ class LocationApiTest {
     }
 
     @Test
-    void ignoresCacheFromAnotherProviderOrFromBeforeCoordinatesWereVerified() throws Exception {
+    void ignoresCacheFromAnotherProviderOrFromOtherCoordinates() throws Exception {
         long id = facility("PARK", LAT + 0.001);
         get(routePath(id));
 
@@ -202,10 +217,57 @@ class LocationApiTest {
         get(routePath(id));
         assertThat(routes.calls).hasSize(2);
 
-        jdbc.update("update notice_complex set coordinate_verified_at = now() + interval '1 second' where id = ?",
-                complex);
+        // 확인 시각이 저장 시각보다 이른 좌표를 나중에 적재해도 옛 경로를 쓰지 않습니다.
+        jdbc.update("""
+                update notice_complex set latitude = latitude + 0.0001,
+                    coordinate_verified_at = now() - interval '2 days' where id = ?""", complex);
         get(routePath(id));
         assertThat(routes.calls).hasSize(3);
+
+        jdbc.update("update facility set longitude = longitude + 0.0001 where id = ?", id);
+        get(routePath(id));
+        get(routePath(id));
+        assertThat(routes.calls).hasSize(4);
+    }
+
+    @Test
+    void cachedRouteOverTenMinutesIsNotMet() throws Exception {
+        long id = facility("PARK", LAT + 0.001);
+        routes.next = new Result.Route(500, 601);
+        get(routePath(id));
+
+        var cached = get(routePath(id));
+
+        assertThat(cached.path("evaluationState").asString()).isEqualTo("NOT_MET");
+        assertThat(routes.calls).hasSize(1);
+    }
+
+    @Test
+    void concurrentMissesBothSucceedAndKeepOneRow() throws Exception {
+        long id = facility("PARK", LAT + 0.001);
+        routes.together = new CyclicBarrier(2);
+
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> get(routePath(id)));
+            var second = pool.submit(() -> get(routePath(id)));
+            assertThat(first.get(30, TimeUnit.SECONDS).path("evaluationState").asString()).isEqualTo("MET");
+            assertThat(second.get(30, TimeUnit.SECONDS).path("evaluationState").asString()).isEqualTo("MET");
+        }
+
+        assertThat(routes.calls).hasSize(2);
+        assertThat(cacheRows()).isOne();
+    }
+
+    @Test
+    void cacheWriteFailureStillReturnsTheRoute() throws Exception {
+        long id = facility("PARK", LAT + 0.001);
+        jdbc.execute("alter table walking_route_cache add constraint reject_all check (false) not valid");
+        try {
+            assertThat(get(routePath(id)).path("evaluationState").asString()).isEqualTo("MET");
+            assertThat(cacheRows()).isZero();
+        } finally {
+            jdbc.execute("alter table walking_route_cache drop constraint reject_all");
+        }
     }
 
     @Test
@@ -217,15 +279,18 @@ class LocationApiTest {
     }
 
     @Test
-    void samePointSkipsProvider() throws Exception {
-        long id = facility("PARK", LAT + 0.00004);          // 약 4m
+    void onlyPointsCloserThanFiveMetersSkipProvider() throws Exception {
+        long near = facility("PARK", LAT + 0.000044);       // 약 4.9m
+        long apart = facility("PARK", LAT + 0.000045);      // 약 5.0m
 
-        var route = get(routePath(id));
+        var route = get(routePath(near));
 
         assertThat(route.path("evaluationState").asString()).isEqualTo("MET");
         assertThat(route.path("distanceMeters").asInt()).isZero();
         assertThat(route.path("durationSeconds").asInt()).isZero();
         assertThat(routes.calls).isEmpty();
+        get(routePath(apart));
+        assertThat(routes.calls).hasSize(1);
     }
 
     @Test
@@ -260,6 +325,31 @@ class LocationApiTest {
             assertThat(routes.calls).hasSize(2);
             assertThat(jdbc.queryForObject("select duration_seconds from walking_route_cache", Integer.class))
                     .isEqualTo(1);
+        }
+    }
+
+    @Nested
+    @TestPropertySource(properties = "mycheongyak.rate-limit.policies.walking-service.requests=1")
+    class DailyProviderQuota {
+        @Test
+        void onlyProviderCallsUseTheDailyQuota() throws Exception {
+            long first = facility("PARK", LAT + 0.001);
+            long second = facility("PARK", LAT + 0.002);
+            long verified = complex;
+
+            // 없는 시설, 좌표 미확인 단지, 캐시 적중은 카카오를 부르지 않으므로 한도를 쓰지 않습니다.
+            assertThat(send(routePath(second + 1_000)).statusCode()).isEqualTo(404);
+            complex = complex(announcement, false);
+            get(routePath(first));
+            complex = verified;
+            assertThat(get(routePath(first)).path("evaluationState").asString()).isEqualTo("MET");
+            assertThat(get(routePath(first)).path("evaluationState").asString()).isEqualTo("MET");
+
+            var exhausted = get(routePath(second));
+
+            assertThat(exhausted.path("evaluationState").asString()).isEqualTo("QUOTA_PARTIAL");
+            assertUnconfirmed(exhausted);
+            assertThat(routes.calls).hasSize(1);
         }
     }
 

@@ -14,7 +14,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.OffsetDateTime;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -322,18 +321,12 @@ public class AnnouncementQueryService {
         var complex = notice.complexes().stream()
                 .filter(candidate -> candidate.id() == complexId).findFirst().orElseThrow(ApiException::resourceNotFound);
         return complex.coordinatesVerified() && "VERIFIED".equals(complex.associationStatus())
-                ? new ComplexLocation(announcementId, complexId, complex.latitude(), complex.longitude(),
-                        complex.coordinateVerifiedAt())
+                ? new ComplexLocation(announcementId, complexId, complex.latitude(), complex.longitude())
                 : new ComplexLocation(announcementId, complexId, null, null);
     }
 
-    /** 외부 위치 조회 계약입니다. 좌표가 확인되지 않으면 좌표와 확인 시각이 모두 null입니다. */
-    public record ComplexLocation(long announcementId, long complexId, BigDecimal latitude, BigDecimal longitude,
-                                  OffsetDateTime coordinateVerifiedAt) {
-        /** 범위 조회는 확인 시각을 읽지 않아 null입니다. */
-        public ComplexLocation(long announcementId, long complexId, BigDecimal latitude, BigDecimal longitude) {
-            this(announcementId, complexId, latitude, longitude, null);
-        }
+    /** 외부 위치 조회 계약입니다. 좌표가 확인되지 않으면 두 값 모두 null입니다. */
+    public record ComplexLocation(long announcementId, long complexId, BigDecimal latitude, BigDecimal longitude) {
     }
 
     /** 해당 공고의 주택형 원천 금액·revision을 제공합니다. 다른 공고 소속은 404입니다. */

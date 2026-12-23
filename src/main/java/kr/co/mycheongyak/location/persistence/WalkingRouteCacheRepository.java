@@ -19,14 +19,18 @@ public interface WalkingRouteCacheRepository extends Repository<WalkingRouteCach
     @Transactional
     @Query(nativeQuery = true, value = """
             insert into walking_route_cache (complex_id, facility_id, distance_meters, duration_seconds,
-                provider, fetched_at, expires_at)
-            values (:complexId, :facilityId, :distance, :duration, :provider, :fetchedAt, :expiresAt)
+                provider, fetched_at, expires_at, origin_latitude, origin_longitude,
+                destination_latitude, destination_longitude)
+            values (:#{#row.key().complexId()}, :#{#row.key().facilityId()}, :#{#row.distanceMeters()},
+                :#{#row.durationSeconds()}, :#{#row.provider()}, :#{#row.fetchedAt()}, :#{#row.expiresAt()},
+                :#{#row.originLatitude()}, :#{#row.originLongitude()},
+                :#{#row.destinationLatitude()}, :#{#row.destinationLongitude()})
             on conflict (complex_id, facility_id) do update set
                 distance_meters = excluded.distance_meters, duration_seconds = excluded.duration_seconds,
-                provider = excluded.provider, fetched_at = excluded.fetched_at, expires_at = excluded.expires_at
+                provider = excluded.provider, fetched_at = excluded.fetched_at, expires_at = excluded.expires_at,
+                origin_latitude = excluded.origin_latitude, origin_longitude = excluded.origin_longitude,
+                destination_latitude = excluded.destination_latitude,
+                destination_longitude = excluded.destination_longitude
             """)
-    void upsert(@Param("complexId") long complexId, @Param("facilityId") long facilityId,
-                @Param("distance") int distanceMeters, @Param("duration") int durationSeconds,
-                @Param("provider") String provider, @Param("fetchedAt") OffsetDateTime fetchedAt,
-                @Param("expiresAt") OffsetDateTime expiresAt);
+    void upsert(@Param("row") WalkingRouteCache row);
 }
