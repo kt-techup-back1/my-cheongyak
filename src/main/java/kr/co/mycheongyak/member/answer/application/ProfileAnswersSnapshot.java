@@ -35,7 +35,7 @@ public record ProfileAnswersSnapshot(ApplyingWith applyingWith, MaritalStatus ma
                             householdOwnedHomeCount, Boolean ownedHomesComplete, Long monthlyApplicantIncomeWon,
                             Short unbornChildCount, Boolean isSingleParentHousehold, LocalDate employmentStartedOn,
                             Short totalEmploymentMonths, LocalDate marriagePlannedOn, Boolean
-                            paidIncomeTaxFiveYears, Long monthlyHouseholdIncomeWon, Long householdAssetsWon, Long
+                            paidIncomeTaxForFiveYears, Long monthlyHouseholdIncomeWon, Long householdAssetsWon, Long
                             realEstateAssetsWon, Long carValueWon, Boolean dualIncome, YouthStatus youthStatus,
                             LocalDate graduatedOn, Long monthlyParentIncomeWon, Long parentAssetsWon, String
                             supportStatus, Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn) {
@@ -49,11 +49,11 @@ public record ProfileAnswersSnapshot(ApplyingWith applyingWith, MaritalStatus ma
     public record SpouseFacts(LocalDate marriedOn, Boolean sameResidentRegisterAsApplicant, Boolean ownsHome,
                               Boolean ownedHomePreviously, LocalDate disposedHomeOn, Boolean hasWinningHistory,
                               Long monthlyIncomeWon, LocalDate birthDate, Boolean isHouseholder, Boolean
-                              paidIncomeTaxFiveYears, Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn) {
+                              paidIncomeTaxForFiveYears, Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn) {
     }
 
     public record HouseholdFacts(Relationship relationship, LocalDate birthDate, Boolean ownsHome, LocalDate
-                                 joinedHouseholdOn, Boolean ownedHomePreviously, LocalDate disposedHomeOn, Boolean
+                                 joinedHouseholdOn, Boolean ownsHomePreviously, LocalDate disposedHomeOn, Boolean
                                  sameResidentRegister, RegisteredWith registeredWith, Boolean
                                  actuallyResidingTogether, Boolean isUnmarried, OverseasStay overseasStayExceeded,
                                  Boolean spouseOwnsHome, Boolean isAdopted, LocalDate adoptedOn) {

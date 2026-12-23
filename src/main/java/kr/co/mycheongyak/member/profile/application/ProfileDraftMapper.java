@@ -104,10 +104,9 @@ class ProfileDraftMapper {
     private <T extends Record> T facts(JsonNode source, Class<T> type) {
         var target = mapper.createObjectNode();
         for (var component : type.getRecordComponents()) {
-            String column = component.getName();
-            String input = "paidIncomeTaxFiveYears".equals(column) ? "paidIncomeTaxForFiveYears" : column;
-            if (source.has(input)) {
-                target.set(column, source.path(input));
+            String name = component.getName();
+            if (source.has(name)) {
+                target.set(name, source.path(name));
             }
         }
         return target.isEmpty() ? null : mapper.treeToValue(target, type);
