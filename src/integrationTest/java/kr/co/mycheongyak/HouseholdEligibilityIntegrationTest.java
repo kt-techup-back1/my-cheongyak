@@ -1142,6 +1142,194 @@ class HouseholdEligibilityIntegrationTest {
         return body;
     }
 
+    @Test
+    void replacementP01NewSpouseDoesNotInheritWinsOrHome(@Autowired JdbcTemplate jdbc) throws Exception {
+        var original = homeProfile("SPOUSE");
+        var partner = original.withObject("/spouse");
+        partner.put("hasWinningHistory", true).put("hasDisqualifiedWinCancellation", true)
+                .put("disqualifiedWonOn", "2026-03-10");
+        partner.putArray("winningHistory").addObject().put("wonOn", "2024-11-13")
+                .put("supplyCategory", "GENERAL_LOTTERY").put("specialSupplyExemptionType", "NONE")
+                .put("rewinningRestrictionUntil", "2027-11-13");
+        var member = createGeneralProfile(jdbc, original);
+        var before = readReplacementState(member, 2050);
+        assertThat(status(before.self(), "REWINNING_RESTRICTION")).isEqualTo("NOT_MET");
+        assertThat(status(before.spouse(), "DISQUALIFIED_WIN")).isEqualTo("NOT_MET");
+        assertThat(status(before.self(), "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+
+        var next = generalProfile("2026-11-13").put("revision", 0).put("spouseResetConfirmed", true);
+        next.withObject("/spouse").put("marriedOn", "2025-01-01");
+        next.remove("maritalStatus");
+        assertRejected(member, next, 400, 2050, before);
+        assertRejected(member, next.putNull("maritalStatus"), 400, 2050, before);
+        assertRejected(member, next.put("maritalStatus", "SINGLE"), 400, 2050, before);
+
+        next.put("maritalStatus", "MARRIED");
+        var saved = replaceProfile(member, next);
+        assertThat(saved.at("/factConfirmationDates/housingConfirmedOn").isNull()).isTrue();
+        assertThat(status(analysis(member, 2050, ApplicantRole.SELF), "REWINNING_RESTRICTION"))
+                .isEqualTo("NOT_ANSWERED");
+        // 배우자 교체로 무효화된 확인일을 새 배우자 기준으로 다시 확인한다.
+        next.remove("spouseResetConfirmed");
+        next.put("revision", 1);
+        replaceProfile(member, next);
+        assertThat(saved.at("/spouse/marriedOn").asString()).isEqualTo("2025-01-01");
+        assertThat(saved.requiredAt("/spouse/hasWinningHistory").toString()).isEqualTo("false");
+        assertThat(saved.at("/spouse/winningHistory").size()).isZero();
+        assertThat(saved.required("ownedHomes").size()).isZero();
+        for (var role : ApplicantRole.values()) {
+            var result = analysis(member, 2050, role);
+            assertThat(status(result, "REWINNING_RESTRICTION")).isEqualTo("MET");
+            assertThat(status(result, "NO_RECENT_WIN")).isEqualTo("MET");
+            assertThat(status(result, "HOUSEHOLD_HOMELESS")).isEqualTo("MET");
+            assertThat(status(result, "DISQUALIFIED_WIN")).isEqualTo("MET");
+        }
+    }
+
+    @Test
+    void replacementP02MarriedAloneRetainsLegalSpouseAndAccount(@Autowired JdbcTemplate jdbc) throws Exception {
+        var body = homeProfile("SPOUSE");
+        var member = createGeneralProfile(jdbc, body);
+        var before = readReplacementState(member, 2050);
+        assertThat(status(before.self(), "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+        body.put("revision", 0).put("applyingWith", "ALONE");
+        body.withObject("/ownedHomes/0").put("homeKey", before.homeKey());
+        body.remove("spouse");
+        body.remove("maritalStatus");
+        assertRejected(member, body, 409, 2050, before);
+        assertRejected(member, body.putNull("maritalStatus"), 409, 2050, before);
+
+        var saved = replaceProfile(member, body.put("maritalStatus", "MARRIED"));
+        assertThat(saved.at("/ownedHomes/0/homeKey").asString()).isEqualTo(before.homeKey());
+        assertThat(saved.at("/spouse/subscriptionAccount")).isEqualTo(before.profile().at("/spouse/subscriptionAccount"));
+        assertThat(saved.at("/spouse/ownsHome").asBoolean()).isTrue();
+        assertThat(saved.requiredAt("/spouse/hasDisqualifiedWinCancellation").isNull()).isTrue();
+        assertThat(saved.requiredAt("/spouse/disqualifiedWonOn").isNull()).isTrue();
+        var self = analysis(member, 2050, ApplicantRole.SELF);
+        var spouse = analysis(member, 2050, ApplicantRole.SPOUSE);
+        assertThat(status(self, "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+        assertThat(status(self, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("MET");
+        assertThat(status(spouse, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_MET");
+        assertThat(status(spouse, "DISQUALIFIED_WIN")).isEqualTo("NOT_ANSWERED");
+    }
+
+    @Test
+    void replacementP03JointHomeNeedsExplicitResolution(@Autowired JdbcTemplate jdbc) throws Exception {
+        var member = createGeneralProfile(jdbc, homeProfile("JOINT_APPLICANT_SPOUSE"));
+        var before = readReplacementState(member, 2050);
+        assertThat(status(before.self(), "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+        var body = new JsonMapper().createObjectNode().put("clientSchemaVersion", 2).put("revision", 0)
+                .put("maritalStatus", "MARRIED").put("applyingWith", "ALONE");
+        assertRejected(member, body, 409, 2050, before);
+
+        body.put("maritalStatus", "DIVORCED").put("spouseResetConfirmed", true)
+                .put("ownsHome", true).put("householdMembersComplete", true)
+                .put("ownedHomesComplete", true).put("householdOwnedHomeCount", 1);
+        var pending = replaceProfile(member, body);
+        assertThat(pending.has("spouse")).isFalse();
+        assertThat(pending.at("/ownedHomes/0/homeKey").asString()).isEqualTo(before.homeKey());
+        assertThat(pending.at("/ownedHomes/0/ownershipNeedsReconfirmation").asBoolean()).isTrue();
+        assertThat(status(analysis(member, 2050, ApplicantRole.SELF), "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_ANSWERED");
+
+        body.put("revision", 1).remove("spouseResetConfirmed");
+        body.putArray("ownedHomes").addObject().put("homeKey", before.homeKey()).put("ownerRole", "APPLICANT")
+                .put("reconfirmationResolution", "KEEP_AS_SOLE_APPLICANT");
+        var confirmed = replaceProfile(member, body);
+        var home = confirmed.requiredAt("/ownedHomes/0");
+        assertThat(home.required("homeKey").asString()).isEqualTo(before.homeKey());
+        assertThat(home.required("ownerRole").asString()).isEqualTo("APPLICANT");
+        assertThat(home.required("ownershipNeedsReconfirmation").asBoolean()).isFalse();
+        assertThat(status(analysis(member, 2050, ApplicantRole.SELF), "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2026-11-10, 2026-11-12", "2026-11-12, 2026-11-10"})
+    void replacementP04DisposalUsesLatestDateAndRollsBackConflicts(String previous, String disposal,
+            @Autowired JdbcTemplate jdbc) throws Exception {
+        var initial = homeProfile("JOINT_APPLICANT_SPOUSE").put("ownedHomePreviously", true)
+                .put("disposedHomeOn", previous);
+        var member = createGeneralProfile(jdbc, initial);
+        var before = readReplacementState(member, 2055);
+        assertThat(status(before.self(), "HOUSEHOLD_HOMELESS")).isEqualTo("NOT_MET");
+        assertThat(status(before.self(), "SP-FIRST")).isEqualTo("NOT_MET");
+        var body = new JsonMapper().createObjectNode().put("clientSchemaVersion", 2).put("revision", 0)
+                .put("maritalStatus", "DIVORCED").put("ownedHomesComplete", true)
+                .put("householdMembersComplete", true).put("hasWinningHistory", false)
+                .put("applyingWith", "ALONE").put("householdSize", 1).put("childCount", 0);
+        // 이혼 후 바뀐 세대 구성을 다시 확인해 처분 전후 무주택 판정만 비교한다.
+        body.putObject("factConfirmationDates").put("householdConfirmedOn", "2026-11-15");
+        body.putArray("ownedHomes").addObject().put("homeKey", before.homeKey())
+                .put("ownerRole", "JOINT_APPLICANT_SPOUSE").put("reconfirmationResolution", "DISPOSED")
+                .put("reconfirmedDisposedOn", disposal);
+        assertRejected(member, body.deepCopy().put("ownedHomePreviously", false), 400, 2055, before);
+        assertRejected(member, body.deepCopy().put("disposedHomeOn", "2026-11-10"), 400, 2055, before);
+        assertRejected(member, body.deepCopy().put("ownsHome", true), 400, 2055, before);
+        assertRejected(member, body.deepCopy().put("householdOwnedHomeCount", 1), 400, 2055, before);
+
+        var saved = replaceProfile(member, body);
+        assertThat(saved.required("ownedHomes").size()).isZero();
+        assertThat(saved.required("ownedHomesComplete").asBoolean()).isTrue();
+        assertThat(saved.required("ownsHome").toString()).isEqualTo("false");
+        assertThat(saved.required("householdOwnedHomeCount").toString()).isEqualTo("0");
+        assertThat(saved.required("ownedHomePreviously").asBoolean()).isTrue();
+        assertThat(saved.required("disposedHomeOn").asString()).isEqualTo("2026-11-12");
+        var result = analysis(member, 2055, ApplicantRole.SELF);
+        assertThat(status(result, "HOUSEHOLD_HOMELESS")).isEqualTo("MET");
+        assertThat(status(result, "SP-FIRST")).isEqualTo("NOT_ANSWERED");
+
+        // 처분으로 무효화된 주택 확인일을 새로 입력하면 과거 보유 이력이 다시 판정된다.
+        body.remove("ownedHomes");
+        body.put("revision", 1).put("ownsHome", false).put("householdOwnedHomeCount", 0)
+                .put("ownedHomePreviously", true).put("disposedHomeOn", saved.required("disposedHomeOn").asString());
+        body.withObject("/factConfirmationDates").put("housingConfirmedOn", "2026-11-15");
+        replaceProfile(member, body);
+        var confirmed = analysis(member, 2055, ApplicantRole.SELF);
+        assertThat(status(confirmed, "HOUSEHOLD_HOMELESS")).isEqualTo("MET");
+        assertThat(status(confirmed, "SP-FIRST")).isEqualTo("NOT_MET");
+    }
+
+    private static ObjectNode homeProfile(String owner) {
+        var body = generalProfile("2026-11-13").put("householdOwnedHomeCount", 1)
+                .put("ownsHome", "JOINT_APPLICANT_SPOUSE".equals(owner));
+        body.withObject("/spouse").put("ownsHome", true);
+        body.putArray("ownedHomes").addObject().put("ownerRole", owner).put("assetKind", "HOUSE")
+                .put("housingKind", "APARTMENT").put("exclusiveAreaM2", 90.5)
+                .put("acquisitionReason", "PURCHASE").put("acquiredOn", "2023-01-01");
+        if ("JOINT_APPLICANT_SPOUSE".equals(owner)) {
+            body.withObject("/ownedHomes/0").put("hasDifferingCoOwnerTerms", false);
+        }
+        return body;
+    }
+
+    private record ReplacementState(JsonNode profile, JsonNode self, JsonNode spouse) {
+        String homeKey() {
+            return profile.requiredAt("/ownedHomes/0/homeKey").asString();
+        }
+    }
+
+    private JsonNode analysis(SavedProfile member, long supply, ApplicantRole role) throws Exception {
+        return analysisResponse(member.token(), supply, "&applicant=" + role);
+    }
+
+    private ReplacementState readReplacementState(SavedProfile member, long supply) throws Exception {
+        return new ReplacementState(profileRequest(member.token(), null, 200),
+                analysis(member, supply, ApplicantRole.SELF), analysis(member, supply, ApplicantRole.SPOUSE));
+    }
+
+    private void assertRejected(SavedProfile member, ObjectNode body, int status, long supply,
+                                ReplacementState before) throws Exception {
+        var error = profileRequest(member.token(), body.toString(), status);
+        assertThat(error.required("code").asString()).isEqualTo(status == 400 ? "INVALID_REQUEST" : "STATE_CONFLICT");
+        assertThat(readReplacementState(member, supply)).isEqualTo(before);
+    }
+
+    private JsonNode replaceProfile(SavedProfile member, ObjectNode body) throws Exception {
+        var saved = profileRequest(member.token(), body.toString(), 200);
+        assertThat(saved.required("revision").asInt()).isEqualTo(body.required("revision").asInt() + 1);
+        assertThat(profileRequest(member.token(), null, 200)).isEqualTo(saved);
+        return saved;
+    }
+
     private void putProfile(String token, String body, int expectedStatus) throws Exception {
         profileRequest(token, body, expectedStatus);
     }
