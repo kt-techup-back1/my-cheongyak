@@ -158,7 +158,7 @@ TDS의 문서 구성과 설계 방식은 참고하되, 토스의 브랜드 색�
 
 ### Icons & Brand — 아이콘과 브랜드
 
-체크 표시와 지붕 윤곽을 조합한 기존 마크([mark.svg](../public/mark.svg))를 헤더와 파비콘에 재사용합니다. 일반 아이콘은 기존 SVG 스타일을 우선 사용하고, 같은 기능에 다른 모양의 아이콘을 쓰지 않습니다. 아이콘만 있는 버튼에는 접근 가능한 이름을 지정합니다.
+체크 표시와 지붕 윤곽을 조합한 기존 마크([mark.svg](../src/shared/assets/mark.svg))를 헤더와 파비콘에 재사용합니다. 일반 아이콘은 기존 SVG 스타일을 우선 사용하고, 같은 기능에 다른 모양의 아이콘을 쓰지 않습니다. 아이콘만 있는 버튼에는 접근 가능한 이름을 지정합니다.
 
 ### Motion — 움직임
 
@@ -304,7 +304,7 @@ Skeleton(스켈레톤)은 데이터를 불러오는 동안 실제 콘텐츠가 �
 
 #### 개발할 때 확인해요
 
-현재 [app.js](../public/app.js)의 `loadNoticeList()`와 `renderResults()`에는 목록의 loading 상태가 있고, `detail()`은 조회 전에 로딩 문구를 표시합니다. 이 흐름을 재사용하면 Skeleton을 추가할 수 있어요. 지도는 [layout.js](../public/layout.js)의 `mapPanel()`, `mountNoticeLocation()`에서 관리하는 별도 상태를 유지합니다.
+목록의 상태는 [useNoticeList](../src/features/explore/useNoticeList.ts)가 나누고, 목록과 상세의 Skeleton은 공용 [Feedback](../src/shared/ui/Feedback.tsx)의 `LoadingRows`를 씁니다. 지도는 [NoticeMap](../src/features/explore/NoticeMap.tsx)과 [NoticeLocation](../src/features/notice/NoticeLocation.tsx)이 별도 상태로 관리합니다.
 
 - 목록·상세에서 공통 도형과 스타일을 재사용하고 실제 데이터 렌더링과 로딩 렌더링을 구분합니다.
 - 로딩 영역에 `aria-busy="true"`를 설정하고 완료 시 해제합니다. 기존 `role="status"` 안내는 busy 영역 밖에 유지하고 장식용 도형은 `aria-hidden="true"`로 보조기술에서 제외합니다.
@@ -428,7 +428,7 @@ Skeleton(스켈레톤)은 데이터를 불러오는 동안 실제 콘텐츠가 �
 
 연동 이후 후보는 TDS의 [컴포넌트 목록](https://tossmini-docs.toss.im/tds-mobile/)을 참고합니다. 기존 입력 방식이나 간단한 설명만으로 충분하면 새 요소를 만들지 않습니다. 특히 자금 비교 차트는 실제 계산 결과와 단위가 확정된 뒤 도입하며, 주민등록번호 등 불필요한 개인정보 입력은 추가하지 않습니다.
 
-**적용 상태:** 이 절의 추가 컴포넌트는 디자인 기준안입니다. 기존 UI에 일부 유사한 기능이 있지만 새 공통 컴포넌트로 구현된 상태는 아닙니다. React 전환 때 Jade 공통 컴포넌트(`frontend/src/shared/ui`)로 만들고 Storybook에서 주요 상태를 확인합니다. 토스 패키지는 설치하지 않습니다.
+**적용 상태:** 이 절의 추가 컴포넌트는 디자인 기준안입니다. 기존 UI에 일부 유사한 기능이 있지만 새 공통 컴포넌트로 구현된 상태는 아닙니다. #200에서 Jade 공통 컴포넌트(`frontend/src/shared/ui`)로 만들고 Storybook에서 주요 상태를 확인합니다. 토스 패키지는 설치하지 않습니다.
 
 ### Feedback — 결과와 안내
 
@@ -512,7 +512,7 @@ Skeleton(스켈레톤)은 데이터를 불러오는 동안 실제 콘텐츠가 �
 ### 프로토타입 레이아웃 버전
 
 - `/`와 `/prototype-layout`은 현재 지도 중심 프로토타입 레이아웃을 엽니다. 라이트 테마 고정 상태입니다.
-- `/first-integration`은 초기 비교 화면입니다. Jade 라이트 팔레트를 사용합니다.
+- `/first-integration`은 전환 전 비교 화면입니다. 새 화면에서는 공고 탐색(`/explore`)으로 이동합니다.
 - API 검증 패널은 넓은 화면에서 오른쪽에 별도로 스크롤되며 좁은 화면에서는 본문 아래에 나타납니다. 검증 버튼을 누르면 패널 제목으로 이동하며 검색 조건과 입력값은 유지합니다.
 - 테스트 답변 채우기는 개발·시연 모드에서만 제공합니다. 공고 정렬과 상세 캘린더 월 선택은 탐색 필터와 같은 드롭다운 스타일을 사용합니다.
 
@@ -551,7 +551,7 @@ Skeleton(스켈레톤)은 데이터를 불러오는 동안 실제 콘텐츠가 �
 
 ### 코드에서 사용하는 방법
 
-[style.css](../public/style.css)에 공통 토큰과 컨트롤을 두고 [layout.css](../public/layout.css)에 화면별 배치를 둡니다. 새 색상은 공통 변수에 한 번 정의하고 각 요소에서는 이름을 사용합니다.
+[style.css](../src/shared/styles/style.css)에 공통 토큰과 컨트롤을 두고 [layout.css](../src/shared/styles/layout.css)에 화면별 배치를 둡니다. 새 색상은 공통 변수에 한 번 정의하고 각 요소에서는 이름을 사용합니다.
 
 아래는 공통 토큰의 일부입니다.
 
@@ -582,7 +582,7 @@ Skeleton(스켈레톤)은 데이터를 불러오는 동안 실제 콘텐츠가 �
 - [ ] 선택 전환·정보 행·결과·알림·진행 표시를 변경했다면 기존 검색 조건, 단위 기준값, 실제 API 결과와 상태가 유지되는지 확인했어요. 모달이나 하단 고정 UI는 키보드 포커스와 모바일 겹침도 확인했어요.
 - [ ] 모션 감소 및 브라우저 확대 설정을 존중해요.
 - [ ] 실제 데이터, 예시 데이터, 빈 결과, 오류를 구분하고 기존 API·지도·입력 동작을 보존했어요.
-- [ ] `npm --prefix frontend test`와 필요한 실제 브라우저 검증을 실행했어요. 변경 전후 캡처 또는 미검증 사항을 PR에 남겼어요.
+- [ ] `npm --prefix frontend run check`와 필요한 실제 브라우저 검증을 실행했어요. 변경 전후 캡처 또는 미검증 사항을 PR에 남겼어요.
 
 ### 기준을 변경할 때
 
@@ -605,7 +605,7 @@ Skeleton(스켈레톤)은 데이터를 불러오는 동안 실제 콘텐츠가 �
 
 ### 기술 선택
 
-2026-12-15 결정으로 화면을 React·TypeScript·Vite로 옮깁니다. 전환 전까지는 현재의 HTML, CSS, JavaScript 모듈이 Gradle을 거쳐 Spring Boot JAR에 담겨 제공됩니다. 화면 전체 회귀와 디자인 개선 범위가 넓어져 컴포넌트와 타입 경계가 필요해졌기 때문입니다.
+2026-12-15 결정에 따라 #197에서 화면을 React·TypeScript·Vite로 옮겼습니다. #198에서 빌드를 연결할 때까지는 전환 전 HTML, CSS, JavaScript 모듈이 Gradle을 거쳐 Spring Boot JAR에 담겨 제공됩니다. 화면 전체 회귀와 디자인 개선 범위가 넓어져 컴포넌트와 타입 경계가 필요해졌기 때문입니다.
 
 - 유지: Jade CSS 토큰·컴포넌트 기준, 브랜드, 라이트 테마. Radix UI·shadcn/ui의 선택·오버레이 패턴은 참고만 합니다.
 - 도입: React Router, TanStack Query, React Hook Form, openapi-typescript, MSW, Storybook, CSS + Motion, PWA 도구. 상세와 버전 기준은 [아키텍처 4절](../../산출물/02_설계문서/05_시스템아키텍처_기술스택.md#프론트엔드-기술-스택-2026-12-15-추가-결정)입니다.
