@@ -427,4 +427,51 @@ class MemberEligibilityServiceTest {
                 ProfileAnswersSnapshot.MaritalStatus.SINGLE, applicant, dates, residence, account,
                 null, List.of(), List.of(), List.of());
     }
+
+
+    @Test
+    void defaultApplicantRequiresMemberBeforeLookup() {
+        assertThatThrownBy(() -> service.analyzeSupply(null, 1, 2, 3L))
+                .isInstanceOf(NullPointerException.class).hasMessage("member");
+        verifyNoInteractions(announcements, profiles);
+    }
+
+
+    @Test
+    void dualAnalysisRequiresMemberBeforeLookup() {
+        assertThatThrownBy(() -> service.analyzeByApplicant(null, 1, 2, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("member");
+        verifyNoInteractions(announcements, profiles);
+    }
+
+
+    @Test
+    void explicitApplicantRequiresMemberBeforeLookup() {
+        assertThatThrownBy(() -> service.analyzeSupply(null, 1, 2, 3L, ApplicantRole.SPOUSE))
+                .isInstanceOf(NullPointerException.class).hasMessage("member");
+        verifyNoInteractions(announcements, profiles);
+    }
+
+
+    @Test
+    void explicitNullRoleCannotFallBackToSelf() {
+        assertThatThrownBy(() -> service.analyzeSupply(MEMBER, 1, 2, null, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("role");
+        verifyNoInteractions(announcements, profiles);
+    }
+
+
+    @Test
+    void laterDisposalAffectsScoreButDoesNotBlockGeneralEligibility() {
+        when(announcements.requireEligibilitySource(1, 2, 3L)).thenReturn(source(NOTICE, HousingType.PRIVATE_APT));
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(NOTICE.plusDays(7))));
+
+        var result = service.analyzeSupply(MEMBER, 1, 2, 3L);
+
+        assertThat(check(result, "DISQUALIFIED_WIN").status()).isEqualTo("MET");
+        assertThat(check(result, "APPLICANT_HOMELESS").unknownCause()).isEqualTo("CHANGED_AFTER_REFERENCE_DATE");
+        assertThat(result.status()).isEqualTo("MET");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
+        assertThat(result.deferralCauses()).isEmpty();
+    }
 }

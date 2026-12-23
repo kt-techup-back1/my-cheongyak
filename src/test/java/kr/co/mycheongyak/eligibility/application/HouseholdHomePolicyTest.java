@@ -44,6 +44,128 @@ class HouseholdHomePolicyTest {
     }
 
     @Test
+    void separatedChildDoesNotMaskConfirmedApplicantHome() {
+        assertCoupleHomeFailure(HomeOwner.APPLICANT);
+    }
+
+    @Test
+    void separatedChildDoesNotMaskConfirmedSpouseHome() {
+        assertCoupleHomeFailure(HomeOwner.SPOUSE);
+    }
+
+    @Test
+    void separatedChildDoesNotMaskTwoSmallHomesOwnedByCouple() {
+        var input = separatedFamily(home("a", HomeOwner.APPLICANT, 59, DATE),
+                home("b", HomeOwner.SPOUSE, 59, DATE));
+        assertThat(policy.evaluate(input, ApplicantRole.SELF).status()).isEqualTo("NOT_MET");
+        assertThat(policy.evaluate(input, ApplicantRole.SPOUSE).status()).isEqualTo("NOT_MET");
+    }
+
+    @Test
+    void separatedChildDoesNotMaskTwoConfirmedHomesForSpouseRank() {
+        var input = separatedFamily(home("a", HomeOwner.APPLICANT, 90, DATE),
+                home("b", HomeOwner.SPOUSE, 90, DATE));
+        var result = policy.fewerThanTwo(input, ApplicantRole.SPOUSE);
+        assertThat(result.status()).isEqualTo("NOT_MET");
+        assertThat(result.unknownCause()).isNull();
+        assertThat(result.assumedCurrentState()).isFalse();
+    }
+
+    @Test
+    void missingSmallHomePriceDoesNotHideTwoHomesOwnedBySeparatedCouple() {
+        var small = home("small", HomeOwner.SPOUSE, 59, DATE);
+        when(small.facts().officialPriceWon()).thenReturn(null);
+        var article = new Article53(DATE, Article53.Purpose.GENERAL, 2026);
+        assertThat(article.smallAndCheap(small.facts())).isEqualTo(ReferenceDatePolicy.Exemption.UNKNOWN);
+
+        // 소형·저가 1호 예외는 부부 소유만으로 2채가 확인되면 적용되지 않는다.
+        var input = separatedFamily(small, home("other", HomeOwner.APPLICANT, 90, DATE));
+        var result = policy.fewerThanTwo(input, ApplicantRole.SPOUSE);
+        assertThat(result.status()).isEqualTo("NOT_MET");
+        assertThat(result.unknownCause()).isNull();
+        assertThat(result.assumedCurrentState()).isFalse();
+    }
+
+    @Test
+    void missingOwnershipAnswerPrecedesSeparatedChildReview() {
+        var input = separatedFamily(home("partner", HomeOwner.SPOUSE, 90, DATE));
+        when(applicant.ownsHome()).thenReturn(null);
+        var result = policy.fewerThanTwo(input, ApplicantRole.SPOUSE);
+        assertThat(result.status()).isEqualTo("UNKNOWN");
+        assertThat(result.unknownCause()).isEqualTo("NOT_ANSWERED");
+        assertThat(result.assumedCurrentState()).isFalse();
+    }
+
+    @Test
+    void laterDisposalPrecedesSeparatedChildReview() {
+        var input = separatedFamily(home("partner", HomeOwner.SPOUSE, 90, DATE));
+        when(applicant.ownedHomePreviously()).thenReturn(true);
+        when(applicant.disposedHomeOn()).thenReturn(DATE.plusDays(1));
+        var result = policy.fewerThanTwo(input, ApplicantRole.SPOUSE);
+        assertThat(result.status()).isEqualTo("UNKNOWN");
+        assertThat(result.unknownCause()).isEqualTo("CHANGED_AFTER_REFERENCE_DATE");
+        assertThat(result.assumedCurrentState()).isFalse();
+    }
+
+    @Test
+    void separatedChildHomeCannotBeCountedAsSecondSpouseHouseholdHome() {
+        var facts = home("held", HomeOwner.HOUSEHOLD_MEMBER, 90, DATE).facts();
+        var input = separatedFamily(home("a", HomeOwner.APPLICANT, 90, DATE),
+                new Home("held", HomeOwner.HOUSEHOLD_MEMBER, "child", facts, false));
+        var result = policy.fewerThanTwo(input, ApplicantRole.SPOUSE);
+        assertThat(result.status()).isEqualTo("UNKNOWN");
+        assertThat(result.unknownCause()).isEqualTo("RULE_NOT_VERIFIED");
+    }
+
+    private void assertCoupleHomeFailure(HomeOwner owner) {
+        var input = separatedFamily(home("held", owner, 90, DATE));
+        for (var role : ApplicantRole.values()) {
+            var result = policy.evaluate(input, role);
+            assertThat(result.status()).as(role.name()).isEqualTo("NOT_MET");
+            assertThat(result.unknownCause()).isNull();
+            assertThat(result.assumedCurrentState()).isFalse();
+        }
+        assertThat(policy.fewerThanTwo(input, ApplicantRole.SPOUSE).unknownCause()).isEqualTo("RULE_NOT_VERIFIED");
+    }
+
+    @Test
+    void separatedChildStillRequiresReviewWithoutConfirmedCoupleHome() {
+        var input = separatedFamily();
+        assertThat(policy.evaluate(input, ApplicantRole.SELF).status()).isEqualTo("MET");
+        assertSpouseReview(input);
+        assertSpouseReview(separatedFamily(home("future", HomeOwner.SPOUSE, 90, DATE.plusDays(1))));
+        assertSpouseReview(separatedFamily(home("exempt", HomeOwner.APPLICANT, 20, DATE)));
+    }
+
+    @Test
+    void separatedChildOwnershipAloneCannotProveSpouseHouseholdOwnership() {
+        var facts = home("held", HomeOwner.HOUSEHOLD_MEMBER, 90, DATE).facts();
+        var input = separatedFamily(new Home("held", HomeOwner.HOUSEHOLD_MEMBER, "child", facts, false));
+        assertThat(policy.evaluate(input, ApplicantRole.SELF).status()).isEqualTo("NOT_MET");
+        assertSpouseReview(input);
+    }
+
+    private void assertSpouseReview(ProfileAnswersSnapshot input) {
+        var result = policy.evaluate(input, ApplicantRole.SPOUSE);
+        assertThat(result.status()).isEqualTo("UNKNOWN");
+        assertThat(result.unknownCause()).isEqualTo("RULE_NOT_VERIFIED");
+    }
+
+    private ProfileAnswersSnapshot separatedFamily(Home... homes) {
+        var inventory = List.of(homes);
+        when(applicant.householdOwnedHomeCount()).thenReturn((short) inventory.size());
+        when(applicant.ownsHome()).thenReturn(inventory.stream().anyMatch(ApplicantRole.SELF::owns));
+        var partner = new Spouse(new SpouseFacts(DATE.minusYears(3), false,
+                inventory.stream().anyMatch(ApplicantRole.SPOUSE::owns), false, null, null, null, null, null, null, null, null),
+                null, null);
+        var child = relative("child", false, null);
+        when(child.facts().registeredWith()).thenReturn(ProfileAnswersSnapshot.RegisteredWith.APPLICANT);
+        when(child.facts().ownsHome()).thenReturn(inventory.stream().anyMatch(h -> "child".equals(h.memberKey())));
+        return new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE, MaritalStatus.MARRIED,
+                applicant, dates, null, null, partner, List.of(child), inventory, List.of());
+    }
+
+    @Test
     void jointHomeCountsOnceAndReconfirmationBlocksAutomaticDecision() {
         when(applicant.ownsHome()).thenReturn(true);
         var joint = home("joint", HomeOwner.JOINT_APPLICANT_SPOUSE, 20, DATE);
@@ -116,6 +238,80 @@ class HouseholdHomePolicyTest {
         assertThat(policy.evaluate(input).status()).isEqualTo("NOT_MET");
         when(facts.relationship()).thenReturn(ProfileAnswersSnapshot.Relationship.OTHER);
         assertThat(policy.evaluate(input).status()).isEqualTo("MET");
+    }
+
+    @Test
+    void twoConfirmedHomesOverrideUncertainThirdHomeInEitherOrder() {
+        when(applicant.ownsHome()).thenReturn(true);
+        when(applicant.householdOwnedHomeCount()).thenReturn((short) 3);
+        var first = home("first", HomeOwner.APPLICANT, 90, DATE);
+        var second = home("second", HomeOwner.APPLICANT, 84, DATE);
+        var small = home("small", HomeOwner.APPLICANT, 59, DATE);
+        when(small.facts().officialPriceWon()).thenReturn(null);
+        assertThat(rankCount(first, second, small).status()).isEqualTo("NOT_MET");
+
+        // 여러 주택이면 소형·저가 1호 예외가 배제되므로 취득 사유도 미확인으로 둔다.
+        when(small.facts().acquisitionReason()).thenReturn(null);
+        assertThat(rankCount(small, first, second).status()).isEqualTo("NOT_MET");
+        assertThat(rankCount(first, second, small).status()).isEqualTo("NOT_MET");
+    }
+
+    @Test
+    void uncertainSecondHomeStillRequiresExemptionReview() {
+        when(applicant.ownsHome()).thenReturn(true);
+        when(applicant.householdOwnedHomeCount()).thenReturn((short) 2);
+        var first = home("first", HomeOwner.APPLICANT, 90, DATE);
+        var second = home("second", HomeOwner.APPLICANT, 59, DATE);
+        when(second.facts().acquisitionReason()).thenReturn(null);
+        var count = rankCount(first, second);
+        assertThat(count.status()).isEqualTo("UNKNOWN");
+        assertThat(count.unknownCause()).isEqualTo("RULE_NOT_VERIFIED");
+    }
+
+    @Test
+    void confirmedApplicantHomeDoesNotMaskMissingSpouseConfirmation() {
+        when(applicant.ownsHome()).thenReturn(true);
+        var partial = new ProfileAnswersSnapshot.ConfirmationDates(DATE, DATE, null, null, null, null, null);
+        var incomplete = new HouseholdHomePolicy(new ReferenceDatePolicy(DATE, partial),
+                new Article53(DATE, Article53.Purpose.GENERAL, 2026));
+        var partner = new Spouse(new SpouseFacts(DATE, false, false, null, null, null, null, null, null, null, null, null),
+                null, null);
+        var input = new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE, MaritalStatus.MARRIED,
+                applicant, partial, null, null, partner, List.of(),
+                List.of(home("self", HomeOwner.APPLICANT, 90, DATE)), List.of());
+        var household = incomplete.evaluate(input);
+        assertThat(household.status()).isEqualTo("NOT_MET");
+        var count = incomplete.fewerThanTwo(input, ApplicantRole.SELF);
+        assertThat(count.status()).isEqualTo("UNKNOWN");
+        assertThat(count.unknownCause()).isEqualTo("NOT_ANSWERED");
+    }
+
+    @Test
+    void completeSingleHomeInventoryDoesNotRequireAcquisitionDateForRank() {
+        when(applicant.ownsHome()).thenReturn(true);
+        var only = home("only", HomeOwner.APPLICANT, 90, null);
+        var count = rankCount(only);
+        assertThat(count.status()).isEqualTo("MET");
+        assertThat(count.assumedCurrentState()).isFalse();
+        when(applicant.ownedHomesComplete()).thenReturn(false);
+        assertThat(rankCount(only).status()).isEqualTo("UNKNOWN");
+    }
+
+    @Test
+    void uncertainSingleSmallHomeDoesNotBlockRankButDisposalDoes() {
+        when(applicant.ownsHome()).thenReturn(true);
+        var small = home("small", HomeOwner.APPLICANT, 59, null);
+        assertThat(check(null, small).status()).isEqualTo("UNKNOWN");
+        assertThat(rankCount(small).status()).isEqualTo("MET");
+        when(applicant.ownedHomePreviously()).thenReturn(true);
+        when(applicant.disposedHomeOn()).thenReturn(DATE);
+        assertThat(rankCount(small).unknownCause()).isEqualTo("CHANGED_AFTER_REFERENCE_DATE");
+    }
+
+    private ReferenceDatePolicy.Check rankCount(Home... homes) {
+        var input = new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE, MaritalStatus.SINGLE,
+                applicant, dates, null, null, null, List.of(), List.of(homes), List.of());
+        return policy.fewerThanTwo(input, ApplicantRole.SELF);
     }
 
     @Test
@@ -220,8 +416,7 @@ class HouseholdHomePolicyTest {
     }
 
     private static Spouse spouse(LocalDate married) {
-        return new Spouse(new SpouseFacts(married, false, true, false, null, null, null, null, null, null,
-                null, null), null, null);
+        return new Spouse(new SpouseFacts(married, false, true, false, null, null, null, null, null, null, null, null), null, null);
     }
 
     private static Home home(String key, HomeOwner role, int area, LocalDate acquired) {

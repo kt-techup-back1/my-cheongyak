@@ -179,4 +179,25 @@ class ApplicantRoleTest {
                 ProfileAnswersSnapshot.MaritalStatus.MARRIED, self, DATES, null, null, new Spouse(partner, null, null),
                 List.of(new HouseholdMember("relative", relative)), List.of(), List.of());
     }
+
+
+    @Test
+    void sharedRegisterMissingParentBirthRequiresAnswer() {
+        var parent = person(Relationship.LINEAL_ASCENDANT, RegisteredWith.BOTH, null);
+        var input = profile(parent, true, DATE.minusYears(10));
+        for (var role : ApplicantRole.values()) {
+            var result = families.evaluate(FamilySupply.ELDERLY_PARENT_SUPPORT, input, role);
+            assertThat(result.status()).isEqualTo("UNKNOWN");
+            assertThat(result.unknownCause()).isEqualTo("NOT_ANSWERED");
+        }
+    }
+
+
+    @Test
+    void separatedRegisterMissingParentBirthStillRequiresAnswer() {
+        var parent = person(Relationship.LINEAL_ASCENDANT, RegisteredWith.SPOUSE, null);
+        var input = profile(parent, false, DATE.minusYears(10));
+        var result = families.evaluate(FamilySupply.ELDERLY_PARENT_SUPPORT, input, spouse);
+        assertThat(result.unknownCause()).isEqualTo("NOT_ANSWERED");
+    }
 }

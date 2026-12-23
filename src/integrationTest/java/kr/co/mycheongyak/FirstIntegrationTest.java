@@ -7,6 +7,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import jakarta.persistence.EntityManager;
 import kr.co.mycheongyak.common.ratelimit.RateLimitExceeded;
+import kr.co.mycheongyak.common.ratelimit.RateLimitSettings;
 import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
 import kr.co.mycheongyak.member.profile.application.MemberProfileService;
 import kr.co.mycheongyak.member.profile.persistence.MemberHouseholdMember;
@@ -746,6 +747,40 @@ class FirstIntegrationTest {
         assertThat(entities.find(MemberProfile.class, member)).isNull();
         assertThat(entities.find(MemberPreference.class, member)).isNull();
     }
+@Test
+    void profileAndPreferenceOperationsEnforceMemberRateLimits(@Autowired RateLimitSettings settings,
+                                                               @Autowired EntityManager entities) throws Exception {
+        for (String resource : List.of("profile", "preferences")) {
+            String token = newAccessToken("USER");
+            long member = Long.parseLong(SignedJWT.parse(token).getJWTClaimsSet().getSubject());
+            String path = "/api/v1/members/me/" + resource;
+
+            // 호출자별 한도를 실제 필터와 같은 버킷에서 소진하고 마지막 요청은 HTTP로 검증합니다.
+            exhaustMemberLimit(settings, "read", member);
+            assertMemberRateLimited(interestRequest("GET", path, token, null));
+            exhaustMemberLimit(settings, "write", member);
+            var response = "profile".equals(resource) ? putProfile(token, "{\"ownsHome\":false}")
+                    : putPreferences(token, "{\"preferredRegions\":[\"SEOUL\"],\"facilityCategories\":[]}");
+            assertMemberRateLimited(response);
+            assertThat(entities.find(MemberProfile.class, member)).isNull();
+            assertThat(entities.find(MemberPreference.class, member)).isNull();
+        }
+        assertEmptyMember(newAccessToken("USER"));
+    }
+
+    private void exhaustMemberLimit(RateLimitSettings settings, String group, long member) {
+        long capacity = settings.policies().get(group).requests();
+        for (long index = 0; index < capacity; index++) {
+            rateLimiter.requireIdentity(group, member);
+        }
+    }
+
+    private static void assertMemberRateLimited(HttpResponse<String> response) {
+        verifyError(response, 429, "RATE_LIMITED");
+        assertThat(response.headers().firstValue("Retry-After").orElseThrow()).matches("[1-9][0-9]*");
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+    }
+
 
     @Test
     void memberReadsPreserveOwnershipDatesAndRevision(@Autowired EntityManager entities,
