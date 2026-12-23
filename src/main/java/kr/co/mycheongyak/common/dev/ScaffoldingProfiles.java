@@ -19,6 +19,7 @@ package kr.co.mycheongyak.common.dev;
  * </table>
  * <p>가입·로그인은 프로필이 아니라 {@code my-cheongyak.auth.sign-in-enabled} 설정으로 엽니다. 개발·demo는 켜져 있고,
  * 지정 없음(운영)은 demo에서 동작을 검증한 뒤 {@code SIGN_IN_ENABLED=true}로 켭니다.
+ * 관심 공고는 {@code my-cheongyak.alerts.api-enabled}로 엽니다. 개발·demo는 켜져 있고 운영은 꺼져 있습니다.
  * 이메일 확인·비밀번호 재설정은 {@code my-cheongyak.auth.email-enabled}로 따로 엽니다. 개발은 켜져 있고 demo·운영은 꺼져 있습니다.
  *
  * <h2>왜 문자열 상수로 한곳에 모았나요?</h2>

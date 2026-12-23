@@ -51,6 +51,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  *   <tr><td>GET 공고 상세</td><td>허용</td><td>허용</td><td>허용</td></tr>
  *   <tr><td>공고 목록</td><td>허용</td><td>403</td><td>허용</td></tr>
  *   <tr><td>비회원 임시 답변, 자격 분석</td><td>허용</td><td>403</td><td>403</td></tr>
+ *   <tr><td>관심 공고({@code ALERT_API_ENABLED})</td><td>기본 허용</td><td>기본 허용</td><td>기본 403</td></tr>
  *   <tr><td>Swagger, 검증 화면</td><td>허용</td><td>허용</td><td>403</td></tr>
  *   <tr><td>/error 직접 호출</td><td>403</td><td>403</td><td>403</td></tr>
  *   <tr><td>등록되지 않은 모든 경로</td><td>404</td><td>404</td><td>404</td></tr>
@@ -119,6 +120,12 @@ class ApiSecurity {
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/kakao/link"),
                 paths.matcher(HttpMethod.DELETE, "/api/v1/members/me"));
         RequestMatcher memberApi = new OrRequestMatcher(memberReads, memberWrites);
+        // interestApi: 구현이 끝난 관심 공고. 프로필이 아니라 설정으로 열고, 운영은 demo 검증 뒤 켭니다(#315).
+        RequestMatcher interestApi = new OrRequestMatcher(
+                paths.matcher(HttpMethod.GET, "/api/v1/interests"),
+                paths.matcher(HttpMethod.PUT, "/api/v1/interests/{announcementId}"),
+                paths.matcher(HttpMethod.DELETE, "/api/v1/interests/{announcementId}"));
+        boolean alertOpen = environment.getProperty("my-cheongyak.alerts.api-enabled", Boolean.class, false);
         // signIn: 구현이 끝난 가입·로그인·재발급·로그아웃. 개발·demo에서는 열고, 운영은 demo 검증 뒤 설정으로 켭니다.
         // 재발급·로그아웃은 Refresh 쿠키가 인증 수단입니다. 만료된 Access가 헤더에 남아도 막지 않도록 Bearer 검사에서 뺍니다.
         RequestMatcher refreshCookieApi = new OrRequestMatcher(
@@ -180,6 +187,7 @@ class ApiSecurity {
                         // 로그인하지 않은(익명) 사용자가 denyAll 규칙에 막히면 이 진입점이 호출됩니다.
                         .authenticationEntryPoint((request, response, failure) -> {
                             if (development && (memberApi.matches(request) || adminApi.matches(request))
+                                    || alertOpen && interestApi.matches(request)
                                     || emailOpen && verificationRequest.matches(request)) {
                                 ApiException required = ApiException.authenticationRequired();
                                 response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
@@ -204,7 +212,9 @@ class ApiSecurity {
                 .addFilterBefore(new PersonalRequestFilter(personal, guest, development, origin, errors),
                         CsrfFilter.class)
                 .addFilterBefore(new MvpRequestFilter(mvpApi,
-                                request -> development || signInOpen && signIn.matches(request)
+                                request -> development && !interestApi.matches(request)
+                                        || alertOpen && interestApi.matches(request)
+                                        || signInOpen && signIn.matches(request)
                                         || emailOpen && emailAuth.matches(request),
                                 originRequired, cookieFreeWrites, origin, errors),
                         PersonalRequestFilter.class)
@@ -238,6 +248,9 @@ class ApiSecurity {
                     }
                     if (signInOpen) {
                         authorize.requestMatchers(signIn).permitAll();
+                    }
+                    if (alertOpen) {
+                        authorize.requestMatchers(interestApi).authenticated();
                     }
                     if (emailOpen) {
                         authorize.requestMatchers(verificationRequest).authenticated();
