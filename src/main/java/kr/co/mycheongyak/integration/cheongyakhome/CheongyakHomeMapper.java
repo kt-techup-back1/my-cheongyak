@@ -3,6 +3,8 @@ package kr.co.mycheongyak.integration.cheongyakhome;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.MissingField;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentMetadata;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RemainingSupplyKind;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.ScheduleSlot;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.integration.lh.LhMapperSupport;
@@ -13,6 +15,7 @@ import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -50,6 +53,11 @@ public class CheongyakHomeMapper {
      * @return 정규화된 공고
      */
     public Notice toNotice(JsonNode announcement, List<JsonNode> models) {
+        return toNotice(announcement, models, null);
+    }
+
+    /** 모집 메타데이터를 함께 담아 공고를 만듭니다. 잔여세대·임의공급(#209)에서 사용합니다. */
+    public Notice toNotice(JsonNode announcement, List<JsonNode> models, RecruitmentMetadata recruitment) {
         List<MissingField> missingFields = new ArrayList<>();
 
         SourceKey key = new SourceKey(
@@ -107,8 +115,18 @@ public class CheongyakHomeMapper {
             null,
             mappedModels,
             schedules,
-            missingFields
+            missingFields,
+            recruitment
         );
+    }
+
+    /** 잔여세대 HOUSE_SECD(04 무순위·06 불법행위 재공급)를 세부 구분으로 매핑합니다. 알 수 없으면 null입니다. */
+    static RemainingSupplyKind remainingKindOf(String houseSecd) {
+        return switch (houseSecd == null ? "" : houseSecd.trim()) {
+            case "04" -> RemainingSupplyKind.POST_UNRANKED;
+            case "06" -> RemainingSupplyKind.ILLEGAL_RESUPPLY;
+            default -> null;
+        };
     }
 
     /**
@@ -289,11 +307,17 @@ public class CheongyakHomeMapper {
         if (raw == null) {
             return null;
         }
+        String value = raw.trim();
         try {
-            return LocalDate.parse(raw.trim());
+            return LocalDate.parse(value);
         } catch (DateTimeParseException e) {
-            missingFields.add(new MissingField(field, "날짜 형식을 해석할 수 없습니다: " + raw));
-            return null;
+            try {
+                // 임의공급(getOPT*)은 YYYYMMDD 형식을 씁니다(실호출 확인).
+                return LocalDate.parse(value, DateTimeFormatter.BASIC_ISO_DATE);
+            } catch (DateTimeParseException e2) {
+                missingFields.add(new MissingField(field, "날짜 형식을 해석할 수 없습니다: " + raw));
+                return null;
+            }
         }
     }
 

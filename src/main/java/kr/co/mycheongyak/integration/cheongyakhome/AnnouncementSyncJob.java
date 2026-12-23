@@ -7,7 +7,11 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Cancellation;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentMetadata;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentType;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RemainingSupplyKind;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.PageEvidence;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
@@ -116,23 +120,38 @@ public class AnnouncementSyncJob {
 
     public RecordedSync syncWithEvidence(ManualImportRun run, ManualImportRun.Stage stage,
                                          Scope scope, List<Cancellation> reviewedCancellations) {
-        // TODO(강영훈, #209): APPLYHOME_REMAINING(무순위·불법행위 재공급)과 APPLYHOME_OPTIONAL(임의공급) 수집을 연결합니다.
-        //   - 착수 첫날 실제 API 응답을 확인하고 표본을 fixtures/에 저장해 #215 담당자에게 공유합니다.
-        //   - 지역 조건을 지원하지 않으므로 공고일 범위로 조회한 뒤 서울·경기만 남깁니다.
-        //   - 원천별 하위 배치로 따로 기록합니다. 다시 수집해도 행이 늘지 않고, 본청약과 번호가 같아도 다른 공고입니다.
-        return switch (stage) {
-            case APPLYHOME_MAIN -> sync(scope, reviewedCancellations,
-                    batch -> importService.applyWithEvidence(run, stage, batch));
-            case APPLYHOME_REMAINING, APPLYHOME_OPTIONAL ->
-                    throw new UnsupportedOperationException("아직 구현되지 않은 청약홈 수집 단계입니다: " + stage);
+        FetchKind kind = switch (stage) {
+            case APPLYHOME_MAIN -> FetchKind.MAIN;
+            case APPLYHOME_REMAINING -> FetchKind.REMAINING;
+            case APPLYHOME_OPTIONAL -> FetchKind.OPTIONAL;
             default -> throw new IllegalArgumentException("청약홈 수집에서 지원하지 않는 단계입니다: " + stage);
         };
+        return sync(kind, scope, reviewedCancellations,
+                batch -> importService.applyWithEvidence(run, stage, batch));
     }
 
     private <T> T sync(Scope scope, List<Cancellation> reviewedCancellations,
                        java.util.function.Function<AnnouncementBatch, T> persist) {
+        return sync(FetchKind.MAIN, scope, reviewedCancellations, persist);
+    }
+
+    private <T> T sync(FetchKind kind, Scope scope, List<Cancellation> reviewedCancellations,
+                       java.util.function.Function<AnnouncementBatch, T> persist) {
         return SyncJobSupport.sync(running, "청약홈 수집이 이미 실행 중입니다.",
-            () -> fetchBatch(scope, reviewedCancellations), persist);
+            () -> fetchBatch(kind, scope, reviewedCancellations), persist);
+    }
+
+    /** 수집할 청약홈 원천 종류. 원천별 배치로 누락 판정을 분리합니다(#209). */
+    private enum FetchKind {
+        MAIN(SOURCE_NAME),
+        REMAINING("CHEONGYAKHOME_REMAINING"),
+        OPTIONAL("CHEONGYAKHOME_OPTIONAL");
+
+        private final String sourceName;
+
+        FetchKind(String sourceName) {
+            this.sourceName = sourceName;
+        }
     }
 
     /**
@@ -140,8 +159,11 @@ public class AnnouncementSyncJob {
      * 실행 중복 방지(running 플래그)는 호출하는 sync에서 잡고 풀어서 여기서는 다루지 않음.
      * 예외가 나도 sync의 finally에서 플래그가 풀리도록, 락 해제는 여기 두지 않음.
      */
-    private AnnouncementBatch fetchBatch(Scope scope, List<Cancellation> reviewedCancellations) {
-        List<String> regions = scope.regions().isEmpty() ? List.of("") : new ArrayList<>(scope.regions());
+    private AnnouncementBatch fetchBatch(FetchKind kind, Scope scope, List<Cancellation> reviewedCancellations) {
+        // 잔여세대·임의공급 API는 지역 조건이 명세상 없어 전국으로 조회한 뒤 응답 지역으로 거릅니다(#209).
+        List<String> regions = kind == FetchKind.MAIN
+            ? (scope.regions().isEmpty() ? List.of("") : new ArrayList<>(scope.regions()))
+            : java.util.Collections.singletonList(null);
         List<PageEvidence> pageEvidences = new ArrayList<>();
         List<Notice> notices = new ArrayList<>();
         Set<SourceKey> seenKeys = new HashSet<>();
@@ -167,7 +189,11 @@ public class AnnouncementSyncJob {
                     allPagesSucceeded = false;
                     break;
                 }
-                RawPage rawPage = client.fetchAnnouncements(scope.from(), scope.to(), region, page);
+                RawPage rawPage = switch (kind) {
+                    case MAIN -> client.fetchAnnouncements(scope.from(), scope.to(), region, page);
+                    case REMAINING -> client.fetchRemainingAnnouncements(scope.from(), scope.to(), page);
+                    case OPTIONAL -> client.fetchOptionalAnnouncements(scope.from(), scope.to(), page);
+                };
                 pageEvidences.add(new PageEvidence(rawPage.page(), rawPage.rows().size(), rawPage.succeeded()));
                 if (!rawPage.succeeded()) {
                     allPagesSucceeded = false;
@@ -192,18 +218,36 @@ public class AnnouncementSyncJob {
                         }
                         String houseManageNo = textOrNull(row, "HOUSE_MANAGE_NO");
                         String noticeNo = textOrNull(row, "PBLANC_NO");
-                        ModelFetchResult modelResult = fetchAllModels(houseManageNo, noticeNo);
+                        if (kind != FetchKind.MAIN && !scope.regions().isEmpty()
+                                && scope.regions().stream().noneMatch(r ->
+                                    sameRegion(r, textOrNull(row, "SUBSCRPT_AREA_CODE_NM")))) {
+                            // 전국 조회에서 범위 밖 지역 행은 주택형을 조회하지 않고 거릅니다(정상 필터링이라 PARTIAL 사유가 아닙니다).
+                            continue;
+                        }
+                        ModelFetchResult modelResult = fetchAllModels(kind, houseManageNo, noticeNo);
                         if (!modelResult.succeeded()) {
                             allModelPagesSucceeded = false;
                         }
 
-                        Notice notice = mapper.toNotice(row, modelResult.rows());
+                        RecruitmentMetadata recruitment = recruitmentOf(kind, row);
+                        if (kind != FetchKind.MAIN && recruitment == null) {
+                            // 알 수 없는 HOUSE_SECD는 추정하지 않고 매핑 실패로 남깁니다.
+                            hasMappingFailure = true;
+                            continue;
+                        }
+                        Notice notice = recruitment == null
+                            ? mapper.toNotice(row, modelResult.rows())
+                            : mapper.toNotice(row, modelResult.rows(), recruitment);
                         if (hasQuantityMappingFailure(notice)) {
                             // 수량 해석 실패는 COMPLETE 삭제를 막기 위해 PARTIAL로 둠.
                             // 특별공급 총계 불일치는 배치 전체가 아니라 apply의 공고 단위 PARTIAL에 맡김.
                             hasMappingFailure = true;
                         }
                         if (!isInScope(notice, scope, region)) {
+                            // 잔여세대·임의공급의 전국 조회에서 날짜는 범위 안인데 지역만 밖인 행은 정상 필터링이라 PARTIAL 사유가 아닙니다.
+                            if (kind != FetchKind.MAIN && isDateInScope(notice, scope)) {
+                                continue;
+                            }
                             // 범위 밖 행은 PARTIAL 판정에만 쓰고, DB CHECK 실패를 피하기 위해 저장 목록에는 넣지 않음.
                             hasOutOfScopeRow = true;
                             continue;
@@ -235,15 +279,61 @@ public class AnnouncementSyncJob {
         }
 
         Integer expectedRows = expectedCountKnown ? totalExpectedRows : null;
-        Outcome outcome = determineOutcome(
+        Outcome outcome = kind == FetchKind.MAIN
+            ? determineOutcome(
                 allPagesSucceeded && allRegionCountsMatched, allModelPagesSucceeded, expectedCountKnown,
                 countDrifted, hasDuplicateKey, hasOutOfScopeRow, hasMappingFailure,
-                expectedRows, totalReceivedRows, seenKeys.size());
+                expectedRows, totalReceivedRows, seenKeys.size())
+            : determineNationwideOutcome(
+                allPagesSucceeded, allModelPagesSucceeded, expectedCountKnown,
+                countDrifted, hasDuplicateKey, hasOutOfScopeRow, hasMappingFailure,
+                expectedRows, totalReceivedRows);
 
         Evidence evidence = new Evidence(
                 outcome, totalReceivedRows, seenKeys.size(), expectedRows, COUNT_BASIS, pageEvidences);
         List<Cancellation> cancellations = reviewedCancellations == null ? List.of() : reviewedCancellations;
-        return new AnnouncementBatch(SOURCE_NAME, scope, clock.instant(), evidence, notices, cancellations);
+        return new AnnouncementBatch(kind.sourceName, scope, clock.instant(), evidence, notices, cancellations);
+    }
+
+    private RecruitmentMetadata recruitmentOf(FetchKind kind, JsonNode row) {
+        return switch (kind) {
+            case MAIN -> null;
+            case REMAINING -> {
+                RemainingSupplyKind supplyKind =
+                    CheongyakHomeMapper.remainingKindOf(textOrNull(row, "HOUSE_SECD"));
+                yield supplyKind == null ? null
+                    : new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING, supplyKind, null, null);
+            }
+            case OPTIONAL -> new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
+                RemainingSupplyKind.OPTIONAL_SUPPLY, null, null);
+        };
+    }
+
+    private boolean isDateInScope(Notice notice, Scope scope) {
+        return notice.noticeDate() != null
+            && (scope.from() == null || !notice.noticeDate().isBefore(scope.from()))
+            && (scope.to() == null || !notice.noticeDate().isAfter(scope.to()));
+    }
+
+    /** 전국 조회 수집의 완전성 판정. 지역 필터로 걸러진 행은 distinctKeys에서만 빠지고 완전성을 깨지 않습니다. */
+    private Outcome determineNationwideOutcome(boolean allPagesSucceeded, boolean allModelPagesSucceeded,
+                                               boolean expectedCountKnown, boolean countDrifted,
+                                               boolean hasDuplicateKey, boolean hasOutOfScopeRow,
+                                               boolean hasMappingFailure,
+                                               Integer expectedRows, int receivedRows) {
+        boolean complete = allPagesSucceeded
+                && allModelPagesSucceeded
+                && expectedCountKnown
+                && !countDrifted
+                && !hasDuplicateKey
+                && !hasOutOfScopeRow
+                && !hasMappingFailure
+                && expectedRows != null
+                && receivedRows == expectedRows;
+        if (complete) {
+            return Outcome.COMPLETE;
+        }
+        return receivedRows > 0 ? Outcome.PARTIAL : Outcome.FAILED;
     }
 
     /**
@@ -251,7 +341,7 @@ public class AnnouncementSyncJob {
      * 공고 키가 비어 있으면 조회하지 않고 실패 처리함.
      * 요청한 공고와 키가 다른 주택형 행은 제외하며, 기대 건수 불일치·중복·건수 변동 시 succeeded=false를 돌려줌.
      */
-    private ModelFetchResult fetchAllModels(String houseManageNo, String noticeNo) {
+    private ModelFetchResult fetchAllModels(FetchKind kind, String houseManageNo, String noticeNo) {
         if (houseManageNo == null || houseManageNo.isBlank() || noticeNo == null || noticeNo.isBlank()) {
             return new ModelFetchResult(false, List.of());
         }
@@ -268,7 +358,11 @@ public class AnnouncementSyncJob {
             if (page > MAX_PAGES) {
                 return new ModelFetchResult(false, models);
             }
-            RawPage rawPage = client.fetchModels(houseManageNo, noticeNo, page);
+            RawPage rawPage = switch (kind) {
+                case MAIN -> client.fetchModels(houseManageNo, noticeNo, page);
+                case REMAINING -> client.fetchRemainingModels(houseManageNo, noticeNo, page);
+                case OPTIONAL -> client.fetchOptionalModels(houseManageNo, noticeNo, page);
+            };
             if (!rawPage.succeeded()) {
                 return new ModelFetchResult(false, models);
             }

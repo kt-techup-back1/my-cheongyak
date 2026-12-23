@@ -7,6 +7,9 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Announcem
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentType;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RemainingSupplyKind;
+import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
@@ -362,6 +365,99 @@ class CheongyakHomeFlowTest {
         var captured = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importer).applyWithEvidence(eq(run), eq(stage), captured.capture());
         assertEquals("청약홈", captured.getValue().source());
+    }
+
+    /** 잔여세대 단계는 HOUSE_SECD를 세부 구분으로 매핑하고 서울·경기 밖 행은 완전성을 깨지 않고 거릅니다. */
+    @Test
+    void remainingStageMapsHouseSecdAndFiltersOutOfRegionRows() throws Exception {
+        var client = mock(CheongyakHomeClient.class);
+        var importer = mock(AnnouncementImportService.class);
+        var json = new ObjectMapper();
+        var seoulRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026910314","PBLANC_NO":"2026910314","HOUSE_SECD":"04",
+                 "HOUSE_NM":"천왕역 모아엘가","SUBSCRPT_AREA_CODE_NM":"서울","RCRIT_PBLANC_DE":"2026-12-10",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail",
+                 "SUBSCRPT_RCEPT_BGNDE":"2026-12-15","SUBSCRPT_RCEPT_ENDDE":"2026-12-15"}""");
+        var busanRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026910999","PBLANC_NO":"2026910999","HOUSE_SECD":"06",
+                 "HOUSE_NM":"부산 공고","SUBSCRPT_AREA_CODE_NM":"부산","RCRIT_PBLANC_DE":"2026-12-10",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail",
+                 "SUBSCRPT_RCEPT_BGNDE":"2026-12-15","SUBSCRPT_RCEPT_ENDDE":"2026-12-15"}""");
+        var gyeonggiRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026930049","PBLANC_NO":"2026930049","HOUSE_SECD":"06",
+                 "HOUSE_NM":"불법행위 재공급","SUBSCRPT_AREA_CODE_NM":"경기","RCRIT_PBLANC_DE":"2026-12-02",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail",
+                 "SUBSCRPT_RCEPT_BGNDE":"2026-12-07","SUBSCRPT_RCEPT_ENDDE":"2026-12-07"}""");
+        var modelRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026910314","PBLANC_NO":"2026910314","MODEL_NO":"01",
+                 "HOUSE_TY":"084.9900A","LTTOT_TOP_AMOUNT":"100000","SUPLY_HSHLDCO":10}""");
+        var modelRow2 = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026930049","PBLANC_NO":"2026930049","MODEL_NO":"01",
+                 "HOUSE_TY":"059.9900A","LTTOT_TOP_AMOUNT":"50000","SUPLY_HSHLDCO":3}""");
+        when(client.fetchRemainingAnnouncements(isNull(), isNull(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 3, List.of(seoulRow, busanRow, gyeonggiRow)));
+        when(client.fetchRemainingModels(eq("2026910314"), eq("2026910314"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(modelRow)));
+        when(client.fetchRemainingModels(eq("2026930049"), eq("2026930049"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(modelRow2)));
+        var run = new ManualImportRun(50, java.util.UUID.randomUUID());
+        var stage = ManualImportRun.Stage.APPLYHOME_REMAINING;
+        var evidence = new AnnouncementImportService.RecordedSync(51L, Outcome.COMPLETE, new SyncResult(2, 0, 0, 0, 0));
+        when(importer.applyWithEvidence(eq(run), eq(stage), any())).thenReturn(evidence);
+        var job = new AnnouncementSyncJob(client, new CheongyakHomeMapper(), importer);
+
+        assertEquals(evidence, job.syncWithEvidence(run, stage,
+                new Scope("manual-remaining", null, null, Set.of("서울", "경기")), List.of()));
+
+        var captured = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importer).applyWithEvidence(eq(run), eq(stage), captured.capture());
+        var batch = captured.getValue();
+        assertEquals("CHEONGYAKHOME_REMAINING", batch.source());
+        assertEquals(Outcome.COMPLETE, batch.evidence().outcome());
+        assertEquals(2, batch.announcements().size());
+        assertEquals(RecruitmentType.REMAINING, batch.announcements().get(0).recruitment().recruitmentType());
+        assertEquals(RemainingSupplyKind.POST_UNRANKED,
+                batch.announcements().get(0).recruitment().remainingSupplyKind());
+        assertEquals(RemainingSupplyKind.ILLEGAL_RESUPPLY,
+                batch.announcements().get(1).recruitment().remainingSupplyKind());
+    }
+
+    /** 임의공급 단계는 YYYYMMDD 공고일을 해석하고 OPTIONAL_SUPPLY로 기록합니다. */
+    @Test
+    void optionalStageParsesBasicDateAndMarksOptionalSupply() throws Exception {
+        var client = mock(CheongyakHomeClient.class);
+        var importer = mock(AnnouncementImportService.class);
+        var json = new ObjectMapper();
+        var row = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026940275","PBLANC_NO":"2026940275","HOUSE_SECD":"11",
+                 "HOUSE_NM":"고촌센트럴자이","SUBSCRPT_AREA_CODE_NM":"경기","RCRIT_PBLANC_DE":"20261221",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail",
+                 "SUBSCRPT_RCEPT_BGNDE":"20261223","SUBSCRPT_RCEPT_ENDDE":"20261223"}""");
+        var modelRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026940275","PBLANC_NO":"2026940275","MODEL_NO":"01",
+                 "HOUSE_TY":"084.9900A","LTTOT_TOP_AMOUNT":"100000","SUPLY_HSHLDCO":5}""");
+        when(client.fetchOptionalAnnouncements(isNull(), isNull(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(row)));
+        when(client.fetchOptionalModels(eq("2026940275"), eq("2026940275"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(modelRow)));
+        var run = new ManualImportRun(60, java.util.UUID.randomUUID());
+        var stage = ManualImportRun.Stage.APPLYHOME_OPTIONAL;
+        var evidence = new AnnouncementImportService.RecordedSync(61L, Outcome.COMPLETE, new SyncResult(1, 0, 0, 0, 0));
+        when(importer.applyWithEvidence(eq(run), eq(stage), any())).thenReturn(evidence);
+        var job = new AnnouncementSyncJob(client, new CheongyakHomeMapper(), importer);
+
+        assertEquals(evidence, job.syncWithEvidence(run, stage,
+                new Scope("manual-optional", null, null, Set.of("경기")), List.of()));
+
+        var captured = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importer).applyWithEvidence(eq(run), eq(stage), captured.capture());
+        var batch = captured.getValue();
+        assertEquals("CHEONGYAKHOME_OPTIONAL", batch.source());
+        assertEquals(Outcome.COMPLETE, batch.evidence().outcome());
+        assertEquals(1, batch.announcements().size());
+        assertEquals(LocalDate.of(2026, 12, 21), batch.announcements().get(0).noticeDate());
+        assertEquals(RemainingSupplyKind.OPTIONAL_SUPPLY,
+                batch.announcements().get(0).recruitment().remainingSupplyKind());
     }
 
     /** 자동 수집을 끄면 외부를 호출하지 않고, 켜면 한국 날짜 기준 기간으로 수집하는지 확인합니다. */

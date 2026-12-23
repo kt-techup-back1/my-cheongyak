@@ -8,8 +8,12 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.MissingField;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.PageEvidence;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentMetadata;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentType;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RemainingSupplyKind;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.ScheduleSlot;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
@@ -152,6 +156,59 @@ class AnnouncementSyncTest {
         //   - announcement_import_batch에는 실행마다 1행씩 남는다.
         assertThat(jdbc.queryForObject("select count(*) from announcement_import_batch", Integer.class))
                 .isEqualTo(2);
+    }
+
+    /** 잔여세대 배치는 모집 유형·세부 구분과 함께 저장되고, 재수집해도 행이 늘지 않으며 본청약과 같은 번호여도 별도 공고입니다(#209). */
+    @Test
+    void remainingBatchStoresRecruitmentMetadataAndStaysSeparateFromMain() throws Exception {
+        clearAnnouncementTables();
+        var json = new tools.jackson.databind.ObjectMapper();
+        var row = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2099000001","PBLANC_NO":"2099000001","HOUSE_SECD":"04",
+                 "HOUSE_NM":"잔여세대 표본","SUBSCRPT_AREA_CODE_NM":"서울","RCRIT_PBLANC_DE":"2026-12-10",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail","HSSPLY_ADRES":"서울특별시",
+                 "RCEPT_BGNDE":"2026-12-15","RCEPT_ENDDE":"2026-12-15",
+                 "PRZWNER_PRESNATN_DE":"2026-12-18","CNTRCT_CNCLS_BGNDE":"2026-12-21","CNTRCT_CNCLS_ENDDE":"2026-12-21"}""");
+        var modelRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2099000001","PBLANC_NO":"2099000001","MODEL_NO":"01",
+                 "HOUSE_TY":"084.9900A","LTTOT_TOP_AMOUNT":"100000","SUPLY_HSHLDCO":12}""");
+        var recruitment = new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
+                RemainingSupplyKind.POST_UNRANKED, null, null);
+        Notice remainingNotice = new CheongyakHomeMapper().toNotice(row, List.of(modelRow), recruitment);
+        var remainingBatch = new AnnouncementBatch("CHEONGYAKHOME_REMAINING", defaultScope(),
+                Instant.parse("2026-12-16T00:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(remainingNotice), List.of());
+
+        SyncResult first = importService.apply(remainingBatch);
+        SyncResult second = importService.apply(remainingBatch);
+
+        assertThat(first).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        assertThat(second).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+        assertThat(jdbc.queryForObject("""
+                        select recruitment_type || '/' || remaining_supply_kind from announcement
+                        where source = 'CHEONGYAKHOME_REMAINING' and house_manage_no = '2099000001'""",
+                String.class)).isEqualTo("REMAINING/POST_UNRANKED");
+        Long remainingId = jdbc.queryForObject("""
+                        select id from announcement
+                        where source = 'CHEONGYAKHOME_REMAINING' and house_manage_no = '2099000001'""",
+                Long.class);
+        assertThat(jdbc.queryForObject("select count(*) from housing_model where announcement_id = ?",
+                Integer.class, remainingId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                        select count(*) from announcement_schedule
+                        where announcement_id = ? and event_key = 'RECEIPT'""",
+                Integer.class, remainingId)).isEqualTo(1);
+
+        // 같은 관리번호의 본청약 배치는 원천이 달라 별도 공고로 저장됩니다.
+        Notice mainNotice = new CheongyakHomeMapper().toNotice(row, List.of(modelRow));
+        importService.apply(new AnnouncementBatch("CHEONGYAKHOME", defaultScope(),
+                Instant.parse("2026-12-16T01:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(mainNotice), List.of()));
+        assertThat(jdbc.queryForObject("""
+                        select count(*) from announcement where house_manage_no = '2099000001'""",
+                Integer.class)).isEqualTo(2);
     }
 
     /** 접수일이 정정되면 revision은 오르고 일정 ID는 그대로인지 확인합니다. ID가 바뀌면 그 일정을 가리키던 데이터가 끊깁니다(#64). */
