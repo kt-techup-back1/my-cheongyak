@@ -4,6 +4,7 @@ import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.validation.RequestSchemaValidator;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -25,6 +26,21 @@ class ProfileAnswerValidatorTest {
     ProfileAnswerValidatorTest() throws IOException {
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"incomeReferenceYear", "assetReferenceYear"})
+    void referenceYearChangesAtMidnightInSeoul(String field) throws IOException {
+        var input = json.createObjectNode();
+        input.putObject("factConfirmationDates").put(field, 2027);
+        var midnight = Instant.parse("2026-12-31T15:00:00Z");
+        var schemas = new RequestSchemaValidator();
+        var policy = new ProfileCollectionPolicy(false, true);
+        var before = new ProfileAnswerValidator(schemas, policy, Clock.fixed(midnight.minusSeconds(1), ZoneOffset.UTC));
+        var after = new ProfileAnswerValidator(schemas, policy, Clock.fixed(midnight, ZoneOffset.UTC));
+        assertThatThrownBy(() -> before.validateMember(input))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(400));
+        assertThatCode(() -> after.validateMember(input)).doesNotThrowAnyException();
+    }
+
     /** 서로 모순되는 가족·거주·주택 정보는 400으로 거절하는지 확인합니다. */
     @ParameterizedTest
     @MethodSource("invalidProfiles")
@@ -33,8 +49,20 @@ class ProfileAnswerValidatorTest {
                 .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(400));
     }
 
+    private static String cancellation(Boolean history, String date, boolean partner) {
+        String day = "null".equals(date) ? "null" : "\"" + date + "\"";
+        String facts = "{\"hasDisqualifiedWinCancellation\":" + history + ",\"disqualifiedWonOn\":" + day + "}";
+        return partner ? "{\"applyingWith\":\"SPOUSE\",\"spouse\":" + facts + "}" : facts;
+    }
+
     static Stream<String> invalidProfiles() {
         return Stream.of(
+                cancellation(true, "2026-12-16", false),
+                cancellation(true, "2026-12-16", true),
+                cancellation(false, "2026-12-15", false),
+                cancellation(false, "2026-12-15", true),
+                cancellation(null, "2026-12-01", false),
+                cancellation(null, "2026-12-01", true),
                 "{\"maritalStatus\":\"SINGLE\",\"applyingWith\":\"SPOUSE\"}",
                 "{\"maritalStatus\":\"PRE_MARRIED\",\"applyingWith\":\"SPOUSE\"}",
                 "{\"factConfirmationDates\":{\"householdConfirmedOn\":\"2026-12-16\"}}",
@@ -67,6 +95,14 @@ class ProfileAnswerValidatorTest {
 
     static Stream<String> validProfiles() {
         return Stream.of(
+                cancellation(true, "2026-12-15", false),
+                cancellation(true, "2026-12-15", true),
+                cancellation(true, "null", false),
+                cancellation(true, "null", true),
+                cancellation(false, "null", false),
+                cancellation(false, "null", true),
+                cancellation(null, "null", false),
+                cancellation(null, "null", true),
                 "{\"factConfirmationDates\":{\"housingConfirmedOn\":null},\"unbornChildCount\":null}",
                 profileWithResolution("KEEP_AS_SOLE_APPLICANT", "APPLICANT", ""),
                 profileWithResolution("KEEP_AS_JOINT", "JOINT_APPLICANT_SPOUSE",
