@@ -59,10 +59,12 @@ it('요청이 많으면 기다릴 시간을 안내한다', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('30초 뒤');
 });
 
-it('목록 API가 미구현일 때만 예시 공고를 보여준다', async () => {
+it('목록 API가 미구현이면 예시 공고 대신 미구현이라고 안내한다', async () => {
   failWith('/api/v1/announcements', 501, 'NOT_IMPLEMENTED');
   open('/explore');
-  await screen.findByText('예시 공고 8건');
+  await screen.findByText('공고 목록은 아직 구현되지 않은 기능입니다.');
+  expect(screen.queryByText(/창동 리버뷰/)).toBeNull();
+  expect(screen.queryByRole('button', { name: '목록 다시 조회' })).toBeNull();
 });
 
 it('목록 장애를 예시 공고로 가리지 않는다', async () => {

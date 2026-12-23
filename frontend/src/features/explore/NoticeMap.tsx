@@ -1,35 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { naverMapClientId } from '../../shared/config/runtime';
 import { naverSearchUrl } from '../../shared/lib/links';
 import { mountNaverMap } from '../../shared/maps/naver-map';
-import type { ExampleNotice } from '../../shared/samples/examples';
 
-interface Props {
-  items: ExampleNotice[];
-  highlighted: string | undefined;
-  /** 실제 공고처럼 표시할 좌표가 없을 때의 설명입니다. */
-  label?: string;
-}
-
-function ReferenceMap({ items, highlighted, label = '가상 핀 · 실제 위치와 무관' }: Props) {
+/** 서버 목록에는 좌표가 없어 공고 위치를 핀으로 표시하지 않습니다. */
+function ReferenceMap() {
   return (
     <figure className="map-example">
-      <figcaption>{label}</figcaption>
-      <div className="map-grid">
-        {items.map(({ id, name }) => (
-          <Link
-            key={id}
-            to={`/example/${id}`}
-            aria-label={`${id} ${name}`}
-            title={name}
-            data-notice={id}
-            className={`map-pin pin-${id}${highlighted === String(id) ? ' notice-highlight' : ''}`}
-          >
-            {id}
-          </Link>
-        ))}
-      </div>
+      <figcaption>참고 지도 · 공고 좌표 연동 준비 중</figcaption>
+      <div className="map-grid" />
       <p className="map-credit">
         지도 배경(2014){' '}
         <a
@@ -53,7 +32,7 @@ function ReferenceMap({ items, highlighted, label = '가상 핀 · 실제 위치
   );
 }
 
-export function NoticeMap(props: Props) {
+export function NoticeMap() {
   const clientId = naverMapClientId();
   const viewport = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
@@ -77,14 +56,12 @@ export function NoticeMap(props: Props) {
 
   const live = Boolean(clientId) && !failure;
   const status = failure
-    ? `${failure} 예시 위치도를 표시합니다.`
+    ? `${failure} 참고 지도를 표시합니다.`
     : clientId
       ? ready
         ? '네이버지도 · 실제 공고 위치 연동 준비 중'
         : '네이버지도 불러오는 중'
-      : props.label
-        ? '참고 지도'
-        : '예시 위치도';
+      : '참고 지도';
   return (
     <div id="variant-map">
       <div className="map-provider">
@@ -101,7 +78,7 @@ export function NoticeMap(props: Props) {
         hidden={!live}
       />
       <div className="map-fallback" hidden={live}>
-        {!live && <ReferenceMap {...props} />}
+        {!live && <ReferenceMap />}
       </div>
     </div>
   );

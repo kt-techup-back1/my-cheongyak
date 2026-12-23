@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, showExamples, test } from '../fixtures';
+import { expect, failListAsUnimplemented, test } from '../fixtures';
 
 const open = (address: string, ready?: (page: Page) => Promise<void>) => ({ address, ready });
 const screens = {
@@ -8,8 +8,8 @@ const screens = {
   '공고 탐색': open('/explore', (page) =>
     expect(page.locator('.notice-row').first()).toBeAttached(),
   ),
-  '예시 공고 탐색': open('/explore?examples', async (page) => {
-    await expect(page.getByText('예시 공고 8건')).toBeAttached();
+  '공고 목록 미구현': open('/explore?unimplemented', async (page) => {
+    await expect(page.getByText('공고 목록은 아직 구현되지 않은 기능입니다.')).toBeVisible();
     await page.getByRole('button', { name: '지역 전체' }).click();
   }),
   캘린더: open('/calendar'),
@@ -31,7 +31,7 @@ for (const width of [320, 1440]) {
     for (const [name, { address, ready }] of Object.entries(screens)) {
       test(name, async ({ page }) => {
         await page.emulateMedia({ reducedMotion: 'reduce' });
-        if (address.endsWith('?examples')) await showExamples(page);
+        if (address.endsWith('?unimplemented')) await failListAsUnimplemented(page);
         await page.goto(address);
         await expect(page.locator('main h1').first()).toBeVisible();
         await ready?.(page);

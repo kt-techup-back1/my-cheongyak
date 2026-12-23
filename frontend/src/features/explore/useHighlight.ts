@@ -3,7 +3,7 @@ import { useState, type FocusEvent, type PointerEvent } from 'react';
 const noticeOf = (target: EventTarget) =>
   target instanceof Element ? target.closest<HTMLElement>('[data-notice]') : null;
 
-/** 목록과 지도에서 같은 공고를 함께 강조합니다. 보이는 공고(items)가 바뀌면 강조를 지웁니다. */
+/** 포인터나 초점이 있는 공고를 강조합니다. 보이는 공고(items)가 바뀌면 강조를 지웁니다. */
 export function useHighlight(items: unknown) {
   const [state, setState] = useState<{ items: unknown; hovered?: string; focused?: string }>({
     items,

@@ -11,7 +11,7 @@ export const regionName: Record<AnnouncementDetail['region'], string> = {
   GYEONGGI: '경기',
 };
 
-export const supplyName = lookup<SupplyType>({
+const supplyNames: Partial<Record<SupplyType, string>> = {
   GENERAL: '일반공급',
   INSTITUTION_RECOMMENDATION: '기관추천',
   MULTI_CHILD: '다자녀',
@@ -19,7 +19,9 @@ export const supplyName = lookup<SupplyType>({
   ELDERLY_PARENT_SUPPORT: '노부모부양',
   FIRST_TIME_BUYER: '생애최초',
   NEWBORN: '신생아',
-});
+};
+export const supplyName = lookup(supplyNames);
+export const supplyLabels = Object.values(supplyNames);
 
 export const scheduleName = lookup<Schedule['type']>({
   RECEIPT: '접수',

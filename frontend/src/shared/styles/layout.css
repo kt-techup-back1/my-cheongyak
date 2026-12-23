@@ -4,6 +4,7 @@
   --pane-columns: minmax(0, 1.65fr) minmax(0, 1fr);
 }
 
+/* :not()은 전환 전 규칙과 같은 우선순위를 지키려고 남깁니다. */
 [data-layout] :is(button, input, select, .button):not(.map-pin) {
   border-radius: var(--radius-control);
 }
@@ -247,7 +248,6 @@
   padding: 0.55rem;
 }
 .notice-pages[hidden],
-.filters > [hidden],
 .variant-tabs [hidden] {
   display: none;
 }
@@ -370,9 +370,6 @@
   background: var(--soft);
   color: var(--primary);
   font-weight: 700;
-}
-[data-layout] .filters label.filter-option[hidden] {
-  display: none;
 }
 [data-layout] .filters .filter-option input {
   flex: none;
@@ -538,18 +535,6 @@
 .notice-row.notice-highlight {
   background: var(--soft);
 }
-.notice-index {
-  display: grid;
-  place-items: center;
-  flex: 0 0 1.7rem;
-  height: 1.7rem;
-  margin-top: 0.1rem;
-  color: var(--primary);
-  background: var(--soft);
-  border-radius: 50%;
-  font-size: 0.82rem;
-  font-weight: 750;
-}
 .notice-content {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -578,9 +563,6 @@
 .variant-empty {
   padding: 1.25rem 1rem;
 }
-.variant-empty > * + * {
-  margin-top: 0.5rem;
-}
 [data-layout] .map-example {
   margin: 0;
   padding: 0;
@@ -605,15 +587,6 @@
   padding: 0.25rem 0.5rem;
   font-size: 0.78rem;
   font-weight: 700;
-}
-[data-layout] .map-pin {
-  border: 2px solid var(--surface);
-  box-shadow: 0 2px 8px #112b2440;
-}
-[data-layout] .map-pin.notice-highlight {
-  z-index: 2;
-  scale: 1.15;
-  box-shadow: 0 4px 12px #112b2460;
 }
 .map-credit {
   padding: 0.4rem 0.75rem;
@@ -646,7 +619,6 @@
       .notice-row,
       .home-schedule a,
       .agenda-link,
-      .map-pin,
       .filter-option,
       .profile-choices label
     ) {
@@ -656,7 +628,7 @@
       border-color 140ms ease-out,
       scale 130ms ease-out;
   }
-  [data-layout] :is(button:not(:disabled), .button, .notice-row, .map-pin):active {
+  [data-layout] :is(button:not(:disabled), .button, .notice-row):active {
     scale: 0.98;
   }
   [data-layout] .inspection:not([hidden]) {
@@ -786,12 +758,6 @@
     min-height: 19rem;
   }
 }
-@container service (width <= 23rem) {
-  .size-filter {
-    grid-column: 1 / -1;
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
   @container service (width <= 48rem) {
     .variant-results[data-view='map'] > #variant-map,
@@ -1604,8 +1570,7 @@
   }
   [data-layout]
     :is(.calendar-filters, .detail-calendar-grid)
-    button[aria-pressed='true']:hover:not(:disabled),
-  [data-layout] .map-pin:hover {
+    button[aria-pressed='true']:hover:not(:disabled) {
     background: var(--primary-hover);
     border-color: var(--primary-hover);
   }

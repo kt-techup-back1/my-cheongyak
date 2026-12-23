@@ -10,10 +10,8 @@ const PYEONG_PER_M2 = 0.3025;
 export type AreaUnit = keyof typeof formats;
 export const areaUnits = Object.keys(formats) as AreaUnit[];
 export const areaUnitLabel = (unit: AreaUnit) => formats[unit].label;
-export const fromSquareMeters = (m2: number, unit: AreaUnit) =>
+const fromSquareMeters = (m2: number, unit: AreaUnit) =>
   unit === 'pyeong' ? m2 * PYEONG_PER_M2 : m2;
-export const toSquareMeters = (value: number, unit: AreaUnit) =>
-  unit === 'pyeong' ? value / PYEONG_PER_M2 : value;
 export const areaText = (m2: number, unit: AreaUnit) =>
   `${formats[unit].number.format(fromSquareMeters(m2, unit))}${formats[unit].label}`;
 

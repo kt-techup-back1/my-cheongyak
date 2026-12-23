@@ -1,15 +1,15 @@
-import { box, expect, fixToday, showExamples, test } from '../fixtures';
+import { box, expect, test } from '../fixtures';
 
 const DETAIL_API = '/api/v1/announcements/1024';
 
 test('예시 상세의 주변 시설을 켜고 끄고 강조한다', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await showExamples(page);
-  await fixToday(page);
-  await page.goto('/explore');
+  // 이 공고의 접수 마감일이라 홈의 이번 주 일정에 나옵니다.
+  await page.clock.setFixedTime(new Date('2026-12-09T06:00:00Z'));
+  await page.goto('/');
   await page
-    .getByRole('region', { name: '공고 목록' })
-    .getByRole('link', { name: '창동 리버뷰 아파트' })
+    .getByRole('region', { name: '이번 주 청약 일정' })
+    .getByRole('link', { name: /창동 리버뷰 아파트/ })
     .click();
   await expect(page).toHaveURL('/example/1');
   await expect(page.getByRole('heading', { name: '창동 리버뷰 아파트', level: 1 })).toBeVisible();

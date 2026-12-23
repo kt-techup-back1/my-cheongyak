@@ -1,17 +1,13 @@
 import { createContext, use, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 
-export type NoticeGroup = 'all' | 'candidate' | 'excluded' | 'closed';
-export type NoticeOrder = 'sample' | 'deadline' | 'name';
+export type NoticeGroup = 'all' | 'candidate' | 'excluded';
+export type NoticeOrder = 'server' | 'name';
 export type NoticeView = 'list' | 'map';
 
 export interface NoticeFilters {
   query: string;
   region: string[];
-  kind: string[];
-  housing: string[];
   supply: string[];
-  minimumAreaM2: number | null;
-  day: string;
   group: NoticeGroup;
 }
 
@@ -23,11 +19,7 @@ export interface NoticeSearch extends NoticeFilters {
 const noFilters: NoticeFilters = {
   query: '',
   region: [],
-  kind: [],
-  housing: [],
   supply: [],
-  minimumAreaM2: null,
-  day: '',
   group: 'all',
 };
 
@@ -48,7 +40,7 @@ export function NoticeSearchProvider({ children }: { children: ReactNode }) {
   const [search, setSearch] = useState<NoticeSearch>({
     ...noFilters,
     view: 'map',
-    order: 'sample',
+    order: 'server',
   });
   const draftSaved = useRef(false);
 

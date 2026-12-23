@@ -4,7 +4,6 @@ import { popoverFocus, supportsPopover, useDropdown } from './dropdown';
 export interface MultiOption {
   value: string;
   label: string;
-  hidden?: boolean;
 }
 
 interface Props {
@@ -14,7 +13,6 @@ interface Props {
   selected: string[];
   /** 좁은 화면에서 "필터 더 보기"를 눌러야 보이는 항목입니다. */
   extra?: boolean;
-  hidden?: boolean;
   onApply: (selected: string[]) => void;
 }
 
@@ -23,14 +21,14 @@ function summarize(labels: string[]) {
 }
 
 /** 여러 값을 고르고 "적용"을 눌러야 반영되는 필터입니다. 적용하지 않고 닫으면 고른 값을 버립니다. */
-export function MultiDropdown({ id, title, options, selected, extra, hidden, onApply }: Props) {
+export function MultiDropdown({ id, title, options, selected, extra, onApply }: Props) {
   const [pending, setPending] = useState(selected);
   const { open, trigger, panel, onBeforeToggle, close } = useDropdown(320, () =>
     setPending(selected),
   );
   if (!supportsPopover()) {
     return (
-      <label className={extra ? 'filter-extra' : undefined} hidden={hidden}>
+      <label className={extra ? 'filter-extra' : undefined}>
         {title}
         <select
           id={id}
@@ -49,7 +47,7 @@ export function MultiDropdown({ id, title, options, selected, extra, hidden, onA
   }
   const labels = options.filter(({ value }) => selected.includes(value)).map(({ label }) => label);
   return (
-    <div id={id} className={`filter-picker${extra ? ' filter-extra' : ''}`} hidden={hidden}>
+    <div id={id} className={`filter-picker${extra ? ' filter-extra' : ''}`}>
       <span id={`filter-label-${id}`}>{title}</span>
       <button
         ref={trigger}
@@ -94,8 +92,8 @@ export function MultiDropdown({ id, title, options, selected, extra, hidden, onA
             />
             <span>전체</span>
           </label>
-          {options.map(({ value, label, hidden: optionHidden }) => (
-            <label key={value} className="filter-option" hidden={optionHidden}>
+          {options.map(({ value, label }) => (
+            <label key={value} className="filter-option">
               <input
                 type="checkbox"
                 value={value}

@@ -236,34 +236,6 @@ dt {
   padding: 0.25rem 0.45rem;
   font-size: 0.8rem;
 }
-.size-filter {
-  display: grid;
-  gap: 0.3rem;
-  min-width: 0;
-}
-.size-filter-heading {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-.filters .size-filter-heading label {
-  white-space: nowrap;
-  font-size: 0.82rem;
-}
-.size-filter .area-unit-switch {
-  flex-shrink: 0;
-  gap: 0.12rem;
-}
-.size-filter .area-unit-switch button {
-  min-width: 1.5rem;
-  min-height: 1.5rem;
-  padding: 0 0.2rem;
-  font-size: 0.72rem;
-}
-.size-filter > input {
-  min-width: 0;
-  width: 100%;
-}
 .workspace-heading h2 {
   margin-top: 0.4rem;
 }
@@ -359,51 +331,6 @@ button[aria-pressed='true'] {
   margin-top: 0.75rem;
   border: 1px solid var(--line);
   background-color: var(--paper);
-}
-.map-pin {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: var(--primary);
-  color: var(--on-primary);
-  font-weight: bold;
-  text-decoration: none;
-}
-.pin-1 {
-  left: 53%;
-  top: 27%;
-}
-.pin-2 {
-  left: 78%;
-  top: 56%;
-}
-.pin-3 {
-  left: 79%;
-  top: 19%;
-}
-.pin-4 {
-  left: 27%;
-  top: 36%;
-}
-.pin-5 {
-  left: 87%;
-  top: 33%;
-}
-.pin-6 {
-  left: 18%;
-  top: 63%;
-}
-.pin-7 {
-  left: 55%;
-  top: 85%;
-}
-.pin-8 {
-  left: 68%;
-  top: 79%;
 }
 .back {
   display: inline-block;

@@ -80,7 +80,7 @@ src/mocks     Mock 개발 모드 전용. 운영 빌드에 들어가지 않음
 
 `--project=server`는 먼저 `run build`를 실행하고, 표본 1024가 있는 로컬 DB와 `SERVICE_ORIGIN=http://localhost:24173`인 백엔드를 켠 뒤 실행합니다. 답변을 실제로 저장하므로 공용 DB에서는 실행하지 않습니다. 설치된 Chrome을 사용합니다.
 
-가상 공고(`shared/samples`)는 목록 API가 `501 NOT_IMPLEMENTED`로 답할 때와 아직 연결하지 않은 일정 화면에만 쓰고 항상 예시라고 표시합니다. 빈 목록과 요청 실패는 각 상태를 그대로 보여줍니다.
+가상 공고(`shared/samples`)는 아직 연결하지 않은 일정 화면과 그 상세(`/example/…`)에만 쓰고 항상 예시라고 표시합니다. 공고 목록은 `501 NOT_IMPLEMENTED`에도 예시로 바꾸지 않고 미구현이라고 안내합니다. 빈 목록과 요청 실패도 각 상태를 그대로 보여줍니다.
 
 [API 매핑과 검증 기록](docs/integration.md) · [디자인 시스템 및 UI 가이드](docs/design.md)
 

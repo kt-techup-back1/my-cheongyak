@@ -22,8 +22,8 @@ export { expect };
 export const LIST_API = /\/api\/v1\/announcements\?/;
 export const DRAFT_API = '/api/v1/guest/draft';
 
-/** 예시 공고는 목록 API가 미구현(501)이라고 답할 때만 열립니다. */
-export const showExamples = (page: Page) =>
+/** 구현된 목록 API가 미구현(501)이라고 답하는 상황을 흉내 냅니다. */
+export const failListAsUnimplemented = (page: Page) =>
   page.route(LIST_API, (route) =>
     route.fulfill({ status: 501, json: { code: 'NOT_IMPLEMENTED' } }),
   );

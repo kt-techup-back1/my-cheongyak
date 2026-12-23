@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { inspection, useInspectionContext } from '../../shared/inspection/port';
 import { countText } from '../../shared/lib/format';
-import { examples, type ExampleNotice } from '../../shared/samples/examples';
 import { LoadingRows } from '../../shared/ui/Feedback';
 import { SingleDropdown } from '../../shared/ui/SingleDropdown';
-import { filterExamples, filterNotices, isClassified, serverRegion } from './filter-notices';
+import { filterNotices, isClassified, serverRegion } from './filter-notices';
 import { NoticeFilterPanel } from './NoticeFilterPanel';
 import { NoticeMap } from './NoticeMap';
-import { ClassificationUnavailable, ExampleResults, NoticeResults } from './NoticeResults';
+import { NoticeResults } from './NoticeResults';
 import {
   useNoticeSearch,
   type NoticeFilters,
@@ -24,17 +23,15 @@ const groups: [NoticeGroup, string][] = [
   ['all', '전체'],
   ['candidate', '후보'],
   ['excluded', '제외'],
-  ['closed', '마감'],
 ];
 const views: [NoticeView, string][] = [
   ['list', '목록'],
   ['map', '지도'],
 ];
-const noExamples: ExampleNotice[] = [];
 
 const sourceNotes = {
   loading: '공고 목록을 불러오고 있습니다.',
-  example: '예시 공고 · 공고 목록 API는 준비 중입니다.',
+  unimplemented: '공고 목록은 아직 구현되지 않은 기능입니다.',
   error: '공고 목록을 불러오지 못했습니다.',
   restricted: '이 환경에서는 공고 목록을 열 수 없습니다.',
 };
@@ -70,35 +67,25 @@ export function NoticeExplorer() {
   const { list, page, load } = useNoticeList(serverRegion(search.region));
   const notices = list.source === 'backend' ? list.notices : undefined;
   const eligibility = useNoticeEligibility(notices);
-  const [resetCount, setResetCount] = useState(0);
   const viewSwitch = useRef<HTMLDivElement>(null);
 
   useInspectionContext(['detail', 'list', 'map'], {
     list: () => load(page, serverRegion(search.region)),
   });
 
-  const backend = list.source === 'backend';
-  const settled = list.source !== 'loading' && list.source !== 'example';
+  const settled = list.source !== 'loading';
   // 서버 목록에는 지도에 표시할 좌표가 없어, 한쪽만 보이는 좁은 화면에서는 목록을 먼저 보여줍니다.
   useEffect(() => {
     if (settled && viewSwitch.current && getComputedStyle(viewSwitch.current).display !== 'none') {
       update({ view: 'list' });
     }
   }, [settled, notices, update]);
-  // 서버 목록에는 접수 마감일이 없어 마감일순으로 정렬할 수 없습니다.
-  useEffect(() => {
-    if (backend && search.order === 'deadline') update({ order: 'sample' });
-  }, [backend, search.order, update]);
 
-  const visibleExamples = useMemo(
-    () => (list.source === 'example' ? filterExamples(examples, search) : noExamples),
-    [list.source, search],
-  );
   const visibleNotices = useMemo(
     () => (notices ? filterNotices(notices.items, search, eligibility.byId) : []),
     [notices, search, eligibility.byId],
   );
-  const { highlighted, handlers } = useHighlight(notices ? visibleNotices : visibleExamples);
+  const { highlighted, handlers } = useHighlight(visibleNotices);
 
   function applyFilters(change: Partial<NoticeFilters>) {
     update(change);
@@ -122,6 +109,7 @@ export function NoticeExplorer() {
             </button>
           </div>
         );
+      case 'unimplemented':
       case 'restricted':
         return (
           <div className="feedback">
@@ -137,24 +125,15 @@ export function NoticeExplorer() {
             classifying={eligibility.state === 'loading' && isClassified(search.group)}
           />
         );
-      case 'example':
-        return isClassified(search.group) ? (
-          <ClassificationUnavailable />
-        ) : (
-          <ExampleResults items={visibleExamples} highlighted={highlighted} />
-        );
     }
   }
 
   const count =
     list.source === 'backend'
       ? `서버 공고 ${countText(list.notices.totalElements)}건 · 이 페이지 ${visibleNotices.length}건 표시`
-      : list.source === 'example'
-        ? `예시 공고 ${visibleExamples.length}건`
-        : '';
+      : '';
   const pageCount = notices ? Math.ceil(notices.totalElements / notices.size) : 0;
-  const isGroupHidden = (group: NoticeGroup) =>
-    backend && (group === 'closed' || (isClassified(group) && !eligibility.byId));
+  const isGroupHidden = (group: NoticeGroup) => isClassified(group) && !eligibility.byId;
 
   return (
     <section className="workspace" aria-labelledby="explore-title">
@@ -167,12 +146,7 @@ export function NoticeExplorer() {
       <p id="notice-source" className="notice-source" role="status">
         {list.source === 'backend' ? backendNotes[eligibility.state] : sourceNotes[list.source]}
       </p>
-      <NoticeFilterPanel
-        search={search}
-        backend={backend}
-        resetCount={resetCount}
-        onChange={applyFilters}
-      />
+      <NoticeFilterPanel search={search} onChange={applyFilters} />
       <div className="variant-controls">
         <div className="variant-tabs" role="group" aria-label="공고 분류">
           {groups.map(([group, label]) => (
@@ -193,7 +167,6 @@ export function NoticeExplorer() {
           id="reset"
           onClick={() => {
             resetFilters();
-            setResetCount(resetCount + 1);
             reloadForRegion([]);
           }}
         >
@@ -223,11 +196,7 @@ export function NoticeExplorer() {
         ))}
       </div>
       <div className="variant-results" data-view={search.view} {...handlers}>
-        <NoticeMap
-          items={visibleExamples}
-          highlighted={highlighted}
-          label={list.source === 'example' ? undefined : '참고 지도 · 공고 좌표 연동 준비 중'}
-        />
+        <NoticeMap />
         <section className="variant-list" aria-label="공고 목록">
           <div className="variant-list-header">
             <p id="count" aria-live="polite">
@@ -238,8 +207,9 @@ export function NoticeExplorer() {
               title="정렬"
               value={search.order}
               options={[
-                { value: 'sample', label: backend ? '서버 기본 순서' : '예시 순서' },
-                { value: 'deadline', label: '접수 마감일순', disabled: backend },
+                { value: 'server', label: '서버 기본 순서' },
+                // 서버 목록에 접수 마감일이 없어 아직 고를 수 없습니다.
+                { value: 'deadline', label: '접수 마감일순', disabled: true },
                 { value: 'name', label: '이름순' },
               ]}
               onChange={(order) => update({ order: order as NoticeOrder })}

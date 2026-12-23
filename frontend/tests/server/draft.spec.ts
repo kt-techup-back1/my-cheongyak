@@ -1,13 +1,5 @@
 import type { Page } from '@playwright/test';
-import {
-  expect,
-  expectNoOverflow,
-  fillDate,
-  nextQuestion,
-  showExamples,
-  test,
-  waitForDraft,
-} from '../fixtures';
+import { expect, expectNoOverflow, fillDate, nextQuestion, test, waitForDraft } from '../fixtures';
 
 const DRAFT = {
   birthDate: '1990-01-01',
@@ -36,7 +28,6 @@ const skip = async (page: Page, count: number) => {
 };
 
 test('질문을 오가며 답변을 저장하고 복원한다', async ({ page }) => {
-  await showExamples(page);
   await page.goto('/profile');
   await fillDate(page, '생년월일', ['1999', '04', '20']);
   await nextQuestion(page);

@@ -1,21 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AnnouncementSummary, EligibilityResult } from '../../shared/api/types';
-import { examples } from '../../shared/samples/examples';
 import { classifyNotices, summarizeEligibility, type NoticeEligibility } from './classify-notices';
-import { filterExamples, filterNotices, serverRegion } from './filter-notices';
+import { filterNotices, serverRegion } from './filter-notices';
 import type { NoticeSearch } from './search';
 
 const search: NoticeSearch = {
   query: '',
   region: [],
-  kind: [],
-  housing: [],
   supply: [],
-  minimumAreaM2: null,
-  day: '',
   group: 'all',
   view: 'list',
-  order: 'sample',
+  order: 'server',
 };
 const notice = (id: string, title: string, region: 'SEOUL' | 'GYEONGGI' = 'SEOUL') =>
   ({ id, title, region, supplyTypes: ['GENERAL'] }) as AnnouncementSummary;
@@ -24,8 +19,9 @@ const result = (...statuses: string[]) =>
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('고른 지역이 한 시·도일 때만 서버 조건으로 보낸다', () => {
-  expect(serverRegion(['서울 도봉구', '서울 강동구'])).toBe('SEOUL');
+it('한 시·도만 골랐을 때만 서버 조건으로 보낸다', () => {
+  expect(serverRegion(['서울'])).toBe('SEOUL');
+  expect(serverRegion(['경기'])).toBe('GYEONGGI');
   expect(serverRegion(['서울', '경기'])).toBeUndefined();
   expect(serverRegion([])).toBeUndefined();
 });
@@ -42,18 +38,11 @@ it('서버 공고를 검색어·분류로 거르고 이름순으로 정렬한다
   ) => filterNotices(items, { ...search, ...change }, eligibility).map(({ id }) => id);
   expect(ids({ order: 'name' })).toEqual(['2', '1', '3']);
   expect(ids({ query: ' 경기 ' })).toEqual(['3']);
+  expect(ids({ supply: ['일반공급'] })).toEqual(['1', '2', '3']);
+  expect(ids({ supply: ['신혼부부'] })).toEqual([]);
   expect(ids({ group: 'candidate' }, new Map([['1', { bucket: 'candidate', label: '' }]]))).toEqual(
     ['1'],
   );
-});
-
-it('평을 ㎡로 바꾼 오차가 있어도 같은 면적을 찾고, 분류할 수 없는 예시는 후보로 보여주지 않는다', () => {
-  const query = '창동';
-  expect(
-    filterExamples(examples, { ...search, query, minimumAreaM2: 17.8475 / 0.3025 }),
-  ).toHaveLength(1);
-  expect(filterExamples(examples, { ...search, query, minimumAreaM2: 59.01 })).toHaveLength(0);
-  expect(filterExamples(examples, { ...search, group: 'candidate' })).toEqual([]);
 });
 
 it('서버가 판정한 조건 수로만 묶는다', () => {

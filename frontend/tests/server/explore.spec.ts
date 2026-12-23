@@ -1,8 +1,15 @@
-import { box, expect, expectNoOverflow, fixToday, LIST_API, showExamples, test } from '../fixtures';
+import {
+  box,
+  expect,
+  expectNoOverflow,
+  failListAsUnimplemented,
+  fixToday,
+  LIST_API,
+  test,
+} from '../fixtures';
 
-test('홈에서 지역을 검색해 탐색으로 이동하고 면적 단위·정렬을 바꾼다', async ({ page }) => {
+test('홈에서 지역을 검색해 탐색으로 이동하고 이름순으로 정렬한다', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await showExamples(page);
   await fixToday(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '내 집을 향한 첫 청약' })).toBeVisible();
@@ -16,44 +23,47 @@ test('홈에서 지역을 검색해 탐색으로 이동하고 면적 단위·정
   ).toBeVisible();
   await expect(page.locator('#variant-map')).toHaveCount(0);
 
-  await page.getByRole('searchbox', { name: '지역 검색' }).fill('서울 도봉구');
+  await page.getByRole('searchbox', { name: '지역 검색' }).fill('서울');
   await page.getByRole('button', { name: '공고 검색', exact: true }).click();
   await expect(page).toHaveURL('/explore');
-  await expect(page.getByRole('searchbox')).toHaveValue('서울 도봉구');
-  await expect(page.getByText('예시 공고 · 공고 목록 API는 준비 중입니다.')).toBeVisible();
+  await expect(page.getByRole('searchbox')).toHaveValue('서울');
+  const rows = page.locator('.notice-row');
+  const titles = page.locator('.notice-row strong');
+  await expect(rows.first()).toBeVisible();
+  await expect(rows.filter({ hasNotText: '서울' })).toHaveCount(0);
 
-  const units = page.getByRole('group', { name: '면적 단위' });
-  const size = page.locator('#size');
-  await size.fill('17.8475');
-  await expect(page.getByText('예시 공고 1건')).toBeVisible();
-  await units.getByRole('button', { name: '㎡', exact: true }).click();
-  await expect(size).toHaveValue('59');
-  await expect(page.locator('#results').getByText('59㎡', { exact: true })).toBeVisible();
-  await units.getByRole('button', { name: '평', exact: true }).click();
-  await expect(size).toHaveValue('17.8475');
-  await expect(page.locator('#results').getByText('17.85평', { exact: true })).toBeVisible();
-
-  await page.getByRole('button', { name: '정렬 예시 순서' }).click();
-  await page
-    .getByRole('region', { name: '정렬 선택' })
-    .getByRole('button', { name: '이름순' })
-    .click();
+  const before = await titles.allInnerTexts();
+  const sorted = [...before].sort((a, b) => a.localeCompare(b, 'ko'));
+  expect(before).not.toEqual(sorted);
+  await page.getByRole('button', { name: '정렬 서버 기본 순서' }).click();
+  const order = page.getByRole('region', { name: '정렬 선택' });
+  await expect(order.getByRole('button', { name: '접수 마감일순' })).toBeDisabled();
+  await order.getByRole('button', { name: '이름순' }).click();
   await expect(page.getByRole('button', { name: '정렬 이름순' })).toBeVisible();
-  await expect(page.getByText('예시 공고 1건')).toBeVisible();
+  await expect(titles).toHaveText(sorted);
 
   const map = await box(page.locator('#variant-map'));
   const list = await box(page.getByRole('region', { name: '공고 목록' }));
   expect(map.x).toBeLessThan(list.x);
   expect(Math.abs(map.bottom - list.bottom)).toBeLessThan(1);
+});
 
-  await page.getByRole('button', { name: '후보', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '후보·제외 분류 준비 중' })).toBeVisible();
-  await page.getByRole('button', { name: '전체', exact: true }).click();
-  await expect(page.getByText('예시 공고 1건')).toBeVisible();
+test('목록 API가 미구현이면 예시 공고 대신 미구현 안내를 보여준다', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await failListAsUnimplemented(page);
+  await page.goto('/explore');
+  await expect(page.getByText('공고 목록은 아직 구현되지 않은 기능입니다.')).toBeVisible();
+  // 좁은 화면에서도 안내가 지도에 가려지지 않도록 목록을 먼저 보여줍니다.
+  await expect(page.getByText(/공고 번호를 알고 있다면/)).toBeVisible();
+  await expect(page.locator('main a[href^="/example/"]')).toHaveCount(0);
+  await expect(page.locator('.notice-row')).toHaveCount(0);
+  await expectNoOverflow(page, [320, 390, 768, 1440]);
+  await page.getByLabel('공고 번호').fill('1024');
+  await page.getByRole('button', { name: '상세 조회' }).click();
+  await expect(page.getByRole('heading', { name: '해링턴 플레이스 문래', level: 1 })).toBeVisible();
 });
 
 test('참고 지도 배경 이미지를 내려받는다', async ({ page }) => {
-  await showExamples(page);
   const image = page.waitForResponse(/layout-map.*\.webp$/);
   await page.goto('/explore');
   const response = await image;
@@ -77,10 +87,9 @@ test('키보드로 본문에 바로 가고 밝은 화면만 제공한다', async
 
 test('검증 패널을 여닫아도 검색을 유지하고 너비마다 배치를 바꾼다', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await showExamples(page);
   await page.goto('/explore');
-  await page.getByRole('searchbox').fill('창동');
-  await expect(page.getByText('예시 공고 1건')).toBeVisible();
+  await page.getByRole('searchbox').fill('서울');
+  await expect(page.locator('.notice-row').first()).toBeVisible();
   const main = page.getByRole('main');
   const before = await box(main);
   const panel = page.getByRole('complementary', { name: 'API 검증 패널' });
@@ -109,14 +118,13 @@ test('검증 패널을 여닫아도 검색을 유지하고 너비마다 배치�
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole('button', { name: 'API 검증', exact: true }).click();
   await page.getByRole('button', { name: '서비스 모드', exact: true }).click();
-  await expect(page.getByRole('searchbox')).toHaveValue('창동');
+  await expect(page.getByRole('searchbox')).toHaveValue('서울');
   expect((await box(main)).width).toBe(before.width);
 });
 
 test('화면을 옮길 때 200ms만 움직이고, 움직임 줄이기에서는 움직이지 않는다', async ({ page }) => {
-  await showExamples(page);
   await page.goto('/explore');
-  await page.getByRole('searchbox').fill('창동');
+  await page.getByRole('searchbox').fill('서울');
   /** 링크를 누른 직후 다음 화면 주소가 되었을 때의 본문 애니메이션 길이입니다. */
   const motion = (name: string) =>
     page
@@ -133,49 +141,64 @@ test('화면을 옮길 때 200ms만 움직이고, 움직임 줄이기에서는 �
   expect(await motion('청약 캘린더')).toEqual([200]);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(await motion('공고 탐색')).toEqual([]);
-  await expect(page.getByRole('searchbox')).toHaveValue('창동');
+  await expect(page.getByRole('searchbox')).toHaveValue('서울');
 });
 
 test('필터를 적용할 때만 반영하고 좁은 화면 안에 펼친다', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await showExamples(page);
   await page.goto('/explore');
-  const housing = page.getByRole('region', { name: '주택 유형 필터' });
-  await page.getByRole('button', { name: '주택 유형 전체' }).click();
-  await housing.locator('input[value="3"]').check();
-  await housing.getByRole('button', { name: '적용' }).click();
-  await expect(page.locator('#results').getByText('고덕 그린포레 행복주택')).toBeVisible();
-  await expect(page.getByText('예시 공고 1건')).toBeVisible();
+  const rows = page.locator('.notice-row');
+  await expect(rows.first()).toBeVisible();
+  const all = await rows.count();
+  const supply = page.getByRole('region', { name: '공급 방식 필터' });
+  await page.getByRole('button', { name: '공급 방식 전체' }).click();
+  await supply.getByRole('checkbox', { name: '신혼부부', exact: true }).check();
+  await expect(rows).toHaveCount(all);
+  await supply.getByRole('button', { name: '적용' }).click();
+  await expect(rows.filter({ hasNotText: '신혼부부' })).toHaveCount(0);
+  expect(await rows.count()).toBeGreaterThan(0);
+  expect(await rows.count()).toBeLessThan(all);
   await page.getByRole('button', { name: '조건 초기화' }).click();
+  await expect(rows).toHaveCount(all);
   await expectNoOverflow(page, [320, 390, 768, 1440]);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const count = page.locator('#count');
+  const regions: (string | null)[] = [];
+  page.on('request', (request) => {
+    if (LIST_API.test(request.url()))
+      regions.push(new URL(request.url()).searchParams.get('region'));
+  });
   const trigger = page.getByRole('button', { name: '지역 전체' });
   const region = page.getByRole('region', { name: '지역 필터' });
   await trigger.press('Enter');
-  await region.getByRole('checkbox', { name: '서울 도봉구', exact: true }).check();
-  await region.getByRole('checkbox', { name: '경기 남양주시', exact: true }).check();
-  await expect(count).toHaveText('예시 공고 8건');
+  await region.getByRole('checkbox', { name: '서울', exact: true }).check();
   const menu = await box(region);
   expect(menu.x).toBeGreaterThanOrEqual(0);
   expect(menu.right).toBeLessThanOrEqual(390);
   expect(menu.bottom).toBeLessThanOrEqual(844);
   expect(menu.y).toBeGreaterThanOrEqual((await box(trigger)).bottom);
+  expect(regions).toEqual([]);
   await region.getByRole('button', { name: '적용' }).click();
-  await expect(count).toHaveText('예시 공고 3건');
+  await expect(rows.first()).toBeVisible();
+  await expect(rows.filter({ hasNotText: '서울' })).toHaveCount(0);
+  expect(regions).toEqual(['SEOUL']);
 
-  const applied = page.getByRole('button', { name: '지역 서울 도봉구 외 1개' });
+  const applied = page.getByRole('button', { name: '지역 서울' });
   await applied.press('Enter');
+  await region.getByRole('checkbox', { name: '경기', exact: true }).check();
+  await region.getByRole('button', { name: '적용' }).click();
+  const both = page.getByRole('button', { name: '지역 서울 외 1개' });
+  await both.press('Enter');
   await region.getByRole('button', { name: '초기화' }).click();
   await region.getByRole('checkbox', { name: '전체', exact: true }).press('Escape');
   await expect(region).toBeHidden();
-  await expect(count).toHaveText('예시 공고 3건');
-  await applied.press('Enter');
+  await expect(both).toBeVisible();
+  await both.press('Enter');
   await region.getByRole('button', { name: '초기화' }).click();
   await region.getByRole('button', { name: '적용' }).click();
-  await expect(count).toHaveText('예시 공고 8건');
+  await expect(trigger).toBeVisible();
+  await expect(rows).toHaveCount(all);
 
   await page.getByRole('button', { name: '지도', exact: true }).click();
   await expect(page.locator('#variant-map')).toBeVisible();
