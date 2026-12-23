@@ -57,6 +57,24 @@ class ProfileReplacement {
         long revision = request.path("revision").longValue();
         preflight.check(memberId, new MemberProfileService.ProfileUpdate(revision,
                 request.path("clientSchemaVersion").asInt(1), request.path("spouseResetConfirmed").asBoolean(false), request));
+        applyReplacement(memberId, before, request, now, revision);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void replaceFromDraft(long memberId, JsonNode before, JsonNode answers, OffsetDateTime now) {
+        validator.validateGuest(answers);
+        // 회원의 기존 세대원이 병합되기 전에 초안 자체의 소유자 참조를 검증합니다.
+        if (!answers.path("household").isArray() && answers.path("ownedHomes").valueStream()
+                .anyMatch(home -> home.path("ownerMemberKey").isString())) {
+            throw ApiException.invalidRequest();
+        }
+        preflight.checkDraft(memberId, answers);
+        ObjectNode request = (ObjectNode) answers.deepCopy();
+        request.remove("preferences");
+        applyReplacement(memberId, before, request, now, before.required("revision").longValue());
+    }
+
+    private void applyReplacement(long memberId, JsonNode before, JsonNode request, OffsetDateTime now, long revision) {
         var next = ProfileReplacementInput.merge(before, request);
         boolean reset = ProfileReplacementInput.resetsPartner(before, request);
         var pending = ProfileReplacementInput.pendingView(before, next, reset);

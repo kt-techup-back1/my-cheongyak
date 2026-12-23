@@ -73,9 +73,7 @@ public class ProfileDraftStorage {
             throw ApiException.stateConflict();
         }
         ProfileWritePreflight.checkKeys(answers, Set.of(), Set.of());
-        var saved = persist(memberId, draft, now);
-        entities.flush();
-        entities.refresh(saved);
+        persist(memberId, draft, now);
     }
 
     private void lockUnwrittenProfile(long memberId) {
@@ -85,12 +83,13 @@ public class ProfileDraftStorage {
         }
     }
 
-    private MemberProfile persist(long memberId, Draft draft, OffsetDateTime now) {
+    private void persist(long memberId, Draft draft, OffsetDateTime now) {
         var profile = new MemberProfile(memberId, draft.applyingWith(), draft.maritalStatus(), now);
         profile.replaceFacts(draft.facts(), draft.dates(), draft.residence(), draft.subscription(), now);
         var saved = profiles.save(profile);
         saveChildren(memberId, draft, List.of(), List.of());
-        return saved;
+        entities.flush();
+        entities.refresh(saved);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
