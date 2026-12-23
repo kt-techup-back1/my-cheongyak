@@ -157,10 +157,13 @@ abstract class BuildFrontend extends DefaultTask {
                 into nodeHome
             }
             if (!windows) {
-                // Gradle은 압축 안의 심볼릭 링크를 풀지 못하므로, npm 스크립트가 부르는 npm을 다시 연결합니다.
-                def link = new File(home, 'bin/npm').toPath()
-                Files.deleteIfExists(link)
-                Files.createSymbolicLink(link, java.nio.file.Path.of('../lib/node_modules/npm/bin/npm-cli.js'))
+                // Gradle은 압축 안의 심볼릭 링크를 빈 파일로 풉니다. 빈 npx는 아무 일도 하지 않고 성공하므로 다시 연결합니다.
+                ['npm', 'npx'].each { command ->
+                    def link = new File(home, "bin/${command}").toPath()
+                    Files.deleteIfExists(link)
+                    Files.createSymbolicLink(link, java.nio.file.Path.of("../lib/node_modules/npm/bin/${command}-cli.js"))
+                }
+                Files.deleteIfExists(new File(home, 'bin/corepack').toPath())
             }
             ready.text = nodeSha256.get()
         }
