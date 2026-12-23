@@ -1,0 +1,100 @@
+import { endpoints } from '../../shared/api/endpoints';
+import type { InspectionKey } from '../../shared/inspection/port';
+
+interface Item {
+  title: string;
+  method: string;
+  path: string;
+  live: boolean;
+  private: boolean;
+  action?: string;
+  /** 응답 필드, 화면 이름, 화면 요소 id */
+  outputs?: [field: string, label: string, elementId: string][];
+  fields?: string;
+}
+
+const live = (
+  key: keyof typeof endpoints,
+  item: Pick<Item, 'title' | 'action' | 'outputs' | 'fields'>,
+): Item => ({
+  ...endpoints[key],
+  path: `/api/v1${endpoints[key].path}`,
+  live: true,
+  ...item,
+});
+const planned = (
+  method: string,
+  path: string,
+  title: string,
+  fields: string,
+  isPrivate = false,
+): Item => ({
+  method,
+  path: `/api/v1${path}`,
+  title,
+  fields,
+  live: false,
+  private: isPrivate,
+});
+
+/** 화면 동작과 API의 대응표입니다. 새 API를 연결하면 planned를 live로 바꿉니다. */
+export const catalog: Record<InspectionKey, Item> = {
+  list: live('list', {
+    title: '공고 목록',
+    action: '공고 탐색 목록 조회',
+    outputs: [
+      ['items', '공고 목록', 'results'],
+      ['totalElements', '서버 조회 건수', 'count'],
+    ],
+  }),
+  detail: live('detail', {
+    title: '공고 상세',
+    action: '공고 번호 입력 후 상세 조회',
+    outputs: [
+      ['title', '공고명', 'notice-title'],
+      ['noticeAddress', '공고 주소', 'notice-address'],
+      ['schedules', '모집 일정', 'notice-schedule'],
+      ['complexes', '단지·주택형', 'notice-complexes'],
+    ],
+  }),
+  draft: live('draft', {
+    title: '임시 답변 복원',
+    action: '저장 답변 복원',
+    outputs: [
+      ['answers', '입력 폼', 'draft-form'],
+      ['expiresAt', '복원 안내', 'draft-status'],
+    ],
+  }),
+  save: live('save', {
+    title: '임시 답변 저장',
+    action: '서비스 모드에서 임시 저장',
+    outputs: [['expiresAt', '저장 안내', 'draft-status']],
+  }),
+  replace: live('replace', {
+    title: '임시 답변 수정',
+    action: '저장한 답변을 고쳐 다시 저장',
+    outputs: [['expiresAt', '저장 안내', 'draft-status']],
+  }),
+  remove: live('remove', {
+    title: '임시 답변 삭제',
+    action: '서비스 모드에서 저장한 답변 삭제',
+    fields: 'HTTP 204 → 저장 답변 삭제 및 쿠키 만료',
+  }),
+  eligibility: live('eligibility', {
+    title: '자격 분석',
+    action: '공급 유형·주택형 선택 후 분석',
+    outputs: [['checks', '조건별 판정', 'eligibility-result']],
+  }),
+  map: planned('GET', '/announcements/map', '지도', '공고 좌표 → 지도 표시'),
+  calendar: planned('GET', '/announcements/calendar', '청약 일정', '날짜별 집계 → 일정 목록'),
+  finance: planned(
+    'POST',
+    '/announcements/{announcementId}/housing-models/{modelId}/finance',
+    '필요 자금',
+    '계산 결과 → 자금 요약',
+  ),
+  dashboard: planned('GET', '/dashboard', '내 청약 준비', '대시보드 응답 → 개인 요약', true),
+  interests: planned('GET', '/interests', '관심 공고', '관심 공고 → 관심 목록', true),
+  notifications: planned('GET', '/notifications', '맞춤형 알림', '알림 → 알림 목록', true),
+  account: planned('POST', '/auth/login', '회원 로그인', '인증 결과 → 회원 상태', true),
+};

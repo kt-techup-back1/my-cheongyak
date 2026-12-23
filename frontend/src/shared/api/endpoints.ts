@@ -1,0 +1,67 @@
+import type { paths } from './generated/openapi';
+
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+interface Policy {
+  /**
+   * none: 로그인과 무관 · optional: 로그인했으면 회원으로 요청 · required: 회원 전용.
+   * 토큰을 붙이고 재발급하는 일은 client.ts만 합니다.
+   */
+  auth: 'none' | 'optional' | 'required';
+  /** 요청·응답 본문을 API 검증 패널에 넘기지 않습니다. */
+  private: boolean;
+}
+
+/** 계약에 있는 주소와 메서드의 조합만 허용합니다. openapi.yaml이 바뀌면 타입 검사가 실패합니다. */
+type Endpoint = {
+  [P in keyof paths]: {
+    [M in Method]: Lowercase<M> extends keyof paths[P]
+      ? [Exclude<paths[P][Lowercase<M>], undefined>] extends [never]
+        ? never
+        : Policy & { method: M; path: P }
+      : never;
+  }[Method];
+}[keyof paths];
+
+export const endpoints = {
+  list: { method: 'GET', path: '/announcements', auth: 'none', private: false },
+  detail: { method: 'GET', path: '/announcements/{announcementId}', auth: 'none', private: false },
+  draft: { method: 'GET', path: '/guest/draft', auth: 'none', private: true },
+  save: { method: 'POST', path: '/guest/draft', auth: 'none', private: true },
+  replace: { method: 'PUT', path: '/guest/draft', auth: 'none', private: true },
+  remove: { method: 'DELETE', path: '/guest/draft', auth: 'none', private: true },
+  eligibility: {
+    method: 'POST',
+    path: '/announcements/{announcementId}/supplies/{supplyId}/eligibility',
+    auth: 'optional',
+    private: true,
+  },
+} as const satisfies Record<string, Endpoint>;
+
+export type EndpointKey = keyof typeof endpoints;
+
+type OperationOf<K extends EndpointKey> = (typeof endpoints)[K] extends {
+  method: infer M extends Method;
+  path: infer P extends keyof paths;
+}
+  ? paths[P][Lowercase<M> & keyof paths[P]]
+  : never;
+
+type JsonOf<T> = T extends { content: { 'application/json': infer Body } } ? Body : undefined;
+
+type SuccessOf<R> = R extends { 200: infer Ok }
+  ? JsonOf<Ok>
+  : R extends { 201: infer Created }
+    ? JsonOf<Created>
+    : undefined;
+
+export type ResponseOf<K extends EndpointKey> =
+  OperationOf<K> extends { responses: infer R } ? SuccessOf<R> : never;
+
+export type BodyOf<K extends EndpointKey> =
+  OperationOf<K> extends { requestBody: { content: { 'application/json': infer Body } } }
+    ? Body
+    : undefined;
+
+export type QueryOf<K extends EndpointKey> =
+  OperationOf<K> extends { parameters: { query?: infer Q } } ? Exclude<Q, undefined> : never;

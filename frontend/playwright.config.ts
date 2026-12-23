@@ -1,0 +1,49 @@
+import { defineConfig } from '@playwright/test';
+
+const serverOrigin = 'http://localhost:24173';
+const mockOrigin = 'http://localhost:24175';
+
+/**
+ * server: 빌드한 화면 + 실제 Spring Boot(로컬 표본 DB). mock: Mock 개발 서버. 결과를 섞어 보고하지 않습니다.
+ * server는 백엔드를 먼저 켜야 하고, SERVICE_ORIGIN이 http://localhost:24173이어야 답변을 저장할 수 있습니다.
+ */
+export default defineConfig({
+  testDir: 'tests',
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: 0,
+  workers: 4,
+  reporter: [['list'], ['html', { open: 'never' }]],
+  use: {
+    channel: 'chrome',
+    locale: 'ko-KR',
+    timezoneId: 'Asia/Seoul',
+    // 답변이 담긴 화면을 남기지 않도록 실패했을 때만 저장합니다. 표본 값만 입력합니다.
+    screenshot: 'only-on-failure',
+    trace: 'retain-on-failure',
+  },
+  projects: [
+    {
+      name: 'server',
+      testDir: 'tests/server',
+      use: { baseURL: serverOrigin },
+      webServer: {
+        command: 'npm run preview',
+        url: serverOrigin,
+        env: { FRONTEND_PORT: '24173' },
+        reuseExistingServer: false,
+      },
+    },
+    {
+      name: 'mock',
+      testDir: 'tests/mock',
+      use: { baseURL: mockOrigin },
+      webServer: {
+        command: 'npm run dev:mock',
+        url: mockOrigin,
+        env: { FRONTEND_PORT: '24175' },
+        reuseExistingServer: false,
+      },
+    },
+  ],
+});
