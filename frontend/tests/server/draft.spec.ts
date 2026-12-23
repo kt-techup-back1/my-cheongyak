@@ -1,5 +1,13 @@
 import type { Page } from '@playwright/test';
-import { expect, expectNoOverflow, fillDate, nextQuestion, test, waitForDraft } from '../fixtures';
+import {
+  expect,
+  expectNoOverflow,
+  fillDate,
+  nextQuestion,
+  test,
+  waitForDraft,
+  setServerSetting,
+} from '../fixtures';
 
 const DRAFT = {
   birthDate: '1990-01-01',
@@ -216,15 +224,7 @@ test('답변을 열지 않는 환경에서는 개인 API를 부르지 않는다'
   page.on('request', (request) => {
     if (/\/guest\/draft|\/eligibility/.test(request.url())) personal.push(request.url());
   });
-  await page.route(
-    () => true,
-    async (route) => {
-      if (route.request().resourceType() !== 'document') return route.fallback();
-      const response = await route.fetch();
-      const body = (await response.text()).replace('data-draft="on"', 'data-draft="off"');
-      return route.fulfill({ response, body });
-    },
-  );
+  await setServerSetting(page, 'data-draft="on"', 'data-draft="off"');
   await page.goto('/analysis/1024/2050/3101');
   await expect(page.getByText('이 환경에서는 자격 분석을 사용할 수 없습니다.')).toBeVisible();
   await page.goto('/notice/1024');

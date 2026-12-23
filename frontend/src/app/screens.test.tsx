@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
@@ -6,6 +6,7 @@ import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { handlers } from '../mocks/handlers';
+import { connectInspection } from '../shared/inspection/port';
 import { Layout } from './Layout';
 import { AppProviders } from './providers';
 import { pageRoutes } from './routes';
@@ -23,6 +24,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   server.resetHandlers();
+  connectInspection(undefined);
   document.documentElement.removeAttribute('data-draft');
 });
 afterAll(() => server.close());
@@ -133,6 +135,56 @@ it('답변을 입력해 저장하고, 고치면 수정으로 보낸다', async (
   expect(screen.getByLabelText(/인정 금액/)).toHaveValue(300);
   await user.click(screen.getByRole('button', { name: '임시 저장' }));
   await waitFor(() => expect(requests).toContain('PUT /api/v1/guest/draft'));
+});
+
+/** 생년월일만 채우고 마지막 질문으로 갑니다. */
+async function fillAnswers(user: ReturnType<typeof userEvent.setup>) {
+  await ready();
+  await user.type(screen.getByLabelText('생년월일 년'), '1999');
+  await user.type(screen.getByLabelText('생년월일 월'), '04');
+  await user.type(screen.getByLabelText('생년월일 일'), '20');
+  while (!screen.queryByRole('button', { name: '임시 저장' })) {
+    await user.click(screen.getByRole('button', { name: '저장 후 계속' }));
+  }
+}
+const sent = (method: string) =>
+  requests.filter((request) => request === `${method} /api/v1/guest/draft`).length;
+
+it('저장을 연달아 눌러도 한 번만 보낸다', async () => {
+  const { user, router } = open('/profile');
+  await fillAnswers(user);
+  const form = screen.getByRole('button', { name: '임시 저장' }).closest('form')!;
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  await waitFor(() => expect(router.state.location.pathname).toBe('/explore'));
+  expect(sent('POST')).toBe(1);
+});
+
+it('고치는 사이 저장한 답변이 사라졌으면 다음에는 새로 저장한다', async () => {
+  await fetch('/api/v1/guest/draft', { method: 'POST', body: '{}' });
+  const { user, router } = open('/profile/restore');
+  await screen.findByText(/복원했습니다/);
+  await fillAnswers(user);
+  await fetch('/api/v1/guest/draft', { method: 'DELETE' });
+  requests.length = 0;
+  await user.click(screen.getByRole('button', { name: '임시 저장' }));
+  await screen.findByText(/답변이 삭제됐습니다/);
+  expect([sent('PUT'), sent('POST')]).toEqual([1, 0]);
+  await user.click(screen.getByRole('button', { name: '임시 저장' }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/explore'));
+  expect([sent('PUT'), sent('POST')]).toEqual([1, 1]);
+});
+
+it('검증 패널을 연 동안에는 답변을 저장하거나 삭제하지 않는다', async () => {
+  const ignore = () => {};
+  connectInspection({ select: ignore, result: ignore, context: ignore, isOpen: () => true });
+  const { user } = open('/profile');
+  await fillAnswers(user);
+  await user.click(screen.getByRole('button', { name: '임시 저장' }));
+  await screen.findByText(/저장 기능은 서비스 모드에 있습니다/);
+  await user.click(screen.getByRole('button', { name: '저장 답변 삭제' }));
+  await screen.findByText(/삭제 기능은 서비스 모드에 있습니다/);
+  expect([sent('POST'), sent('DELETE')]).toEqual([0, 0]);
 });
 
 it('빈 답변은 서버로 보내지 않는다', async () => {

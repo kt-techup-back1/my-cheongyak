@@ -28,6 +28,19 @@ export const failListAsUnimplemented = (page: Page) =>
     route.fulfill({ status: 501, json: { code: 'NOT_IMPLEMENTED' } }),
   );
 
+/** 서버가 index.html의 <html> 속성에 적어 주는 실행 환경을 바꿉니다. */
+export const setServerSetting = (page: Page, from: string, to: string) =>
+  page.route(
+    () => true,
+    async (route) => {
+      if (route.request().resourceType() !== 'document') return route.fallback();
+      const response = await route.fetch();
+      const body = await response.text();
+      expect(body).toContain(from);
+      return route.fulfill({ response, body: body.replace(from, to) });
+    },
+  );
+
 /** 이번 주 일정의 예시가 있는 날로 화면의 시계를 고정합니다. */
 export const fixToday = (page: Page) => page.clock.setFixedTime(new Date('2026-12-11T06:00:00Z'));
 

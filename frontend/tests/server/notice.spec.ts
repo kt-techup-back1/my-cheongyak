@@ -1,4 +1,4 @@
-import { box, expect, test } from '../fixtures';
+import { box, expect, setServerSetting, test } from '../fixtures';
 
 const DETAIL_API = '/api/v1/announcements/1024';
 
@@ -125,6 +125,20 @@ test('검증 패널이 실제 응답과 반영된 화면을 보여준다', async
   await page.getByRole('button', { name: '지도', exact: true }).filter({ visible: true }).click();
   await expect(panel.getByText('백엔드 API 미연동')).toBeVisible();
   await expect(panel).not.toContainText(/HTTP \d+/);
+});
+
+test('운영 환경에서는 검증 패널을 표시하지도 내려받지도 않는다', async ({ page }) => {
+  const scripts: string[] = [];
+  page.on('request', (request) => scripts.push(new URL(request.url()).pathname));
+  await setServerSetting(page, 'data-inspection="on"', 'data-inspection="off"');
+  await page.goto('/notice/1024');
+  await expect(page.getByRole('heading', { name: '해링턴 플레이스 문래', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'API 검증' })).toHaveCount(0);
+  await expect(page.locator('#inspection-panel')).toHaveCount(0);
+  await page.goto('/profile');
+  await expect(page.getByRole('button', { name: '저장 답변 복원' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '테스트 답변 채우기' })).toHaveCount(0);
+  expect(scripts.filter((path) => path.includes('inspection'))).toEqual([]);
 });
 
 test('없는 공고는 다른 데이터로 바꾸지 않고 알린다', async ({ page }) => {
