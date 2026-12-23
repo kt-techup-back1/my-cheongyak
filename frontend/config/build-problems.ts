@@ -28,6 +28,9 @@ export async function findBuildProblems(dist: string): Promise<string[]> {
       if (!content.includes(attribute)) problems.push(`서버 치환 속성 없음: ${attribute}`);
     }
   }
+  // 서버(ApiSecurity)가 이 이름으로 운영에서 API 검증 패널을 막습니다. 이름이 바뀌면 그대로 공개됩니다.
+  if (!files.some((file) => /[\\/]assets[\\/]inspection-[^\\/]+\.js$/.test(file)))
+    problems.push('검증 패널 파일 없음: assets/inspection-*.js');
   if (!files.some((file) => file === join(dist, 'index.html'))) problems.push('index.html 없음');
   return problems;
 }
