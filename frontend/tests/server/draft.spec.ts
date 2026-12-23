@@ -3,6 +3,7 @@ import {
   expect,
   expectNoOverflow,
   fillDate,
+  LIST_API,
   nextQuestion,
   test,
   waitForDraft,
@@ -23,9 +24,9 @@ const DRAFT = {
   },
 };
 /** 브라우저와 쿠키를 공유하는 요청으로 답변을 미리 저장합니다. */
-async function saveDraft(page: Page, baseURL: string | undefined) {
+async function saveDraft(page: Page, baseURL: string | undefined, draft: object = DRAFT) {
   const response = await page.request.post('/api/v1/guest/draft', {
-    data: DRAFT,
+    data: draft,
     headers: { origin: baseURL ?? '' },
   });
   expect(response.status()).toBe(201);
@@ -217,6 +218,38 @@ test('답변을 고쳐 저장하면 탐색에서 공고를 분류한다', async 
   await expect(page.locator('[data-condition]').first()).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL('/explore');
+});
+
+test('해당지역 우선이 아니어도 신청할 수 있는 공고는 후보로 보여준다', async ({
+  page,
+  baseURL,
+}) => {
+  // 목록만 한 건으로 줄이고, 답변과 자격 분석은 실제 서버를 씁니다.
+  const item = {
+    id: '1024',
+    title: '해링턴 플레이스 문래',
+    region: 'SEOUL',
+    supplyTypes: ['GENERAL'],
+    noticeDate: '2026-11-13',
+  };
+  await page.route(LIST_API, (route) =>
+    route.fulfill({ json: { items: [item], page: 0, size: 20, totalElements: 1 } }),
+  );
+  await saveDraft(page, baseURL, {
+    birthDate: '1990-01-01',
+    residence: {
+      current: { sidoCode: '41' },
+      overseasStayExceeded: 'NO',
+      continuousSince: [{ level: 'SIDO', regionCode: '41', since: '2015-01-01' }],
+    },
+  });
+  await page.goto('/explore');
+  await page.locator('[data-group="candidate"]').click();
+  const row = page.locator('.notice-row');
+  await expect(row.locator('.notice-eligibility-badge')).toHaveText('충족 2건 · 확인 필요');
+  await expect(row.locator('.notice-priority-badge')).toHaveText('수도권 기타지역');
+  await page.locator('[data-group="excluded"]').click();
+  await expect(row).toHaveCount(0);
 });
 
 test('답변을 열지 않는 환경에서는 개인 API를 부르지 않는다', async ({ page }) => {

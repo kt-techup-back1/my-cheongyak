@@ -90,6 +90,24 @@ it('목록 장애를 예시 공고로 가리지 않는다', async () => {
   expect(screen.queryByText(/창동 리버뷰/)).toBeNull();
 });
 
+it('목록을 불러오는 중에 지역을 바꿔도 새 지역으로 다시 조회한다', async () => {
+  const regions: (string | null)[] = [];
+  server.use(
+    http.get('/api/v1/announcements', async ({ request }) => {
+      const region = new URL(request.url).searchParams.get('region');
+      regions.push(region);
+      // 처음 조회는 끝나지 않은 채로 둡니다.
+      if (!region) await new Promise(() => {});
+      return HttpResponse.json({ items: [], page: 0, size: 20, totalElements: 7 });
+    }),
+  );
+  const { user } = open('/explore');
+  await waitFor(() => expect(regions).toEqual([null]));
+  await user.selectOptions(screen.getByLabelText('지역'), '경기');
+  await screen.findByText(/서버 공고 7건/);
+  expect(regions).toEqual([null, 'GYEONGGI']);
+});
+
 it('화면을 옮기면 본문으로 초점을 옮기고 현재 메뉴를 표시한다', async () => {
   const { user, router } = open('/');
   expect(document.body).toHaveFocus();

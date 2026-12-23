@@ -64,7 +64,7 @@ function NoticeLookup() {
 
 export function NoticeExplorer() {
   const { search, update, resetFilters } = useNoticeSearch();
-  const { list, page, load } = useNoticeList(serverRegion(search.region));
+  const { list, page, region: requestedRegion, load } = useNoticeList(serverRegion(search.region));
   const notices = list.source === 'backend' ? list.notices : undefined;
   const eligibility = useNoticeEligibility(notices);
   const viewSwitch = useRef<HTMLDivElement>(null);
@@ -93,7 +93,8 @@ export function NoticeExplorer() {
   }
   function reloadForRegion(labels: string[]) {
     const region = serverRegion(labels);
-    if (list.source === 'backend' && list.region !== region) load(0, region);
+    const reloadable = list.source === 'backend' || list.source === 'loading';
+    if (reloadable && region !== requestedRegion) load(0, region);
   }
 
   function renderResults() {

@@ -56,6 +56,29 @@ it('서버가 판정한 조건 수로만 묶는다', () => {
   expect(summarizeEligibility(result())).toMatchObject({ bucket: 'review' });
 });
 
+it('지역 우선순위는 분류와 건수에 넣지 않고 배지로만 알린다', () => {
+  const summarize = (application: string, priority: string) =>
+    summarizeEligibility({
+      priorityGroup: 'METROPOLITAN_OTHER',
+      checks: [
+        { scope: 'APPLICATION', status: application },
+        { scope: 'REGIONAL_PRIORITY', status: priority },
+      ],
+    } as EligibilityResult);
+  const priority = '수도권 기타지역';
+  expect(summarize('MET', 'NOT_MET')).toEqual({
+    bucket: 'candidate',
+    label: '충족 1건 · 확인 필요',
+    priority,
+  });
+  expect(summarize('NOT_MET', 'NOT_MET')).toEqual({
+    bucket: 'excluded',
+    label: '미충족 1건',
+    priority,
+  });
+  expect(summarize('NOT_ANSWERED', 'MET')).toMatchObject({ bucket: 'review' });
+});
+
 it('네 건씩만 분석하고, 한 공고의 실패가 나머지를 막지 않는다', async () => {
   let running = 0;
   let peak = 0;

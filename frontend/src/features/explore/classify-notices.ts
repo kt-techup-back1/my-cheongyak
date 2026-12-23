@@ -12,11 +12,15 @@ export interface NoticeEligibility {
 
 const CONCURRENCY = 4;
 
-/** 서버가 판정한 조건 수만 세어 묶습니다. 화면에서 자격을 새로 판단하지 않습니다. */
+/**
+ * 서버가 판정한 조건 수만 세어 묶습니다. 화면에서 자격을 새로 판단하지 않습니다.
+ * 지역 우선순위는 미충족이어도 신청할 수 있으므로 세지 않고 배지로만 알립니다(청약 규칙 문서).
+ */
 export function summarizeEligibility(
   result: EligibilityResult,
 ): Pick<NoticeEligibility, 'bucket' | 'label' | 'priority'> {
-  const count = (status: string) => result.checks.filter((check) => check.status === status).length;
+  const checks = result.checks.filter(({ scope }) => scope !== 'REGIONAL_PRIORITY');
+  const count = (status: string) => checks.filter((check) => check.status === status).length;
   const met = count('MET');
   const notMet = count('NOT_MET');
   const priority =
