@@ -1033,3 +1033,13 @@ main.analysis-page {
   background: var(--warning-surface);
   color: var(--warning-text);
 }
+
+/* 화면에는 보이지 않고 화면 낭독기만 읽는 글입니다. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

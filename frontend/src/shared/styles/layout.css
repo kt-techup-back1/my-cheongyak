@@ -1596,6 +1596,7 @@
       button[data-filter-active]
     ):hover:not(:disabled, .facility-icon, .facility-button, .button) {
     background: var(--control-selected-hover);
+    color: var(--soft-text);
   }
   [data-layout] .filters label.filter-option:has(input:checked):hover,
   [data-layout] .profile-choices label:has(input:checked):hover {

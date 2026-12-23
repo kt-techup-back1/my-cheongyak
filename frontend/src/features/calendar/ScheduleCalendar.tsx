@@ -108,13 +108,17 @@ export function ScheduleCalendar() {
                 data-day={day}
                 tabIndex={day === focused ? 0 : -1}
                 aria-pressed={day === selected}
-                aria-label={`${day}일, ${weekdayOf(day)}요일, 예시 일정 ${total}건`}
                 onClick={() => {
                   setSelected(day);
                   setFocused(day);
                 }}
               >
-                <span className="calendar-date">{day}</span>
+                <span className="visually-hidden">
+                  {`${day}일, ${weekdayOf(day)}요일, 예시 일정 ${total}건`}
+                </span>
+                <span className="calendar-date" aria-hidden="true">
+                  {day}
+                </span>
                 <span className="calendar-markers" aria-hidden="true">
                   {sampleEventTypes
                     .filter(({ key }) => keys.has(key))

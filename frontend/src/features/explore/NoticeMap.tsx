@@ -21,7 +21,7 @@ function ReferenceMap({ items, highlighted, label = '가상 핀 · 실제 위치
           <Link
             key={id}
             to={`/example/${id}`}
-            aria-label={name}
+            aria-label={`${id} ${name}`}
             title={name}
             data-notice={id}
             className={`map-pin pin-${id}${highlighted === String(id) ? ' notice-highlight' : ''}`}
