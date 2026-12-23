@@ -88,6 +88,10 @@ mycheongyak:
       "[reissue]": reissue
 
 my-cheongyak:
+  # 프로필 미지정 시에만 실제 발송하며, 두 설정 중 하나라도 비면 발송을 거절합니다.
+  resend:
+    api-key: ${RESEND_API_KEY:}
+    from: ${RESEND_FROM:}
   # 개인 API(POST·PUT·DELETE)를 허용할 브라우저 Origin 하나. 비어 있으면 개인 쓰기 요청은 모두 403입니다.
   origin: ${SERVICE_ORIGIN:}
   auth:
