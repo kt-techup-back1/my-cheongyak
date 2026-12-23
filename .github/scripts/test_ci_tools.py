@@ -59,7 +59,7 @@ class ChangesTest(unittest.TestCase):
         self.assertTrue(all(changes.select([".github/scripts/x.py"]).values()))
 
     def test_spec(self):
-        self.assertEqual(changes.select(["docs/openapi.yaml"]), {"workflow": False, "openapi": True, "backend": True})
+        self.assertEqual(changes.select(["docs/openapi.yaml"]), {"workflow": False, "openapi": True, "backend": True, "frontend": True})
 
     def test_backend_impacts_and_unknown_paths(self):
         for path in (
@@ -73,8 +73,32 @@ class ChangesTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(changes.select(["README.md", path])["backend"])
 
-    def test_empty_diff_runs_backend(self):
+    def test_empty_diff_runs_backend_and_frontend(self):
         self.assertTrue(changes.select([])["backend"])
+        self.assertTrue(changes.select([])["frontend"])
+
+    def test_backend_only_changes_skip_frontend(self):
+        for path in (
+            "src/main/java/kr/co/mycheongyak/housing/application/AnnouncementQueryService.java",
+            "src/main/resources/db/migration/V9__change.sql", "src/test/java/AppTest.java",
+            "src/integrationTest/java/ApiTest.java", "config/checkstyle/checkstyle.xml",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(changes.select(["README.md", path])["frontend"])
+                self.assertTrue(changes.select([path])["backend"])
+
+    def test_frontend_impacts_and_unknown_paths(self):
+        for path in (
+            "frontend/src/app/main.tsx", "frontend/package-lock.json", "산출물/02_설계문서/openapi.yaml",
+            "src/main/java/kr/co/mycheongyak/common/security/ApiSecurity.java",
+            "src/main/java/kr/co/mycheongyak/common/web/FrontendController.java",
+            "src/main/java/kr/co/mycheongyak/member/account/web/MemberAuthController.java",
+            "src/main/resources/application.yml", "build.gradle", "gradle/frontend.gradle", "gradle.lockfile",
+            "Dockerfile", ".dockerignore", "compose.yaml", "fixtures/munrae.sql", "new-build-input",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(changes.select(["src/test/java/AppTest.java", path])["frontend"])
+                self.assertTrue(changes.select([path])["backend"])
 
     def test_git_detects_a_code_file_renamed_to_documentation(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -151,7 +175,7 @@ class ChangesTest(unittest.TestCase):
 class SummaryTest(unittest.TestCase):
     @staticmethod
     def needs():
-        jobs = ("changes", "workflow-lint", "secret-scan", "dependency-review", "openapi-lint", "backend")
+        jobs = ("changes", "workflow-lint", "secret-scan", "dependency-review", "openapi-lint", "backend", "frontend")
         result = {job: {"result": "success"} for job in jobs}
         result["changes"]["outputs"] = dict.fromkeys(changes.CHECKS, "true")
         result["gradle-dependency-submission"] = {"result": "skipped"}
@@ -167,6 +191,7 @@ class SummaryTest(unittest.TestCase):
         needs = self.needs()
         needs["changes"]["outputs"] = dict.fromkeys(changes.CHECKS, "false")
         needs["backend"]["result"] = "skipped"
+        needs["frontend"]["result"] = "skipped"
         valid, report = self.evaluate(needs)
         self.assertTrue(valid)
         self.assertIn("documentation-only", report)
@@ -174,12 +199,25 @@ class SummaryTest(unittest.TestCase):
         self.assertFalse(self.evaluate(needs)[0])
 
     def test_every_required_job_must_run_and_pass(self):
-        for job in ("changes", "workflow-lint", "secret-scan", "dependency-review", "openapi-lint", "backend"):
+        for job in ("changes", "workflow-lint", "secret-scan", "dependency-review", "openapi-lint", "backend", "frontend"):
             for result in ("skipped", "failure", "cancelled", "neutral", ""):
                 with self.subTest(job=job, result=result):
                     needs = self.needs()
                     needs[job]["result"] = result
                     self.assertFalse(self.evaluate(needs)[0])
+
+    def test_backend_only_change_skips_frontend_but_never_silently(self):
+        needs = self.needs()
+        needs["frontend"]["result"] = "skipped"
+        self.assertFalse(self.evaluate(needs)[0])
+        needs["changes"]["outputs"]["frontend"] = "false"
+        valid, report = self.evaluate(needs)
+        self.assertTrue(valid)
+        self.assertIn("Frontend checks intentionally skipped", report)
+        needs["frontend"]["result"] = "success"
+        self.assertFalse(self.evaluate(needs)[0])
+        del needs["changes"]["outputs"]["frontend"]
+        self.assertFalse(self.evaluate(needs)[0])
 
     def test_missing_job_and_invalid_context_fail(self):
         needs = self.needs()
@@ -197,6 +235,7 @@ class SummaryTest(unittest.TestCase):
         self.assertTrue(self.evaluate(needs, event="push", default_push="true")[0])
         needs["changes"]["outputs"] = dict.fromkeys(changes.CHECKS, "false")
         needs["backend"]["result"] = "skipped"
+        needs["frontend"]["result"] = "skipped"
         needs["gradle-dependency-submission"]["result"] = "skipped"
         self.assertTrue(self.evaluate(needs, event="push", default_push="true")[0])
 

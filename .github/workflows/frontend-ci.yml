@@ -1,0 +1,87 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# 화면 검증(repository-checks.yml에서 호출되는 재사용 워크플로).
+#   checks: 형식·타입·빌드·ESLint·의존 방향·단위 테스트(npm run check)
+#   e2e:    화면을 담은 JAR을 일회용 DB로 띄우고 브라우저 시나리오와 접근성(axe) 검사. Mock 모드는 따로 확인
+# 백엔드 코드만 바뀐 PR에서는 실행하지 않습니다(ci-changes.py의 frontend 분류).
+# 변경 권한: CODEOWNERS 관리자 리뷰 필요.
+# ─────────────────────────────────────────────────────────────────────────────
+name: 화면 검증
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Types, lint and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.node-version
+          package-manager-cache: false
+      - name: Install locked packages
+        run: npm --prefix frontend ci --ignore-scripts --no-fund
+      - name: Check format, types, build, lint and unit tests
+        run: npm --prefix frontend run check
+      - name: Test the previous frontend kept in frontend/public
+        run: npm --prefix frontend test
+
+  e2e:
+    name: Browser scenarios on the packaged JAR
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+          cache-read-only: true
+          dependency-graph: disabled
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.node-version
+          package-manager-cache: false
+      - name: Package the application with the frontend
+        run: bash ./gradlew --no-daemon bootJar
+      - name: Start a disposable database and the JAR
+        env:
+          SERVICE_ORIGIN: http://localhost:24173
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose up -d --wait db
+          # 브라우저 4개가 같은 IP로 동시에 요청하므로 요청 한도만 올립니다. 나머지는 local 설정 그대로입니다.
+          java -jar build/libs/my-cheongyak.jar --spring.profiles.active=local --server.port=24173 \
+            --mycheongyak.rate-limit.policies.global.requests=100000 \
+            --mycheongyak.rate-limit.policies.read.requests=100000 \
+            --mycheongyak.rate-limit.policies.write.requests=100000 \
+            --mycheongyak.rate-limit.policies.compute.requests=100000 > "$RUNNER_TEMP/app.log" 2>&1 &
+          for _ in {1..60}; do
+            if curl --fail --silent --output /dev/null "$SERVICE_ORIGIN/api/v1/announcements/1024"; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/app.log"
+          exit 1
+      - name: Run browser scenarios against the JAR
+        env:
+          E2E_JAR_ORIGIN: http://localhost:24173
+        run: npm --prefix frontend run test:e2e -- --project=server
+      - name: Run mock mode scenarios
+        if: ${{ !cancelled() }}
+        env:
+          E2E_JAR_ORIGIN: http://localhost:24173
+        run: npm --prefix frontend run test:e2e -- --project=mock
