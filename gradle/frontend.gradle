@@ -1,0 +1,305 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// 화면(frontend/) 빌드를 Gradle에 연결합니다. Node.js를 설치하거나 npm을 실행할 필요가 없습니다.
+//   bootRun  화면을 준비한 뒤 서버를 켭니다. 화면 빌드에 실패해도 서버는 켜집니다.
+//            급하면 -PskipFrontend 로 화면 빌드를 건너뜁니다.
+//   bootJar  화면을 JAR에 담고, 현재 소스로 만든 화면인지 검사합니다. 실패하면 멈추고 건너뛸 수 없습니다.
+//   test·integrationTest·processResources 에는 연결하지 않습니다.
+//
+// Node 플러그인을 쓰지 않는 이유: 플러그인은 Node 준비나 npm ci가 실패하면 뒤따르는 bootRun도 막고,
+// 내려받은 Node의 체크섬을 확인하지 않습니다.
+//
+// Node 버전을 올릴 때: frontend/.node-version과 아래 SHA-256을 함께 바꿉니다.
+//   https://nodejs.org/dist/v<버전>/SHASUMS256.txt
+// ─────────────────────────────────────────────────────────────────────────────
+import groovy.io.FileType
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import javax.inject.Inject
+
+def nodeChecksums = [
+        'darwin-arm64': 'a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14',
+        'darwin-x64'  : '584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272',
+        'linux-arm64' : 'b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8',
+        'linux-x64'   : 'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937',
+        'win-arm64'   : 'e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f',
+        'win-x64'     : '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc',
+]
+
+abstract class BuildFrontend extends DefaultTask {
+    /** 바뀌면 다시 빌드할 파일: 화면 소스·설정·잠금 파일과 API 타입의 원본인 openapi.yaml. */
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getSources()
+
+    @Input
+    abstract Property<String> getNodeVersion()
+
+    @Input
+    abstract Property<String> getPlatform()
+
+    @Input
+    @Optional
+    abstract Property<String> getNodeSha256()
+
+    /** 실제로 빌드할 때만 내려받습니다. 입력으로 등록하면 내려받기 실패가 bootRun까지 막습니다. */
+    @Internal
+    abstract ConfigurableFileCollection getNodeArchive()
+
+    @Internal
+    abstract DirectoryProperty getFrontendDir()
+
+    @Internal
+    abstract DirectoryProperty getNodeHome()
+
+    /** 실행 클래스패스에 올릴 폴더. 마지막으로 성공한 화면만 들어 있습니다. */
+    @OutputDirectory
+    abstract DirectoryProperty getClasses()
+
+    /** 어떤 소스로 어떤 결과를 만들었는지의 기록. 실패하면 지워서 다음 실행이 다시 빌드하게 합니다. */
+    @OutputFile
+    abstract RegularFileProperty getStamp()
+
+    /** bootRun만 실행할 때 true. 실패를 기록하고 서버는 켜지게 합니다. */
+    @Internal
+    abstract Property<Boolean> getKeepGoing()
+
+    @Inject
+    abstract ExecOperations getExec()
+
+    @Inject
+    abstract FileSystemOperations getFiles()
+
+    @Inject
+    abstract ArchiveOperations getArchives()
+
+    @TaskAction
+    void build() {
+        File record = stamp.get().asFile
+        record.delete()
+        try {
+            String source = sourceHash()
+            File node = prepareNode()
+            installPackages(node)
+            npm(node, 'run', 'build')
+            if (source != sourceHash()) {
+                throw new GradleException('빌드하는 동안 화면 소스가 바뀌었습니다. 다시 실행하세요.')
+            }
+            File dist = new File(frontendDir.get().asFile, 'dist')
+            files.sync {
+                into classes
+                from(dist) {
+                    include 'index.html'
+                    into 'frontend'
+                }
+                from(dist) {
+                    exclude 'index.html'
+                    into 'static'
+                }
+            }
+            record.text = "source=${source}\noutput=${hash(readClasses())}\n"
+        } catch (Exception failure) {
+            if (!keepGoing.get()) {
+                throw failure
+            }
+            boolean previous = classes.file('frontend/index.html').get().asFile.exists()
+            logger.error('화면 준비 실패: {}\n{} API와 Swagger는 사용할 수 있습니다.', reason(failure),
+                    previous ? '마지막으로 성공한 화면으로 서버를 켭니다.' : '화면 대신 안내를 보여 줍니다.')
+            logger.info('화면 준비 실패 원인', failure)
+        }
+    }
+
+    /** 현재 소스로 만든 화면이 JAR에 그대로 들어갔는지 확인합니다. */
+    void verifyJar(File jar) {
+        File record = stamp.get().asFile
+        if (!record.exists()) {
+            throw new GradleException('화면 빌드 기록이 없습니다. buildFrontend를 건너뛰지 말고 다시 실행하세요.')
+        }
+        def expected = new Properties()
+        record.withReader { expected.load(it) }
+        if (expected.source != sourceHash()) {
+            throw new GradleException('JAR의 화면이 현재 소스로 만든 것이 아닙니다. 다시 빌드하세요.')
+        }
+        Map<String, byte[]> packaged = [:]
+        new ZipFile(jar).withCloseable { zip ->
+            zip.entries().findAll { !it.directory }.each { entry ->
+                if (entry.name =~ /(?i)mockServiceWorker|storybook/) {
+                    throw new GradleException("JAR에 개발용 화면 파일이 있습니다: ${entry.name}")
+                }
+                String name = entry.name - 'BOOT-INF/classes/'
+                if (name != entry.name && (name.startsWith('static/') || name.startsWith('frontend/'))) {
+                    packaged[name] = zip.getInputStream(entry).bytes
+                }
+            }
+        }
+        if (!packaged.containsKey('frontend/index.html') || expected.output != hash(packaged)) {
+            throw new GradleException('JAR의 화면 파일이 빌드 결과와 다릅니다.')
+        }
+        logger.lifecycle('화면 결과물 확인: 현재 소스로 만든 파일 {}개, Mock·Storybook 없음', packaged.size())
+    }
+
+    protected File prepareNode() {
+        if (!nodeSha256.present) {
+            throw new GradleException("지원하지 않는 환경입니다: ${platform.get()}")
+        }
+        String name = "node-v${nodeVersion.get()}-${platform.get()}"
+        File home = nodeHome.dir(name).get().asFile
+        File ready = new File(home, '.sha256')
+        if (!ready.exists() || ready.text != nodeSha256.get()) {
+            File archive = nodeArchive.singleFile
+            if (sha256(archive.bytes) != nodeSha256.get()) {
+                throw new GradleException("내려받은 Node.js의 SHA-256이 다릅니다: ${archive.name}")
+            }
+            def contents = windows ? archives.zipTree(archive) : archives.tarTree(archives.gzip(archive))
+            files.delete { delete nodeHome }
+            files.copy {
+                from contents
+                into nodeHome
+            }
+            if (!windows) {
+                // Gradle은 압축 안의 심볼릭 링크를 풀지 못하므로, npm 스크립트가 부르는 npm을 다시 연결합니다.
+                def link = new File(home, 'bin/npm').toPath()
+                Files.deleteIfExists(link)
+                Files.createSymbolicLink(link, java.nio.file.Path.of('../lib/node_modules/npm/bin/npm-cli.js'))
+            }
+            ready.text = nodeSha256.get()
+        }
+        return home
+    }
+
+    protected void installPackages(File node) {
+        File root = frontendDir.get().asFile
+        File installed = new File(root, 'node_modules/.my-cheongyak-install')
+        String wanted = platform.get() + ' ' + sha256(['package.json', 'package-lock.json', '.npmrc', '.node-version']
+                .collect { new File(root, it).text }.join('\0').getBytes('UTF-8'))
+        if (!installed.exists() || installed.text != wanted) {
+            // 패키지의 설치 스크립트는 실행하지 않습니다. 이 화면의 빌드에는 필요 없습니다.
+            npm(node, 'ci', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund')
+            installed.text = wanted
+        }
+    }
+
+    protected void npm(File node, String... arguments) {
+        File bin = windows ? node : new File(node, 'bin')
+        File cli = new File(node, windows ? 'node_modules/npm/bin/npm-cli.js' : 'lib/node_modules/npm/bin/npm-cli.js')
+        // 개인 환경변수가 빌드 결과를 바꾸지 않게 하고, 내려받은 Node를 먼저 찾게 합니다.
+        def variables = System.getenv().findAll { !it.key.equalsIgnoreCase('NODE_ENV') }
+        String path = variables.keySet().find { it.equalsIgnoreCase('PATH') } ?: 'PATH'
+        variables[path] = [bin.path, variables[path]].findAll().join(File.pathSeparator)
+        def command = [new File(bin, windows ? 'node.exe' : 'node').path, cli.path] + arguments.toList()
+        exec.exec {
+            workingDir = frontendDir.get().asFile
+            environment = variables
+            commandLine command
+        }
+    }
+
+    @Internal
+    boolean isWindows() {
+        return platform.get().startsWith('win-')
+    }
+
+    protected String sourceHash() {
+        def root = frontendDir.get().asFile.parentFile.toPath()
+        return hash(sources.files.collectEntries { [(root.relativize(it.toPath()).toString()): it.bytes] })
+    }
+
+    protected Map<String, byte[]> readClasses() {
+        File root = classes.get().asFile
+        Map<String, byte[]> found = [:]
+        root.eachFileRecurse(FileType.FILES) {
+            found[root.toPath().relativize(it.toPath()).toString().replace('\\', '/')] = it.bytes
+        }
+        return found
+    }
+
+    static String hash(Map<String, byte[]> contents) {
+        return sha256(contents.sort().collect { name, bytes -> "${name} ${sha256(bytes)}" }.join('\n').getBytes('UTF-8'))
+    }
+
+    static String sha256(byte[] bytes) {
+        return MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
+    }
+
+    static String reason(Throwable failure) {
+        def messages = []
+        for (Throwable current = failure; current != null; current = current.cause) {
+            messages << current.message
+        }
+        return messages.findAll().unique().join(' ← ')
+    }
+}
+
+def frontend = layout.projectDirectory.dir('frontend')
+def nodeVersionText = providers.fileContents(frontend.file('.node-version')).asText.map { it.trim() }
+def osName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def osArch = System.getProperty('os.arch')
+def nodePlatform = (osName.contains('windows') ? 'win' : osName.contains('mac') ? 'darwin' : 'linux') + '-' +
+        (osArch == 'aarch64' ? 'arm64' : osArch in ['amd64', 'x86_64'] ? 'x64' : osArch)
+def skipFrontend = providers.gradleProperty('skipFrontend').map { it != 'false' }.orElse(false)
+
+// Node.js 공식 배포 파일은 이 저장소에서만, 이 이름으로만 찾습니다.
+repositories {
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'nodejs'
+                url = 'https://nodejs.org/dist'
+                patternLayout {
+                    artifact 'v[revision]/node-v[revision]-[classifier].[ext]'
+                }
+                metadataSources {
+                    artifact()
+                }
+            }
+        }
+        filter {
+            includeModule 'org.nodejs', 'node'
+        }
+    }
+}
+
+def buildFrontend = tasks.register('buildFrontend', BuildFrontend) {
+    description = 'Builds the React frontend with a pinned, checksum-verified Node.js'
+    group = 'build'
+    sources.from(fileTree(frontend) {
+        exclude 'node_modules', 'dist', 'src/shared/api/generated', 'test-results', 'playwright-report', '**/*.tsbuildinfo'
+        // 전환 전 화면과 문서는 빌드에 쓰이지 않습니다.
+        exclude 'public', 'server.js', 'test', 'docs', '*.md'
+    }, '산출물/02_설계문서/openapi.yaml')
+    nodeVersion = nodeVersionText
+    platform = nodePlatform
+    nodeSha256 = nodeChecksums[nodePlatform]
+    nodeArchive.from(providers.provider {
+        configurations.detachedConfiguration(dependencies.create(
+                "org.nodejs:node:${nodeVersionText.get()}:${nodePlatform}@${nodePlatform.startsWith('win-') ? 'zip' : 'tar.gz'}"))
+    })
+    frontendDir = frontend
+    nodeHome = layout.projectDirectory.dir('.gradle/frontend-node')
+    classes = layout.buildDirectory.dir('frontend/classes')
+    stamp = layout.buildDirectory.file('frontend/stamp.properties')
+    keepGoing.convention(false)
+    outputs.upToDateWhen { it.stamp.get().asFile.exists() }
+    onlyIf('-PskipFrontend') { !skipFrontend.get() }
+}
+
+tasks.named('bootRun') {
+    classpath(buildFrontend.flatMap { it.classes })
+}
+
+tasks.named('bootJar') {
+    classpath(buildFrontend.flatMap { it.classes })
+    doLast {
+        buildFrontend.get().verifyJar(archiveFile.get().asFile)
+    }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    boolean packaging = graph.hasTask(tasks.named('bootJar').get())
+    if (packaging && skipFrontend.get()) {
+        throw new GradleException('-PskipFrontend는 bootRun에서만 쓸 수 있습니다. 배포 JAR에는 항상 현재 화면을 담습니다.')
+    }
+    buildFrontend.configure {
+        keepGoing = !packaging && graph.hasTask(tasks.named('bootRun').get())
+    }
+}
