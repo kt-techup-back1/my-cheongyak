@@ -968,6 +968,132 @@ class HouseholdEligibilityIntegrationTest {
                 "SPOUSE", "SECOND", "METROPOLITAN_OTHER", "4106");
     }
 
+    @ParameterizedTest
+    @CsvSource({"true, false, MET, NOT_MET", "false, true, NOT_MET, MET",
+            ", true, NOT_ANSWERED, MET", "true, , MET, NOT_ANSWERED"})
+    void firstTaxUsesOnlyTheSelectedApplicantsDeclaration(Boolean self, Boolean spouse,
+            String selfStatus, String spouseStatus, @Autowired JdbcTemplate jdbc,
+            @Autowired ProfileAnswerReader profiles) throws Exception {
+        var member = createGeneralProfile(jdbc, firstTaxProfile(self, spouse, "2026-11-13"));
+        assertTaxSnapshot(member, profiles, self, spouse, "2026-11-13");
+        assertTaxResult(member, ApplicantRole.SELF, selfStatus);
+        assertTaxResult(member, ApplicantRole.SPOUSE, spouseStatus);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2026-11-12", "2026-11-14"})
+    void firstTaxRequiresTheExactNoticeDate(String date, @Autowired JdbcTemplate jdbc,
+            @Autowired ProfileAnswerReader profiles) throws Exception {
+        var member = createGeneralProfile(jdbc, firstTaxProfile(true, false, date));
+        assertTaxSnapshot(member, profiles, true, false, date);
+        assertTaxResult(member, ApplicantRole.SELF, "NOT_ANSWERED");
+        assertTaxResult(member, ApplicantRole.SPOUSE, "NOT_ANSWERED");
+    }
+
+    @Test
+    void firstTaxClearAndReconfirmPreservesBothAnswers(@Autowired JdbcTemplate jdbc,
+            @Autowired ProfileAnswerReader profiles) throws Exception {
+        var body = firstTaxProfile(false, true, "2026-11-13");
+        var member = createGeneralProfile(jdbc, body);
+        assertTaxResult(member, ApplicantRole.SELF, "NOT_MET");
+        assertTaxResult(member, ApplicantRole.SPOUSE, "MET");
+
+        body.put("revision", 0);
+        body.withObject("/factConfirmationDates").putNull("incomeAssetConfirmedOn");
+        putProfile(member.token(), body.toString(), 200);
+        assertTaxSnapshot(member, profiles, false, true, null);
+        assertClearedIncome(member);
+
+        body.put("revision", 1);
+        body.withObject("/factConfirmationDates").put("incomeAssetConfirmedOn", "2026-11-13");
+        putProfile(member.token(), body.toString(), 200);
+        assertTaxSnapshot(member, profiles, false, true, "2026-11-13");
+        assertTaxResult(member, ApplicantRole.SELF, "NOT_MET");
+        assertTaxResult(member, ApplicantRole.SPOUSE, "MET");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SELF", "SPOUSE"})
+    void firstTaxChangeInvalidatesSharedConfirmation(ApplicantRole changed, @Autowired JdbcTemplate jdbc,
+            @Autowired ProfileAnswerReader profiles) throws Exception {
+        var body = firstTaxProfile(true, true, "2026-11-13");
+        var member = createGeneralProfile(jdbc, body);
+        assertTaxSnapshot(member, profiles, true, true, "2026-11-13");
+
+        // 납세 답변은 명의별로 저장하지만 소득 확인일은 두 명의가 공유한다.
+        body.put("revision", 0);
+        var owner = changed == ApplicantRole.SELF ? body : body.withObject("/spouse");
+        owner.put("paidIncomeTaxForFiveYears", false);
+        putProfile(member.token(), body.toString(), 200);
+        assertTaxSnapshot(member, profiles, changed != ApplicantRole.SELF, changed != ApplicantRole.SPOUSE, null);
+        assertClearedIncome(member);
+    }
+
+    private void assertClearedIncome(SavedProfile member) throws Exception {
+        for (var role : ApplicantRole.values()) {
+            var result = verifyTaxResult(member, role, "NOT_ANSWERED");
+            assertThat(status(result, "INCOME_OR_REAL_ESTATE")).isEqualTo("NOT_ANSWERED");
+        }
+    }
+
+    private static ObjectNode firstTaxProfile(Boolean self, Boolean spouse, String date) {
+        var body = generalProfile("2026-11-13");
+        // 두 명의 모두 예치금과 소득 요건을 충족시켜 납세 답변만 종합 상태를 결정하도록 한다.
+        body.withObject("/spouse/subscriptionAccount").put("depositWon", 3000000);
+        body.put("monthlyHouseholdIncomeWon", 12054021).put("householdAssetsWon", 0)
+                .put("realEstateAssetsWon", 0).put("carValueWon", 0).put("dualIncome", false);
+        body.withObject("/factConfirmationDates").put("incomeReferenceYear", 2025)
+                .put("assetReferenceYear", 2026).put("incomeAssetConfirmedOn", date);
+        if (self != null) {
+            body.put("paidIncomeTaxForFiveYears", self);
+        }
+        if (spouse != null) {
+            body.withObject("/spouse").put("paidIncomeTaxForFiveYears", spouse);
+        }
+        return body;
+    }
+
+    private static void assertTaxSnapshot(SavedProfile member, ProfileAnswerReader profiles,
+            Boolean self, Boolean spouse, String date) {
+        var saved = profiles.findMemberAnswers(member.id()).orElseThrow();
+        assertThat(saved.applicant().paidIncomeTaxForFiveYears()).isEqualTo(self);
+        assertThat(saved.spouse().facts().paidIncomeTaxForFiveYears()).isEqualTo(spouse);
+        var dates = saved.confirmationDates();
+        assertThat(dates.incomeAssetConfirmedOn()).isEqualTo(date == null ? null : java.time.LocalDate.parse(date));
+        assertThat(dates.housingConfirmedOn()).isEqualTo("2026-11-13");
+        if (date == null) {
+            assertThat(dates.incomeReferenceYear()).isNull();
+            assertThat(dates.assetReferenceYear()).isNull();
+        } else {
+            assertThat(dates.incomeReferenceYear()).isEqualTo((short) 2025);
+            assertThat(dates.assetReferenceYear()).isEqualTo((short) 2026);
+        }
+    }
+
+    private void assertTaxResult(SavedProfile member, ApplicantRole role, String taxStatus) throws Exception {
+        var result = verifyTaxResult(member, role, taxStatus);
+        assertThat(status(result, "INCOME_OR_REAL_ESTATE")).isEqualTo("MET");
+    }
+
+    private JsonNode verifyTaxResult(SavedProfile member, ApplicantRole role, String taxStatus) throws Exception {
+        boolean missing = "NOT_ANSWERED".equals(taxStatus);
+        var result = analyze(member.token(), 2055, "&applicant=" + role, missing ? "NEEDS_REVIEW" : taxStatus);
+        var tax = condition(result, "FIRST_INCOME_TAX");
+        assertThat(tax.required("status").asString()).as(role.name()).isEqualTo(taxStatus);
+        assertThat(tax.has("assumedCurrentState")).isFalse();
+        assertThat(result.required("assumedCurrentStateGroups").size()).isZero();
+        assertThat(status(result, "SP-FIRST")).isEqualTo("MET");
+        var reason = switch (taxStatus) {
+            case "MET" -> "ALL_REQUIRED_CONDITIONS_MET";
+            case "NOT_MET" -> "REQUIRED_CONDITION_NOT_MET";
+            default -> "MORE_INPUT_REQUIRED";
+        };
+        assertThat(result.required("reason").asString()).isEqualTo(reason);
+        assertThat(result.required("deferralCauses").values()).extracting(n -> n.asString())
+                .containsExactlyElementsOf(missing ? java.util.List.of("USER_INPUT_MISSING") : java.util.List.of());
+        return result;
+    }
+
     private static ObjectNode legacyProfile() {
         var body = generalProfile(null);
         body.remove("factConfirmationDates");
