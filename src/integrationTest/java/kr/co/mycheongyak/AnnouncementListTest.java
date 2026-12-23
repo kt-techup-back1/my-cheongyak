@@ -149,6 +149,36 @@ class AnnouncementListTest {
         assertThat(defaults.at("/items/1/supplyTypes").size()).isEqualTo(7);
     }
 
+    /** 취소 확정 공고 ID만 ID 오름차순으로, 커서 다음부터 요청한 개수만큼 주는지 확인합니다(#187 취소 알림). */
+    @Test
+    void pagesCanceledNoticeIdsInIdOrder() {
+        // Given: 상태가 섞인 공고. 취소 확정 303은 정정본 304로 대체됐습니다.
+        var date = LocalDate.of(2026, 11, 15);
+        insertCanceledNotice(303);
+        insertNotice(302, "SEOUL", date, "ACTIVE");
+        insertCanceledNotice(301);
+        insertNotice(304, "SEOUL", date, "MISSING_UNCONFIRMED");
+        insertCanceledNotice(305);
+        jdbc.update("UPDATE announcement SET superseded_by_announcement_id = 304 WHERE id = 303");
+
+        // When / Then: 0에서 시작해 마지막 ID를 다음 커서로 쓰면 빠짐없이 한 번씩 읽고 빈 목록으로 끝난다.
+        assertThat(announcementQueryService.findCanceledAnnouncementIds(0, 2)).containsExactly(301L, 303L);
+        assertThat(announcementQueryService.findCanceledAnnouncementIds(303, 2)).containsExactly(305L);
+        assertThat(announcementQueryService.findCanceledAnnouncementIds(305, 2)).isEmpty();
+    }
+
+    private void insertCanceledNotice(long id) {
+        jdbc.update("""
+                INSERT INTO announcement (id, source, house_manage_no, notice_no, title, region,
+                    source_status, revision, cancellation_evidence, notice_fingerprint, updated_at, last_seen_at)
+                VALUES (?, 'FIXTURE', 'list-test', ?, '취소 검증 공고', 'SEOUL', 'CANCELED_CONFIRMED', 1,
+                    jsonb_build_object('key', jsonb_build_object('houseManageNo', 'list-test', 'noticeNo', ?),
+                        'officialUrl', 'https://example.org/fixtures/cancellation', 'publishedOn', '2026-11-16',
+                        'verifiedAt', '2026-11-16T00:00:00Z', 'entireNotice', true),
+                    'fixture:canceled', now(), now())
+                """, id, Long.toString(id), Long.toString(id));
+    }
+
     private void loadFixtures() {
         var munrae = new ResourceDatabasePopulator(new ClassPathResource("fixtures/munrae.sql"));
         munrae.setSeparator(ScriptUtils.EOF_STATEMENT_SEPARATOR);

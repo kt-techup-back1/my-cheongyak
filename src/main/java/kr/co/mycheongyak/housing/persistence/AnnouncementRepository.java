@@ -85,6 +85,13 @@ public interface AnnouncementRepository extends Repository<Announcement, Long> {
             """, nativeQuery = true)
     List<Announcement> findActiveAfter(@Param("afterId") long afterId, @Param("limit") int limit);
 
+    @Query("""
+            select a.id from Announcement a
+            where a.id > :afterId and a.sourceStatus = 'CANCELED_CONFIRMED'
+            order by a.id
+            """)
+    List<Long> findCanceledIdsAfter(@Param("afterId") long afterId, org.springframework.data.domain.Limit limit);
+
     @Query("select m from NoticeHousingModel m where m.announcementId in :noticeIds order by m.id")
     List<NoticeHousingModel> findModelsForNotices(@Param("noticeIds") List<Long> noticeIds);
 
