@@ -58,7 +58,7 @@ class SignInProfileIntegrationTest {
             var member = HttpRequest.newBuilder(uri(app, "/interests"))
                     .header("Authorization", "Bearer " + token).GET().build();
             assertThat(client.send(member, HttpResponse.BodyHandlers.ofString()).statusCode())
-                    .isEqualTo(profiles.isEmpty() ? 403 : 501);
+                    .isEqualTo(profiles.isEmpty() ? 403 : 200);
         }
     }
 
@@ -69,11 +69,13 @@ class SignInProfileIntegrationTest {
                 "--my-cheongyak.jwt.audience=production-like",
                 "--my-cheongyak.jwt.secret-base64=" + TestJwtKey.BASE64);
                 var client = HttpClient.newHttpClient()) {
-            for (String path : List.of("/auth/reissue", "/auth/logout", "/auth/password-reset/request",
+            for (String path : List.of("/auth/password-reset/request",
                     "/auth/password-reset/confirm", "/auth/email-verification/confirm",
                     "/auth/email-verification/request", "/auth/kakao/link", "/admin/announcements/1/cancellation")) {
                 assertThat(post(client, app, path, "{}").statusCode()).as(path).isEqualTo(403);
             }
+            assertThat(post(client, app, "/auth/reissue", "").statusCode()).isEqualTo(401);
+            assertThat(post(client, app, "/auth/logout", "").statusCode()).isEqualTo(204);
             var foreign = HttpRequest.newBuilder(uri(app, "/auth/login")).header("Origin", "http://other.example.test")
                     .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
             assertThat(client.send(foreign, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
@@ -96,6 +98,8 @@ class SignInProfileIntegrationTest {
                 var client = HttpClient.newHttpClient()) {
             assertThat(post(client, app, "/auth/signup", "{}").statusCode()).isEqualTo(403);
             assertThat(post(client, app, "/auth/login", "{}").statusCode()).isEqualTo(403);
+            assertThat(post(client, app, "/auth/reissue", "{}").statusCode()).isEqualTo(403);
+            assertThat(post(client, app, "/auth/logout", "{}").statusCode()).isEqualTo(403);
         }
     }
 
@@ -119,7 +123,8 @@ class SignInProfileIntegrationTest {
             assertThat(post(client, app, "/auth/signup", "{" + credentials
                     + ",\"notificationChoice\":{\"inApp\":true,\"email\":false}}").statusCode()).isEqualTo(201);
             assertThat(post(client, app, "/auth/login", "{" + credentials + "}").statusCode()).isEqualTo(200);
-            assertThat(post(client, app, "/auth/reissue", "{}").statusCode()).isEqualTo(403);
+            assertThat(post(client, app, "/auth/reissue", "").statusCode()).isEqualTo(401);
+            assertThat(post(client, app, "/auth/logout", "").statusCode()).isEqualTo(204);
         }
     }
 

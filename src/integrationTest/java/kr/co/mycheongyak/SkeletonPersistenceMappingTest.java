@@ -568,16 +568,18 @@ class SkeletonPersistenceMappingTest {
         }
 
         // When: 보류, 단독 보유, 확인된 공동 보유 및 실제 처분을 각각 적용합니다.
-        assertThat(reconfirmation.apply(member, 0, "reconfirm-0",
-                new OwnedHomeReconfirmationStore.StillUncertain())).isZero();
-        assertThat(reconfirmation.apply(member, 0, "reconfirm-1",
-                new OwnedHomeReconfirmationStore.KeepSole())).isEqualTo(1);
-        assertThat(reconfirmation.apply(member, 1, "reconfirm-2",
-                new OwnedHomeReconfirmationStore.KeepJoint(household, new BigDecimal("45.50"), true))).isEqualTo(2);
-        assertThatThrownBy(() -> reconfirmation.apply(member, 1, "reconfirm-3",
-                new OwnedHomeReconfirmationStore.Disposed(LocalDate.of(2026, 8, 14)))).isInstanceOf(ApiException.class);
-        assertThat(reconfirmation.apply(member, 2, "reconfirm-3",
-                new OwnedHomeReconfirmationStore.Disposed(LocalDate.of(2026, 8, 14)))).isEqualTo(3);
+        var disposal = new OwnedHomeReconfirmationStore.Disposed(LocalDate.of(2026, 8, 14));
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status ->
+                reconfirmation.apply(member, 1, "reconfirm-3", disposal)))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(409));
+        transaction.executeWithoutResult(status -> {
+            reconfirmation.apply(member, 0, "reconfirm-0", new OwnedHomeReconfirmationStore.StillUncertain());
+            reconfirmation.apply(member, 0, "reconfirm-1", new OwnedHomeReconfirmationStore.KeepSole());
+            reconfirmation.apply(member, 0, "reconfirm-2",
+                    new OwnedHomeReconfirmationStore.KeepJoint(household, new BigDecimal("45.50"), true));
+            reconfirmation.apply(member, 0, "reconfirm-3", disposal);
+        });
+        assertThat(profiles.findById(member).orElseThrow().revision()).isZero();
 
         // Then: 대기 중인 주택 및 정상 보유는 남고 실제 처분만 반영됩니다.
         var kept = ownedHomes.findByMemberIdOrderBySortOrder(member);

@@ -38,7 +38,7 @@ public record ProfileAnswersSnapshot(ApplyingWith applyingWith, MaritalStatus ma
                             paidIncomeTaxFiveYears, Long monthlyHouseholdIncomeWon, Long householdAssetsWon, Long
                             realEstateAssetsWon, Long carValueWon, Boolean dualIncome, YouthStatus youthStatus,
                             LocalDate graduatedOn, Long monthlyParentIncomeWon, Long parentAssetsWon, String
-                            supportStatus) {
+                            supportStatus, Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn) {
     }
 
     public record ConfirmationDates(LocalDate factAsOfDate, LocalDate householdConfirmedOn, LocalDate
@@ -49,7 +49,7 @@ public record ProfileAnswersSnapshot(ApplyingWith applyingWith, MaritalStatus ma
     public record SpouseFacts(LocalDate marriedOn, Boolean sameResidentRegisterAsApplicant, Boolean ownsHome,
                               Boolean ownedHomePreviously, LocalDate disposedHomeOn, Boolean hasWinningHistory,
                               Long monthlyIncomeWon, LocalDate birthDate, Boolean isHouseholder, Boolean
-                              paidIncomeTaxFiveYears) {
+                              paidIncomeTaxFiveYears, Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn) {
     }
 
     public record HouseholdFacts(Relationship relationship, LocalDate birthDate, Boolean ownsHome, LocalDate

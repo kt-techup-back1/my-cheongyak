@@ -139,7 +139,7 @@ class SpecialWinningPolicyTest {
         when(child.birthDate()).thenReturn(birth);
         var dates = new ProfileAnswersSnapshot.ConfirmationDates(DATE, DATE, DATE, DATE, DATE, null, null);
         var spouse = new ProfileAnswersSnapshot.SpouseFacts(MARRIED, false, false, false, null,
-                false, null, null, null, null);
+                false, null, null, null, null, null, null);
         var home = new ProfileAnswersSnapshot.Home("home", ProfileAnswersSnapshot.HomeOwner.APPLICANT,
                 null, mock(ProfileAnswersSnapshot.HomeFacts.class), false);
         var profile = new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE,
@@ -389,7 +389,7 @@ class SpecialWinningPolicyTest {
                                           ProfileAnswersSnapshot.ConfirmationDates dates) {
         when(applicant.hasWinningHistory()).thenReturn(wins.stream().anyMatch(w -> w.role() == APPLICANT));
         var spouse = new ProfileAnswersSnapshot.SpouseFacts(MARRIED, false, false, false, null,
-                wins.stream().anyMatch(w -> w.role() == SPOUSE), null, null, null, null);
+                wins.stream().anyMatch(w -> w.role() == SPOUSE), null, null, null, null, null, null);
         var profile = new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE,
                 ProfileAnswersSnapshot.MaritalStatus.MARRIED, applicant, dates, null, null,
                 new ProfileAnswersSnapshot.Spouse(spouse, null, null),

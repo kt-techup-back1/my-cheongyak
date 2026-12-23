@@ -170,7 +170,7 @@ class ReferenceDateAcceptanceTest {
 
     @Test
     void doesNotApplyMarriageRetroactively() {
-        var spouse = new SpouseFacts(NOV_20, false, true, null, null, null, null, null, null, null);
+        var spouse = new SpouseFacts(NOV_20, false, true, null, null, null, null, null, null, null, null, null);
 
         assertDecision(policy.marriage(spouse.marriedOn()), "NOT_MET", false);
         assertThat(policy.spouseAtNotice(spouse)).isEmpty();

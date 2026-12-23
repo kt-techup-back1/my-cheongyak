@@ -152,7 +152,7 @@ class MemberEligibilityServiceTest {
     void comparesBothApplicantsFromOneReadEvenWhenApplyingAlone() {
         var self = profile(NOTICE.minusDays(1));
         var facts = new ProfileAnswersSnapshot.SpouseFacts(NOTICE.minusYears(3), false, false, false, null,
-                false, null, NOTICE.minusYears(25), false, true);
+                false, null, NOTICE.minusYears(25), false, true, null, null);
         var area = new ProfileAnswersSnapshot.Residence("41", null, ProfileAnswersSnapshot.OverseasStay.NO,
                 null, true, "41", NOTICE.minusYears(1), null, null);
         var account = new ProfileAnswersSnapshot.Subscription(true,
@@ -238,7 +238,7 @@ class MemberEligibilityServiceTest {
         var win = new ProfileAnswersSnapshot.Winning(ProfileAnswersSnapshot.WinningOwner.APPLICANT, null, facts);
         var applicant = new ProfileAnswersSnapshot.Applicant(NOTICE.minusYears(35), true, false, false, null,
                 true, 1, 0, true, (short) 0, true, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null);
         var input = new ProfileAnswersSnapshot(base.applyingWith(), base.maritalStatus(), applicant,
                 base.confirmationDates(), base.residence(), base.subscription(), null, List.of(), List.of(), List.of(win));
         when(announcements.requireEligibilitySource(1, 2, 3L)).thenReturn(source(NOTICE, HousingType.PRIVATE_APT));
@@ -408,7 +408,7 @@ class MemberEligibilityServiceTest {
     private static ProfileAnswersSnapshot profile(LocalDate sale) {
         var applicant = new ProfileAnswersSnapshot.Applicant(NOTICE.minusYears(30), true, false, true, sale,
                 false, 1, 0, true, (short) 0, true, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null);
         var dates = new ProfileAnswersSnapshot.ConfirmationDates(NOTICE, NOTICE, null, null,
                 sale.isAfter(NOTICE) ? sale : NOTICE, null, null);
         var residence = new ProfileAnswersSnapshot.Residence("11", null, ProfileAnswersSnapshot.OverseasStay.NO,

@@ -5,8 +5,19 @@ import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import jakarta.persistence.EntityManager;
 import kr.co.mycheongyak.common.ratelimit.RateLimitExceeded;
+import kr.co.mycheongyak.common.ratelimit.RateLimitSettings;
 import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
+import kr.co.mycheongyak.member.profile.application.MemberProfileService;
+import kr.co.mycheongyak.member.profile.persistence.MemberHouseholdMember;
+import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHome;
+import kr.co.mycheongyak.member.profile.persistence.MemberPreference;
+import kr.co.mycheongyak.member.profile.persistence.MemberProfile;
+import kr.co.mycheongyak.member.profile.persistence.MemberProfileSpouse;
+import kr.co.mycheongyak.member.profile.persistence.MemberWinningRecord;
+import kr.co.mycheongyak.member.profile.persistence.ProfileResidence;
+import kr.co.mycheongyak.member.profile.persistence.ProfileSubscription;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,6 +35,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -42,6 +54,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HashSet;
@@ -51,6 +64,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -168,9 +184,11 @@ class FirstIntegrationTest {
         assertThat(withBearer(valid).statusCode()).isEqualTo(200);
         verifyError(request("GET", "/api/v1/interests", null, null), 401, "AUTHENTICATION_REQUIRED");
         verifyError(interestRequest("GET", "/api/v1/interests?size=0", valid, null), 400, "INVALID_REQUEST");
-        verifyError(interestRequest("GET", "/api/v1/interests", valid, null), 501, "NOT_IMPLEMENTED");
-        verifyError(interestRequest("PUT", "/api/v1/interests/1024", valid, null), 501, "NOT_IMPLEMENTED");
-        verifyError(interestRequest("PUT", "/api/v1/interests/1024", valid, ORIGIN), 501, "NOT_IMPLEMENTED");
+        assertThat(interestRequest("GET", "/api/v1/interests", valid, null).statusCode()).isEqualTo(200);
+        verifyError(interestRequest("PUT", "/api/v1/interests/" + Long.MAX_VALUE, valid, null),
+                404, "RESOURCE_NOT_FOUND");
+        verifyError(interestRequest("PUT", "/api/v1/interests/" + Long.MAX_VALUE, valid, ORIGIN),
+                404, "RESOURCE_NOT_FOUND");
         verifyError(withBearer(sign(claims.build(), new SecureRandom().generateSeed(32))), 401, "AUTHENTICATION_REQUIRED");
         verifyError(withBearer(sign(claims.issuer("https://other.example.test").build(), ACCESS_TEST_KEY)),
                 401, "AUTHENTICATION_REQUIRED");
@@ -703,6 +721,394 @@ class FirstIntegrationTest {
         assertThat(metrics.body()).contains("policy", "kind").doesNotContain(Long.toString(Long.MAX_VALUE));
     }
 
+    @Test
+    void memberReadsRequireAuthenticationAndKeepEmptyProfilesEmpty(@Autowired EntityManager entities) throws Exception {
+        String token = newAccessToken("USER");
+        long member = Long.parseLong(SignedJWT.parse(token).getJWTClaimsSet().getSubject());
+        for (String path : List.of("/api/v1/members/me/profile", "/api/v1/members/me/preferences")) {
+            verifyError(request("GET", path, null, null), 401, "AUTHENTICATION_REQUIRED");
+        }
+        assertEmptyMember(token);
+        assertThat(entities.find(MemberProfile.class, member)).isNull();
+        assertThat(entities.find(MemberPreference.class, member)).isNull();
+    }
+
+    @Test
+    void profileAndPreferenceOperationsEnforceMemberRateLimits(@Autowired RateLimitSettings settings,
+                                                               @Autowired EntityManager entities) throws Exception {
+        for (String resource : List.of("profile", "preferences")) {
+            String token = newAccessToken("USER");
+            long member = Long.parseLong(SignedJWT.parse(token).getJWTClaimsSet().getSubject());
+            String path = "/api/v1/members/me/" + resource;
+
+            // 호출자별 한도를 실제 필터와 같은 버킷에서 소진하고 마지막 요청은 HTTP로 검증합니다.
+            exhaustMemberLimit(settings, "read", member);
+            assertMemberRateLimited(interestRequest("GET", path, token, null));
+            exhaustMemberLimit(settings, "write", member);
+            var response = "profile".equals(resource) ? putProfile(token, "{\"ownsHome\":false}")
+                    : putPreferences(token, "{\"preferredRegions\":[\"SEOUL\"],\"facilityCategories\":[]}");
+            assertMemberRateLimited(response);
+            assertThat(entities.find(MemberProfile.class, member)).isNull();
+            assertThat(entities.find(MemberPreference.class, member)).isNull();
+        }
+        assertEmptyMember(newAccessToken("USER"));
+    }
+
+    private void exhaustMemberLimit(RateLimitSettings settings, String group, long member) {
+        long capacity = settings.policies().get(group).requests();
+        for (long index = 0; index < capacity; index++) {
+            rateLimiter.requireIdentity(group, member);
+        }
+    }
+
+    private static void assertMemberRateLimited(HttpResponse<String> response) {
+        verifyError(response, 429, "RATE_LIMITED");
+        assertThat(response.headers().firstValue("Retry-After").orElseThrow()).matches("[1-9][0-9]*");
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+    }
+
+    @Test
+    void memberReadsPreserveOwnershipDatesAndRevision(@Autowired EntityManager entities,
+                                                     @Autowired TransactionTemplate transactions) throws Exception {
+        // Given: 가상 회원 한 명에게만 소유자별 이력과 선호를 저장합니다.
+        String owner = newAccessToken("USER");
+        String other = newAccessToken("USER");
+        long id = Long.parseLong(SignedJWT.parse(owner).getJWTClaimsSet().getSubject());
+        transactions.executeWithoutResult(status -> seedMemberAnswers(entities, id));
+
+        // When: 서로 다른 회원의 인증 세션으로 같은 경로를 조회합니다.
+        var profile = memberRead("profile", owner);
+        var preferences = memberRead("preferences", owner);
+        assertEmptyMember(other);
+
+        // Then: 미입력과 실제 입력을 구별하고 소유자별 키와 이력을 유지합니다.
+        assertThat(preferences).isEqualTo(JSON.readTree("""
+                {"preferredRegions":["GYEONGGI","SEOUL"],"facilityCategories":["PARK","SUBWAY"],
+                 "preferredHousingTypes":["HAPPY_RENTAL","PRIVATE_APT"]}
+                """));
+        assertThat(profile).isEqualTo(JSON.readTree("""
+                {
+                 "revision":1,"applyingWith":"ALONE","maritalStatus":"MARRIED","birthDate":null,
+                 "isHouseholder":false,"ownsHome":null,"ownedHomePreviously":null,"disposedHomeOn":null,
+                 "hasDisqualifiedWinCancellation":null,"disqualifiedWonOn":null,
+                 "hasWinningHistory":null,"householdSize":null,"childCount":0,"householdMembersComplete":null,
+                 "householdOwnedHomeCount":null,"ownedHomesComplete":null,"monthlyApplicantIncomeWon":null,
+                 "unbornChildCount":null,"isSingleParentHousehold":null,"employmentStartedOn":null,
+                 "totalEmploymentMonths":null,"marriagePlannedOn":null,"paidIncomeTaxForFiveYears":null,
+                 "monthlyHouseholdIncomeWon":null,"householdAssetsWon":null,"realEstateAssetsWon":null,
+                 "carValueWon":null,"dualIncome":null,"youthStatus":null,"graduatedOn":null,
+                 "monthlyParentIncomeWon":null,"parentAssetsWon":null,"supportStatus":null,
+                 "factConfirmationDates":{"householdConfirmedOn":"2025-01-01","housingConfirmedOn":"2025-02-01",
+                   "incomeAssetConfirmedOn":"2025-03-01","subscriptionConfirmedOn":"2025-04-01",
+                   "incomeReferenceYear":2024,"assetReferenceYear":2025},
+                 "residence":{"current":{"sidoCode":"11","sigunguCode":null},"overseasStayExceeded":null,
+                   "currentlyInKorea":null,"overseasStayBusinessExempt":null,
+                   "continuousSince":[{"level":"SIDO","regionCode":"11","since":"2020-01-01"}]},
+                 "winningHistory":[{"wonOn":null,"type":"APPLICANT","supplyCategory":null,
+                   "specialSupplyExemptionType":null,"rewinningRestrictionUntil":null}],
+                 "spouse":{"marriedOn":null,"sameResidentRegisterAsApplicant":null,"ownsHome":null,
+                   "ownedHomePreviously":null,"disposedHomeOn":null,"hasWinningHistory":null,
+                   "hasDisqualifiedWinCancellation":null,"disqualifiedWonOn":null,
+                   "monthlyIncomeWon":null,"birthDate":null,"isHouseholder":null,"paidIncomeTaxForFiveYears":false,
+                   "subscriptionAccount":{"hasAccount":true,"type":null,"qualifyingJoinedOn":null,
+                     "recognizedAmountWon":null,"openedOn":null,"recognizedPaymentCount":null,
+                     "recognizedPaymentWon":null,"depositWon":null,"wasUsedForWinning":null},
+                   "winningHistory":[{"wonOn":null,"type":"SPOUSE","supplyCategory":null,
+                     "specialSupplyExemptionType":null,"rewinningRestrictionUntil":null}]},
+                 "household":[{"memberKey":"family-a","relationship":"OTHER","birthDate":null,"ownsHome":null,
+                   "joinedHouseholdOn":null,"ownsHomePreviously":true,"disposedHomeOn":null,
+                   "sameResidentRegister":null,"registeredWith":null,"actuallyResidingTogether":null,
+                   "isUnmarried":null,"overseasStayExceeded":null,"spouseOwnsHome":null,
+                   "isAdopted":null,"adoptedOn":null,
+                   "winningHistory":[{"wonOn":null,"type":"HOUSEHOLD_MEMBER","supplyCategory":null,
+                     "specialSupplyExemptionType":null,"rewinningRestrictionUntil":null}]}],
+                 "ownedHomes":[{"homeKey":"home-a","ownerRole":"HOUSEHOLD_MEMBER","ownerMemberKey":"family-a",
+                   "ownershipNeedsReconfirmation":false}]
+                }
+                """));
+        assertThat(memberRead("profile", owner)).isEqualTo(profile);
+        assertThat(memberRead("preferences", owner)).isEqualTo(preferences);
+        assertThat(entities.find(MemberProfile.class, id).revision()).isEqualTo(1);
+    }
+
+    private void assertEmptyMember(String token) throws Exception {
+        assertThat(memberRead("profile", token)).isEqualTo(profileExample("profile", "get", "200", "empty"));
+        assertThat(memberRead("preferences", token)).isEqualTo(profileExample("preferences", "get", "200", "empty"));
+        assertThat(memberRead("profile", token)).isEqualTo(JSON.readTree("{}"));
+        assertThat(memberRead("preferences", token)).isEqualTo(JSON.readTree("""
+                {"preferredRegions":[],"facilityCategories":[],"preferredHousingTypes":[]}
+                """));
+    }
+
+    private JsonNode profileExample(String resource, String method, String status, String name) throws IOException {
+        try (var input = new ClassPathResource("contracts/openapi.yaml").getInputStream()) {
+            var example = new YAMLMapper().readTree(input).path("paths").path("/members/me/" + resource)
+                    .path(method).path("responses").path(status).path("content").path("application/json")
+                    .path("examples").path(name).path("value");
+            assertThat(example.isObject()).isTrue();
+            return example;
+        }
+    }
+
+    private JsonNode memberRead(String resource, String token) throws Exception {
+        var response = interestRequest("GET", "/api/v1/members/me/" + resource, token, null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertPersonal(response);
+        return JSON.readTree(response.body());
+    }
+
+    private static void seedMemberAnswers(EntityManager entities, long id) {
+        var now = OffsetDateTime.now();
+        var profile = new MemberProfile(id, MemberProfile.ApplyingWith.ALONE, MemberProfile.MaritalStatus.MARRIED, now);
+        entities.persist(profile);
+        entities.flush();
+        profile.replaceFacts(JSON.readValue("""
+                {"childCount":0,"isHouseholder":false}
+                """, MemberProfile.Facts.class), JSON.readValue("""
+                {"householdConfirmedOn":"2025-01-01","housingConfirmedOn":"2025-02-01",
+                 "incomeAssetConfirmedOn":"2025-03-01","subscriptionConfirmedOn":"2025-04-01",
+                 "incomeReferenceYear":2024,"assetReferenceYear":2025}
+                """, MemberProfile.ConfirmationDates.class), JSON.readValue("""
+                {"currentSidoCode":"11","continuousSidoCode":"11","continuousSidoSince":"2020-01-01"}
+                """, ProfileResidence.class), null, now);
+        entities.persist(new MemberProfileSpouse(id, JSON.readValue("""
+                {"paidIncomeTaxFiveYears":false}
+                """, MemberProfileSpouse.Facts.class), null, JSON.readValue("""
+                {"accountHasAccount":true}
+                """, ProfileSubscription.class)));
+        var member = new MemberHouseholdMember(id, "family-a", (short) 0, JSON.readValue("""
+                {"relationship":"OTHER","ownsHomePreviously":true}
+                """, MemberHouseholdMember.Facts.class));
+        entities.persist(member);
+        entities.persist(new MemberOwnedHome(id, "home-a", (short) 0, MemberOwnedHome.OwnerRole.HOUSEHOLD_MEMBER,
+                member.id(), null));
+        for (var role : MemberWinningRecord.OwnerRole.values()) {
+            entities.persist(new MemberWinningRecord(id, role,
+                    role == MemberWinningRecord.OwnerRole.HOUSEHOLD_MEMBER ? member.id() : null,
+                    new MemberWinningRecord.Facts(null, role.name(), null, null, null)));
+        }
+        var preferences = new MemberPreference(id, now);
+        preferences.replace(Set.of(MemberPreference.Region.SEOUL, MemberPreference.Region.GYEONGGI),
+                Set.of(MemberPreference.Facility.SUBWAY, MemberPreference.Facility.PARK),
+                Set.of(MemberPreference.HousingType.PRIVATE_APT, MemberPreference.HousingType.HAPPY_RENTAL), now);
+        entities.persist(preferences);
+    }
+
+    @Test
+    void preferencesPutCreatesSortsAndClearsSelections(@Autowired EntityManager entities) throws Exception {
+        String token = newAccessToken("USER");
+        long id = Long.parseLong(SignedJWT.parse(token).getJWTClaimsSet().getSubject());
+        String input = """
+                {"preferredRegions":["SEOUL","GYEONGGI"],"facilityCategories":["SUBWAY","PARK"],
+                 "preferredHousingTypes":["PRIVATE_APT","HAPPY_RENTAL"]}
+                """;
+        var sorted = JSON.readTree("""
+                {"preferredRegions":["GYEONGGI","SEOUL"],"facilityCategories":["PARK","SUBWAY"],
+                 "preferredHousingTypes":["HAPPY_RENTAL","PRIVATE_APT"]}
+                """);
+        var response = savedPreferences(token, input);
+        assertThat(response).isEqualTo(profileExample("preferences", "put", "200", "replaced"));
+        assertThat(response).isEqualTo(sorted);
+        assertThat(memberRead("preferences", token)).isEqualTo(profileExample("preferences", "get", "200", "saved"));
+        assertThat(memberRead("preferences", token)).isEqualTo(sorted);
+        assertThat(savedPreferences(token, input)).isEqualTo(sorted);
+        assertThat(memberRead("preferences", token)).isEqualTo(sorted);
+
+        // 선택 항목인 주택 유형을 생략한 요청도 기존 세 집합을 모두 교체합니다.
+        assertThat(savedPreferences(token, """
+                {"preferredRegions":[],"facilityCategories":["GYM"]}
+                """)).isEqualTo(JSON.readTree("""
+                {"preferredRegions":[],"facilityCategories":["GYM"],"preferredHousingTypes":[]}
+                """));
+        String empty = """
+                {"preferredRegions":[],"facilityCategories":[],"preferredHousingTypes":[]}
+                """;
+        assertThat(savedPreferences(token, empty)).isEqualTo(JSON.readTree(empty));
+        assertEmptyMember(token);
+        assertThat(entities.find(MemberProfile.class, id)).isNull();
+    }
+
+    @Test
+    void preferencesPutOnlyChangesOwnersSelections(@Autowired EntityManager entities,
+                                                   @Autowired TransactionTemplate transactions) throws Exception {
+        String owner = newAccessToken("USER");
+        String other = newAccessToken("USER");
+        long id = Long.parseLong(SignedJWT.parse(owner).getJWTClaimsSet().getSubject());
+        long otherId = Long.parseLong(SignedJWT.parse(other).getJWTClaimsSet().getSubject());
+        transactions.executeWithoutResult(status -> {
+            seedMemberAnswers(entities, id);
+            seedMemberAnswers(entities, otherId);
+        });
+        var profile = memberRead("profile", owner);
+        var before = entities.find(MemberProfile.class, id);
+        var otherProfile = memberRead("profile", other);
+        var otherSelections = memberRead("preferences", other);
+        String replacement = """
+                {"preferredRegions":["SEOUL"],"facilityCategories":["MEDICAL"],"preferredHousingTypes":["PUBLIC_SALE"]}
+                """;
+        assertThat(savedPreferences(owner, replacement)).isEqualTo(JSON.readTree(replacement));
+        assertThat(memberRead("preferences", owner)).isEqualTo(JSON.readTree(replacement));
+        assertThat(memberRead("profile", owner)).isEqualTo(profile);
+        assertThat(memberRead("profile", other)).isEqualTo(otherProfile);
+        assertThat(memberRead("preferences", other)).isEqualTo(otherSelections);
+        transactions.executeWithoutResult(status -> {
+            var saved = entities.find(MemberPreference.class, id);
+            assertThat(saved.regions()).containsExactly(MemberPreference.Region.SEOUL);
+            assertThat(saved.facilities()).containsExactly(MemberPreference.Facility.MEDICAL);
+            assertThat(saved.housingTypes()).containsExactly(MemberPreference.HousingType.PUBLIC_SALE);
+            var after = entities.find(MemberProfile.class, id);
+            assertThat(after.revision()).isEqualTo(before.revision());
+            assertThat(after.confirmationDates()).isEqualTo(before.confirmationDates());
+        });
+    }
+
+    @Test
+    void preferencesPutRejectsInvalidRequestsWithoutChangingData() throws Exception {
+        String token = newAccessToken("USER");
+        String valid = """
+                {"preferredRegions":["SEOUL"],"facilityCategories":["PARK"],"preferredHousingTypes":["PRIVATE_APT"]}
+                """;
+        verifyError(request("PUT", "/api/v1/members/me/preferences", ORIGIN, valid), 401, "AUTHENTICATION_REQUIRED");
+        var original = savedPreferences(token, valid);
+        for (String invalid : List.of(
+                valid.replace("SEOUL", "INVALID"), valid.replace("PARK", "INVALID"),
+                valid.replace("PRIVATE_APT", "INVALID"),
+                valid.replace("SEOUL", "SEOUL\",\"SEOUL"), valid.replace("PARK", "PARK\",\"PARK"),
+                valid.replace("PRIVATE_APT", "PRIVATE_APT\",\"PRIVATE_APT"),
+                valid.replace("[\"SEOUL\"]", "null"), valid.replace("[\"PARK\"]", "null"),
+                valid.replace("[\"PRIVATE_APT\"]", "null"),
+                "{\"preferredRegions\":[]}", "{\"facilityCategories\":[]}")) {
+            verifyError(putPreferences(token, invalid), 400, "INVALID_REQUEST");
+        }
+        assertThat(memberRead("preferences", token)).isEqualTo(original);
+    }
+
+    @Test
+    void preferencesPutRollsBackAllSelectionsAfterFlush(@Autowired MemberProfileService service,
+                                                       @Autowired TransactionTemplate transactions,
+                                                       @Autowired EntityManager entities) throws Exception {
+        String token = newAccessToken("USER");
+        long id = Long.parseLong(SignedJWT.parse(token).getJWTClaimsSet().getSubject());
+        var original = savedPreferences(token, """
+                {"preferredRegions":["SEOUL"],"facilityCategories":["PARK"],"preferredHousingTypes":["PRIVATE_APT"]}
+                """);
+        var changed = new MemberProfileService.Preferences(List.of("GYEONGGI"), List.of("GYM"), List.of("PUBLIC_SALE"));
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+            service.replacePreferences(id, changed);
+            entities.flush();
+            entities.clear();
+            assertThat(service.readPreferences(id)).isEqualTo(changed);
+            throw new IllegalStateException("rollback after preference flush");
+        })).isInstanceOf(IllegalStateException.class).hasMessage("rollback after preference flush");
+        assertThat(memberRead("preferences", token)).isEqualTo(original);
+    }
+
+    @Test
+    void preferencesPutSerializesConcurrentCreatesAndReplacements() throws Exception {
+        String token = newAccessToken("USER");
+        String first = """
+                {"preferredRegions":["SEOUL"],"facilityCategories":["PARK"],"preferredHousingTypes":["PRIVATE_APT"]}
+                """;
+        String second = """
+                {"preferredRegions":["GYEONGGI"],"facilityCategories":["GYM"],"preferredHousingTypes":["PUBLIC_SALE"]}
+                """;
+        racePreferences(token, first, second);
+        racePreferences(token, first.replace("PARK", "SUBWAY"), second.replace("GYM", "MEDICAL"));
+    }
+
+    private void racePreferences(String token, String first, String second) throws Exception {
+        var start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return savedPreferences(token, first);
+            });
+            var b = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return savedPreferences(token, second);
+            });
+            assertThat(a.get(20, TimeUnit.SECONDS)).isEqualTo(JSON.readTree(first));
+            assertThat(b.get(20, TimeUnit.SECONDS)).isEqualTo(JSON.readTree(second));
+        }
+        assertThat(memberRead("preferences", token)).isIn(JSON.readTree(first), JSON.readTree(second));
+    }
+
+    private JsonNode savedPreferences(String token, String body) throws IOException, InterruptedException {
+        var response = putPreferences(token, body);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertPersonal(response);
+        return JSON.readTree(response.body());
+    }
+
+    private HttpResponse<String> putPreferences(String token, String body) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/members/me/preferences"))
+                .header("Authorization", "Bearer " + token).header("Origin", ORIGIN)
+                .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build();
+        return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void profileReadReturnsMinimalStoredResponse(@Autowired EntityManager entities,
+                                                 @Autowired TransactionTemplate transactions) throws Exception {
+        String token = newAccessToken("USER");
+        long id = Long.parseLong(SignedJWT.parse(token).getJWTClaimsSet().getSubject());
+        transactions.executeWithoutResult(status -> entities.persist(new MemberProfile(id,
+                MemberProfile.ApplyingWith.ALONE, MemberProfile.MaritalStatus.SINGLE, OffsetDateTime.now())));
+        assertThat(memberRead("profile", token)).isEqualTo(JSON.readTree("""
+                {"revision":0,"applyingWith":"ALONE","maritalStatus":"SINGLE","winningHistory":[],"household":[],"ownedHomes":[]}
+                """));
+        assertThat(memberRead("profile", token)).isEqualTo(profileExample("profile", "get", "200", "minimal"));
+        var conflict = putProfile(token, "{}");
+        assertThat(conflict.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(JSON.readTree(conflict.body())).isEqualTo(profileExample("profile", "put", "409", "revisionConflict"));
+        verifyError(conflict, 409, "STATE_CONFLICT");
+        assertThat(JSON.readTree(conflict.body()).path("message").asString()).isEqualTo("현재 상태와 충돌하는 요청입니다.");
+    }
+
+    @Test
+    void profilePutChecksRevisionPrivacyAndMemberIsolation() throws Exception {
+        verifyError(request("PUT", "/api/v1/members/me/profile", ORIGIN, "{}"), 401, "AUTHENTICATION_REQUIRED");
+        String token = newAccessToken("USER");
+        String other = newAccessToken("USER");
+        var untouched = memberRead("profile", other);
+        verifyError(putProfile(token, "{\"childCount\":0}"), 400, "INVALID_REQUEST");
+        verifyError(putProfile(token, "{\"unbornChildCount\":0}"), 400, "INVALID_REQUEST");
+        verifyError(putProfile(token, "{\"revision\":0}"), 409, "STATE_CONFLICT");
+        assertThat(memberRead("profile", token).isEmpty()).isTrue();
+        var created = putProfile(token, "{\"revision\":null,\"ownsHome\":false}");
+        assertThat(created.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(created.body())).isEqualTo(memberRead("profile", token));
+        assertThat(JSON.readTree(created.body()).path("revision").longValue()).isZero();
+
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var writes = List.of(true, false).stream().map(value -> pool.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                return putProfile(token, "{\"revision\":0,\"ownsHome\":" + value + "}");
+            })).toList();
+            var first = writes.get(0).get(30, TimeUnit.SECONDS);
+            var second = writes.get(1).get(30, TimeUnit.SECONDS);
+            assertThat(List.of(first.statusCode(), second.statusCode())).containsExactlyInAnyOrder(200, 409);
+            verifyError(first.statusCode() == 409 ? first : second, 409, "STATE_CONFLICT");
+            assertThat(JSON.readTree((first.statusCode() == 200 ? first : second).body()))
+                    .isEqualTo(memberRead("profile", token));
+        }
+        var original = memberRead("profile", token);
+        assertThat(original.path("revision").longValue()).isOne();
+        for (String body : List.of("{}", "{\"revision\":null}", "{\"revision\":0}")) {
+            verifyError(putProfile(token, body), 409, "STATE_CONFLICT");
+        }
+        assertThat(memberRead("profile", token)).isEqualTo(original);
+        assertThat(memberRead("profile", other)).isEqualTo(untouched);
+    }
+
+    private HttpResponse<String> putProfile(String token, String body) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/members/me/profile"))
+                .header("Authorization", "Bearer " + token).header("Origin", ORIGIN)
+                .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build();
+        return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
     private String newAccessToken(String role) throws Exception {
         long memberId = jdbc.queryForObject(
                 "insert into member (role, created_at, updated_at) values (?, now(), now()) returning id",
@@ -727,6 +1133,13 @@ class FirstIntegrationTest {
                 .replace("{supplyId}", "2050").replace("{modelId}", "3101").replaceAll("\\{[^}]+}", "1024");
         if ("markMyNotificationRead".equals(operation)) {
             path = "/notifications/" + seedNotification(token) + "/read";
+        } else if ("confirmAnnouncementCancellation".equals(operation)) {
+            jdbc.update("""
+                    insert into announcement (id, source, house_manage_no, notice_no, title, region, notice_date,
+                        source_status, revision, notice_fingerprint, updated_at, last_seen_at)
+                    values (999901, 'MYHOME', 'CANCEL-TMP', 'CANCEL-TMP', '임시 공고', 'SEOUL', date '2026-12-01',
+                        'ACTIVE', 1, 'cancel-tmp', now(), now()) on conflict (id) do nothing""");
+            path = "/admin/announcements/999901/cancellation";
         }
         path += switch (operation) {
             case "listAnnouncementMapPins" -> "?bbox=126.9&bbox=37.4&bbox=127.0&bbox=37.6";

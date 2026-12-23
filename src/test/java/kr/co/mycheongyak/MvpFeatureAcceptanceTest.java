@@ -22,22 +22,6 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class MvpFeatureAcceptanceTest {
     @Test
-    @Disabled("미구현: #82 같은 토큰 동시 재발급은 한 번만 성공")
-    void onlyOneConcurrentRefreshSucceeds() {
-        // TODO(김한욱, #82): 같은 Refresh로 동시에 재발급해도 한 번만 성공하는지 확인합니다.
-        //   - 예방하려는 오류: 탭 여러 개나 탈취한 토큰으로 새 토큰이 여러 벌 발급되거나, 늦은 요청이 방금 받은 쿠키를 지우는 문제.
-        //   - 추가 테스트 항목: 발급 실패 시 교체가 되돌아가는지, 로그아웃한 세션만 401이 되고 다른 기기 세션은 유지되는지.
-
-        // Given: 로그인한 회원이 유효한 Refresh 쿠키 1개를 가진 상태
-
-        // When: 같은 쿠키로 POST /auth/reissue를 20개 동시에 호출
-
-        // Then: 200은 1번, 401은 19번
-        //   진 요청은 새 쿠키나 최신 세션을 지우지 않음
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 동시에 20번 재발급하면 1번만 성공");
-    }
-
-    @Test
     @Disabled("미구현: #180 이메일이 같아도 카카오 자동 연결 금지")
     void doesNotLinkExistingEmailWithoutReauthentication() {
         // TODO(김한욱, #180): 이메일이 같다는 이유만으로 카카오 계정이 연결되지 않는지 확인합니다.
@@ -85,21 +69,6 @@ class MvpFeatureAcceptanceTest {
         fail("아직 작성하지 않은 테스트입니다. 확인할 것: 본인 데이터는 0건, 다른 회원과 공고는 그대로");
     }
 
-    @Test
-    @Disabled("미구현: #183 구버전 저장이 주택 소유 관계를 지우지 않음")
-    void oldProfileCannotReplaceVersionTwoOwnership() {
-        // TODO(심민승, #183): 구버전 화면의 저장이 새 버전에서 입력한 소유 관계를 지우지 않는지 확인합니다.
-        //   - 예방하려는 오류: 구버전 요청에는 memberKey(세대원 식별값)가 없어, 통째로 교체하면 '누구 소유의 집인지'가 사라지는 문제.
-        //   - 참고: 입력 검사 단계의 단위 테스트는 ProfileWritePreflightTest에 있습니다. 여기서는 DB에 남은 값을 봅니다.
-
-        // Given: 회원이 세대원과 그 세대원 소유의 주택을 v2 형식으로 저장한 상태
-
-        // When: memberKey 없는 household를 clientSchemaVersion=1로 PUT /members/me/profile 호출
-
-        // Then: 409 STATE_CONFLICT이며 저장된 세대원·주택·소유 관계는 그대로
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 409를 주고 세대원·주택·소유 관계는 그대로");
-    }
-
     @ParameterizedTest(name = "{0}")
     @MethodSource("draftImportScenarios")
     @Disabled("미구현: #184 임시 입력을 프로필로 옮긴 결과 (S07 시나리오)")
@@ -139,21 +108,6 @@ class MvpFeatureAcceptanceTest {
         // Then: (1) 저장은 한 번만
         //   (2) 프로필·완료 기록·임시 입력이 모두 이관 전 상태
         fail("아직 작성하지 않은 테스트입니다. 확인할 것: 저장은 한 번만, 실패하면 모두 이전 상태");
-    }
-
-    @Test
-    @Disabled("미구현: #185 즐겨찾기를 해제해도 신청 기록 유지")
-    void unbookmarkKeepsApplicationState() {
-        // TODO(심민승, #185): 즐겨찾기를 해제해도 신청 기록이 남는지 확인합니다.
-        //   - 예방하려는 오류: 별표를 껐더니 '신청함' 기록까지 지워지는 문제.
-        //   - 추가 테스트 항목: 반복 저장은 한 행인지, 없는 공고는 404인지, 다른 회원의 행은 보이지 않는지.
-
-        // Given: 회원이 한 공고를 즐겨찾기하고 신청 상태를 APPLIED(신청함)로 기록한 상태
-
-        // When: DELETE /interests/{announcementId}를 두 번 호출
-
-        // Then: 두 번 모두 성공, bookmarked=false, 상태는 APPLIED 그대로
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: bookmarked=false, 신청 상태 APPLIED는 그대로");
     }
 
     @Test
@@ -199,21 +153,6 @@ class MvpFeatureAcceptanceTest {
 
         // Then: 옛 금액은 반환하지 않고 UNKNOWN과 '정정 재확인' 안내를 반환
         fail("아직 작성하지 않은 테스트입니다. 확인할 것: 옛 금액 대신 UNKNOWN과 정정 재확인 안내");
-    }
-
-    @Test
-    @Disabled("미구현: #189 근거 없이 비슷한 공고를 합치지 않음")
-    void ambiguousLhCandidateDoesNotReplaceOriginalNotice() {
-        // TODO(강영훈, #189): 비슷해 보이는 두 공고를 근거 없이 합치지 않는지 확인합니다.
-        //   - 예방하려는 오류: 공공분양과 행복주택이 한 공고로 합쳐져 가격·일정이 뒤섞이는 문제.
-        //   - 추가 테스트 항목: 진행 중 재요청은 409인지, LH 실패에도 마이홈 저장본이 남는지.
-
-        // Given: 같은 지구·같은 공고일의 공공분양 공고와 행복주택 공고가 있고, 같은 공고라는 공식 식별 근거는 없음
-
-        // When: 관리자가 POST /admin/announcements/sync로 MYHOME 수집 실행 (LH 상세 보강 포함)
-
-        // Then: 원천별 공고 2건을 각각 유지하고 자동 통합하지 않음
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 원천별 공고 2건이 따로 남음");
     }
 
     @Test

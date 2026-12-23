@@ -194,7 +194,7 @@ class ApplicantRoleTest {
         Applicant self = mock(Applicant.class);
         when(self.householdMembersComplete()).thenReturn(true);
         when(self.childCount()).thenReturn(null);
-        var partner = new SpouseFacts(married, same, false, false, null, false, null, DATE.minusYears(35), false, true);
+        var partner = new SpouseFacts(married, same, false, false, null, false, null, DATE.minusYears(35), false, true, null, null);
         return new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE,
                 ProfileAnswersSnapshot.MaritalStatus.MARRIED, self, DATES, null, null, new Spouse(partner, null, null),
                 List.of(new HouseholdMember("relative", relative)), List.of(), List.of());

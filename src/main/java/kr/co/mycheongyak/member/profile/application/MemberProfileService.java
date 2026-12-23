@@ -1,19 +1,26 @@
 package kr.co.mycheongyak.member.profile.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.member.account.application.MemberAccountAccess;
 import kr.co.mycheongyak.member.answer.application.ProfileCollectionPolicy;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
+import kr.co.mycheongyak.member.profile.persistence.MemberPreference;
 import kr.co.mycheongyak.member.profile.persistence.ProfileDraftImportRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberPreferenceRepository;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** 인증된 회원의 프로필·선호·이관 계약입니다. 저장소의 회원 범위는 principal과 같아야 합니다. */
 @Service
@@ -21,34 +28,57 @@ public class MemberProfileService {
     private final GuestDraftService drafts;
     private final ProfileCollectionPolicy privacy;
     private final ProfileDraftImportRepository imports;
-    private final ProfileWritePreflight preflight;
+    private final ProfileDraftStorage profileStorage;
+    private final ProfileReplacement replacement;
     private final MemberPreferenceRepository preferencesStore;
+    private final ProfileAnswerReader reader;
+    private final ProfileResponseMapper responses;
+    private final MemberAccountAccess accounts;
+    private final Clock clock;
 
     MemberProfileService(GuestDraftService drafts, ProfileCollectionPolicy privacy,
-                         ProfileDraftImportRepository imports, ProfileWritePreflight preflight, MemberPreferenceRepository preferencesStore) {
+                         ProfileDraftImportRepository imports,
+                         MemberPreferenceRepository preferencesStore, ProfileAnswerReader reader,
+                         ProfileResponseMapper responses, MemberAccountAccess accounts, Clock clock,
+                         ProfileDraftStorage profileStorage, ProfileReplacement replacement) {
+        this.replacement = replacement;
         this.drafts = drafts;
         this.privacy = privacy;
         this.imports = imports;
-        this.preflight = preflight;
+        this.profileStorage = profileStorage;
         this.preferencesStore = preferencesStore;
+        this.reader = reader;
+        this.responses = responses;
+        this.accounts = accounts;
+        this.clock = clock;
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public JsonNode profile(long memberId) {
-        // TODO(심민승, #183): 로그인한 회원의 프로필을 OpenAPI 응답 형태로 돌려줍니다.
-        //   - 아직 작성하지 않은 회원은 빈 객체입니다.
-        //   - 배우자·세대원·보유 주택의 소유 관계는 memberKey·homeKey(저장 후에도 바뀌지 않는 식별값)와 함께 돌려줍니다.
-        throw ApiException.notImplemented();
+        return reader.findVersionedAnswers(memberId)
+                .map(saved -> responses.map(saved.revision(), saved.answers()))
+                .orElseGet(JsonNodeFactory.instance::objectNode);
     }
 
+    @Transactional
+    JsonNode createProfile(long memberId, JsonNode answers) {
+        profileStorage.insertMember(memberId, answers, OffsetDateTime.now(clock));
+        return profile(memberId);
+    }
+
+    @Transactional
+    JsonNode updateProfile(long memberId, JsonNode answers) {
+        accounts.lock(memberId);
+        var before = profile(memberId);
+        replacement.replace(memberId, before, answers, OffsetDateTime.now(clock));
+        return profile(memberId);
+    }
+
+    @Transactional
     public JsonNode replaceProfile(long memberId, ProfileUpdate input) {
-        preflight.check(memberId, input);
-        // TODO(심민승, #183): 프로필 전체를 교체합니다. 저장 규칙은 #184도 다시 쓰므로 한 곳에 모읍니다.
-        //   - 동시 수정: 회원 행을 잠근 뒤 revision(수정 번호)을 다시 읽습니다. 요청 값과 다르면 409이고, 같으면 저장 후 1 올립니다.
-        //   - 구버전(clientSchemaVersion=1)이 생략한 항목과 v2가 명시적으로 null을 보낸 항목을 구분합니다. 구버전 요청이 v2 데이터를 지우면 안 됩니다(409).
-        //   - 다른 회원·삭제된 memberKey를 참조하면 400입니다.
-        //   - 혼인 종료와 공동 소유 주택 재확인(reconfirmationResolution)까지 한 트랜잭션에 저장합니다. 하나라도 실패하면 전부 되돌립니다.
-        //   - 확인: #183 '상세 구현 기준'의 혼인·명의 조합과 06-1 '공동 소유 주택 재확인 해제 절차'.
-        throw ApiException.notImplemented();
+        // 최초 저장과 교체 모두 회원 잠금 이후 DB의 revision을 확인합니다.
+        return input.revision() == null ? createProfile(memberId, input.answers())
+                : updateProfile(memberId, input.answers());
     }
 
     public ImportResult importDraft(long memberId, UUID key, DraftImport input, String guestCookie) {
@@ -79,15 +109,24 @@ public class MemberProfileService {
                 .orElseGet(() -> new Preferences(List.of(), List.of(), List.of()));
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Preferences preferences(long memberId) {
-        // TODO(심민승, #183): 로그인한 회원의 선호(지역·생활시설·주택 유형)를 돌려줍니다. 프로필과 따로 저장되며, 저장값 읽기는 위 readPreferences에 있습니다.
-        throw ApiException.notImplemented();
+        return readPreferences(memberId);
     }
 
+    @Transactional
     public Preferences replacePreferences(long memberId, Preferences input) {
-        // TODO(심민승, #183): 선호 목록 3개를 한 번에 교체합니다. 일부만 바뀐 상태가 남지 않아야 합니다.
-        //   - 프로필 revision과 사실 확인일(factConfirmationDates)은 바꾸지 않습니다. 선호 변경은 자격 사실을 다시 확인한 것이 아닙니다.
-        throw ApiException.notImplemented();
+        // 최초 저장에는 잠글 선호 행이 없으므로 회원 행을 먼저 잠급니다.
+        accounts.lock(memberId);
+        var now = OffsetDateTime.now(clock);
+        var preferences = preferencesStore.findById(memberId).orElseGet(() -> new MemberPreference(memberId, now));
+        preferences.replace(
+                input.preferredRegions().stream().map(MemberPreference.Region::valueOf).collect(Collectors.toSet()),
+                input.facilityCategories().stream().map(MemberPreference.Facility::valueOf).collect(Collectors.toSet()),
+                input.preferredHousingTypes().stream().map(MemberPreference.HousingType::valueOf).collect(Collectors.toSet()),
+                now);
+        preferencesStore.save(preferences);
+        return readPreferences(memberId);
     }
 
     /** v1과 v2의 필드 생략 여부를 유지한 검증 입력입니다. */

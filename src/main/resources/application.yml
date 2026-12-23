@@ -107,6 +107,10 @@ my-cheongyak:
   cheongyakhome:
     base-url: https://api.odcloud.kr/api
     service-key: ${DATA_GO_SERVICE_KEY:}
+  # LH 일반·사전청약 Client가 같은 호스트(B552555)를 씁니다. 오퍼레이션만 패키지로 분리합니다.
+  lh:
+    base-url: https://apis.data.go.kr/B552555
+    service-key: ${DATA_GO_SERVICE_KEY:}
 ---
 # [local] 내 PC의 Docker DB(compose.yaml, 포트 15432)에 붙는 개발용 설정. 공용 DB와 완전히 분리됩니다.
 # 비밀번호는 로컬 전용 자리표시자입니다. 실제 비밀번호를 여기에 쓰지 마세요.

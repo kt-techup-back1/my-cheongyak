@@ -14,6 +14,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage;
+import kr.co.mycheongyak.integration.lh.SyncJobSupport;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -21,16 +22,11 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Clock;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Collectors;
 
 /**
  * 수집 1회를 진행합니다: 페이지 조회 → 변환 → 완전성 증거 작성 → 저장 요청. 담당: 강영훈(공고 수집).
@@ -44,7 +40,6 @@ public class AnnouncementSyncJob {
     private static final String COUNT_BASIS = "matchCount";
     /** 임시 상한. 공고 페이지와 주택형 페이지 각각 이 수를 넘기면 실패로 처리함. */
     private static final int MAX_PAGES = 100;
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     private final CheongyakHomeClient client;
     private final CheongyakHomeMapper mapper;
@@ -85,10 +80,8 @@ public class AnnouncementSyncJob {
         if (!syncEnabled) {
             return;
         }
-        LocalDate today = LocalDate.now(clock.withZone(SEOUL));
-        Scope scope = new Scope(
-                "청약홈-최근" + syncWindowDays + "일", today.minusDays(syncWindowDays), today, parseRegions());
-        sync(scope, List.of());
+        sync(SyncJobSupport.recentScope("청약홈-최근", clock, syncWindowDays,
+            SyncJobSupport.parseRegions(syncRegions)), List.of());
     }
 
     /**
@@ -101,15 +94,7 @@ public class AnnouncementSyncJob {
         if (!syncEnabled) {
             return;
         }
-        Scope scope = new Scope("청약홈-전체", null, null, parseRegions());
-        sync(scope, List.of());
-    }
-
-    private Set<String> parseRegions() {
-        return Arrays.stream(syncRegions.split(","))
-                .map(String::trim)
-                .filter(region -> !region.isEmpty())
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+        sync(SyncJobSupport.fullScope("청약홈-전체", SyncJobSupport.parseRegions(syncRegions)), List.of());
     }
 
     /**
@@ -136,14 +121,8 @@ public class AnnouncementSyncJob {
 
     private <T> T sync(Scope scope, List<Cancellation> reviewedCancellations,
                        java.util.function.Function<AnnouncementBatch, T> persist) {
-        if (!running.compareAndSet(false, true)) {
-            throw new IllegalStateException("청약홈 수집이 이미 실행 중입니다.");
-        }
-        try {
-            return persist.apply(fetchBatch(scope, reviewedCancellations));
-        } finally {
-            running.set(false);
-        }
+        return SyncJobSupport.sync(running, "청약홈 수집이 이미 실행 중입니다.",
+            () -> fetchBatch(scope, reviewedCancellations), persist);
     }
 
     /**

@@ -168,7 +168,7 @@ class SupplyTypeAcceptanceTest {
             homes.add(new Home("spouse-home", HomeOwner.SPOUSE, null, homes.getFirst().facts(), false));
         }
         var facts = new SpouseFacts(THREE_YEARS, false, spouseOwns, false, null, false, 0L,
-                DATE.minusYears(35), true, null);
+                DATE.minusYears(35), true, null, null, null);
         spouse = new Spouse(facts, profile().residence(), account);
 
         var result = generalWithHistory(Cancellation.NONE, ApplicantRole.SPOUSE);
@@ -719,7 +719,7 @@ class SupplyTypeAcceptanceTest {
         var applicant = new Applicant(DATE.minusYears(35), true, owns, previouslyOwned, null, false,
                 1 + members.size() + (spouse == null ? 0 : 1), children, true, (short) homes.size(), true,
                 income, unborn, null, employment, null, null, taxFiveYears, income, null, assets,
-                null, false, null, null, null, null, null);
+                null, false, null, null, null, null, null, null, null);
         var area = new Residence("11", null, ProfileAnswersSnapshot.OverseasStay.NO, null, true,
                 "11", seoulSince, null, null);
         return new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE,
@@ -734,7 +734,7 @@ class SupplyTypeAcceptanceTest {
 
     private void marry(LocalDate date, boolean previouslyOwned) {
         spouse = new Spouse(new SpouseFacts(date, true, false, previouslyOwned, null, false, 0L,
-                DATE.minusYears(35), false, null), null, null);
+                DATE.minusYears(35), false, null, null, null), null, null);
     }
 
     private void child(LocalDate birth, LocalDate adopted) {

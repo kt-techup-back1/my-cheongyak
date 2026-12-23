@@ -13,8 +13,6 @@ x-scaffolding-contract:
     after: applicable-input-and-security-guards
     response: {$ref: '#/components/responses/ScaffoldingNotImplemented'}
     operationIds:
-    - reissue
-    - logout
     - requestPasswordReset
     - confirmPasswordReset
     - requestEmailVerification
@@ -23,16 +21,10 @@ x-scaffolding-contract:
     - completeKakaoLogin
     - completeKakaoLink
     - withdrawMember
-    - getMyProfile
-    - replaceMyProfile
     - importGuestDraft
-    - getMyPreferences
-    - replaceMyPreferences
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
-    - requestAnnouncementSync
-    - confirmAnnouncementCancellation
     - summarizeEligibility
     - analyzeScore
     - searchRecommendations
@@ -40,9 +32,6 @@ x-scaffolding-contract:
     - estimateFinances
     - listNearbyFacilities
     - getWalkingRoute
-    - listMyInterests
-    - saveMyInterest
-    - removeMyInterest
     - listMyNotifications
     - markMyNotificationRead
     - getMyNotificationSettings
@@ -828,6 +817,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Profile'}
+              examples:
+                empty:
+                  value: {}
+                minimal:
+                  value: {revision: 0, applyingWith: ALONE, maritalStatus: SINGLE, winningHistory: [], household: [], ownedHomes: []}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
@@ -839,7 +833,10 @@ paths:
       x-requirements:
       - FR-02
       summary: 내 청약 프로필 교체
-      description: revision으로 동시 수정을 막습니다. 다른 화면에서 먼저 저장해 버전이 바뀌었으면 409 STATE_CONFLICT이고, 다시 조회한 뒤 저장합니다.
+      description: |
+        최초 저장은 revision을 생략하거나 null로 보내고, 교체는 조회한 revision을 보냅니다.
+        400 INVALID_REQUEST이면 입력값을 수정합니다. 409 STATE_CONFLICT이면 최신 프로필을 다시 조회해
+        혼인 상태, 배우자, 주택 소유 관계와 변경 내용을 확인한 뒤 다시 저장합니다.
       security:
       - bearerAuth: []
       requestBody:
@@ -855,9 +852,42 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Profile'}
-        '400': {$ref: '#/components/responses/BadRequest'}
+        '400':
+          description: |
+            INVALID_REQUEST. 형식 오류, 수집이 허용되지 않은 답변, 혼인 상태와 신청 명의의 모순,
+            중복·타 회원·삭제된 세대원 또는 주택 키 참조 등 잘못된 입력입니다.
+            - 병합 후 최종 applyingWith가 ALONE일 때 spouse.hasDisqualifiedWinCancellation 또는
+              spouse.disqualifiedWonOn에 null이 아닌 값(false 포함)을 보내면 거절합니다.
+              명의를 생략해 ALONE이 되는 경우도 포함합니다. v1 교체에서 명의를 생략하면 기존 명의를 유지합니다.
+            - P01. spouseResetConfirmed=true와 신규 spouse를 함께 보낼 때 maritalStatus가 생략·null이거나
+              신규 배우자 또는 applyingWith와 모순되는 경우입니다.
+            - P04. DISPOSED 처리 시 명시한 ownedHomePreviously가 true가 아니거나 disposedHomeOn이
+              기존 처분일과 이번 처분일 중 가장 최근 날짜와 다른 경우입니다. 두 값을 생략하면 처분 결과를 반영합니다.
+              최종 ownedHomesComplete와 남은 소유 관계에 따른 ownsHome 또는 기존 보유 수에서 처분 수를 뺀 값
+              (최소 0)과 요청값이 충돌해도 거절합니다. 처분만으로 목록 완전성을 확정하지 않습니다.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
         '401': {$ref: '#/components/responses/Unauthorized'}
-        '409': {$ref: '#/components/responses/Conflict'}
+        '409':
+          description: |
+            STATE_CONFLICT. 기존 프로필과 revision 및 하위 데이터는 변경되지 않습니다.
+            - 최초 저장에 숫자 revision을 보내거나 기존 프로필 교체 시 revision을 생략·null로 보내거나
+              현재 revision과 다른 값을 보낸 경우입니다.
+            - P02. 기존 배우자가 있고 명시적 배우자 초기화 없이 최종 applyingWith가 ALONE이며 혼인 상태를 알 수 없는 경우입니다. v1(clientSchemaVersion 생략 포함)은 maritalStatus를 생략하면 기존 값을 유지하므로 기존 값도 없을 때 거절합니다. v2는 생략하면 거절하며, 명시적 null은 두 버전 모두 거절합니다.
+            - P03. 혼인 종료 또는 배우자 초기화 없이 v2 요청에서 기존 배우자와 공동 소유 주택이 함께 빠진 경우입니다.
+            - 구버전 요청으로 기존 세대원·소유 관계 또는 당첨 이력의 확장 정보가 손실될 수 있는 경우입니다.
+            - v2 요청에서 재확인 대기 주택을 누락하거나 재확인 대상이 아닌 주택에 해제 처리를 요청한 경우입니다.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              examples:
+                revisionConflict:
+                  value: {code: STATE_CONFLICT, message: 현재 상태와 충돌하는 요청입니다.}
         '429': {$ref: '#/components/responses/TooManyRequests'}
   /members/me/profile/import-draft:
     post:
@@ -870,6 +900,8 @@ paths:
       summary: 동의한 임시 답변을 프로필에 이관
       description: >-
         전체 저장 동의 후 프로필과 선호를 원자적으로 이관합니다.
+        클라이언트는 로그인·가입 화면에서 "입력하신 정보를 계정에 저장합니다"에 미리 동의받은 경우에만 호출합니다. 동의하지 않으면 호출하지 않으며 임시 입력은 기존 만료 시점까지 보관합니다.
+        자동 이관에서 preferredHousingTypes는 임시 입력에 값이 있을 때만 옮기고, 값이 없으면 선호를 바꾸지 않습니다. 희망 지역·생활시설은 이관하지 않고 기존 값을 유지합니다.
         최초 처리에는 유효한 임시 쿠키가 필요합니다. 성공한 같은 회원·키·정규화 본문은 쿠키 없이도 현재 프로필을 반환하며 다시 쓰지 않습니다.
         최초 커밋에 성공한 요청만 임시 쿠키를 만료시킵니다. 충돌·검증 실패 시 기존 프로필과 임시 입력을 보존합니다.
       security:
@@ -935,6 +967,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Preferences'}
+              examples:
+                empty:
+                  value: {preferredRegions: [], facilityCategories: [], preferredHousingTypes: []}
+                saved:
+                  value: {preferredRegions: [GYEONGGI, SEOUL], facilityCategories: [PARK, SUBWAY], preferredHousingTypes: [HAPPY_RENTAL, PRIVATE_APT]}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
@@ -961,6 +998,9 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Preferences'}
+              examples:
+                replaced:
+                  value: {preferredRegions: [GYEONGGI, SEOUL], facilityCategories: [PARK, SUBWAY], preferredHousingTypes: [HAPPY_RENTAL, PRIVATE_APT]}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
@@ -2464,7 +2504,7 @@ components:
           - SPOUSE
           - FIANCE
           default: ALONE
-          description: 청약 분석 명의 범위입니다(필수 선택형 — ALONE 본인만 분석, SPOUSE 본인과 배우자 각각 분석, FIANCE 본인과 예비 배우자 각각 분석). 생략하면 ALONE으로 저장하고 null은 400입니다. 법적 혼인 상태(maritalStatus)와 독립 관리하며, 모든 모순 조합(SINGLE·DIVORCED·WIDOWED + SPOUSE/FIANCE, PRE_MARRIED + SPOUSE, MARRIED + FIANCE)은 400 INVALID_REQUEST로 거부하고 혼인 상태를 임의 추정하지 않습니다. maritalStatus가 null이면 SPOUSE/FIANCE를 허용하되 혼인 관련 조건은 보류합니다. 분석 명의를 ALONE으로 변경해도 maritalStatus가 MARRIED·PRE_MARRIED이면 법령상 세대 판정에 필요한 배우자 정보는 삭제하지 않고 보존합니다.
+          description: 청약 분석 명의 범위입니다(필수 선택형 — ALONE 본인만 분석, SPOUSE 본인과 배우자 각각 분석, FIANCE 본인과 예비 배우자 각각 분석). 최초 저장 및 v2 교체에서 생략하면 ALONE입니다. 기존 프로필의 v1 교체(clientSchemaVersion 생략 포함)에서 생략하면 저장된 명의를 유지합니다. 명시적 null은 400입니다. 법적 혼인 상태(maritalStatus)와 독립 관리하며, 모든 모순 조합(SINGLE·DIVORCED·WIDOWED + SPOUSE/FIANCE, PRE_MARRIED + SPOUSE, MARRIED + FIANCE)은 400 INVALID_REQUEST로 거부하고 혼인 상태를 임의 추정하지 않습니다. maritalStatus가 null이면 SPOUSE/FIANCE를 허용하되 혼인 관련 조건은 보류합니다. 분석 명의를 ALONE으로 변경해도 maritalStatus가 MARRIED·PRE_MARRIED이면 법령상 세대 판정에 필요한 배우자 정보는 삭제하지 않고 보존합니다.
         maritalStatus:
           type: string
           enum:
@@ -2521,7 +2561,7 @@ components:
             hasDisqualifiedWinCancellation:
               type: boolean
               nullable: true
-              description: '배우자·예비 배우자의 제58조 부적격 당첨 취소 이력 여부입니다. 단순 계약 포기·미계약만 있는 경우는 제외하며 일반 당첨 이력과 별도로 판단합니다. null은 미입력, false는 이력 없음입니다. 확인일은 기존 당첨 이력과 같은 factConfirmationDates.housingConfirmedOn을 사용합니다. applyingWith가 SPOUSE 또는 FIANCE일 때만 수집하며 ALONE이면 null입니다.'
+              description: '배우자·예비 배우자의 제58조 부적격 당첨 취소 이력 여부입니다. 단순 계약 포기·미계약만 있는 경우는 제외하며 일반 당첨 이력과 별도로 판단합니다. null은 미입력, false는 이력 없음입니다. 확인일은 기존 당첨 이력과 같은 factConfirmationDates.housingConfirmedOn을 사용합니다. 최종 applyingWith가 SPOUSE 또는 FIANCE일 때만 수집합니다. ALONE으로 전환하면 배우자의 이력 여부와 disqualifiedWonOn만 null로 초기화하며, 이 초기화만으로 housingConfirmedOn을 무효화하지 않습니다. 배우자의 주택·혼인·청약통장 정보는 유지합니다.'
             disqualifiedWonOn:
               type: string
               format: date
@@ -2580,6 +2620,7 @@ components:
       - overwriteExisting
       properties:
         consent:
+          description: 로그인·가입 화면에서 "입력하신 정보를 계정에 저장합니다"에 받은 동의입니다. 동의 문구와 처리 근거는 공개 전에 확인합니다(#243).
           type: boolean
           enum:
           - true
@@ -2775,6 +2816,7 @@ components:
       properties:
         source:
           type: string
+          description: "수집 대상 원천. #258에서 LH 원천을 분리하기 전까지 MYHOME 요청은 임시로 LH 일반 공고(LH_NEW) 수집을 실행합니다."
           enum:
           - APPLYHOME
           - MYHOME

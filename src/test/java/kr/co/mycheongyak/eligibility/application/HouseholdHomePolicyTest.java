@@ -120,7 +120,7 @@ class HouseholdHomePolicyTest {
         when(applicant.householdOwnedHomeCount()).thenReturn((short) inventory.size());
         when(applicant.ownsHome()).thenReturn(inventory.stream().anyMatch(ApplicantRole.SELF::owns));
         var partner = new Spouse(new SpouseFacts(DATE.minusYears(3), false,
-                inventory.stream().anyMatch(ApplicantRole.SPOUSE::owns), false, null, null, null, null, null, null),
+                inventory.stream().anyMatch(ApplicantRole.SPOUSE::owns), false, null, null, null, null, null, null, null, null),
                 null, null);
         var child = relative("child", false, null);
         when(child.facts().registeredWith()).thenReturn(ProfileAnswersSnapshot.RegisteredWith.APPLICANT);
@@ -238,7 +238,7 @@ class HouseholdHomePolicyTest {
         var partial = new ProfileAnswersSnapshot.ConfirmationDates(DATE, DATE, null, null, null, null, null);
         var incomplete = new HouseholdHomePolicy(new ReferenceDatePolicy(DATE, partial),
                 new Article53(DATE, Article53.Purpose.GENERAL, 2026));
-        var partner = new Spouse(new SpouseFacts(DATE, false, false, null, null, null, null, null, null, null),
+        var partner = new Spouse(new SpouseFacts(DATE, false, false, null, null, null, null, null, null, null, null, null),
                 null, null);
         var input = new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE, MaritalStatus.MARRIED,
                 applicant, partial, null, null, partner, List.of(),
@@ -380,7 +380,7 @@ class HouseholdHomePolicyTest {
     }
 
     private static Spouse spouse(LocalDate married) {
-        return new Spouse(new SpouseFacts(married, false, true, false, null, null, null, null, null, null), null, null);
+        return new Spouse(new SpouseFacts(married, false, true, false, null, null, null, null, null, null, null, null), null, null);
     }
 
     private static Home home(String key, HomeOwner role, int area, LocalDate acquired) {
