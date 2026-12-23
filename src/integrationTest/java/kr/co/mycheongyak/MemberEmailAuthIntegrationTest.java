@@ -40,6 +40,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -91,7 +92,7 @@ class MemberEmailAuthIntegrationTest {
     int port;
 
     @BeforeEach
-    void clearMail() throws InterruptedException {
+    void clearMail() throws Exception {
         awaitMail();
         mail.sent.clear();
         mail.committedAtSend.clear();
@@ -488,16 +489,24 @@ class MemberEmailAuthIntegrationTest {
         throw new AssertionError("재설정 요청이 회원 행 잠금을 기다리지 않았습니다.");
     }
 
-    /** 요청 뒤에 이어지는 백그라운드 작업(토큰 발급·발송)이 모두 끝날 때까지 기다립니다. */
-    private void awaitMail() throws InterruptedException {
-        var pool = mailExecutor.getThreadPoolExecutor();
-        for (int attempt = 0; attempt < 500; attempt++) {
-            if (pool.getCompletedTaskCount() == pool.getTaskCount()) {
-                return;
-            }
-            Thread.sleep(10);
+    /**
+     * 요청 뒤에 이어지는 백그라운드 작업(토큰 발급·발송)이 모두 끝날 때까지 기다립니다.
+     * 모든 스레드가 표지 작업에 동시에 도착하면 앞선 작업은 끝난 상태입니다.
+     * 풀의 작업 수는 근삿값이라 끝나기 전에도 같아지므로 쓰지 않습니다.
+     */
+    private void awaitMail() throws Exception {
+        int workers = mailExecutor.getThreadPoolExecutor().getCorePoolSize();
+        var idle = new CyclicBarrier(workers + 1);
+        for (int worker = 0; worker < workers; worker++) {
+            mailExecutor.execute(() -> {
+                try {
+                    idle.await(10, TimeUnit.SECONDS);
+                } catch (Exception ex) {
+                    throw new IllegalStateException(ex);
+                }
+            });
         }
-        throw new AssertionError("메일 작업이 끝나지 않았습니다.");
+        idle.await(5, TimeUnit.SECONDS);
     }
 
     private HttpRequest.Builder request(String path) {
