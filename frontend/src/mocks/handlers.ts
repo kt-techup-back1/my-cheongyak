@@ -41,6 +41,10 @@ export const handlers = [
       ? HttpResponse.json(detail)
       : failure(404, 'RESOURCE_NOT_FOUND', '공고를 찾을 수 없습니다.'),
   ),
+  // 로컬 표본처럼 단지 좌표가 없는 상태입니다.
+  http.get('/api/v1/announcements/:id/complexes/:complexId/facilities', () =>
+    HttpResponse.json({ status: 'NEEDS_REVIEW', items: [] }),
+  ),
   http.post('/api/v1/announcements/:id/supplies/:supplyId/eligibility', () =>
     guestDraft.current || isSignedIn() ? HttpResponse.json(result) : missingDraft(),
   ),

@@ -1,5 +1,4 @@
 import type {
-  FacilityCategory,
   HouseholdMember,
   HousingType,
   OwnedHome,
@@ -77,18 +76,6 @@ export const housingTypeNames: Partial<Record<HousingType, string>> = {
   PURCHASE_RENTAL: '매입임대',
   JEONSE_RENTAL: '전세임대',
   OFFICETEL_URBAN: '오피스텔·도시형 생활주택',
-};
-export const facilityNames: Names<FacilityCategory> = {
-  SUBWAY: '지하철역',
-  BUS_STOP: '버스정류장',
-  CONVENIENCE_STORE: '편의점',
-  SUPERMARKET: '마트·슈퍼마켓',
-  HYPERMARKET: '대형마트',
-  MEDICAL: '의료시설',
-  CHILDCARE: '어린이집·유치원',
-  ELEMENTARY_SCHOOL: '초등학교',
-  GYM: '헬스장',
-  PARK: '공원',
 };
 
 /**

@@ -1,10 +1,10 @@
+import { facilityNames } from '../../shared/domain/labels';
 import type { Preferences, Profile, Residence, SubscriptionAnswer } from '../../shared/api/types';
 import { asksPartner, type Spouse } from './model';
 import {
   accountNames,
   applyingWithNames,
   cityName,
-  facilityNames,
   housingTypeNames,
   maritalNames,
   preferredRegionNames,

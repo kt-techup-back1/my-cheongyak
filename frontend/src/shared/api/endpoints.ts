@@ -91,6 +91,18 @@ export const endpoints = {
     auth: 'required',
     private: true,
   },
+  facilities: {
+    method: 'GET',
+    path: '/announcements/{announcementId}/complexes/{complexId}/facilities',
+    auth: 'none',
+    private: false,
+  },
+  walkingRoute: {
+    method: 'GET',
+    path: '/announcements/{announcementId}/complexes/{complexId}/facilities/{facilityId}/walking-route',
+    auth: 'none',
+    private: false,
+  },
 } as const satisfies Record<string, Endpoint>;
 
 export type EndpointKey = keyof typeof endpoints;

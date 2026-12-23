@@ -3,7 +3,8 @@ import { useEffect } from 'react';
 import { useParams } from 'react-router';
 import { InterestPanel } from '../features/interest/InterestPanel';
 import { NoticeDetail } from '../features/notice/NoticeDetail';
-import { noticeDetailQuery } from '../shared/api/queries';
+import { noticeDetailQuery, preferencesQuery } from '../shared/api/queries';
+import { useAuth } from '../shared/auth/AuthProvider';
 import { isDraftEnabled } from '../shared/config/runtime';
 import { inspection, useInspectionContext } from '../shared/inspection/port';
 import { animatePage } from '../shared/lib/motion';
@@ -14,10 +15,28 @@ import { noticeErrorMessage } from './notice-error';
 
 function NoticeContent({ id }: { id: string }) {
   const { data, error, isFetching, refetch } = useQuery(noticeDetailQuery(id));
-  const load = () => void refetch();
-  useInspectionContext(['detail', 'interests', 'saveInterest', 'map', 'eligibility', 'finance'], {
-    detail: load,
+  const { status } = useAuth();
+  // 시설 순서에만 씁니다. 조회하지 못해도 기본 순서로 보여줍니다.
+  const preferences = useQuery({
+    ...preferencesQuery(),
+    enabled: isDraftEnabled() && status === 'signedIn',
   });
+  const load = () => void refetch();
+  useInspectionContext(
+    [
+      'detail',
+      'interests',
+      'saveInterest',
+      'facilities',
+      'walkingRoute',
+      'map',
+      'eligibility',
+      'finance',
+    ],
+    {
+      detail: load,
+    },
+  );
   const message = error ? noticeErrorMessage(error) : undefined;
 
   useEffect(() => {
@@ -55,6 +74,7 @@ function NoticeContent({ id }: { id: string }) {
       <BackLink to="/explore">공고 탐색</BackLink>
       <NoticeDetail
         notice={data}
+        preferredFacilities={preferences.data?.facilityCategories ?? []}
         // 회원 개인 API는 비회원 답변과 같은 환경에서만 열립니다.
         interest={isDraftEnabled() && <InterestPanel key={id} noticeId={id} />}
       />

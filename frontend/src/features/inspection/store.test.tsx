@@ -29,3 +29,16 @@ it('화면이 등록되기 전에 보낸 요청을 고른다', async () => {
   });
   expect(result.current.selected).toBe('detail');
 });
+
+it('화면에 딸려 나가는 조회는 보던 항목을 바꾸지 않고 기록만 남긴다', async () => {
+  vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ items: [] })));
+  startInspection();
+  const { result } = renderHook(() => useInspectionState());
+  await act(async () => {
+    inspection.context(['detail', 'facilities']);
+    await request('detail', { params: { announcementId: '1' } });
+    await request('facilities', { params: { announcementId: '1', complexId: '2' } });
+  });
+  expect(result.current.selected).toBe('detail');
+  expect(result.current.traces.facilities?.status).toBe(200);
+});

@@ -160,6 +160,16 @@ export const catalog: Record<InspectionKey, Item> = {
     action: '즐겨찾기 해제(신청 기록은 유지)',
     fields: 'HTTP 204 → 즐겨찾기 버튼',
   }),
+  facilities: live('facilities', {
+    title: '주변 시설',
+    action: '공고 상세 열기',
+    fields: 'items → 종류별 시설(직선거리 1km까지)',
+  }),
+  walkingRoute: live('walkingRoute', {
+    title: '도보 시간',
+    action: '시설의 도보 시간 확인',
+    fields: 'evaluationState → 10분 이내·초과·확인 불가 안내',
+  }),
   map: planned('GET', '/announcements/map', '지도', '공고 좌표 → 지도 표시'),
   calendar: planned('GET', '/announcements/calendar', '청약 일정', '날짜별 집계 → 일정 목록'),
   finance: planned(

@@ -4,9 +4,10 @@ import { request } from '../../shared/api/client';
 import { errorMessage } from '../../shared/api/errors';
 import { preferencesQuery } from '../../shared/api/queries';
 import type { Preferences } from '../../shared/api/types';
+import { facilityNames } from '../../shared/domain/labels';
 import { useAction } from '../../shared/lib/use-action';
 import { ErrorFeedback, LoadingRows } from '../../shared/ui/Feedback';
-import { facilityNames, housingTypeNames, preferredRegionNames } from './names';
+import { housingTypeNames, preferredRegionNames } from './names';
 
 interface MultiChoiceProps<K extends string> {
   label: string;

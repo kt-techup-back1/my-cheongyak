@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import type { AnnouncementDetail } from '../../shared/api/types';
+import type { AnnouncementDetail, FacilityCategory } from '../../shared/api/types';
 import { isDraftEnabled } from '../../shared/config/runtime';
 import { regionName, sourceStatusName, supplyName } from '../../shared/domain/labels';
 import { priceText, UNKNOWN } from '../../shared/lib/format';
@@ -8,6 +8,7 @@ import { ExternalLink } from '../../shared/ui/Links';
 import { PageHeading } from '../../shared/ui/PageHeading';
 import { Complexes } from './Complexes';
 import { DetailPanels } from './DetailPanels';
+import { NearbyFacilities } from './NearbyFacilities';
 import { NoticeLocation } from './NoticeLocation';
 import { NoticeSchedule } from './NoticeSchedule';
 import { QualificationCard } from './QualificationCard';
@@ -28,8 +29,9 @@ interface Props {
   notice: AnnouncementDetail;
   /** 회원의 즐겨찾기와 신청 기록입니다. */
   interest: ReactNode;
+  preferredFacilities: readonly FacilityCategory[];
 }
-export function NoticeDetail({ notice, interest }: Props) {
+export function NoticeDetail({ notice, interest, preferredFacilities }: Props) {
   const supplyLabels = useMemo(
     () => new Map(notice.supplies.map(({ id, type }) => [id, supplyName(type)])),
     [notice.supplies],
@@ -74,10 +76,7 @@ export function NoticeDetail({ notice, interest }: Props) {
             <div className="neighborhood-grid">
               <NoticeLocation address={address} />
               <div className="neighborhood-sidebar">
-                <div className="neighborhood-availability">
-                  <h3>주변 시설</h3>
-                  <p>시설 위치와 도보 시간은 준비 중입니다.</p>
-                </div>
+                <NearbyFacilities notice={notice} preferred={preferredFacilities} />
                 <QualificationCard noticeId={notice.id} />
               </div>
             </div>

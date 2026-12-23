@@ -1897,3 +1897,58 @@
   font-size: 0.8rem;
   font-weight: 650;
 }
+
+/* 주변 시설 */
+.nearby-facilities {
+  display: grid;
+  gap: 0.65rem;
+  font-size: 0.88rem;
+}
+.nearby-list,
+.nearby-category ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nearby-category {
+  border-top: 1px solid var(--line);
+}
+.nearby-category > p,
+.nearby-category summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  min-height: var(--control-height);
+  padding-block: 0.35rem;
+}
+.nearby-category summary {
+  cursor: pointer;
+}
+.nearby-category summary::after {
+  content: '펼치기';
+  margin-inline-start: auto;
+  color: var(--primary);
+  font-weight: 650;
+}
+.nearby-category details[open] summary::after {
+  content: '접기';
+}
+.nearby-category .facility-icon {
+  border-radius: var(--radius-small);
+}
+.nearby-category li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  padding: 0.45rem 0 0.45rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+.nearby-category li > button {
+  margin-inline-start: auto;
+}
+.nearby-category li > :is(p, .feedback) {
+  flex-basis: 100%;
+}

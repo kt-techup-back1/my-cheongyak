@@ -98,3 +98,10 @@ export const interestQuery = (id: string) =>
     queryKey: ['interest', id],
     queryFn: ({ signal }) => findInterest(id, signal),
   });
+
+export const facilitiesQuery = (announcementId: string, complexId: string) =>
+  queryOptions({
+    queryKey: ['facilities', announcementId, complexId],
+    queryFn: ({ signal }) =>
+      request('facilities', { params: { announcementId, complexId }, signal }),
+  });
