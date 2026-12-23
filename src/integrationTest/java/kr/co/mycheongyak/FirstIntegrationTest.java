@@ -872,7 +872,7 @@ class FirstIntegrationTest {
                 {"currentSidoCode":"11","continuousSidoCode":"11","continuousSidoSince":"2020-01-01"}
                 """, ProfileResidence.class), null, now);
         entities.persist(new MemberProfileSpouse(id, JSON.readValue("""
-                {"paidIncomeTaxFiveYears":false}
+                {"paidIncomeTaxForFiveYears":false}
                 """, MemberProfileSpouse.Facts.class), null, JSON.readValue("""
                 {"accountHasAccount":true}
                 """, ProfileSubscription.class)));
