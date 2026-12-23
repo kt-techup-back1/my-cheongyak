@@ -7,6 +7,8 @@ import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -20,6 +22,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -755,6 +758,125 @@ class HouseholdEligibilityIntegrationTest {
         assertThat(status(spouse, "DISQUALIFIED_WIN")).isEqualTo("NOT_ANSWERED");
         assertThat(spouse.required("reason").asString()).isEqualTo("MORE_INPUT_REQUIRED");
         assertThat(spouse.required("receiptRouteScheduleIds").size()).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2026-11-13, false", "2026-11-12, true", "2026-11-14, true", ", true"})
+    void profileHousingDateOnlyChangesCancellationAssumption(String date, boolean assumed,
+            @Autowired JdbcTemplate jdbc) throws Exception {
+        var body = generalProfile(date);
+        var token = saveGeneralProfile(jdbc, body);
+        var self = analyze(token, 2050, "&applicant=SELF", "MET");
+        var spouse = analyze(token, 2050, "&applicant=SPOUSE", "MET");
+        assertEligibleRoute(self, assumed, "SELF", "FIRST", "LOCAL", "4103");
+        assertEligibleRoute(spouse, assumed, "SPOUSE", "SECOND", "METROPOLITAN_OTHER", "4106");
+    }
+
+    @Test
+    void profileHousingAssumptionKeepsOtherFirstAndLocalSecond(@Autowired JdbcTemplate jdbc) throws Exception {
+        var body = generalProfile("2026-11-12");
+        body.withObject("/subscriptionAccount").put("depositWon", 2999999);
+        body.withObject("/spouse/subscriptionAccount").put("depositWon", 3000000);
+        var token = saveGeneralProfile(jdbc, body);
+        assertEligibleRoute(analyze(token, 2050, "", "MET"), true, "SELF", "SECOND", "LOCAL", "4105");
+        assertEligibleRoute(analyze(token, 2050, "&applicant=SPOUSE", "MET"), true,
+                "SPOUSE", "FIRST", "METROPOLITAN_OTHER", "4104");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, NOT_ANSWERED, MORE_INPUT_REQUIRED, USER_INPUT_MISSING",
+            "true, UNKNOWN, RULE_NOT_VERIFIED, RULE_UNVERIFIED"})
+    void profileHousingAssumptionDoesNotLeakToUnresolvedSpouse(boolean cancelled, String status, String reason,
+            String cause, @Autowired JdbcTemplate jdbc) throws Exception {
+        var body = generalProfile("2026-11-14");
+        var partner = body.withObject("/spouse");
+        if (cancelled) {
+            partner.put("hasDisqualifiedWinCancellation", true).put("disqualifiedWonOn", "2026-03-10");
+        } else {
+            partner.remove("hasDisqualifiedWinCancellation");
+        }
+        var token = saveGeneralProfile(jdbc, body);
+        assertEligibleRoute(analyze(token, 2050, "", "MET"), true, "SELF", "FIRST", "LOCAL", "4103");
+        var spouse = analyze(token, 2050, "&applicant=SPOUSE");
+        assertFinal(spouse, "SPOUSE", reason, "SECOND", "METROPOLITAN_OTHER", cause);
+        assertThat(status(spouse, "DISQUALIFIED_WIN")).isEqualTo(status);
+        assertThat(spouse.required("assumedCurrentStateGroups").size()).isZero();
+        assertThat(spouse.required("receiptRouteScheduleIds").size()).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"3000000, UNKNOWN,", "2999999, SECOND, 4106"})
+    void profileHousingGroupOccursOnceWhenOwnershipIsAlsoAssumed(int deposit, String rank, String route,
+            @Autowired JdbcTemplate jdbc) throws Exception {
+        // 본인의 주택 그룹 확인 요건은 유지하고 배우자의 과거 주택 소유 여부만 비운다.
+        var body = generalProfile("2026-11-12");
+        body.withObject("/spouse").remove("ownedHomePreviously");
+        // 예치금이 1원 부족하면 주택 수 추정과 무관하게 2순위가 확정된다.
+        body.withObject("/spouse/subscriptionAccount").put("depositWon", deposit);
+        var result = analyze(saveGeneralProfile(jdbc, body), 2050, "&applicant=SPOUSE", "MET");
+        for (String code : java.util.List.of("DISQUALIFIED_WIN", "APPLICANT_HOMELESS", "HOUSEHOLD_HOMELESS")) {
+            assertThat(status(result, code)).as(code).isEqualTo("MET");
+            assertThat(condition(result, code).required("assumedCurrentState").asBoolean()).as(code).isTrue();
+        }
+        assertThat(result.required("assumedCurrentStateGroups").values()).extracting(n -> n.asString())
+                .containsExactly("HOUSING");
+        assertFinal(result, "SPOUSE", "ALL_REQUIRED_CONDITIONS_MET", rank, "METROPOLITAN_OTHER");
+        assertThat(result.required("receiptRouteScheduleIds").values()).extracting(n -> n.asString())
+                .containsExactlyElementsOf(route == null ? java.util.List.of() : java.util.List.of(route));
+    }
+
+    private static void assertEligibleRoute(JsonNode result, boolean assumed, String role, String rank,
+                                            String priority, String route) {
+        assertFinal(result, role, "ALL_REQUIRED_CONDITIONS_MET", rank, priority);
+        var check = condition(result, "DISQUALIFIED_WIN");
+        assertThat(check.required("status").asString()).isEqualTo("MET");
+        assertThat(check.required("assumedCurrentState").toString()).isEqualTo(Boolean.toString(assumed));
+        assertThat(result.required("assumedCurrentStateGroups").values()).extracting(n -> n.asString())
+                .containsExactlyElementsOf(assumed ? java.util.List.of("HOUSING") : java.util.List.of());
+        assertThat(result.required("receiptRouteScheduleIds").values()).extracting(n -> n.asString())
+                .containsExactly(route);
+    }
+
+    private record SavedProfile(long id, String token) { }
+
+    private String saveGeneralProfile(JdbcTemplate jdbc, ObjectNode body) throws Exception {
+        return createGeneralProfile(jdbc, body).token();
+    }
+
+    private SavedProfile createGeneralProfile(JdbcTemplate jdbc, ObjectNode body) throws Exception {
+        atSeoulTime("2026-11-15T00:00:00Z");
+        long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
+                Long.class);
+        String token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        putProfile(token, body.toString(), 200);
+        return new SavedProfile(id, token);
+    }
+
+    private static ObjectNode generalProfile(String housingDate) {
+        var body = (ObjectNode) new JsonMapper().readTree("""
+                {"clientSchemaVersion":2,"maritalStatus":"MARRIED","applyingWith":"SPOUSE",
+                 "birthDate":"1990-01-01","isHouseholder":true,"ownsHome":false,"ownedHomePreviously":false,
+                 "householdSize":2,"childCount":0,"householdMembersComplete":true,"householdOwnedHomeCount":0,"ownedHomesComplete":true,
+                 "hasWinningHistory":false,"hasDisqualifiedWinCancellation":false,
+                 "residence":{"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO",
+                    "continuousSince":[{"level":"SIDO","regionCode":"11","since":"2020-01-01"}]},
+                 "subscriptionAccount":{"hasAccount":true,"type":"HOUSING_SUBSCRIPTION_SAVINGS",
+                    "recognizedPaymentCount":24,"recognizedPaymentWon":2400000,"openedOn":"2020-01-01",
+                    "qualifyingJoinedOn":"2020-01-01","depositWon":3000000,"wasUsedForWinning":false},
+                 "spouse":{"marriedOn":"2023-11-13","sameResidentRegisterAsApplicant":false,
+                    "birthDate":"1991-01-01","isHouseholder":true,"ownsHome":false,"ownedHomePreviously":false,
+                    "hasWinningHistory":false,"hasDisqualifiedWinCancellation":false,
+                    "residence":{"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO",
+                        "continuousSince":[{"level":"SIDO","regionCode":"11","since":"2024-11-14"}]},
+                    "subscriptionAccount":{"hasAccount":true,"type":"HOUSING_SUBSCRIPTION_SAVINGS",
+                        "recognizedPaymentCount":24,"recognizedPaymentWon":2400000,"openedOn":"2020-01-01",
+                        "qualifyingJoinedOn":"2020-01-01","depositWon":2999999,"wasUsedForWinning":false}},
+                 "factConfirmationDates":{"householdConfirmedOn":"2026-11-13","subscriptionConfirmedOn":"2026-11-13"}}
+                """);
+        if (housingDate != null) {
+            body.withObject("/factConfirmationDates").put("housingConfirmedOn", housingDate);
+        }
+        return body;
     }
 
     private void putProfile(String token, String body, int expectedStatus) throws Exception {
