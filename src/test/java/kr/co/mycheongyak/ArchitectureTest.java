@@ -68,6 +68,7 @@ class ArchitectureTest {
     /** 다른 도메인의 내부(web·persistence)를 직접 쓰지 못하게 합니다. 그 도메인의 Service를 거쳐야 합니다. */
     @Test
     void otherDomainsDoNotReachIntoInternalLayers() {
+        // TODO(김한욱, #251): 금지 목록 대신 공개 경계 기준으로 검사해 새 패키지·루트 타입 참조를 놓치지 않게 합니다.
         for (String owner : DOMAIN_DEPENDENCIES.keySet()) {
             if ("common".equals(owner)) {
                 continue;

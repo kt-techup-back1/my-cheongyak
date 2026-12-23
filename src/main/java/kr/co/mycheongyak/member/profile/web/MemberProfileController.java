@@ -97,6 +97,7 @@ class MemberProfileController {
         return validatedPreferences(profiles.preferences(member.memberId()));
     }
 
+    // TODO(심민승, #281): 계정은 유지하고 청약 프로필과 파생 분석 정보를 삭제하는 API를 추가합니다(계약은 구현 전 확정).
     @PutMapping("/preferences")
     Preferences replaceMyPreferences(@AuthenticationPrincipal AuthenticatedMember member, HttpServletRequest request) {
         var input = json.readObject(request);

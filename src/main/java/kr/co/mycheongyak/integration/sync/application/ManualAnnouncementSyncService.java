@@ -261,6 +261,7 @@ public class ManualAnnouncementSyncService {
     public record SyncRequest(Source source) {
     }
 
+    // TODO(강영훈, #258): LH·LH_PRESUBSCRIPTION 원천을 추가하고 OpenAPI·영속성 enum·DB CHECK를 함께 맞춥니다.
     /**
      * 수동 수집 대상 원천입니다.
      */

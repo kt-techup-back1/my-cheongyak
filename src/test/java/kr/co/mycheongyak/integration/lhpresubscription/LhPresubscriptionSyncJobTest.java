@@ -33,6 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+// TODO(강영훈, #296): 수집 실패 처리 분기 테스트를 보강합니다.
 /**
  * {@link LhPresubscriptionSyncJob}의 정기 수집·지역 필터·완전성 판정·중복 실행 방지를 검증합니다.
  */
