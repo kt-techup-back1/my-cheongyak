@@ -2,7 +2,7 @@
 
 마이청약 홈에서 지역 검색, 이번 주 일정, 내 청약 준비로 이동합니다. 공고 목록·상세·주변 시설, 가입·로그인, 프로필·선호, 관심 공고, 비회원 답변, 자격 분석은 Spring Boot API를 사용합니다. 발표 시연 순서는 [로컬 실행 가이드의 시연 절](../docs/LOCAL_SETUP.md#7-자격-분석-화면-시연)에 있습니다.
 
-> **전환 상태(#197)** · 화면을 React·TypeScript·Vite(`src/`)로 옮겼습니다. Spring Boot와 JAR은 아직 전환 전 화면(`public/`)을 제공하며, #198에서 빌드를 연결할 때 `src/`의 결과물로 바뀝니다. 그때까지 `public/`은 수정하지 않습니다. 팀원은 전환 뒤에도 Node.js·npm 없이 서버만 실행하면 화면을 볼 수 있습니다.
+> **화면 제공 방식(#198)** · 화면은 React·TypeScript·Vite(`src/`)이고, Gradle이 `bootRun`과 `bootJar`에서 자동으로 빌드해 Spring Boot가 제공합니다. 팀원은 Node.js·npm 없이 서버만 실행하면 화면을 볼 수 있습니다. 전환 전 화면(`public/`)은 더 이상 JAR에 들어가지 않으며 비교용으로만 남아 있습니다.
 
 ## 로컬 실행
 
@@ -55,7 +55,16 @@ SERVICE_ORIGIN=http://localhost:24173 ./gradlew bootRun
 
 `./gradlew bootJar`는 화면·CSS·JavaScript 모듈과 API를 같은 JAR에 담습니다. `docker build -t my-cheongyak .`로 같은 구성의 Java 런타임 이미지를 만듭니다. JAR 또는 컨테이너에 백엔드가 요구하는 `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`를 실행 시 전달하세요. 프로필 없이 실행하면 `ACCESS_JWT_ISSUER`, `ACCESS_JWT_AUDIENCE`, `ACCESS_JWT_SECRET_BASE64`도 필수이고, 가입·로그인에는 `SERVICE_ORIGIN`이 필요합니다([설정 방법](../docs/LOCAL_SETUP.md#회원-가입로그인과-jwt-설정)). Docker 컨테이너 포트는 8080입니다. 운영용 DB와 HTTPS 구성은 기존 배포 환경을 따릅니다.
 
-지금 JAR에 담기는 화면은 `public/`입니다. 여기서는 `/`와 `/prototype-layout`이 같은 화면이고 `/first-integration`은 이전 비교 화면이며, 화면 안의 이동은 해시를 사용합니다. 새 화면은 `/notice/1024` 같은 주소를 직접 쓰므로 #198에서 서버가 화면 주소에 `index.html`을 돌려줘야 합니다([주소 목록](docs/integration.md#react-화면-197)). GitHub Actions에서 프론트엔드 단위 테스트, Gradle 검증과 Docker 이미지 빌드를 실행합니다.
+| 명령 | 화면 처리 |
+| --- | --- |
+| `./gradlew bootRun` | 화면을 준비한 뒤 서버를 켭니다. 소스가 그대로면 건너뜁니다. 빌드에 실패하면 원인을 로그에 남기고 마지막으로 성공한 화면이나 안내로 서버를 켭니다 |
+| `./gradlew bootRun -PskipFrontend` | 화면 빌드를 건너뜁니다 |
+| `./gradlew bootJar` | 화면 빌드가 실패하면 멈춥니다. JAR의 화면이 현재 소스로 만든 것인지, Mock·Storybook 파일이 없는지 검사하며 건너뛸 수 없습니다 |
+| `./gradlew test`, `integrationTest` | 화면을 빌드하지 않습니다 |
+
+빌드 과정은 [`gradle/frontend.gradle`](../gradle/frontend.gradle)에 있습니다. `.node-version`의 Node.js를 내려받아 SHA-256을 확인하고 `npm ci`, `npm run build`를 실행합니다. Node 버전을 올릴 때는 그 파일의 SHA-256도 함께 바꿉니다.
+
+서버는 화면 주소([주소 목록](docs/integration.md#react-화면-197))에 같은 `index.html`을 돌려주고, 목록에 없는 주소에는 JSON 404를 돌려줍니다. 새 최상위 주소를 추가하면 `FrontendController`와 `ApiSecurity`에도 등록합니다. CI가 실행하는 검사는 [CI/CD 안내](../docs/CI_CD.md)에 있습니다.
 
 ## 개발과 테스트
 
@@ -78,7 +87,7 @@ src/mocks     Mock 개발 모드 전용. 운영 빌드에 들어가지 않음
 
 `config/gates.test.ts`는 인증·API 계약·Mock·의존 방향 규칙을 일부러 어긴 코드가 실제로 걸리는지 확인합니다. 규칙을 바꾸면 이 테스트도 함께 고칩니다.
 
-`--project=server`는 먼저 `run build`를 실행하고, 표본 1024가 있는 로컬 DB와 `SERVICE_ORIGIN=http://localhost:24173`인 백엔드를 켠 뒤 실행합니다. 답변을 저장하고 가상 회원을 가입시키므로 공용 DB에서는 실행하지 않습니다. 설치된 Chrome을 사용합니다.
+`--project=server`는 먼저 `run build`를 실행하고, 표본 1024가 있는 로컬 DB와 `SERVICE_ORIGIN=http://localhost:24173`인 백엔드를 켠 뒤 실행합니다. 답변을 저장하고 가상 회원을 가입시키므로 공용 DB에서는 실행하지 않습니다. 설치된 Chrome을 사용합니다. `E2E_JAR_ORIGIN`에 실행 중인 서버 주소를 지정하면 미리보기 서버 대신 화면을 담은 JAR을 직접 검사합니다. 이때 백엔드의 `SERVICE_ORIGIN`도 같은 주소여야 하며 CI가 이 방식을 씁니다.
 
 - 포트를 바꾸려면 `E2E_SERVER_PORT`(기본 24173), `E2E_MOCK_PORT`(기본 24175), `BACKEND_ORIGIN`을 지정하고 백엔드의 `SERVICE_ORIGIN`도 맞춥니다.
 - 시나리오마다 새 회원을 가입시키므로, 로컬 백엔드의 `mycheongyak.rate-limit.policies.*.requests`를 높여야 429 없이 끝납니다.

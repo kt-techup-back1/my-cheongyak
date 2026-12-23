@@ -3,6 +3,7 @@
 # 로컬의 ./gradlew check 와 같은 검사(단위·통합 테스트, Checkstyle, 커버리지 70%)를 깨끗한 리눅스에서 다시 실행하고,
 # verify-backend-reports.py로 "테스트가 실제로 실행되었는지"까지 확인한 뒤 SonarCloud 분석을 보냅니다.
 # 로컬에서 통과했는데 여기서 실패하면: 대소문자 다른 파일명, 잠금 파일 미갱신, Docker 의존 테스트를 먼저 의심하세요.
+# assemble의 bootJar가 화면도 빌드합니다. Node.js는 Gradle이 내려받으므로 따로 설치하지 않습니다(화면 검사는 frontend-ci.yml).
 # 변경 권한: CODEOWNERS 관리자 리뷰 필요.
 # ─────────────────────────────────────────────────────────────────────────────
 name: 백엔드 빌드 및 테스트
@@ -62,12 +63,6 @@ jobs:
           cache-provider: basic
           cache-read-only: ${{ github.event_name != 'push' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
           dependency-graph: disabled
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Test frontend
-        run: npm --prefix frontend test
       - name: Check Docker availability
         run: docker info
       - name: Build, style checks and tests

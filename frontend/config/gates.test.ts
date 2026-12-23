@@ -158,19 +158,29 @@ describe('빌드 결과물', () => {
       'mockServiceWorker.js': '',
       'layout.js': '',
       'assets/index.js': 'const notice = "Mock 모드";',
+      'assets/inspection-a1.js': '',
     });
     expect(await findBuildProblems(dist)).toHaveLength(4);
   });
 
   it('정상 결과물은 통과한다', async () => {
-    const dist = await folderWith({ 'index.html': html, 'assets/index.js': 'export {};' });
+    const dist = await folderWith({
+      'index.html': html,
+      'assets/index.js': 'export {};',
+      'assets/inspection-a1.js': '',
+    });
     expect(await findBuildProblems(dist)).toEqual([]);
+  });
+
+  it('검증 패널의 파일 이름이 바뀌어 서버가 운영에서 막지 못하는 상태를 찾는다', async () => {
+    const dist = await folderWith({ 'index.html': html, 'assets/panel-a1.js': '' });
+    expect(await findBuildProblems(dist)).toEqual(['검증 패널 파일 없음: assets/inspection-*.js']);
   });
 
   it('빌드 명령은 문제가 있으면 실패하고, 없으면 확인했다고 남긴다', async () => {
     const verify = (dist: string) =>
       promisify(execFile)(process.execPath, [join(import.meta.dirname, 'verify-build.ts'), dist]);
-    const good = await folderWith({ 'index.html': html });
+    const good = await folderWith({ 'index.html': html, 'assets/inspection-a1.js': '' });
     expect((await verify(good)).stdout).toContain('빌드 결과물 확인');
     await writeFile(join(good, 'layout.js'), '');
     await expect(verify(good)).rejects.toMatchObject({ code: 1 });
