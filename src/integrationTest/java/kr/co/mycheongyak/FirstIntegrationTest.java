@@ -95,6 +95,7 @@ class FirstIntegrationTest {
     private static final JsonMapper JSON = new JsonMapper();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final byte[] ACCESS_TEST_KEY = new SecureRandom().generateSeed(32);
+    private static final String ONE_TIME_TOKEN = "A".repeat(43);
     private static final String JWT_ISSUER = "https://issuer.example.test";
     private static final String JWT_AUDIENCE = "mycheongyak-integration";
 
@@ -1132,6 +1133,18 @@ class FirstIntegrationTest {
                 ACCESS_TEST_KEY);
     }
 
+    private void seedOneTimeToken(String purpose) throws Exception {
+        long member = jdbc.queryForObject(
+                "insert into member (created_at, updated_at) values (now(), now()) returning id", Long.class);
+        byte[] hash = MessageDigest.getInstance("SHA-256")
+                .digest(ONE_TIME_TOKEN.getBytes(StandardCharsets.US_ASCII));
+        jdbc.update("delete from member_one_time_token where token_hash = ?", hash);
+        jdbc.update("""
+                insert into member_one_time_token (member_id, purpose, token_hash, created_at, expires_at)
+                values (?, ?, ?, now(), now() + interval '30 minutes')
+                """, member, purpose, hash);
+    }
+
     private HttpResponse<String> callOperation(String verb, String template, String operation, String token) throws Exception {
         String path = template.replace("{date}", "2026-11-20").replace("{complexId}", "1101")
                 .replace("{supplyId}", "2050").replace("{modelId}", "3101").replaceAll("\\{[^}]+}", "1024");
@@ -1142,6 +1155,8 @@ class FirstIntegrationTest {
             jdbc.update("""
                     insert into facility (id, source, source_key, category, name, latitude, longitude, fetched_at)
                     values (1024, 'TEST', 'contract', 'PARK', '시설', 37.5, 126.9, now()) on conflict (id) do nothing""");
+        } else if (Set.of("confirmPasswordReset", "confirmEmailVerification").contains(operation)) {
+            seedOneTimeToken("confirmPasswordReset".equals(operation) ? "PASSWORD_RESET" : "EMAIL_VERIFICATION");
         } else if ("confirmAnnouncementCancellation".equals(operation)) {
             jdbc.update("""
                     insert into announcement (id, source, house_manage_no, notice_no, title, region, notice_date,
@@ -1162,8 +1177,8 @@ class FirstIntegrationTest {
                 Map.entry("signUp", "{\"email\":\"fixture@example.test\",\"password\":\"fixture\",\"notificationChoice\":{\"inApp\":false,\"email\":false}}"),
                 Map.entry("login", "{\"email\":\"fixture@example.test\",\"password\":\"fixture\"}"),
                 Map.entry("requestPasswordReset", "{\"email\":\"fixture@example.test\"}"),
-                Map.entry("confirmPasswordReset", "{\"token\":\"fixture\",\"newPassword\":\"fixture\"}"),
-                Map.entry("confirmEmailVerification", "{\"token\":\"fixture\"}"),
+                Map.entry("confirmPasswordReset", "{\"token\":\"" + ONE_TIME_TOKEN + "\",\"newPassword\":\"fixture\"}"),
+                Map.entry("confirmEmailVerification", "{\"token\":\"" + ONE_TIME_TOKEN + "\"}"),
                 Map.entry("completeKakaoLink", "{\"consent\":true}"),
                 Map.entry("withdrawMember", "{\"confirmation\":\"WITHDRAW\"}"),
                 Map.entry("replaceMyProfile", "{}"),

@@ -30,22 +30,6 @@ class MvpFeatureAcceptanceTest {
     }
 
     @Test
-    @Disabled("미구현: #181 비밀번호 재설정 링크는 한 번만 사용")
-    void passwordResetTokenIsConsumedOnce() {
-        // TODO(김한욱, #181): 비밀번호 재설정 링크가 한 번만 쓰이는지 확인합니다.
-        //   - 예방하려는 오류: 옛 메일의 링크로 비밀번호가 다시 바뀌거나, 바꾼 뒤에도 기존 로그인이 살아 있는 문제.
-        //   - 추가 테스트 항목: 가입·미가입 이메일의 요청 응답이 같은지, 만료·교체된 토큰이 실패하는지.
-
-        // Given: 로그인 중인 회원이 유효한 재설정 토큰을 받은 상태
-
-        // When: POST /auth/password-reset/confirm을 같은 토큰으로 두 번 호출
-
-        // Then: 첫 번째만 성공, 두 번째는 실패
-        //   바꾸기 전에 받은 Access·Refresh는 모두 401
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 두 번째 사용은 실패하고 기존 로그인은 모두 끊김");
-    }
-
-    @Test
     @Disabled("미구현: #182 탈퇴하면 본인 데이터만 모두 삭제")
     void withdrawalDeletesAllOwnedRows() {
         // TODO(김한욱, #182): 탈퇴하면 그 회원의 데이터만 모두 지워지는지 확인합니다.

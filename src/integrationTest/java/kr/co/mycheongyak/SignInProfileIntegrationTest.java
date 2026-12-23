@@ -82,6 +82,34 @@ class SignInProfileIntegrationTest {
         }
     }
 
+    /** 이메일 인증 API는 가입·로그인과 별개로 EMAIL_AUTH_ENABLED=true일 때만 운영에서 열립니다(#181). */
+    @Test
+    void productionOpensEmailOperationsOnlyWhenActivated() throws Exception {
+        try (var app = start("", "--EMAIL_AUTH_ENABLED=true", "--my-cheongyak.jwt.issuer=production-like",
+                "--my-cheongyak.jwt.audience=production-like",
+                "--my-cheongyak.jwt.secret-base64=" + TestJwtKey.BASE64);
+                var client = HttpClient.newHttpClient()) {
+            assertThat(post(client, app, "/auth/password-reset/request",
+                    "{\"email\":\"closed@example.test\"}").statusCode()).isEqualTo(202);
+            assertThat(post(client, app, "/auth/password-reset/confirm",
+                    "{\"token\":\"unknown\",\"newPassword\":\"fixture\"}").statusCode()).isEqualTo(400);
+            assertThat(post(client, app, "/auth/email-verification/confirm",
+                    "{\"token\":\"unknown\"}").statusCode()).isEqualTo(400);
+            assertThat(post(client, app, "/auth/email-verification/request", "").statusCode()).isEqualTo(401);
+            assertThat(post(client, app, "/auth/login", "{}").statusCode()).isEqualTo(403);
+        }
+    }
+
+    /** 시연 환경은 메일 발송이 차단되므로 이메일 인증 API를 열지 않습니다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"demo", "development,demo"})
+    void demoKeepsEmailOperationsClosed(String profiles) throws Exception {
+        try (var app = start(profiles); var client = HttpClient.newHttpClient()) {
+            assertThat(post(client, app, "/auth/password-reset/request", "{}").statusCode()).isEqualTo(403);
+            assertThat(post(client, app, "/auth/email-verification/confirm", "{}").statusCode()).isEqualTo(403);
+        }
+    }
+
     /** 운영에서 JWT 키 설정이 빠지면 서버가 아예 켜지지 않는지 확인합니다. */
     @Test
     void productionRefusesToStartWithoutJwtSettings() {

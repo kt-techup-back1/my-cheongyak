@@ -69,7 +69,7 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 
 | 영역 | 포함 API 수 | 현재 상태 | 주요 담당 이슈 |
 | --- | :---: | --- | --- |
-| 회원 인증·계정 (후속) | 8개 | ⬜ 스켈레톤(`501`) — 이메일 확인·비밀번호 재설정, 카카오 로그인·연결, 탈퇴 | [#180](https://github.com/kt-techup-back1/my-cheongyak/issues/180), [#181](https://github.com/kt-techup-back1/my-cheongyak/issues/181), [#182](https://github.com/kt-techup-back1/my-cheongyak/issues/182) |
+| 회원 인증·계정 (후속) | 8개 | ✅ 이메일 확인·비밀번호 재설정 4개(`EMAIL_AUTH_ENABLED`) / ⬜ 스켈레톤(`501`) — 카카오 로그인·연결, 탈퇴 | [#180](https://github.com/kt-techup-back1/my-cheongyak/issues/180), [#181](https://github.com/kt-techup-back1/my-cheongyak/issues/181), [#182](https://github.com/kt-techup-back1/my-cheongyak/issues/182) |
 | 회원 프로필·선호·이관 | 5개 | 🔄 PR 검토 중(`#270` 내 정보·선호 4개) / ⬜ 비회원 입력 옮기기 1개 스켈레톤 | [#183](https://github.com/kt-techup-back1/my-cheongyak/issues/183), [#184](https://github.com/kt-techup-back1/my-cheongyak/issues/184) |
 | 회원 자격 요약·가점 | 2개 | 🔄 PR 검토 중(`#264` 유형별·배우자 명의, `#265` 요약·가점) / ⬜ 잔여세대 판정 예정 | [#191](https://github.com/kt-techup-back1/my-cheongyak/issues/191), [#192](https://github.com/kt-techup-back1/my-cheongyak/issues/192), [#215](https://github.com/kt-techup-back1/my-cheongyak/issues/215) |
 | 관심 공고·알림·이메일 | 7개 | ⬜ 스켈레톤(`501`) — DB 알림 대기함(Outbox)·이메일 발송 큐 저장 구현 완료, 실행 작업자·API 로직 예정 | [#185](https://github.com/kt-techup-back1/my-cheongyak/issues/185), [#187](https://github.com/kt-techup-back1/my-cheongyak/issues/187) |
