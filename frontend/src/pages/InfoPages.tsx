@@ -19,20 +19,6 @@ export function GuidePage() {
   );
 }
 
-export function SavedPage() {
-  useInspectionContext(['interests']);
-  return (
-    <>
-      <PageHeading title="즐겨찾기" description="관심 공고와 신청 현황을 모아보는 공간입니다." />
-      <section className="form-panel">
-        <h2>즐겨찾기 준비 중</h2>
-        <p>회원 인증과 저장 기능이 연결되면 사용할 수 있습니다.</p>
-        <Link to="/explore">공고 둘러보기</Link>
-      </section>
-    </>
-  );
-}
-
 export function DashboardPage() {
   useInspectionContext(['dashboard', 'interests', 'notifications']);
   return (

@@ -78,6 +78,19 @@ export const endpoints = {
     auth: 'required',
     private: true,
   },
+  interests: { method: 'GET', path: '/interests', auth: 'required', private: true },
+  saveInterest: {
+    method: 'PUT',
+    path: '/interests/{announcementId}',
+    auth: 'required',
+    private: true,
+  },
+  removeInterest: {
+    method: 'DELETE',
+    path: '/interests/{announcementId}',
+    auth: 'required',
+    private: true,
+  },
 } as const satisfies Record<string, Endpoint>;
 
 export type EndpointKey = keyof typeof endpoints;

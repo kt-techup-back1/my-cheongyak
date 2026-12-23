@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { request } from './client';
-import type { AnnouncementPage } from './types';
+import type { AnnouncementPage, Interest } from './types';
 
 export type Region = 'SEOUL' | 'GYEONGGI';
 
@@ -69,4 +69,32 @@ export const preferencesQuery = () =>
   queryOptions({
     queryKey: ['preferences'],
     queryFn: ({ signal }) => request('preferences', { signal }),
+  });
+
+export type InterestView = 'BOOKMARKED' | 'APPLICATIONS';
+
+export const interestPageQuery = (view: InterestView, page: number) =>
+  queryOptions({
+    queryKey: ['interests', view, page],
+    queryFn: ({ signal }) => request('interests', { query: { view, page, size: 10 }, signal }),
+  });
+
+/** 한 건만 조회하는 API가 없어 두 목록에서 찾습니다. 어느 목록에도 없으면 null입니다. */
+async function findInterest(id: string, signal: AbortSignal): Promise<Interest | null> {
+  const size = 50;
+  for (const view of ['BOOKMARKED', 'APPLICATIONS'] as const) {
+    for (let page = 0, total = 1; page * size < total; page += 1) {
+      const result = await request('interests', { query: { view, page, size }, signal });
+      const found = result.items.find(({ announcementId }) => announcementId === id);
+      if (found) return found;
+      total = result.totalElements;
+    }
+  }
+  return null;
+}
+
+export const interestQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['interest', id],
+    queryFn: ({ signal }) => findInterest(id, signal),
   });

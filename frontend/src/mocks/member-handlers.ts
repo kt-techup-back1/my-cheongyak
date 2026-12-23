@@ -2,6 +2,8 @@ import { http, HttpResponse } from 'msw/http';
 import type {
   Credentials,
   DraftImport,
+  Interest,
+  InterestUpdate,
   PasswordReset,
   Preferences,
   Profile,
@@ -23,6 +25,7 @@ const initial = () => ({
   signedIn: false,
   tokens: new Set(Object.values(mockTokens)),
   profile: {} as Profile,
+  interests: new Map<string, Interest>(),
   preferences: {
     preferredRegions: [],
     facilityCategories: [],
@@ -104,6 +107,44 @@ export const memberHandlers = [
       return HttpResponse.json(next);
     });
   }),
+  http.get('/api/v1/interests', ({ request }) => {
+    const params = new URL(request.url).searchParams;
+    const page = Number(params.get('page') ?? 0);
+    const size = Number(params.get('size') ?? 20);
+    const applications = params.get('view') === 'APPLICATIONS';
+    return member(() => {
+      const items = [...state.interests.values()].filter(({ status, bookmarked }) =>
+        applications ? status !== 'INTERESTED' : bookmarked,
+      );
+      return HttpResponse.json({
+        items: items.slice(page * size, (page + 1) * size),
+        page,
+        size,
+        totalElements: items.length,
+      });
+    });
+  }),
+  http.put('/api/v1/interests/:id', async ({ request, params }) => {
+    const { status, bookmarked } = (await request.json()) as InterestUpdate;
+    return member(() => {
+      const announcementId = String(params.id);
+      const saved: Interest = {
+        announcementId,
+        status,
+        bookmarked: bookmarked ?? state.interests.get(announcementId)?.bookmarked ?? true,
+        updatedAt: new Date().toISOString(),
+      };
+      state.interests.set(announcementId, saved);
+      return HttpResponse.json(saved);
+    });
+  }),
+  http.delete('/api/v1/interests/:id', ({ params }) =>
+    member(() => {
+      const old = state.interests.get(String(params.id));
+      if (old) state.interests.set(old.announcementId, { ...old, bookmarked: false });
+      return done();
+    }),
+  ),
   http.post('/api/v1/auth/signup', async ({ request }) => {
     const { email, password } = (await request.json()) as SignUpRequest;
     if (state.accounts.has(email)) {

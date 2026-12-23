@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { AnnouncementDetail } from '../../shared/api/types';
 import { isDraftEnabled } from '../../shared/config/runtime';
@@ -24,7 +24,12 @@ function priceRange({ complexes, unassignedHousingModels }: AnnouncementDetail):
   return lowest === highest ? priceText(lowest) : `${priceText(lowest)}~${priceText(highest)}`;
 }
 
-export function NoticeDetail({ notice }: { notice: AnnouncementDetail }) {
+interface Props {
+  notice: AnnouncementDetail;
+  /** 회원의 즐겨찾기와 신청 기록입니다. */
+  interest: ReactNode;
+}
+export function NoticeDetail({ notice, interest }: Props) {
   const supplyLabels = useMemo(
     () => new Map(notice.supplies.map(({ id, type }) => [id, supplyName(type)])),
     [notice.supplies],
@@ -57,6 +62,7 @@ export function NoticeDetail({ notice }: { notice: AnnouncementDetail }) {
         <ExternalLink url={notice.officialUrl}>공식 공고문 ↗</ExternalLink>{' '}
         <ExternalLink url={notice.cancellationNoticeUrl}>취소 공고문 ↗</ExternalLink>
       </p>
+      {interest}
       <DetailPanels
         facilities={
           <section className="neighborhood-panel" aria-labelledby="neighborhood-title">

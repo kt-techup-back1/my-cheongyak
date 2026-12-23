@@ -145,6 +145,21 @@ export const catalog: Record<InspectionKey, Item> = {
     action: '선호를 고르고 저장',
     fields: '저장한 선호 → 선호 요약',
   }),
+  interests: live('interests', {
+    title: '관심 공고',
+    action: '관심 공고 열기',
+    fields: '공고 번호·신청 기록 → 관심 목록',
+  }),
+  saveInterest: live('saveInterest', {
+    title: '관심 공고 저장',
+    action: '공고 상세에서 즐겨찾기나 신청 기록 변경',
+    fields: '저장한 상태 → 즐겨찾기 버튼과 신청 기록',
+  }),
+  removeInterest: live('removeInterest', {
+    title: '즐겨찾기 해제',
+    action: '즐겨찾기 해제(신청 기록은 유지)',
+    fields: 'HTTP 204 → 즐겨찾기 버튼',
+  }),
   map: planned('GET', '/announcements/map', '지도', '공고 좌표 → 지도 표시'),
   calendar: planned('GET', '/announcements/calendar', '청약 일정', '날짜별 집계 → 일정 목록'),
   finance: planned(
@@ -154,6 +169,5 @@ export const catalog: Record<InspectionKey, Item> = {
     '계산 결과 → 자금 요약',
   ),
   dashboard: planned('GET', '/dashboard', '내 청약 준비', '대시보드 응답 → 개인 요약', true),
-  interests: planned('GET', '/interests', '관심 공고', '관심 공고 → 관심 목록', true),
   notifications: planned('GET', '/notifications', '맞춤형 알림', '알림 → 알림 목록', true),
 };

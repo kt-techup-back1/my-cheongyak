@@ -1820,3 +1820,80 @@
 .confirm-dialog > :not(:first-child) {
   margin-top: 0.9rem;
 }
+
+/* 관심 공고 */
+.interest-panel {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  margin-block: 0 var(--space-4);
+  font-size: 0.9rem;
+}
+.interest-panel > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+}
+.interest-panel [role='status']:empty {
+  display: none;
+}
+.interest-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+.interest-views {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: var(--space-4);
+}
+.interest-views a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding-inline: 1rem;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  font-weight: 650;
+  text-decoration: none;
+}
+.interest-views a[aria-current] {
+  border-color: var(--primary);
+  background: var(--soft);
+  color: var(--soft-text);
+}
+.interest-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.interest-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-block: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+.interest-row > div:first-child {
+  display: grid;
+  flex: 1 1 12rem;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.interest-row > .feedback {
+  flex-basis: 100%;
+}
+.interest-status {
+  justify-self: start;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--soft-text);
+  font-size: 0.8rem;
+  font-weight: 650;
+}

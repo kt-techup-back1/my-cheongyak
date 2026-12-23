@@ -11,7 +11,7 @@ test.describe('예전 해시 주소', () => {
     ['/#guide', '/guide', '청약 신청 안내'],
     ['/#account', '/account', '로그인'],
     ['/#signup', '/signup', '회원가입'],
-    ['/#saved', '/saved', '즐겨찾기'],
+    ['/#saved', '/saved', '관심 공고'],
     ['/#dashboard', '/dashboard', '내 청약 준비'],
     ['/prototype-layout#explore', '/explore', '청약 공고 탐색'],
     ['/first-integration', '/explore', '청약 공고 탐색'],

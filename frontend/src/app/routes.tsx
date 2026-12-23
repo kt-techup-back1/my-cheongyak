@@ -5,10 +5,11 @@ import { CalendarPage } from '../pages/CalendarPage';
 import { ExamplePage } from '../pages/ExamplePage';
 import { ExplorePage } from '../pages/ExplorePage';
 import { HomePage } from '../pages/HomePage';
-import { DashboardPage, GuidePage, SavedPage } from '../pages/InfoPages';
+import { DashboardPage, GuidePage } from '../pages/InfoPages';
 import { MissingPage } from '../pages/MissingPage';
 import { NoticePage } from '../pages/NoticePage';
 import { ProfileEditRoute, ProfileImportRoute, ProfilePage } from '../pages/ProfilePage';
+import { SavedPage } from '../pages/SavedPage';
 import type { RouteHandle } from './Layout';
 
 const analysis: RouteHandle = { mainClass: 'analysis-page' };

@@ -52,6 +52,14 @@ const screens = {
   '선호 수정': openAsMember('/profile/edit/preferences', (page) =>
     expect(page.getByLabel('공원', { exact: true })).toBeVisible(),
   ),
+  '회원의 공고 상세': openAsMember('/notice/1024', (page) =>
+    page.getByRole('button', { name: '즐겨찾기', exact: true }).click(),
+  ),
+  '관심 공고': openAsMember('/notice/1024', async (page) => {
+    await page.getByRole('button', { name: '즐겨찾기', exact: true }).click();
+    await page.getByRole('link', { name: '관심 공고 모아보기' }).click();
+    await expect(page.getByRole('button', { name: /즐겨찾기 해제/ })).toBeVisible();
+  }),
   '메일의 재설정 링크': open(`/#reset-password/${'x'.repeat(43)}`),
   '메일의 확인 링크': open(`/#verify-email/${'x'.repeat(43)}`),
 };
