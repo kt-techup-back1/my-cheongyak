@@ -111,12 +111,22 @@ public class AnnouncementSyncJob {
     }
 
     public RecordedSync syncWithEvidence(ManualImportRun run, Scope scope, List<Cancellation> reviewedCancellations) {
-        // TODO(강영훈, #209): 지금은 본청약만 수집합니다. 잔여세대(무순위·불법행위 재공급)와 임의공급도 수집합니다.
+        return syncWithEvidence(run, ManualImportRun.Stage.APPLYHOME_MAIN, scope, reviewedCancellations);
+    }
+
+    public RecordedSync syncWithEvidence(ManualImportRun run, ManualImportRun.Stage stage,
+                                         Scope scope, List<Cancellation> reviewedCancellations) {
+        // TODO(강영훈, #209): APPLYHOME_REMAINING(무순위·불법행위 재공급)과 APPLYHOME_OPTIONAL(임의공급) 수집을 연결합니다.
         //   - 착수 첫날 실제 API 응답을 확인하고 표본을 fixtures/에 저장해 #215 담당자에게 공유합니다.
         //   - 지역 조건을 지원하지 않으므로 공고일 범위로 조회한 뒤 서울·경기만 남깁니다.
         //   - 원천별 하위 배치로 따로 기록합니다. 다시 수집해도 행이 늘지 않고, 본청약과 번호가 같아도 다른 공고입니다.
-        return sync(scope, reviewedCancellations,
-                batch -> importService.applyWithEvidence(run, ManualImportRun.Stage.APPLYHOME_MAIN, batch));
+        return switch (stage) {
+            case APPLYHOME_MAIN -> sync(scope, reviewedCancellations,
+                    batch -> importService.applyWithEvidence(run, stage, batch));
+            case APPLYHOME_REMAINING, APPLYHOME_OPTIONAL ->
+                    throw new UnsupportedOperationException("아직 구현되지 않은 청약홈 수집 단계입니다: " + stage);
+            default -> throw new IllegalArgumentException("청약홈 수집에서 지원하지 않는 단계입니다: " + stage);
+        };
     }
 
     private <T> T sync(Scope scope, List<Cancellation> reviewedCancellations,
