@@ -948,6 +948,10 @@ main.analysis-page {
   background: var(--neutral-surface);
   color: var(--neutral-text);
 }
+.condition-assumed {
+  color: var(--info-text);
+  font-size: 0.875rem;
+}
 .condition-status[data-status='MET'] {
   background: var(--success-surface);
   color: var(--success-text);

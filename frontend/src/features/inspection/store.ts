@@ -23,6 +23,8 @@ let state: InspectionState = {
   traces: {},
   results: {},
 };
+/** 화면이 항목을 등록하기 전에 먼저 나간 요청입니다. 화면을 떠나면 지웁니다. */
+let requested: InspectionKey | undefined;
 let highlighted: Element | null = null;
 const listeners = new Set<() => void>();
 
@@ -61,7 +63,10 @@ export function startInspection() {
     const results = { ...state.results };
     if (trace.state === '요청 중') delete results[key];
     update({ traces: { ...state.traces, [key]: trace }, results });
-    if (trace.state === '요청 중') select(key);
+    if (trace.state === '요청 중') {
+      requested = key;
+      select(key);
+    }
   });
   connectInspection({
     select,
@@ -71,8 +76,12 @@ export function startInspection() {
       update({ traces, results: { ...state.results, [key]: text } });
     },
     context(keys, retries = {}) {
-      if (!keys.length) clearHighlight();
-      const selected = state.selected && keys.includes(state.selected) ? state.selected : keys[0];
+      if (!keys.length) {
+        clearHighlight();
+        requested = undefined;
+      }
+      const selected =
+        [state.selected, requested].find((key) => key && keys.includes(key)) ?? keys[0];
       update({ current: keys, retries, selected });
     },
     isOpen: () => state.open,

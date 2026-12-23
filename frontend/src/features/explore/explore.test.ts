@@ -56,6 +56,21 @@ it('서버가 판정한 조건 수로만 묶는다', () => {
   expect(summarizeEligibility(result())).toMatchObject({ bucket: 'review' });
 });
 
+it('순위·가점 조건만 미충족이면 제외하지 않고, 확정된 종합 결과를 그대로 따른다', () => {
+  const summarize = (status: string, ...checks: [scope: string, status: string][]) =>
+    summarizeEligibility({
+      status,
+      checks: checks.map(([scope, value]) => ({ scope, status: value })),
+    } as EligibilityResult);
+  expect(
+    summarize('NEEDS_REVIEW', ['APPLICATION', 'MET'], ['RANK', 'NOT_MET'], ['SCORE', 'NOT_MET']),
+  ).toMatchObject({ bucket: 'candidate', label: '충족 1건 · 확인 필요' });
+  expect(summarize('MET', ['APPLICATION', 'MET'])).toMatchObject({
+    bucket: 'candidate',
+    label: '신청 자격 충족',
+  });
+});
+
 it('지역 우선순위는 분류와 건수에 넣지 않고 배지로만 알린다', () => {
   const summarize = (application: string, priority: string) =>
     summarizeEligibility({
