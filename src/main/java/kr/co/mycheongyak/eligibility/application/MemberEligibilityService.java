@@ -1,6 +1,8 @@
 package kr.co.mycheongyak.eligibility.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.eligibility.application.DisqualifiedWinPolicy.Answers;
+import kr.co.mycheongyak.eligibility.application.DisqualifiedWinPolicy.History;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.AnalysisCounts;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ProfileScore;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResult;
@@ -75,12 +77,19 @@ public class MemberEligibilityService {
 
     private EligibilityResult evaluate(EligibilitySource source, ProfileAnswersSnapshot profile,
                                        ApplicantRole role, LocalDate today) {
-        // TODO(박상민, #192): #183 공개 답변을 명의별로 매핑한다. 연결 후에는 미응답도 Answers에 담는다.
-        return evaluate(source, profile, role, today, Optional.empty());
+        var applicant = profile == null ? null : profile.applicant();
+        var spouse = profile == null || profile.applyingWith() == ProfileAnswersSnapshot.ApplyingWith.ALONE
+                || profile.spouse() == null ? null : profile.spouse().facts();
+        // 미응답도 판정 대상이다. ALONE은 배우자의 제58조 답변만 제외하고 세대 정보는 유지한다.
+        var self = applicant == null ? new History(null, null)
+                : new History(applicant.hasDisqualifiedWinCancellation(), applicant.disqualifiedWonOn());
+        var partner = spouse == null ? new History(null, null)
+                : new History(spouse.hasDisqualifiedWinCancellation(), spouse.disqualifiedWonOn());
+        return evaluate(source, profile, role, today, new Answers(self, partner));
     }
 
     EligibilityResult evaluate(EligibilitySource source, ProfileAnswersSnapshot profile, ApplicantRole role,
-                               LocalDate today, Optional<DisqualifiedWinPolicy.Answers> cancellations) {
+                               LocalDate today, Answers cancellations) {
         var selection = new RuleSetCatalog.Selection(null, null);
         var checks = new ArrayList<ConditionCheck>();
         var dated = new ArrayList<ReferenceDatePolicy.Check>();
@@ -186,7 +195,7 @@ public class MemberEligibilityService {
                                    List<ConditionCheck> checks, List<ReferenceDatePolicy.Check> dated,
                                    Integer priceYear, FamilySupply family, ApplicantRole role,
                                    ApplicantRole.Personal personal,
-                                   Optional<DisqualifiedWinPolicy.Answers> cancellations) {
+                                   Answers cancellations) {
         var dates = profile.confirmationDates();
         var policy = new ReferenceDatePolicy(source.noticeDate(), dates == null
                 ? new ProfileAnswersSnapshot.ConfirmationDates(null, null, null, null, null, null, null) : dates);
@@ -215,7 +224,7 @@ public class MemberEligibilityService {
                 "SUBSCRIPTION_ACCOUNT", available, source.officialUrl()));
         var restrictions = new SpecialWinningPolicy(policy, family, role, source.officialUrl());
         var memberKeys = homes.winningMemberKeys(profile);
-        var winningChecks = restrictions.evaluate(profile, memberKeys, cancellations);
+        var winningChecks = restrictions.evaluate(profile, memberKeys, Optional.of(cancellations));
         checks.addAll(winningChecks);
         for (var check : winningChecks) {
             if ("DISQUALIFIED_WIN".equals(check.conditionCode()) && Boolean.TRUE.equals(check.assumedCurrentState())) {

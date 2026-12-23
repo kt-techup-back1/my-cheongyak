@@ -322,7 +322,7 @@ paths:
         유효한 회원 Bearer 토큰을 제출하면 쿠키 유무와 관계없이 회원 분기를 선택합니다.
         회원은 본인 프로필로 분석하며 프로필이 없으면 USER_INPUT_MISSING을 포함해 보류합니다. 문래 민영 일반공급 및 특별공급의 검증된 조건을 판정합니다.
         회원은 확정된 필수 조건 미충족 시 NOT_MET, 필수 조건을 모두 충족하면 MET, 추가 확인이 필요하거나 미래 공고이면 NEEDS_REVIEW입니다.
-        제58조 답변 연결 전에는 해당 조건이 남아 있어 다른 필수 조건을 모두 충족해도 PARTIAL_RULES로 보류합니다.
+        제58조 부적격 당첨 제한은 신청 명의자의 프로필 답변으로 판정합니다. ALONE에서 배우자 명의로 분석하면 배우자의 제58조 답변은 미입력으로 처리합니다.
         회원이 선택한 명의로 노부모부양(SP-ELDER), 다자녀(SP-MULTI), 신생아(SP-NEW)의 가족 조건을 APPLICATION 범위에서 제공합니다.
         세대 무주택은 별도 조건이고 노부모부양·신생아는 세대주 조건도 확인합니다.
         자녀 인정에 임신·입양 증빙이 필요하면 UNKNOWN, 판단에 필요한 입력이 부족하면 NOT_ANSWERED로 표시합니다.
@@ -2173,7 +2173,7 @@ components:
           - NEEDS_REVIEW
           - MET
           - NOT_MET
-          description: 신청 자격의 종합 상태입니다. 문래 회원 일반·특별공급은 재당첨 제한을 평가하고 특별공급은 공급 횟수를 별도로 확인하며, 제58조 답변 연결 전에는 DISQUALIFIED_WIN을 UNKNOWN(OUT_OF_INPUT_SCOPE)으로 표시합니다. 연결 후 취소 여부 미입력은 NOT_ANSWERED, 취소 이력이 있으나 당첨일 미상은 UNKNOWN(RULE_NOT_VERIFIED)입니다. 문래 생애최초·신혼부부·신생아의 INCOME_OR_REAL_ESTATE는 소득 또는 추첨공급 부동산 요건을 평가합니다. 회원 문래 생애최초의 SP-FIRST는 과거 주택 소유 이력, FIRST_INCOME_TAX는 명의별 납세 자기신고, FIRST_SINGLE_AREA는 단독세대 면적 조건입니다. 신혼부부의 SP-MARRY는 혼인기간 조건이며 해당 조건 충족만으로 종합 MET을 확정하지 않습니다. 순위, 지역 우선공급, 가점은 별도 결과입니다. 미래 기준일(referenceDate > today)의 예상 분석은 확정 MET으로 반환하지 않고 NEEDS_REVIEW와 evaluationBasis=PROJECTED_FUTURE로 구분합니다.
+          description: 신청 자격의 종합 상태입니다. 문래 회원 일반·특별공급은 재당첨 제한을 평가하고 특별공급은 공급 횟수를 별도로 확인하며, 제58조 DISQUALIFIED_WIN은 명의별로 판정합니다. 취소 여부 미입력은 NOT_ANSWERED, 취소 이력이 있으나 당첨일 미상은 UNKNOWN(RULE_NOT_VERIFIED)입니다. 문래 생애최초·신혼부부·신생아의 INCOME_OR_REAL_ESTATE는 소득 또는 추첨공급 부동산 요건을 평가합니다. 회원 문래 생애최초의 SP-FIRST는 과거 주택 소유 이력, FIRST_INCOME_TAX는 명의별 납세 자기신고, FIRST_SINGLE_AREA는 단독세대 면적 조건입니다. 신혼부부의 SP-MARRY는 혼인기간 조건이며 해당 조건 충족만으로 종합 MET을 확정하지 않습니다. 순위, 지역 우선공급, 가점은 별도 결과입니다. 미래 기준일(referenceDate > today)의 예상 분석은 확정 MET으로 반환하지 않고 NEEDS_REVIEW와 evaluationBasis=PROJECTED_FUTURE로 구분합니다.
         evaluationBasis:
           type: string
           nullable: true

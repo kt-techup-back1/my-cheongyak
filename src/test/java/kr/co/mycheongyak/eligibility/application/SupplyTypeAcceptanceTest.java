@@ -192,7 +192,7 @@ class SupplyTypeAcceptanceTest {
         var source = noticeSource(1024, 2050, "GENERAL", 3101, false);
         var answers = role == ApplicantRole.SELF ? new DisqualifiedWinPolicy.Answers(input.history, null)
                 : new DisqualifiedWinPolicy.Answers(null, input.history);
-        return service.evaluate(source, profile(), role, LocalDate.now(clock), Optional.of(answers));
+        return service.evaluate(source, profile(), role, LocalDate.now(clock), answers);
     }
 
     @Test
@@ -276,7 +276,7 @@ class SupplyTypeAcceptanceTest {
         expect(result, "HOUSEHOLDER", "MET");
         expect(result, "NO_RECENT_WIN", "MET");
         expect(result, "SUBSCRIPTION_ACCOUNT_PERIOD", "MET");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
     }
 
     @Test
@@ -328,7 +328,7 @@ class SupplyTypeAcceptanceTest {
     void singleBuyerAtSixtySquareMetersMeetsAreaLimit() {
         var result = singleBuyer(new EligibilitySource.Model(3101, BigDecimal.valueOf(60), 1, "CONFIRMED"));
         expect(result, "FIRST_SINGLE_AREA", "MET");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
     }
 
     private EligibilityResult singleBuyer(EligibilitySource.Model model) {
@@ -420,7 +420,7 @@ class SupplyTypeAcceptanceTest {
         var result = analyze(GoldenCase.W04, 2053, "NEWLYWED");
         assertThat(expect(result, "INCOME_OR_REAL_ESTATE", "MET").reason()).contains("추첨공급");
         expect(result, "SP-MARRY", "MET");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
     }
 
     @Test
@@ -442,7 +442,7 @@ class SupplyTypeAcceptanceTest {
         child(LocalDate.of(2007, 11, 14), null);
         account = savings(LocalDate.of(2026, 5, 13), 3_000_000L);
         var result = analyze(GoldenCase.M01, 2052, "MULTI_CHILD");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
         expect(result, "SP-MULTI", "MET");
         expect(result, "HOUSEHOLD_HOMELESS", "MET");
         expect(result, "SUBSCRIPTION_ACCOUNT_PERIOD", "MET");
@@ -486,7 +486,7 @@ class SupplyTypeAcceptanceTest {
     void e01InLawAtBothBoundaries() {
         marry(DATE.minusYears(5), false);
         parent(Relationship.SPOUSE_LINEAL_ASCENDANT, LocalDate.of(1961, 11, 13), THREE_YEARS, false, false);
-        assertThat(elder(GoldenCase.E01, "MET").reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(elder(GoldenCase.E01, "MET").reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
     }
 
     @Test
@@ -567,7 +567,7 @@ class SupplyTypeAcceptanceTest {
         child(LocalDate.of(2024, 11, 13), null);
         income = 9_793_892L;
         var result = newborn(GoldenCase.N01, "MET");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
         assertThat(expect(result, "INCOME_OR_REAL_ESTATE", "MET").reason()).contains("우선공급", "130%");
     }
 
@@ -688,8 +688,7 @@ class SupplyTypeAcceptanceTest {
         if (id == 2050 || id >= 2052 && id <= 2056) {
             expect(result, "MINIMUM_ADULT_AGE", "MET");
             expect(result, "APPLICATION_RESIDENCE", "MET");
-            assertThat(expect(result, "DISQUALIFIED_WIN", "UNKNOWN").unknownCause())
-                    .isEqualTo("OUT_OF_INPUT_SCOPE");
+            expect(result, "DISQUALIFIED_WIN", "MET");
             String history = spouse != null && spouse.facts().marriedOn() == null ? "NOT_ANSWERED" : "MET";
             expect(result, "REWINNING_RESTRICTION", history);
             if (id != 2050) {
@@ -697,11 +696,10 @@ class SupplyTypeAcceptanceTest {
             }
         }
         scenario.verify(result);
-        // #183 연결 전 실제 응답을 먼저 검증하고, 같은 공고·답변에 #252 입력만 추가해 전체 판정을 다시 실행한다.
+        // 제58조 답변만 교체해 실제 회원 조회와 명의별 매핑을 함께 검증한다.
         assertAll(scenario.name(), Arrays.stream(Cancellation.values()).map(input -> () -> {
-            var answers = new DisqualifiedWinPolicy.Answers(input.history, null);
-            var connected = service.evaluate(source, snapshot, ApplicantRole.SELF, LocalDate.now(clock),
-                    Optional.of(answers));
+            when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(input.history)));
+            var connected = service.analyzeSupply(new AnalysisIdentity.Member(42), notice, id, model);
             scenario.verifyConnected(result, connected, input);
             if (input == Cancellation.NONE && !"UNSUPPORTED_SUPPLY".equals(scenario.knownDeferral())) {
                 scenario.verifyGoldenDecision(connected.checks(), type);
@@ -713,13 +711,18 @@ class SupplyTypeAcceptanceTest {
     }
 
     private ProfileAnswersSnapshot profile() {
+        return profile(Cancellation.NONE.history);
+    }
+
+    private ProfileAnswersSnapshot profile(DisqualifiedWinPolicy.History history) {
         boolean owns = homes.stream().anyMatch(h -> h.role() == HomeOwner.APPLICANT);
         int children = (int) members.stream()
                 .filter(m -> m.facts().relationship() == Relationship.LINEAL_DESCENDANT).count();
         var applicant = new Applicant(DATE.minusYears(35), true, owns, previouslyOwned, null, false,
                 1 + members.size() + (spouse == null ? 0 : 1), children, true, (short) homes.size(), true,
                 income, unborn, null, employment, null, null, taxFiveYears, income, null, assets,
-                null, false, null, null, null, null, null, null, null);
+                null, false, null, null, null, null, null,
+                history.hasDisqualifiedWinCancellation(), history.disqualifiedWonOn());
         var area = new Residence("11", null, ProfileAnswersSnapshot.OverseasStay.NO, null, true,
                 "11", seoulSince, null, null);
         return new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE,
@@ -849,7 +852,6 @@ class SupplyTypeAcceptanceTest {
         // #192 입력이나 지원 범위가 확장되면 해당 사례만 제거하고 수기 정답은 유지한다.
         private String knownDeferral() {
             return switch (this) {
-                case G01, G02, G05, F01, W01, W04, M01, E01, N01 -> "PARTIAL_RULES";
                 case I01, I02, I03, R01, R02, R03 -> "UNSUPPORTED_SUPPLY";
                 case N03, N04 -> "RULE_NOT_VERIFIED";
                 default -> null;
