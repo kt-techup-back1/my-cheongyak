@@ -60,19 +60,19 @@ test('질문을 오가며 답변을 저장하고 복원한다', async ({ page })
   await nextQuestion(page);
   await expect(joined).toBeVisible();
   await nextQuestion(page);
-  await page.getByLabel('인정 금액').fill('300');
+  // 0원은 답하지 않은 것과 다른 답변이므로 그대로 저장합니다.
+  await page.getByLabel('인정 금액').fill('0');
   await page.getByRole('button', { name: 'API 검증', exact: true }).click();
   await page.getByRole('button', { name: '서비스 모드', exact: true }).click();
-  await expect(page.getByLabel('인정 금액')).toHaveValue('300');
+  await expect(page.getByLabel('인정 금액')).toHaveValue('0');
 
   const saved = waitForDraft(page, 'POST');
   await save(page);
   const response = await saved;
   expect(response.status()).toBe(201);
-  // 인정 금액은 만원 단위로 입력받아 원 단위로 전송합니다.
   expect(response.request().postDataJSON()).toMatchObject({
     birthDate: '1999-04-20',
-    subscriptionAccount: { recognizedAmountWon: 3_000_000 },
+    subscriptionAccount: { recognizedAmountWon: 0 },
   });
   // 저장 직후에는 공고 탐색의 후보 탭으로 이동합니다.
   await expect(page).toHaveURL('/explore');
@@ -123,7 +123,12 @@ test('답변 없음 → 저장 → 분석 → 수정 → 재분석', async ({ pa
   await page.getByLabel('인정 금액').fill('300');
   const created = waitForDraft(page, 'POST');
   await save(page);
-  expect((await created).status()).toBe(201);
+  const response = await created;
+  expect(response.status()).toBe(201);
+  // 인정 금액은 만원 단위로 입력받아 원 단위로 전송합니다.
+  expect(response.request().postDataJSON()).toMatchObject({
+    subscriptionAccount: { recognizedAmountWon: 3_000_000 },
+  });
   // 자격 분석에서 답변을 입력하러 왔다면 저장 후 보던 분석으로 돌아갑니다.
   await expect(page).toHaveURL('/analysis/1024/2050/3101');
 
@@ -184,23 +189,29 @@ test('답변 없음 → 저장 → 분석 → 수정 → 재분석', async ({ pa
 
 test('답변을 고쳐 저장하면 탐색에서 공고를 분류한다', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
+  const saveToExplore = async () => {
+    await expect(page.getByText(/복원했습니다/)).toBeVisible();
+    await skip(page, 6);
+    const replaced = waitForDraft(page, 'PUT');
+    await save(page);
+    expect((await replaced).status()).toBe(200);
+    await expect(page).toHaveURL('/explore');
+    await expect(page.locator('[data-group="candidate"][aria-pressed="true"]')).toBeVisible();
+    // 로컬 표본의 첫 페이지에는 후보가 없을 수 있어 전체 탭에서 분류 배지를 확인합니다.
+    await page.locator('[data-group="all"]').click();
+    const badges = page.locator('.notice-eligibility-badge');
+    await expect(badges.first()).toBeVisible();
+    await expect(page.locator('.notice-eligibility-badge[data-bucket="pending"]')).toHaveCount(0);
+    await expect(badges.filter({ hasText: '분석 실패' })).toHaveCount(0);
+  };
   await saveDraft(page, baseURL);
   await page.goto('/notice/1024');
   await page.getByRole('link', { name: '내 청약 준비' }).first().click();
   await page.getByRole('link', { name: '내 청약 정보', exact: true }).click();
-  await expect(page.getByText(/복원했습니다/)).toBeVisible();
-  await skip(page, 6);
-  const replaced = waitForDraft(page, 'PUT');
-  await save(page);
-  expect((await replaced).status()).toBe(200);
-  await expect(page).toHaveURL('/explore');
-  await expect(page.locator('[data-group="candidate"][aria-pressed="true"]')).toBeVisible();
-  // 로컬 표본의 첫 페이지에는 후보가 없을 수 있어 전체 탭에서 분류 배지를 확인합니다.
-  await page.locator('[data-group="all"]').click();
-  const badges = page.locator('.notice-eligibility-badge');
-  await expect(badges.first()).toBeVisible();
-  await expect(page.locator('.notice-eligibility-badge[data-bucket="pending"]')).toHaveCount(0);
-  await expect(badges.filter({ hasText: '분석 실패' })).toHaveCount(0);
+  await saveToExplore();
+  await page.getByRole('link', { name: '홈', exact: true }).click();
+  await page.getByRole('link', { name: '저장한 답변 이어보기' }).click();
+  await saveToExplore();
 
   // 분석에서 뒤로 가면 보던 화면이 다시 열립니다.
   await page.goto('/analysis/1024/2050/3101');

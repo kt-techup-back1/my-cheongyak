@@ -52,7 +52,9 @@ test('예시 상세의 주변 시설을 켜고 끄고 강조한다', async ({ pa
 
 test('실제 공고를 번호로 조회해 가격·면적·일정을 보여준다', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto('/explore');
+  await page.goto('/example/1');
+  await page.getByRole('link', { name: '← 공고 탐색' }).click();
+  await expect(page).toHaveURL('/explore');
   await page.getByLabel('공고 번호').fill('1024');
   const lookup = page.waitForResponse((response) => response.url().endsWith(DETAIL_API));
   await page.getByRole('button', { name: '상세 조회' }).click();
@@ -67,6 +69,8 @@ test('실제 공고를 번호로 조회해 가격·면적·일정을 보여준�
   await expect(complexes.getByText('25.69평', { exact: true }).first()).toBeVisible();
   await units.getByRole('button', { name: '㎡', exact: true }).click();
   await expect(complexes.getByText('84.9409㎡', { exact: true })).toBeVisible();
+  await units.getByRole('button', { name: '평', exact: true }).click();
+  await expect(complexes.getByText('25.69평', { exact: true }).first()).toBeVisible();
 
   const timeline = page.locator('#notice-schedule [data-schedule-pane="timeline"]');
   const first = timeline.locator('li').filter({ hasText: '1순위 접수' });
