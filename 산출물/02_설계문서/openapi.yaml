@@ -13,30 +13,21 @@ x-scaffolding-contract:
     after: applicable-input-and-security-guards
     response: {$ref: '#/components/responses/ScaffoldingNotImplemented'}
     operationIds:
-    - reissue
-    - logout
     - requestPasswordReset
     - confirmPasswordReset
     - requestEmailVerification
     - confirmEmailVerification
+    - withdrawMember
+    - importGuestDraft
     - startKakaoLogin
     - completeKakaoLogin
     - completeKakaoLink
-    - withdrawMember
-    - importGuestDraft
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
-    - requestAnnouncementSync
-    - confirmAnnouncementCancellation
     - searchRecommendations
     - getDashboard
     - estimateFinances
-    - listNearbyFacilities
-    - getWalkingRoute
-    - listMyInterests
-    - saveMyInterest
-    - removeMyInterest
     - listMyNotifications
     - markMyNotificationRead
     - getMyNotificationSettings

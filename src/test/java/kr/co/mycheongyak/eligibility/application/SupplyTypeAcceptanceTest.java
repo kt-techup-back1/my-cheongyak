@@ -90,7 +90,6 @@ class SupplyTypeAcceptanceTest {
         var rules = regulated ? new RuleSetCatalog() : GeneralNoticeFixture.nonRegulated(source);
         var selection = rules.selectMember(source);
         assertThat(selection.noticeRuleSetKey()).isNotNull();
-        assertThat(rules.isRegulatedArea(source, selection)).isEqualTo(regulated);
         var announcements = mock(AnnouncementQueryService.class);
         var profiles = mock(ProfileAnswerReader.class);
         when(announcements.requireEligibilitySource(1024, 2050, null)).thenReturn(source);
@@ -531,7 +530,7 @@ class SupplyTypeAcceptanceTest {
         assertAll(scenario.name(), Arrays.stream(Cancellation.values()).map(input -> () -> {
             var answers = new DisqualifiedWinPolicy.Answers(input.history, null);
             var connected = service.evaluate(source, snapshot, ApplicantRole.SELF, LocalDate.now(clock),
-                    Optional.of(answers));
+                    answers);
             scenario.verifyConnected(result, connected, input);
             if (input == Cancellation.NONE && !"UNSUPPORTED_SUPPLY".equals(scenario.knownDeferral())) {
                 scenario.verifyGoldenDecision(connected.checks(), type);

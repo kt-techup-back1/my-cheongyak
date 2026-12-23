@@ -109,7 +109,7 @@ class AnnouncementScoreIntegrationTest {
         assertThat(result.required("partialConfirmedPoints").asInt()).isEqualTo(19);
         assertThat(result.required("missingItemCodes").values()).extracting(JsonNode::asString)
                 .containsExactly("POINT-ACCOUNT");
-        assertThat(result.required("improvementHints").values())
+        assertThat(result.required("improvementHints").values()).as(result.toPrettyString())
                 .allSatisfy(h -> assertThat(h.required("summary").asString()).isNotBlank())
                 .extracting(h -> h.required("conditionCode").asString())
                 .contains("POINT-ACCOUNT", "RULE_NOT_VERIFIED");
@@ -154,7 +154,7 @@ class AnnouncementScoreIntegrationTest {
         if (!"officialUrl".equals(missingField)) {
             assertThat(result.required("partialConfirmedPoints").isNull()).isTrue();
         }
-        assertThat(result.required("improvementHints").values())
+        assertThat(result.required("improvementHints").values()).as(result.toPrettyString())
                 .allSatisfy(h -> assertThat(h.required("summary").asString()).isNotBlank())
                 .extracting(h -> h.required("conditionCode").asString())
                 .contains("POINT-ACCOUNT", "MISSING_NOTICE_EVIDENCE")
@@ -337,7 +337,7 @@ class AnnouncementScoreIntegrationTest {
     }
 
     private static void assertOneDaySubscriptionGap(JsonNode result) {
-        assertThat(result.required("improvementHints").values())
+        assertThat(result.required("improvementHints").values()).as(result.toPrettyString())
                 .filteredOn(h -> "SUBSCRIPTION_ACCOUNT_PERIOD".equals(h.required("conditionCode").asString()))
                 .singleElement().satisfies(h -> {
                     assertThat(h.required("summary").asString()).contains("1일");
@@ -556,7 +556,7 @@ class AnnouncementScoreIntegrationTest {
     }
 
     private static void assertOneWonDepositGap(JsonNode result) {
-        assertThat(result.required("improvementHints").values())
+        assertThat(result.required("improvementHints").values()).as(result.toPrettyString())
                 .filteredOn(h -> "SUBSCRIPTION_ACCOUNT_AMOUNT".equals(h.required("conditionCode").asString()))
                 .singleElement().satisfies(h -> {
                     assertThat(h.required("currentValue").asString()).isEqualTo("2999999");

@@ -200,7 +200,7 @@ class HouseholdEligibilityIntegrationTest {
                 values (?, 'relative', 0, 'SPOUSE_LINEAL_ASCENDANT', '1955-01-01', false, false, '2020-01-01',
                         false, 'SPOUSE', true, true, false)
                 """, id);
-        var selfNewlywed = analyze(token, 2053, "&applicant=SELF");
+        var selfNewlywed = analyze(token, 2053, "&applicant=SELF", "NOT_MET");
         var spouseNewlywed = analyze(token, 2053, "&applicant=SPOUSE", "NOT_MET");
         assertThat(status(selfNewlywed, "SP-MARRY")).isEqualTo("MET");
         assertThat(status(spouseNewlywed, "SP-MARRY")).isEqualTo("MET");
@@ -365,6 +365,7 @@ class HouseholdEligibilityIntegrationTest {
     @Test
     void appliesDisqualifiedWinOnlyToTheApplicantWhoReportedIt(@Autowired JdbcTemplate jdbc) throws Exception {
         long id = insertCouple(jdbc);
+        jdbc.update("update member_profile set applying_with='SPOUSE' where member_id=?", id);
         String token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
         jdbc.update("update member_profile set has_disqualified_win_cancellation=false where member_id=?", id);
         jdbc.update("""
@@ -382,6 +383,7 @@ class HouseholdEligibilityIntegrationTest {
 
     private static String coupleWithoutCancellation(JdbcTemplate jdbc) throws Exception {
         long id = insertCouple(jdbc);
+        jdbc.update("update member_profile set applying_with='SPOUSE' where member_id=?", id);
         jdbc.update("update member_profile set has_disqualified_win_cancellation=false where member_id=?", id);
         jdbc.update("update member_profile_spouse set has_disqualified_win_cancellation=false where member_id=?", id);
         return FirstIntegrationTest.sessionToken(jdbc, id, "USER");
@@ -499,6 +501,10 @@ class HouseholdEligibilityIntegrationTest {
 
         var result = analyze(token, 2050);
         for (String code : java.util.List.of("HOUSEHOLD_HOMELESS", "HOUSEHOLD_UNDER_TWO_HOMES")) {
+            if ("HOUSEHOLD_UNDER_TWO_HOMES".equals(code)) {
+                assertThat(status(result, code)).as(code).isEqualTo("MET");
+                continue;
+            }
             assertThat(status(result, code)).as(code).isEqualTo("UNKNOWN");
             var home = condition(result, code);
             assertThat(home.required("unknownCause").asString()).isEqualTo("RULE_NOT_VERIFIED");
@@ -712,7 +718,7 @@ class HouseholdEligibilityIntegrationTest {
         assertThat(result.required("supplyId").asString()).isEqualTo(Long.toString(supplyId));
         assertThat(result.required("housingModelId").asString()).isEqualTo("3101");
         assertThat(result.required("applicant").asString()).isEqualTo(query.contains("applicant=SPOUSE") ? "SPOUSE" : "SELF");
-        assertThat(result.path("status").asString()).isEqualTo(expectedStatus);
+        assertThat(result.path("status").asString()).as(result.toPrettyString()).isEqualTo(expectedStatus);
         return result;
     }
 

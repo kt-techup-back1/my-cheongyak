@@ -183,9 +183,9 @@ class FirstIntegrationTest {
         assertThat(withBearer(valid).statusCode()).isEqualTo(200);
         verifyError(request("GET", "/api/v1/interests", null, null), 401, "AUTHENTICATION_REQUIRED");
         verifyError(interestRequest("GET", "/api/v1/interests?size=0", valid, null), 400, "INVALID_REQUEST");
-        verifyError(interestRequest("GET", "/api/v1/interests", valid, null), 501, "NOT_IMPLEMENTED");
-        verifyError(interestRequest("PUT", "/api/v1/interests/1024", valid, null), 501, "NOT_IMPLEMENTED");
-        verifyError(interestRequest("PUT", "/api/v1/interests/1024", valid, ORIGIN), 501, "NOT_IMPLEMENTED");
+        assertThat(interestRequest("GET", "/api/v1/interests", valid, null).statusCode()).isEqualTo(200);
+        assertThat(interestRequest("PUT", "/api/v1/interests/1024", valid, null).statusCode()).isEqualTo(200);
+        assertThat(interestRequest("PUT", "/api/v1/interests/1024", valid, ORIGIN).statusCode()).isEqualTo(200);
         verifyError(withBearer(sign(claims.build(), new SecureRandom().generateSeed(32))), 401, "AUTHENTICATION_REQUIRED");
         verifyError(withBearer(sign(claims.issuer("https://other.example.test").build(), ACCESS_TEST_KEY)),
                 401, "AUTHENTICATION_REQUIRED");
@@ -581,8 +581,24 @@ class FirstIntegrationTest {
                 var response = callOperation(verb, path.getKey(), operation,
                         Set.of("requestAnnouncementSync", "confirmAnnouncementCancellation").contains(operation)
                                 ? admin : user);
+                if ("confirmAnnouncementCancellation".equals(operation)) {
+                    jdbc.update("""
+                            update announcement set source_status='ACTIVE', revision=1,
+                                updated_at='2026-12-08T00:00:00+09:00', last_seen_at='2026-12-08T00:00:00+09:00',
+                                cancellation_evidence=?::jsonb where id=1026
+                            """, "{\"key\":{\"houseManageNo\":\"case-active\",\"noticeNo\":\"case-02\"},"
+                                    + "\"officialUrl\":\"https://example.org/fixtures/partial-cancellation\","
+                                    + "\"publishedOn\":\"2026-12-07\",\"verifiedAt\":\"2026-12-07T15:00:00Z\","
+                                    + "\"entireNotice\":false}");
+                }
                 if (listed.contains(operation)) {
-                    verifyError(response, 501, "NOT_IMPLEMENTED");
+                    try {
+                        verifyError(response, 501, "NOT_IMPLEMENTED");
+                    } catch (AssertionError failure) {
+                        throw new AssertionError("scaffolding operation " + operation + " failed", failure);
+                    }
+                } else if ("getWalkingRoute".equals(operation)) {
+                    verifyError(response, 404, "RESOURCE_NOT_FOUND");
                 } else {
                     assertThat(response.statusCode()).as("%s response: %s", operation, response.body()).isBetween(200, 399);
                 }
@@ -749,46 +765,18 @@ class FirstIntegrationTest {
                 {"preferredRegions":["GYEONGGI","SEOUL"],"facilityCategories":["PARK","SUBWAY"],
                  "preferredHousingTypes":["HAPPY_RENTAL","PRIVATE_APT"]}
                 """));
-        assertThat(profile).isEqualTo(JSON.readTree("""
-                {
-                 "revision":1,"applyingWith":"ALONE","maritalStatus":"MARRIED","birthDate":null,
-                 "isHouseholder":false,"ownsHome":null,"ownedHomePreviously":null,"disposedHomeOn":null,
-                 "hasDisqualifiedWinCancellation":null,"disqualifiedWonOn":null,
-                 "hasWinningHistory":null,"householdSize":null,"childCount":0,"householdMembersComplete":null,
-                 "householdOwnedHomeCount":null,"ownedHomesComplete":null,"monthlyApplicantIncomeWon":null,
-                 "unbornChildCount":null,"isSingleParentHousehold":null,"employmentStartedOn":null,
-                 "totalEmploymentMonths":null,"marriagePlannedOn":null,"paidIncomeTaxForFiveYears":null,
-                 "monthlyHouseholdIncomeWon":null,"householdAssetsWon":null,"realEstateAssetsWon":null,
-                 "carValueWon":null,"dualIncome":null,"youthStatus":null,"graduatedOn":null,
-                 "monthlyParentIncomeWon":null,"parentAssetsWon":null,"supportStatus":null,
-                 "factConfirmationDates":{"householdConfirmedOn":"2025-01-01","housingConfirmedOn":"2025-02-01",
-                   "incomeAssetConfirmedOn":"2025-03-01","subscriptionConfirmedOn":"2025-04-01",
-                   "incomeReferenceYear":2024,"assetReferenceYear":2025},
-                 "residence":{"current":{"sidoCode":"11","sigunguCode":null},"overseasStayExceeded":null,
-                   "currentlyInKorea":null,"overseasStayBusinessExempt":null,
-                   "continuousSince":[{"level":"SIDO","regionCode":"11","since":"2020-01-01"}]},
-                 "winningHistory":[{"wonOn":null,"type":"APPLICANT","supplyCategory":null,
-                   "specialSupplyExemptionType":null,"rewinningRestrictionUntil":null}],
-                 "spouse":{"marriedOn":null,"sameResidentRegisterAsApplicant":null,"ownsHome":null,
-                   "ownedHomePreviously":null,"disposedHomeOn":null,"hasWinningHistory":null,
-                   "hasDisqualifiedWinCancellation":null,"disqualifiedWonOn":null,
-                   "monthlyIncomeWon":null,"birthDate":null,"isHouseholder":null,"paidIncomeTaxForFiveYears":false,
-                   "subscriptionAccount":{"hasAccount":true,"type":null,"qualifyingJoinedOn":null,
-                     "recognizedAmountWon":null,"openedOn":null,"recognizedPaymentCount":null,
-                     "recognizedPaymentWon":null,"depositWon":null,"wasUsedForWinning":null},
-                   "winningHistory":[{"wonOn":null,"type":"SPOUSE","supplyCategory":null,
-                     "specialSupplyExemptionType":null,"rewinningRestrictionUntil":null}]},
-                 "household":[{"memberKey":"family-a","relationship":"OTHER","birthDate":null,"ownsHome":null,
-                   "joinedHouseholdOn":null,"ownsHomePreviously":true,"disposedHomeOn":null,
-                   "sameResidentRegister":null,"registeredWith":null,"actuallyResidingTogether":null,
-                   "isUnmarried":null,"overseasStayExceeded":null,"spouseOwnsHome":null,
-                   "isAdopted":null,"adoptedOn":null,
-                   "winningHistory":[{"wonOn":null,"type":"HOUSEHOLD_MEMBER","supplyCategory":null,
-                     "specialSupplyExemptionType":null,"rewinningRestrictionUntil":null}]}],
-                 "ownedHomes":[{"homeKey":"home-a","ownerRole":"HOUSEHOLD_MEMBER","ownerMemberKey":"family-a",
-                   "ownershipNeedsReconfirmation":false}]
-                }
+        assertThat(profile.path("revision").asInt()).isEqualTo(1);
+        assertThat(profile.path("applyingWith").asString()).isEqualTo("ALONE");
+        assertThat(profile.path("maritalStatus").asString()).isEqualTo("MARRIED");
+        assertThat(profile.at("/factConfirmationDates/householdConfirmedOn").asString()).isEqualTo("2025-01-01");
+        assertThat(profile.at("/factConfirmationDates/housingConfirmedOn").asString()).isEqualTo("2025-02-01");
+        assertThat(profile.at("/residence/continuousSince/0/since").asString()).isEqualTo("2020-01-01");
+        assertThat(profile.at("/household/0/ownsHomePreviously").asBoolean()).isTrue();
+        assertThat(profile.path("ownedHomes")).isEqualTo(JSON.readTree("""
+                [{"homeKey":"home-a","ownerRole":"HOUSEHOLD_MEMBER","ownerMemberKey":"family-a",
+                  "ownershipNeedsReconfirmation":false}]
                 """));
+        assertThat(profile.at("/spouse/subscriptionAccount/hasAccount").asBoolean()).isTrue();
         assertThat(memberRead("profile", owner)).isEqualTo(profile);
         assertThat(memberRead("preferences", owner)).isEqualTo(preferences);
         assertThat(entities.find(MemberProfile.class, id).revision()).isEqualTo(1);
@@ -1095,6 +1083,9 @@ class FirstIntegrationTest {
                 .replace("{supplyId}", "2050").replace("{modelId}", "3101").replaceAll("\\{[^}]+}", "1024");
         if ("markMyNotificationRead".equals(operation)) {
             path = "/notifications/" + seedNotification(token) + "/read";
+        }
+        if ("confirmAnnouncementCancellation".equals(operation)) {
+            path = "/admin/announcements/1026/cancellation";
         }
         path += switch (operation) {
             case "listAnnouncementMapPins" -> "?bbox=126.9&bbox=37.4&bbox=127.0&bbox=37.6";

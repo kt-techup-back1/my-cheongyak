@@ -48,6 +48,11 @@ public class ProfileAnswerValidator {
         if ("Profile".equals(schema)) {
             validateCancellation(answers, today);
             validateCancellation(answers.path("spouse"), today);
+            if ("ALONE".equals(answers.path("applyingWith").asString("ALONE"))
+                    && (hasAnswered(answers.path("spouse"), "hasDisqualifiedWinCancellation")
+                    || hasAnswered(answers.path("spouse"), "disqualifiedWonOn"))) {
+                throw ApiException.invalidRequest();
+            }
         }
         rejectFuture(answers.path("factAsOfDate"), today);
         var dates = answers.path("factConfirmationDates");
@@ -79,6 +84,10 @@ public class ProfileAnswerValidator {
             throw ApiException.invalidRequest();
         }
         rejectFuture(date, today);
+    }
+
+    private static boolean hasAnswered(JsonNode person, String field) {
+        return person.has(field) && !person.path(field).isNull();
     }
 
     private static void validateMaritalStatus(JsonNode answers) {

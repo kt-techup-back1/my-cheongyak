@@ -74,7 +74,7 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
         }
         var pending = duplicate ? Decision.REVIEW : missing ? Decision.MISSING : null;
         var effective = new ArrayList<Winning>();
-        if (pending == null) {
+        {
             var marriageUse = used(records, SpecialSupplyExemption.PRE_MARRIAGE_NEWLYWED);
             for (var win : records) {
                 if (marriage != null && win.facts().wonOn().isBefore(marriage)) {
@@ -106,8 +106,9 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
         var count = pending == null ? frequency(profile, effective, records) : pending;
         checks.add(check("SPECIAL_SUPPLY_ONCE", "세대 특별공급 횟수", count, assumed,
                 "종전 특별공급 유형과 혼인·출산 특례 사용 이력을 확인하세요."));
-        if (family != FamilySupply.FIRST_TIME_BUYER && (count == Decision.EXTRA || count == Decision.MISSING
-                || count == Decision.REVIEW) && profile.homes().stream().anyMatch(h -> h.role() != null
+        if (family != FamilySupply.FIRST_TIME_BUYER && childbirthMayRequireDisposal(profile)
+                && (count == Decision.EXTRA || count == Decision.MISSING || count == Decision.REVIEW)
+                && profile.homes().stream().anyMatch(h -> h.role() != null
                 && (ApplicantRole.SELF.owns(h) || ApplicantRole.SPOUSE.owns(h)))) {
             checks.add(check("CHILDBIRTH_HOME_REVIEW", "출산 특례 기존 주택", Decision.REVIEW, false,
                     "세대 내 다른 소유자, 기존 주택 처분 조건 및 부동산 가액 제외 여부를 확인하세요."));
@@ -115,7 +116,8 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
         if (family.requiresHead()) {
             boolean recent = effective.stream().anyMatch(w -> w.facts().wonOn().isAfter(policy.date().minusYears(5)));
             checks.add(check("NO_RECENT_WIN", "세대 내 최근 5년 당첨 없음",
-                    pending != null ? pending : recent ? Decision.FAIL : Decision.PASS, assumed,
+                    pending == Decision.REVIEW ? Decision.REVIEW
+                            : recent ? Decision.FAIL : pending != null ? pending : Decision.PASS, assumed,
                     "세대원별 최근 5년 당첨 이력을 확인하세요."));
         }
         return checks;
@@ -144,7 +146,7 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
     private ConditionCheck rewinningRestriction(List<Winning> records, Decision pending, boolean assumed) {
         var result = pending == null ? Decision.PASS : pending;
         LocalDate latestEnd = null;
-        if (pending == null) {
+        if (pending != Decision.REVIEW) {
             for (var win : records) {
                 var until = win.facts().rewinningRestrictionUntil();
                 if (until == null || until.isBefore(win.facts().wonOn())) {
@@ -228,7 +230,14 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
             if (birth == null) {
                 result = Decision.MISSING;
             } else if (!birth.isBefore(CHILD_FROM) && !birth.isAfter(policy.date())) {
-                if (role == ApplicantRole.SPOUSE || !Boolean.FALSE.equals(facts.isAdopted())) {
+                Boolean adopted = facts.isAdopted();
+                LocalDate adoptedOn = facts.adoptedOn();
+                if (adopted == null || !adopted && adoptedOn != null
+                        || adopted && (adoptedOn == null || adoptedOn.isBefore(CHILD_FROM))) {
+                    result = Decision.MISSING;
+                } else if (adopted && adoptedOn.isAfter(policy.date())) {
+                    return Decision.FAIL;
+                } else if (adopted || role == ApplicantRole.SPOUSE) {
                     result = Decision.REVIEW;
                 } else {
                     return Decision.EXTRA;
@@ -237,6 +246,17 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
         }
         var count = profile.applicant().childCount();
         return count == null || count != children ? Decision.MISSING : result;
+    }
+
+    private boolean childbirthMayRequireDisposal(ProfileAnswersSnapshot profile) {
+        if (profile.applicant() != null && profile.applicant().unbornChildCount() != null
+                && profile.applicant().unbornChildCount() > 0) {
+            return true;
+        }
+        return profile.household().stream().map(ProfileAnswersSnapshot.HouseholdMember::facts)
+                .filter(facts -> facts.relationship() == Relationship.LINEAL_DESCENDANT)
+                .map(ProfileAnswersSnapshot.HouseholdFacts::birthDate)
+                .anyMatch(birth -> birth != null && !birth.isBefore(CHILD_FROM) && !birth.isAfter(policy.date()));
     }
 
     private ConditionCheck check(String code, String label, Decision decision, boolean assumed, String detail) {

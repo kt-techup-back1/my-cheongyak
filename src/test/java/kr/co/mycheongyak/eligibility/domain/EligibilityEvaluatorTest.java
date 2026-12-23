@@ -263,7 +263,7 @@ class EligibilityEvaluatorTest {
         var original = catalog.noticeRules(munrae, catalog.select(munrae));
         var date = LocalDate.of(2026, 11, 23);
         var registered = new RuleSetCatalog(new RuleSetCatalog.NoticeRules(date, "test:notice",
-                "test:fingerprint", original.region(), original.regulatedArea(), original.localYears(),
+                "test:fingerprint", original.region(), original.localYears(),
                 original.deposit(), original.accountPeriod(), null, null, null));
         var dated = new EligibilitySource(munrae.announcementId(), 2, "test:fingerprint", date,
                 OFFICIAL_URL, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());

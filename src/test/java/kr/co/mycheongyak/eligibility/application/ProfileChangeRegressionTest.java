@@ -26,7 +26,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -209,7 +208,7 @@ class ProfileChangeRegressionTest {
                 first ? "FIRST_TIME_BUYER" : "GENERAL",
                 new EligibilitySource.Model(3101, new BigDecimal("84.9409"), 1, "CONFIRMED"), List.of(),
                 new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null), HousingType.PRIVATE_APT);
-        return service.evaluate(source, input, role, LocalDate.now(clock), Optional.of(answers));
+        return service.evaluate(source, input, role, LocalDate.now(clock), answers);
     }
 
     private static List<Winning> wins(boolean active) {
