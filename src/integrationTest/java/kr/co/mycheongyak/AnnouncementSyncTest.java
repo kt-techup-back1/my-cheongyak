@@ -249,6 +249,28 @@ class AnnouncementSyncTest {
         assertThat(jdbc.queryForObject("""
                         select count(*) from announcement where house_manage_no = '2026910314'""",
                 Integer.class)).isEqualTo(2);
+
+        // 4) 재수집 시 접수 시작일이 "미정" 같은 잘못된 형식이면 기존 RECEIPT·GENERAL_RECEIPT 일정이 남습니다(#209).
+        var malformedAnn = (tools.jackson.databind.node.ObjectNode) illegalNode.get("announcement").deepCopy();
+        malformedAnn.put("SUBSCRPT_RCEPT_BGNDE", "미정");
+        malformedAnn.put("GNRL_RCEPT_BGNDE", "미정");
+        Notice malformedNotice = mapper.toNotice(malformedAnn, List.of(illegalNode.get("models")),
+                new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
+                        RemainingSupplyKind.ILLEGAL_RESUPPLY, null, null));
+        importService.apply(new AnnouncementBatch("CHEONGYAKHOME_REMAINING", defaultScope(),
+                Instant.parse("2026-12-23T02:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(malformedNotice), List.of()));
+        assertThat(jdbc.queryForList(
+                "select event_key from announcement_schedule where announcement_id = ? order by event_key",
+                String.class, illegalId)).containsExactly("CONTRACT", "GENERAL_RECEIPT", "RECEIPT", "WINNER");
+        assertThat(jdbc.queryForObject(
+                "select starts_on from announcement_schedule where announcement_id = ? and event_key = 'RECEIPT'",
+                LocalDate.class, illegalId)).isEqualTo(LocalDate.of(2026, 12, 2));
+        assertThat(jdbc.queryForObject("""
+                        select starts_on from announcement_schedule
+                        where announcement_id = ? and event_key = 'GENERAL_RECEIPT'""",
+                LocalDate.class, illegalId)).isEqualTo(LocalDate.of(2026, 12, 2));
     }
 
     /** 접수일이 정정되면 revision은 오르고 일정 ID는 그대로인지 확인합니다. ID가 바뀌면 그 일정을 가리키던 데이터가 끊깁니다(#64). */

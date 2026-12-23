@@ -129,7 +129,9 @@ public class AnnouncementImportService {
      * event_key → 원천 날짜 필드. 파싱 실패로 슬롯이 빠진 경우 기존 일정을 지우지 않기 위해 씀.
      */
     private static final Map<String, List<String>> SCHEDULE_SOURCE_DATE_FIELDS = Map.ofEntries(
-        Map.entry("RECEIPT", List.of("RCEPT_BGNDE", "RCEPT_ENDDE")),
+        Map.entry("RECEIPT", List.of("RCEPT_BGNDE", "RCEPT_ENDDE",
+            "SUBSCRPT_RCEPT_BGNDE", "SUBSCRPT_RCEPT_ENDDE")),
+        Map.entry("GENERAL_RECEIPT", List.of("GNRL_RCEPT_BGNDE", "GNRL_RCEPT_ENDDE")),
         Map.entry("SPECIAL_RECEIPT", List.of("SPSPLY_RCEPT_BGNDE", "SPSPLY_RCEPT_ENDDE")),
         Map.entry("GENERAL_RANK1_LOCAL", List.of("GNRL_RNK1_CRSPAREA_RCPTDE", "GNRL_RNK1_CRSPAREA_ENDDE")),
         Map.entry("GENERAL_RANK1_PROVINCE", List.of("GNRL_RNK1_ETC_GG_RCPTDE", "GNRL_RNK1_ETC_GG_ENDDE")),
