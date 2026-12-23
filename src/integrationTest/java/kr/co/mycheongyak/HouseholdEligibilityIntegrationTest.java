@@ -227,14 +227,14 @@ class HouseholdEligibilityIntegrationTest {
                 insert into member_profile (member_id, revision, updated_at, marital_status, applying_with,
                     birth_date, is_householder, owns_home, owned_home_previously, household_members_complete,
                     household_owned_home_count, owned_homes_complete, household_confirmed_on, housing_confirmed_on,
-                    income_asset_confirmed_on, paid_income_tax_five_years, has_winning_history)
+                    income_asset_confirmed_on, paid_income_tax_for_five_years, has_winning_history)
                 values (?, 0, now(), 'MARRIED', 'ALONE', '1990-01-01', true, false, false, true, 0, true,
                         '2026-11-13', '2026-11-13', '2026-11-13', true, false)
                 """, id);
         jdbc.update("""
                 insert into member_profile_spouse (member_id, married_on, same_resident_register_as_applicant,
                     birth_date, is_householder, owns_home, owned_home_previously, disposed_home_on,
-                    paid_income_tax_five_years, has_winning_history)
+                    paid_income_tax_for_five_years, has_winning_history)
                 values (?, '2023-11-13', false, '1991-01-01', true, false, true, '2023-11-12', false, false)
                 """, id);
 

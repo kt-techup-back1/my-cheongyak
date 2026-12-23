@@ -304,7 +304,7 @@ record HouseholdHomePolicy(ReferenceDatePolicy policy, Article53 article) {
                 continue;
             }
             owners.add(new Owner(HomeOwner.HOUSEHOLD_MEMBER, member.memberKey(), facts.ownsHome(),
-                    facts.ownedHomePreviously(), facts.disposedHomeOn(),
+                    facts.ownsHomePreviously(), facts.disposedHomeOn(),
                     facts.relationship() == Relationship.LINEAL_ASCENDANT
                             || facts.relationship() == Relationship.SPOUSE_LINEAL_ASCENDANT, facts.birthDate()));
         }

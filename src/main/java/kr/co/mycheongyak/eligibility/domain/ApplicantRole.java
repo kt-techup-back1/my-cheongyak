@@ -18,7 +18,7 @@ public enum ApplicantRole {
     SELF, SPOUSE;
 
     public record Personal(LocalDate birthDate, Boolean householder, Residence residence, Subscription subscription,
-                           Boolean ownsHome, Boolean previouslyOwned, LocalDate disposedOn, Boolean paidIncomeTaxFiveYears) {
+                           Boolean ownsHome, Boolean previouslyOwned, LocalDate disposedOn, Boolean paidIncomeTaxForFiveYears) {
         @Override
         public String toString() {
             return "Personal";
@@ -32,13 +32,13 @@ public enum ApplicantRole {
             return new Personal(facts == null ? null : facts.birthDate(), facts == null ? null : facts.isHouseholder(),
                     partner == null ? null : partner.residence(), partner == null ? null : partner.subscription(),
                     facts == null ? null : facts.ownsHome(), facts == null ? null : facts.ownedHomePreviously(),
-                    facts == null ? null : facts.disposedHomeOn(), facts == null ? null : facts.paidIncomeTaxFiveYears());
+                    facts == null ? null : facts.disposedHomeOn(), facts == null ? null : facts.paidIncomeTaxForFiveYears());
         }
         var facts = profile.applicant();
         return new Personal(facts == null ? null : facts.birthDate(), facts == null ? null : facts.isHouseholder(),
                 profile.residence(), profile.subscription(), facts == null ? null : facts.ownsHome(),
                 facts == null ? null : facts.ownedHomePreviously(), facts == null ? null : facts.disposedHomeOn(),
-                facts == null ? null : facts.paidIncomeTaxFiveYears());
+                facts == null ? null : facts.paidIncomeTaxForFiveYears());
     }
 
     public boolean owns(Home home) {
@@ -82,7 +82,7 @@ public enum ApplicantRole {
         // 같은 등본이 확인돼야 기존 동거 사실과 기간을 배우자 관점에서도 사용할 수 있다.
         boolean reuse = shared && Boolean.TRUE.equals(same) && Boolean.TRUE.equals(original.sameResidentRegister());
         return new HouseholdFacts(relationship, original.birthDate(), original.ownsHome(),
-                reuse ? original.joinedHouseholdOn() : null, original.ownedHomePreviously(), original.disposedHomeOn(),
+                reuse ? original.joinedHouseholdOn() : null, original.ownsHomePreviously(), original.disposedHomeOn(),
                 same, registered, reuse ? original.actuallyResidingTogether() : null, original.isUnmarried(),
                 original.overseasStayExceeded(), original.spouseOwnsHome(), original.isAdopted(), original.adoptedOn());
     }

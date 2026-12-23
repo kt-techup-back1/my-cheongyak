@@ -299,7 +299,7 @@ class HouseholdHomePolicyTest {
         when(applicant.householdOwnedHomeCount()).thenReturn((short) 0);
         var facts = mock(ProfileAnswersSnapshot.HouseholdFacts.class);
         when(facts.relationship()).thenReturn(ProfileAnswersSnapshot.Relationship.LINEAL_DESCENDANT);
-        when(facts.ownedHomePreviously()).thenReturn(true);
+        when(facts.ownsHomePreviously()).thenReturn(true);
         when(facts.sameResidentRegister()).thenReturn(true);
         when(facts.isUnmarried()).thenReturn(true);
         when(facts.actuallyResidingTogether()).thenReturn(true);
@@ -368,7 +368,7 @@ class HouseholdHomePolicyTest {
         when(facts.isUnmarried()).thenReturn(true);
         when(facts.actuallyResidingTogether()).thenReturn(true);
         when(facts.joinedHouseholdOn()).thenReturn(DATE.minusYears(2));
-        when(facts.ownedHomePreviously()).thenReturn(previous);
+        when(facts.ownsHomePreviously()).thenReturn(previous);
         when(facts.disposedHomeOn()).thenReturn(disposed);
         return new ProfileAnswersSnapshot.HouseholdMember(key, facts);
     }

@@ -178,8 +178,8 @@ class MemberEligibilityServiceTest {
         assertThat(check(applicant, "SUBSCRIPTION_ACCOUNT_PERIOD").status()).isEqualTo("MET");
         assertThat(check(spouse, "SUBSCRIPTION_ACCOUNT_PERIOD").status()).isEqualTo("NOT_MET");
         assertThat(check(spouse, "HOUSEHOLD_HOMELESS")).isEqualTo(check(applicant, "HOUSEHOLD_HOMELESS"));
-        assertThat(ApplicantRole.SPOUSE.personal(input).paidIncomeTaxFiveYears()).isTrue();
-        assertThat(ApplicantRole.SELF.personal(input).paidIncomeTaxFiveYears()).isNull();
+        assertThat(ApplicantRole.SPOUSE.personal(input).paidIncomeTaxForFiveYears()).isTrue();
+        assertThat(ApplicantRole.SELF.personal(input).paidIncomeTaxForFiveYears()).isNull();
     }
 
     @Test

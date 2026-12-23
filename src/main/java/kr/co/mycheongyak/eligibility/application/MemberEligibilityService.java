@@ -238,7 +238,7 @@ public class MemberEligibilityService {
             dated.add(history);
             checks.add(condition(family.code(), family.label(), scope, history, source.officialUrl()));
             var first = new FirstPurchasePolicy(policy);
-            checks.add(first.tax(personal.paidIncomeTaxFiveYears(), source.officialUrl()));
+            checks.add(first.tax(personal.paidIncomeTaxForFiveYears(), source.officialUrl()));
             var area = first.singleHouseholdArea(profile, role, source.model());
             dated.add(area);
             checks.add(condition("FIRST_SINGLE_AREA", "단독세대 전용면적 60㎡ 이하", scope, area, source.officialUrl()));
