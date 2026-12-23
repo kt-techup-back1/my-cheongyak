@@ -35,9 +35,16 @@ export function observeRequests(next: Observer | undefined) {
 }
 
 export interface RequestOptions<K extends EndpointKey> {
-  params?: { announcementId?: string; supplyId?: string };
+  params?: {
+    announcementId?: string;
+    supplyId?: string;
+    complexId?: string;
+    facilityId?: string;
+  };
   query?: QueryOf<K>;
   body?: BodyOf<K>;
+  /** 같은 요청을 다시 보낼 때 같은 키를 쓰면 서버가 한 번만 처리합니다. */
+  idempotencyKey?: string;
   signal?: AbortSignal;
 }
 
@@ -48,7 +55,7 @@ function buildPath(
 ) {
   const path = template.replace(/\{(\w+)\}/g, (_, name: string) => {
     const value = params[name];
-    if (!value || !/^\d+$/.test(value)) throw new Error('공고·공급 번호를 확인해 주세요.');
+    if (!value || !/^\d+$/.test(value)) throw new Error('주소에 넣을 번호를 확인해 주세요.');
     return value;
   });
   const search = new URLSearchParams();
@@ -62,12 +69,14 @@ interface RawRequest {
   method: string;
   path: string;
   body?: unknown;
+  idempotencyKey?: string;
   signal?: AbortSignal;
 }
 
-function send({ method, path, body, signal }: RawRequest, token: string | null) {
+function send({ method, path, body, idempotencyKey, signal }: RawRequest, token: string | null) {
   const headers = new Headers();
   if (body !== undefined) headers.set('Content-Type', 'application/json');
+  if (idempotencyKey) headers.set('Idempotency-Key', idempotencyKey);
   if (token) headers.set('Authorization', `Bearer ${token}`);
   return fetch(path, {
     method,
@@ -167,7 +176,7 @@ async function sendWithSession(raw: RawRequest, auth: 'none' | 'optional' | 'req
 /** 모든 화면은 이 함수로만 서버를 호출합니다. 실패를 다른 데이터로 바꾸지 않고 그대로 던집니다. */
 export async function request<K extends EndpointKey>(
   key: K,
-  { params, query, body, signal }: RequestOptions<K> = {},
+  { params, query, body, idempotencyKey, signal }: RequestOptions<K> = {},
 ): Promise<ResponseOf<K>> {
   const endpoint = endpoints[key];
   const path = buildPath(endpoint.path, params, query as object | undefined);
@@ -190,7 +199,7 @@ export async function request<K extends EndpointKey>(
     });
   try {
     const response = await sendWithSession(
-      { method: endpoint.method, path, body, signal },
+      { method: endpoint.method, path, body, idempotencyKey, signal },
       endpoint.auth,
     );
     status = response.status;

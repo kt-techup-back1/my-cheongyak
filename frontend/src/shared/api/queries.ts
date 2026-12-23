@@ -58,3 +58,15 @@ export const draftQuery = () =>
     queryKey: ['guest-draft'],
     queryFn: ({ signal }) => request('draft', { signal }),
   });
+
+export const profileQuery = () =>
+  queryOptions({
+    queryKey: ['profile'],
+    queryFn: ({ signal }) => request('profile', { signal }),
+  });
+
+export const preferencesQuery = () =>
+  queryOptions({
+    queryKey: ['preferences'],
+    queryFn: ({ signal }) => request('preferences', { signal }),
+  });

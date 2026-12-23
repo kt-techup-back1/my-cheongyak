@@ -1,5 +1,14 @@
 import { http, HttpResponse } from 'msw/http';
-import type { Credentials, PasswordReset, SignUpRequest, TokenRequest } from '../shared/api/types';
+import type {
+  Credentials,
+  DraftImport,
+  PasswordReset,
+  Preferences,
+  Profile,
+  SignUpRequest,
+  TokenRequest,
+} from '../shared/api/types';
+import { guestDraft } from './guest-draft';
 
 export const failure = (status: number, code: string, message: string) =>
   HttpResponse.json({ code, message }, { status });
@@ -13,8 +22,15 @@ const initial = () => ({
   accounts: new Map([['member@example.com', 'mock-password']]),
   signedIn: false,
   tokens: new Set(Object.values(mockTokens)),
+  profile: {} as Profile,
+  preferences: {
+    preferredRegions: [],
+    facilityCategories: [],
+    preferredHousingTypes: [],
+  } as Preferences,
 });
 let state = initial();
+export const isSignedIn = () => state.signedIn;
 export const resetMember = () => {
   state = initial();
 };
@@ -30,7 +46,64 @@ const session = () => {
   });
 };
 
+const conflict = () => failure(409, 'STATE_CONFLICT', '현재 상태와 충돌하는 요청입니다.');
+
+/** 버전 확인과 키 발급만 흉내 냅니다. 답변 검증은 서버가 맡으므로 여기서 다시 만들지 않습니다. */
+function storeProfile(next: Profile): Profile {
+  const { clientSchemaVersion, spouseResetConfirmed, ...facts } = next;
+  void clientSchemaVersion;
+  void spouseResetConfirmed;
+  state.profile = {
+    applyingWith: 'ALONE',
+    ...facts,
+    revision: (state.profile.revision ?? -1) + 1,
+    household: (facts.household ?? []).map((member) => ({
+      ...member,
+      memberKey: member.memberKey ?? crypto.randomUUID(),
+    })),
+    ownedHomes: (facts.ownedHomes ?? []).map((home) => ({
+      ...home,
+      homeKey: home.homeKey ?? crypto.randomUUID(),
+      ownershipNeedsReconfirmation: false,
+    })),
+  };
+  return state.profile;
+}
+const member = (respond: () => Response) => (state.signedIn ? respond() : unauthorized());
+
 export const memberHandlers = [
+  http.get('/api/v1/members/me/profile', () => member(() => HttpResponse.json(state.profile))),
+  http.put('/api/v1/members/me/profile', async ({ request }) => {
+    const next = (await request.json()) as Profile;
+    return member(() =>
+      (next.revision ?? undefined) === state.profile.revision
+        ? HttpResponse.json(storeProfile(next))
+        : conflict(),
+    );
+  }),
+  http.post('/api/v1/members/me/profile/import-draft', async ({ request }) => {
+    const { overwriteExisting, revision } = (await request.json()) as DraftImport;
+    return member(() => {
+      const answers = guestDraft.current?.answers;
+      if (!answers) return failure(404, 'GUEST_DRAFT_NOT_FOUND', '저장한 임시 답변이 없습니다.');
+      if (state.profile.revision !== undefined && !overwriteExisting) {
+        return failure(409, 'PROFILE_EXISTS', '기존 프로필이 있습니다. 덮어쓸지 선택해 주세요.');
+      }
+      if ((revision ?? undefined) !== state.profile.revision) return conflict();
+      guestDraft.current = null;
+      return HttpResponse.json(storeProfile(answers));
+    });
+  }),
+  http.get('/api/v1/members/me/preferences', () =>
+    member(() => HttpResponse.json(state.preferences)),
+  ),
+  http.put('/api/v1/members/me/preferences', async ({ request }) => {
+    const next = (await request.json()) as Preferences;
+    return member(() => {
+      state.preferences = next;
+      return HttpResponse.json(next);
+    });
+  }),
   http.post('/api/v1/auth/signup', async ({ request }) => {
     const { email, password } = (await request.json()) as SignUpRequest;
     if (state.accounts.has(email)) {

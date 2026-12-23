@@ -8,7 +8,7 @@ import { HomePage } from '../pages/HomePage';
 import { DashboardPage, GuidePage, SavedPage } from '../pages/InfoPages';
 import { MissingPage } from '../pages/MissingPage';
 import { NoticePage } from '../pages/NoticePage';
-import { ProfilePage } from '../pages/ProfilePage';
+import { ProfileEditRoute, ProfileImportRoute, ProfilePage } from '../pages/ProfilePage';
 import type { RouteHandle } from './Layout';
 
 const analysis: RouteHandle = { mainClass: 'analysis-page' };
@@ -22,6 +22,8 @@ export const pageRoutes: RouteObject[] = [
   { path: 'example/:exampleId', element: <ExamplePage /> },
   { path: 'profile', element: <ProfilePage />, handle: profile },
   { path: 'profile/restore', element: <ProfilePage restore />, handle: profile },
+  { path: 'profile/edit/:section', element: <ProfileEditRoute />, handle: profile },
+  { path: 'profile/import', element: <ProfileImportRoute />, handle: profile },
   { path: 'analysis/:noticeId?/:supplyId?/:modelId?', element: <AnalysisPage />, handle: analysis },
   { path: 'guide', element: <GuidePage /> },
   { path: 'dashboard', element: <DashboardPage /> },

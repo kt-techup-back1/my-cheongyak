@@ -1,8 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, failListAsUnimplemented, test } from '../fixtures';
+import { expect, failListAsUnimplemented, signUp, test } from '../fixtures';
 
-const open = (address: string, ready?: (page: Page) => Promise<void>) => ({ address, ready });
+type Ready = (page: Page) => Promise<void>;
+const open = (address: string, ready?: Ready) => ({ address, ready, member: false });
+/** 새로 가입한 가상 회원으로 엽니다. */
+const openAsMember = (address: string, ready?: Ready) => ({ address, ready, member: true });
 const screens = {
   홈: open('/'),
   '공고 탐색': open('/explore', (page) =>
@@ -29,6 +32,26 @@ const screens = {
   }),
   회원가입: open('/signup'),
   '비밀번호 재설정': open('/account/password'),
+  '내 청약 정보': openAsMember('/profile', (page) =>
+    expect(page.getByRole('region', { name: '기본 정보' })).toBeVisible(),
+  ),
+  '기본 정보 수정': openAsMember('/profile/edit/basic', async (page) => {
+    await page.getByLabel('시·도', { exact: true }).selectOption({ label: '경기도' });
+    await page.getByLabel('청약통장 종류').selectOption({ label: '주택청약종합저축' });
+  }),
+  '가구 정보 수정': openAsMember('/profile/edit/household', async (page) => {
+    await page.getByRole('radiogroup', { name: '현재 혼인 상태' }).getByLabel('기혼').check();
+    await page.getByRole('button', { name: '가족 추가' }).click();
+  }),
+  '주택·당첨 수정': openAsMember('/profile/edit/housing', (page) =>
+    page.getByRole('button', { name: '주택 추가' }).click(),
+  ),
+  '소득·자산 수정': openAsMember('/profile/edit/income', (page) =>
+    page.getByLabel(/오늘 기준으로 모두 확인했어요/).check(),
+  ),
+  '선호 수정': openAsMember('/profile/edit/preferences', (page) =>
+    expect(page.getByLabel('공원', { exact: true })).toBeVisible(),
+  ),
   '메일의 재설정 링크': open(`/#reset-password/${'x'.repeat(43)}`),
   '메일의 확인 링크': open(`/#verify-email/${'x'.repeat(43)}`),
 };
@@ -36,10 +59,11 @@ const screens = {
 for (const width of [320, 1440]) {
   test.describe(`${width}px 접근성(WCAG 2.2 A·AA)`, () => {
     test.use({ viewport: { width, height: 900 } });
-    for (const [name, { address, ready }] of Object.entries(screens)) {
+    for (const [name, { address, ready, member }] of Object.entries(screens)) {
       test(name, async ({ page }) => {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         if (address.endsWith('?unimplemented')) await failListAsUnimplemented(page);
+        if (member) await signUp(page);
         await page.goto(address);
         await expect(page.locator('main h1').first()).toBeVisible();
         await ready?.(page);

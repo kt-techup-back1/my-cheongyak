@@ -1,11 +1,16 @@
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { EmailVerification } from '../features/account/EmailVerification';
 import { LoginForm } from '../features/account/LoginForm';
 import { LogoutButton } from '../features/account/LogoutButton';
 import { PasswordResetRequest } from '../features/account/PasswordResetRequest';
 import { SignUpForm } from '../features/account/SignUpForm';
+import { draftQuery } from '../shared/api/queries';
 import { useAuth } from '../shared/auth/AuthProvider';
+import { isDraftEnabled } from '../shared/config/runtime';
 import { useInspectionContext } from '../shared/inspection/port';
+import { DraftConsent } from '../shared/ui/DraftConsent';
 import { AccountLink, type ReturnState } from '../shared/ui/Links';
 import { PageHeading } from '../shared/ui/PageHeading';
 
@@ -21,6 +26,15 @@ const doneMessages: Record<NonNullable<AccountState['done']>, string> = {
 };
 
 const useAccountState = () => (useLocation() as { state: AccountState | null }).state ?? {};
+
+/** 이 브라우저에 저장한 비회원 답변이 있을 때만 계정에 저장할지 묻습니다. */
+function useDraftConsent() {
+  const { signedIn } = useAuth();
+  const [consented, setConsented] = useState(false);
+  const { data } = useQuery({ ...draftQuery(), enabled: isDraftEnabled() && !signedIn });
+  const question = data ? <DraftConsent checked={consented} onChange={setConsented} /> : null;
+  return { consented: consented && data !== undefined, question };
+}
 
 function AccountHome({ returnTo, done }: AccountState) {
   return (
@@ -39,6 +53,11 @@ function AccountHome({ returnTo, done }: AccountState) {
         </p>
       )}
       <div className="detail-grid">
+        <section>
+          <h2>내 청약 정보</h2>
+          <p>거주지, 가족, 청약통장 답변과 선호를 관리합니다.</p>
+          <Link to="/profile">내 청약 정보 보기</Link>
+        </section>
         <section>
           <h2>이메일 확인</h2>
           <EmailVerification />
@@ -62,6 +81,7 @@ export function AccountPage() {
   const { status } = useAuth();
   const { returnTo, done } = useAccountState();
   const navigate = useNavigate();
+  const { consented, question } = useDraftConsent();
   useInspectionContext(['login', 'logout', 'requestEmailVerification']);
 
   if (status === 'signedIn') return <AccountHome returnTo={returnTo} done={done} />;
@@ -80,7 +100,14 @@ export function AccountPage() {
         </p>
       )}
       <section className="form-panel">
-        <LoginForm onSignedIn={() => returnTo && void navigate(returnTo, { replace: true })} />
+        {question}
+        <LoginForm
+          onSignedIn={() => {
+            if (consented) {
+              void navigate('/profile/import', { replace: true, state: { returnTo, consented } });
+            } else if (returnTo) void navigate(returnTo, { replace: true });
+          }}
+        />
       </section>
       <p className="links">
         <AccountLink to="/signup">회원가입</AccountLink>
@@ -94,6 +121,7 @@ export function SignUpPage() {
   const { status } = useAuth();
   const { returnTo } = useAccountState();
   const navigate = useNavigate();
+  const { consented, question } = useDraftConsent();
   useInspectionContext(['signUp', 'login']);
 
   if (status === 'signedIn') return <Navigate to="/account" replace state={{ returnTo }} />;
@@ -101,12 +129,13 @@ export function SignUpPage() {
     <>
       <PageHeading title="회원가입" description="이메일로 가입하고 청약 준비를 이어 가세요." />
       <section className="form-panel">
+        {question}
         <SignUpForm
-          onJoined={() =>
-            navigate('/account', {
+          onJoined={(signedIn) =>
+            navigate(consented && signedIn ? '/profile/import' : '/account', {
               replace: true,
               flushSync: true,
-              state: { returnTo, done: 'joined' },
+              state: { returnTo, done: 'joined', consented },
             })
           }
         />

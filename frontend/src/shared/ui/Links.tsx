@@ -33,9 +33,27 @@ interface ProfileLinkProps {
 
 /** 답변 입력을 닫거나 저장한 뒤 돌아올 화면을 방문 기록에 남깁니다. 새로고침해도 유지됩니다. */
 export function ProfileLink({ restore = false, ...props }: ProfileLinkProps) {
-  const { pathname } = useLocation();
-  const state: ReturnState = { returnTo: pathname };
+  const { pathname, search } = useLocation();
+  const state: ReturnState = { returnTo: pathname + search };
   return <Link {...props} to={restore ? '/profile/restore' : '/profile'} state={state} />;
+}
+
+interface ProfileQuestionLinkProps {
+  /** 내 청약 정보의 항목과 질문입니다. 예: 'basic', 'birthDate' */
+  section: string;
+  question: string;
+  children: ReactNode;
+}
+
+/** 회원이 질문 하나에 바로 답하고, 저장하면 보던 화면으로 돌아옵니다. */
+export function ProfileQuestionLink({ section, question, children }: ProfileQuestionLinkProps) {
+  const { pathname, search } = useLocation();
+  const state: ReturnState = { returnTo: pathname + search };
+  return (
+    <Link to={`/profile/edit/${section}?${new URLSearchParams({ question })}`} state={state}>
+      {children}
+    </Link>
+  );
 }
 
 interface AccountLinkProps {

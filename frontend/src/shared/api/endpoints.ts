@@ -63,6 +63,21 @@ export const endpoints = {
     auth: 'none',
     private: true,
   },
+  profile: { method: 'GET', path: '/members/me/profile', auth: 'required', private: true },
+  replaceProfile: { method: 'PUT', path: '/members/me/profile', auth: 'required', private: true },
+  importDraft: {
+    method: 'POST',
+    path: '/members/me/profile/import-draft',
+    auth: 'required',
+    private: true,
+  },
+  preferences: { method: 'GET', path: '/members/me/preferences', auth: 'required', private: true },
+  replacePreferences: {
+    method: 'PUT',
+    path: '/members/me/preferences',
+    auth: 'required',
+    private: true,
+  },
 } as const satisfies Record<string, Endpoint>;
 
 export type EndpointKey = keyof typeof endpoints;

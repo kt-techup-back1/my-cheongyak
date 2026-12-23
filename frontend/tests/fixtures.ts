@@ -75,7 +75,7 @@ export async function fillDate(page: Page, label: string, [year, month, day]: st
 export const PASSWORD = 'e2e-only-password';
 
 /** 로컬 DB에만 만드는 가상 회원입니다. 요청 한도 때문에 서버를 E2E용 설정으로 켜야 합니다(frontend/README.md). */
-export async function signUp(page: Page): Promise<string> {
+export async function signUp(page: Page, { importDraft = false } = {}): Promise<string> {
   const email = `e2e-${crypto.randomUUID()}@example.com`;
   await page.goto('/signup');
   await page.getByLabel('이메일', { exact: true }).fill(email);
@@ -83,8 +83,11 @@ export async function signUp(page: Page): Promise<string> {
   for (const channel of ['화면 안 알림', '이메일 알림']) {
     await page.getByRole('radiogroup', { name: channel }).getByLabel('받지 않을게요').check();
   }
+  if (importDraft) await page.getByLabel('입력하신 정보를 계정에 저장합니다').check();
   await page.getByRole('button', { name: '가입하기' }).click();
-  await expect(page.getByText('가입을 마쳤습니다.')).toBeVisible();
+  await expect(
+    page.getByText(importDraft ? '저장한 답변을 계정으로 옮겼습니다.' : '가입을 마쳤습니다.'),
+  ).toBeVisible();
   return email;
 }
 

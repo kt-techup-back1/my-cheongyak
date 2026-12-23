@@ -120,6 +120,31 @@ export const catalog: Record<InspectionKey, Item> = {
     action: '메일 링크에서 확인',
     fields: 'HTTP 204 → 확인 완료 안내',
   }),
+  profile: live('profile', {
+    title: '회원 청약 정보',
+    action: '내 청약 정보 열기',
+    fields: '저장한 답변 → 항목별 요약(값은 패널에 표시하지 않음)',
+  }),
+  replaceProfile: live('replaceProfile', {
+    title: '회원 청약 정보 저장',
+    action: '항목을 고치고 저장',
+    fields: 'revision → 다음 저장의 버전 확인',
+  }),
+  importDraft: live('importDraft', {
+    title: '비회원 답변 가져오기',
+    action: '저장에 동의하고 가져오기',
+    fields: 'HTTP 200 → 회원 청약 정보, 409 → 교체 확인',
+  }),
+  preferences: live('preferences', {
+    title: '선호 조회',
+    action: '내 청약 정보 열기',
+    fields: '희망 지역·주택 유형·생활시설 → 선호 요약',
+  }),
+  replacePreferences: live('replacePreferences', {
+    title: '선호 저장',
+    action: '선호를 고르고 저장',
+    fields: '저장한 선호 → 선호 요약',
+  }),
   map: planned('GET', '/announcements/map', '지도', '공고 좌표 → 지도 표시'),
   calendar: planned('GET', '/announcements/calendar', '청약 일정', '날짜별 집계 → 일정 목록'),
   finance: planned(

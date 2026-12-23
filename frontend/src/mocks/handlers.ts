@@ -8,7 +8,8 @@ import type {
 } from '../shared/api/types';
 import eligibility from './data/eligibility-1024.json';
 import notice from './data/notice-1024.json';
-import { failure, memberHandlers } from './member-handlers';
+import { guestDraft } from './guest-draft';
+import { failure, isSignedIn, memberHandlers } from './member-handlers';
 
 /** 로컬 서버의 표본 공고(1024) 응답을 저장한 값입니다. 자격은 다시 계산하지 않고 항상 같은 결과를 줍니다. */
 const detail = notice as AnnouncementDetail;
@@ -23,11 +24,10 @@ const page: AnnouncementPage = {
 const missingDraft = () =>
   failure(404, 'GUEST_DRAFT_NOT_FOUND', '저장한 임시 답변이 없거나 만료됐습니다.');
 
-let draft: GuestDraft | null = null;
 const store = (answers: GuestAnswers): GuestDraft => {
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-  draft = { answers, expiresAt };
-  return draft;
+  guestDraft.current = { answers, expiresAt };
+  return guestDraft.current;
 };
 
 export const handlers = [
@@ -42,19 +42,23 @@ export const handlers = [
       : failure(404, 'RESOURCE_NOT_FOUND', '공고를 찾을 수 없습니다.'),
   ),
   http.post('/api/v1/announcements/:id/supplies/:supplyId/eligibility', () =>
-    draft ? HttpResponse.json(result) : missingDraft(),
+    guestDraft.current || isSignedIn() ? HttpResponse.json(result) : missingDraft(),
   ),
-  http.get('/api/v1/guest/draft', () => (draft ? HttpResponse.json(draft) : missingDraft())),
+  http.get('/api/v1/guest/draft', () =>
+    guestDraft.current ? HttpResponse.json(guestDraft.current) : missingDraft(),
+  ),
   http.post('/api/v1/guest/draft', async ({ request }) =>
-    draft
+    guestDraft.current
       ? failure(409, 'GUEST_DRAFT_EXISTS', '이미 저장한 임시 답변이 있습니다.')
       : HttpResponse.json(store((await request.json()) as GuestAnswers), { status: 201 }),
   ),
   http.put('/api/v1/guest/draft', async ({ request }) =>
-    draft ? HttpResponse.json(store((await request.json()) as GuestAnswers)) : missingDraft(),
+    guestDraft.current
+      ? HttpResponse.json(store((await request.json()) as GuestAnswers))
+      : missingDraft(),
   ),
   http.delete('/api/v1/guest/draft', () => {
-    draft = null;
+    guestDraft.current = null;
     return new HttpResponse(null, { status: 204 });
   }),
   ...memberHandlers,

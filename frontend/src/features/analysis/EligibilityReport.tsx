@@ -1,8 +1,9 @@
 import { Fragment } from 'react';
-import type { ConditionCheck, EligibilityResult } from '../../shared/api/types';
+import type { ConditionCheck, EligibilityResult, Profile } from '../../shared/api/types';
 import { priorityName } from '../../shared/domain/labels';
 import { UNKNOWN } from '../../shared/lib/format';
-import { ExternalLink, ProfileLink } from '../../shared/ui/Links';
+import { ExternalLink, ProfileLink, ProfileQuestionLink } from '../../shared/ui/Links';
+import { questionFor } from './profile-question';
 
 const reasons: Record<EligibilityResult['reason'], string> = {
   ALL_REQUIRED_CONDITIONS_MET: '확인한 필수 신청 조건을 모두 충족합니다.',
@@ -56,7 +57,11 @@ const scopeNames: Record<ConditionCheck['scope'], string> = {
 };
 const scopes = Object.entries(scopeNames) as [ConditionCheck['scope'], string][];
 
-function Condition({ check }: { check: ConditionCheck }) {
+interface ConditionProps {
+  check: ConditionCheck;
+  target: ReturnType<typeof questionFor>;
+}
+function Condition({ check, target }: ConditionProps) {
   return (
     <li data-condition={check.conditionCode}>
       <div className="condition-title">
@@ -68,6 +73,13 @@ function Condition({ check }: { check: ConditionCheck }) {
       <p>{check.reason}</p>
       {check.unknownCause && <p>{unknownNames[check.unknownCause]}</p>}
       {check.assumedCurrentState && <p className="condition-assumed">현재 정보 기준</p>}
+      {target && (
+        <p>
+          <ProfileQuestionLink {...target}>
+            {check.label} {target.question === 'confirmation' ? '확인일 남기기' : '답하기'}
+          </ProfileQuestionLink>
+        </p>
+      )}
       <ExternalLink url={check.evidenceUrl}>근거 공고문 ↗</ExternalLink>
     </li>
   );
@@ -77,9 +89,11 @@ interface Props {
   result: EligibilityResult;
   /** 청약통장 조건은 주택형을 골라야 판정합니다. */
   modelSelected: boolean;
+  /** 회원의 저장한 답변입니다. 답하지 않은 질문으로 바로 가는 링크를 만듭니다. */
+  profile: Profile | undefined;
 }
 
-export function EligibilityReport({ result, modelSelected }: Props) {
+export function EligibilityReport({ result, modelSelected, profile }: Props) {
   const accountSkipped =
     !modelSelected && result.checks.some(({ scope }) => scope === 'SUBSCRIPTION_ACCOUNT');
   const causes = result.deferralCauses ?? [];
@@ -136,7 +150,11 @@ export function EligibilityReport({ result, modelSelected }: Props) {
             <h3>{title}</h3>
             <ul className="condition-list">
               {checks.map((check) => (
-                <Condition key={check.conditionCode} check={check} />
+                <Condition
+                  key={check.conditionCode}
+                  check={check}
+                  target={profile && questionFor(check, result.applicant, profile)}
+                />
               ))}
             </ul>
           </Fragment>

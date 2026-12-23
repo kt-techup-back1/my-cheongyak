@@ -2,9 +2,11 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { useNoticeSearch } from '../features/explore/search';
 import { ProfileForm } from '../features/profile/ProfileForm';
 import { isDraftEnabled } from '../shared/config/runtime';
+import { useAuth } from '../shared/auth/AuthProvider';
 import { useInspectionContext } from '../shared/inspection/port';
 import type { ReturnState } from '../shared/ui/Links';
 import { PageHeading } from '../shared/ui/PageHeading';
+import { MemberProfilePage, ProfileEditPage, ProfileImportPage } from './MemberProfilePages';
 
 function ProfileUnavailable() {
   useInspectionContext(['draft']);
@@ -21,11 +23,26 @@ function ProfileUnavailable() {
   );
 }
 
-export function ProfilePage({ restore = false }: { restore?: boolean }) {
+/** 회원 프로필도 비회원 답변과 같은 환경에서만 열립니다. */
+export const ProfileEditRoute = () =>
+  isDraftEnabled() ? <ProfileEditPage /> : <ProfileUnavailable />;
+export const ProfileImportRoute = () =>
+  isDraftEnabled() ? <ProfileImportPage /> : <ProfileUnavailable />;
+
+export function ProfilePage(props: { restore?: boolean }) {
+  const { status } = useAuth();
+  if (!isDraftEnabled()) return <ProfileUnavailable />;
+  if (status === 'signedIn') return <MemberProfilePage />;
+  if (status === 'restoring') {
+    return <PageHeading title="내 청약 정보" description="로그인 상태를 확인하고 있습니다." />;
+  }
+  return <GuestProfilePage {...props} />;
+}
+
+function GuestProfilePage({ restore = false }: { restore?: boolean }) {
   const navigate = useNavigate();
   const { state } = useLocation() as { state: Partial<ReturnState> | null };
   const { update, markDraftSaved } = useNoticeSearch();
-  if (!isDraftEnabled()) return <ProfileUnavailable />;
 
   const from = state?.returnTo ?? '/';
   const returnTo = from.startsWith('/profile') ? '/' : from;

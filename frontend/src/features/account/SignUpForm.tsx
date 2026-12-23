@@ -52,8 +52,8 @@ interface Values extends Credentials {
 }
 
 interface Props {
-  /** 로그인 화면으로 옮길 때까지 기다린 뒤 로그인 상태를 바꿉니다. */
-  onJoined: () => void | Promise<void>;
+  /** 다음 화면으로 옮길 때까지 기다린 뒤 로그인 상태를 바꿉니다. 로그인까지 됐는지 알려 줍니다. */
+  onJoined: (signedIn: boolean) => void | Promise<void>;
 }
 
 export function SignUpForm({ onJoined }: Props) {
@@ -76,7 +76,7 @@ export function SignUpForm({ onJoined }: Props) {
       });
       // 계정은 만들어졌으므로 로그인만 실패하면 가입 실패로 알리지 않고 로그인 화면으로 보냅니다.
       const token = await request('login', { body: { email, password } }).catch(() => null);
-      await onJoined();
+      await onJoined(token !== null);
       if (token) signIn(token);
     }),
   );

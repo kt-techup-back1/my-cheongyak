@@ -1703,3 +1703,120 @@
     flex-wrap: wrap;
   }
 }
+
+/* 회원 청약 정보 */
+.text-field select {
+  width: 100%;
+  min-width: 0;
+}
+.answer-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.answer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+  padding-block: 0.45rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.answer-row dt {
+  color: var(--muted);
+}
+.answer-row dd {
+  font-weight: 650;
+}
+.answer-row dd[data-missing] {
+  color: var(--muted);
+  font-weight: 500;
+}
+.answer-edit {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  font-weight: 650;
+}
+.answer-item {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.answer-item legend {
+  padding-inline: 0.35rem;
+  font-weight: 700;
+}
+.answer-item > button,
+.variant-profile form > button {
+  justify-self: start;
+  align-self: start;
+}
+.variant-profile form > h2 {
+  margin-top: 0.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  font-size: 1.2rem;
+}
+.variant-profile form > .note {
+  margin-block: 0;
+}
+.confirm-answers {
+  display: grid;
+  gap: 0.25rem;
+  margin-block: 0.5rem 1rem;
+  font-size: 0.88rem;
+}
+[data-layout] .confirm-answers label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: var(--control-height);
+  font-weight: 650;
+  cursor: pointer;
+}
+.confirm-answers input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--primary);
+}
+.answer-changes {
+  width: 100%;
+  margin-block: 1rem;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.88rem;
+}
+.answer-changes caption {
+  padding-bottom: 0.4rem;
+  text-align: start;
+  font-weight: 700;
+}
+.answer-changes :is(th, td) {
+  padding: 0.5rem 0.35rem;
+  border-top: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.confirm-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+.confirm-dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+.confirm-dialog > :not(:first-child) {
+  margin-top: 0.9rem;
+}

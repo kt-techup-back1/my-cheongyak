@@ -1,0 +1,369 @@
+import type { ReactNode } from 'react';
+import type { HouseholdMember, OwnedHome, Profile } from '../../shared/api/types';
+import { bind, ChoiceInput, DateInput, NumberInput, SelectInput, YesNoInput } from './inputs';
+import { analyzesPartner, asksPartner, hasPartnerStatus, type Spouse } from './model';
+import {
+  applyingWithNames,
+  assetNames,
+  housingKindNames,
+  maritalNames,
+  relationshipNames,
+} from './names';
+import {
+  AccountFields,
+  CancellationFields,
+  HomeHistoryFields,
+  ResidenceFields,
+  WinningFields,
+} from './person-fields';
+import type { ProfileSection } from './sections';
+
+interface SectionProps {
+  profile: Profile;
+  onChange: (next: Profile) => void;
+}
+
+function BasicFields({ profile, onChange }: SectionProps) {
+  const field = bind(profile, onChange);
+  return (
+    <>
+      <DateInput {...field('birthDate')} label="생년월일" />
+      <YesNoInput
+        {...field('isHouseholder')}
+        label="세대주인가요?"
+        hint="주민등록등본에서 확인할 수 있습니다."
+      />
+      <h2>사는 곳</h2>
+      <ResidenceFields
+        value={profile.residence}
+        onChange={(residence) => onChange({ ...profile, residence })}
+      />
+      <h2>청약통장</h2>
+      <AccountFields
+        value={profile.subscriptionAccount}
+        onChange={(subscriptionAccount) => onChange({ ...profile, subscriptionAccount })}
+      />
+    </>
+  );
+}
+
+/** 가족의 동의 없이 대신 입력하므로 목적·항목·기간을 먼저 알립니다(보안 요구사항 6절). */
+function FamilyNotice({ items }: { items: string }) {
+  return (
+    <div className="note">
+      <p>
+        <strong>가족 정보는 청약 자격을 분석하는 데만 씁니다.</strong> {items} 이름, 주민등록번호,
+        연락처는 받지 않습니다.
+      </p>
+      <p>
+        계정에 저장하며 이 화면에서 언제든 고치거나 지울 수 있습니다. 가족에게 입력 사실을 알려
+        주세요.
+      </p>
+    </div>
+  );
+}
+
+const ascendants: HouseholdMember['relationship'][] = [
+  'LINEAL_ASCENDANT',
+  'SPOUSE_LINEAL_ASCENDANT',
+];
+
+function MemberFields({
+  member,
+  onChange,
+}: {
+  member: HouseholdMember;
+  onChange: (next: HouseholdMember) => void;
+}) {
+  const field = bind(member, onChange);
+  return (
+    <>
+      <SelectInput {...field('relationship')} label="나와의 관계" options={relationshipNames} />
+      <DateInput {...field('birthDate')} label="가족 생년월일" />
+      <YesNoInput
+        {...field('sameResidentRegister')}
+        label="나와 같은 주민등록등본에 있나요?"
+        onChange={(sameResidentRegister) =>
+          onChange({ ...member, sameResidentRegister, registeredWith: null })
+        }
+      />
+      <DateInput {...field('joinedHouseholdOn')} label="우리 세대에 전입한 날" />
+      <YesNoInput {...field('actuallyResidingTogether')} label="실제로 함께 사나요?" />
+      <YesNoInput {...field('isUnmarried')} label="미혼인가요?" />
+      {member.relationship === 'LINEAL_DESCENDANT' && (
+        <YesNoInput {...field('isAdopted')} label="입양한 자녀인가요?" />
+      )}
+      {member.relationship === 'LINEAL_DESCENDANT' && member.isAdopted && (
+        <DateInput {...field('adoptedOn')} label="입양 신고일" />
+      )}
+      <YesNoInput {...field('ownsHome')} label="이 가족이 가진 주택이 있나요?" />
+      <YesNoInput {...field('ownsHomePreviously')} label="이 가족이 예전에 처분한 주택이 있나요?" />
+      {member.ownsHomePreviously && (
+        <DateInput {...field('disposedHomeOn')} label="이 가족의 가장 최근 처분일" />
+      )}
+      {ascendants.includes(member.relationship) && (
+        <YesNoInput
+          {...field('spouseOwnsHome')}
+          label="이 가족의 배우자가 가진 주택이 있나요?"
+          hint="배우자가 없으면 '아니요'를 골라 주세요."
+        />
+      )}
+    </>
+  );
+}
+
+function HouseholdFields({ profile, onChange }: SectionProps) {
+  const field = bind(profile, onChange);
+  const members = profile.household ?? [];
+  const setMembers = (household: HouseholdMember[]) => onChange({ ...profile, household });
+  return (
+    <>
+      <ChoiceInput
+        {...field('applyingWith')}
+        value={profile.applyingWith ?? 'ALONE'}
+        label="누구 이름으로 청약할지 비교할까요?"
+        hint="혼자 신청하더라도 혼인 상태는 아래에서 따로 답해 주세요."
+        options={applyingWithNames}
+      />
+      <ChoiceInput {...field('maritalStatus')} label="현재 혼인 상태" options={maritalNames} />
+      {profile.maritalStatus === 'PRE_MARRIED' && (
+        <DateInput {...field('marriagePlannedOn')} label="혼인 예정일" future />
+      )}
+      <NumberInput
+        {...field('householdSize')}
+        label="세대원 수"
+        hint="나를 포함해 소득을 함께 계산할 가족 수입니다."
+        unit="명"
+      />
+      <NumberInput
+        {...field('childCount')}
+        label="자녀 수"
+        hint="자녀가 없으면 0을 적어 주세요."
+        unit="명"
+      />
+      <YesNoInput {...field('isSingleParentHousehold')} label="한부모가족인가요?" />
+      <h2>함께 등본에 있는 가족</h2>
+      <p>배우자는 빼고 적어 주세요. 배우자는 배우자 정보에서 따로 묻습니다.</p>
+      <FamilyNotice items="관계, 생년월일, 전입일, 함께 사는지, 주택 소유 여부만 저장합니다." />
+      {members.map((member, index) => (
+        <fieldset key={member.memberKey ?? `new-${index}`} className="answer-item">
+          <legend>가족 {index + 1}</legend>
+          <MemberFields
+            member={member}
+            onChange={(next) => setMembers(members.map((old, at) => (at === index ? next : old)))}
+          />
+          <button type="button" onClick={() => setMembers(members.filter((_, at) => at !== index))}>
+            가족 {index + 1} 삭제
+          </button>
+        </fieldset>
+      ))}
+      {members.length < 30 && (
+        <button
+          type="button"
+          onClick={() => setMembers([...members, { relationship: 'LINEAL_DESCENDANT' }])}
+        >
+          가족 추가
+        </button>
+      )}
+      <YesNoInput
+        {...field('householdMembersComplete')}
+        label="등본에 있는 가족을 모두 적었나요?"
+        hint="함께 있는 가족이 없으면 목록을 비워 두고 '예'를 골라 주세요. 답해야 세대 조건을 확인할 수 있습니다."
+      />
+    </>
+  );
+}
+
+function SpouseFields({ profile, onChange }: SectionProps) {
+  if (!asksPartner(profile)) {
+    return (
+      <p className="note">
+        가구 정보에서 혼인 상태를 기혼이나 혼인 예정으로 고르면 배우자 질문이 나타납니다.
+      </p>
+    );
+  }
+  const spouse = profile.spouse;
+  const setSpouse = (next: Spouse) => onChange({ ...profile, spouse: next });
+  const field = bind(spouse, setSpouse, 'spouse.');
+  const shared = { value: spouse, onChange: setSpouse, prefix: 'spouse.' };
+  return (
+    <>
+      <FamilyNotice items="혼인신고일, 주택 소유와 당첨 이력, 소득, 청약통장만 저장하고, 배우자 이름으로도 비교할 때는 생년월일과 사는 곳을 더 묻습니다." />
+      {profile.maritalStatus === 'MARRIED' && (
+        <DateInput {...field('marriedOn')} label="혼인신고일" />
+      )}
+      <YesNoInput
+        {...field('sameResidentRegisterAsApplicant')}
+        label="나와 같은 주민등록등본에 있나요?"
+      />
+      <h2>주택과 당첨 이력</h2>
+      <HomeHistoryFields {...shared} />
+      <WinningFields {...shared} />
+      {analyzesPartner(profile) && <CancellationFields {...shared} />}
+      <h2>소득과 청약통장</h2>
+      <NumberInput {...field('monthlyIncomeWon')} label="월평균 소득" unit="만 원" />
+      <AccountFields
+        prefix="spouse."
+        value={spouse?.subscriptionAccount}
+        onChange={(subscriptionAccount) => setSpouse({ ...spouse, subscriptionAccount })}
+      />
+      {analyzesPartner(profile) && (
+        <>
+          <h2>배우자 이름으로 신청할 때</h2>
+          <DateInput {...field('birthDate')} label="생년월일" />
+          <YesNoInput {...field('isHouseholder')} label="세대주인가요?" />
+          <ResidenceFields
+            prefix="spouse."
+            value={spouse?.residence}
+            onChange={(residence) => setSpouse({ ...spouse, residence })}
+          />
+          <YesNoInput {...field('paidIncomeTaxForFiveYears')} label={taxLabel} hint={taxHint} />
+        </>
+      )}
+    </>
+  );
+}
+
+const taxLabel = '5년 이상 소득세를 냈나요?';
+const taxHint =
+  '지금 일하고 있거나 최근 1년 안에 소득세를 냈고, 모두 5년 이상 낸 경우입니다. 공제·감면으로 낼 세금이 없던 해도 포함합니다. 생애최초 특별공급에 필요합니다.';
+
+type Owner = Pick<OwnedHome, 'ownerRole' | 'ownerMemberKey'>;
+const ownerCode = ({ ownerRole, ownerMemberKey }: Owner) =>
+  ownerMemberKey ? `${ownerRole}:${ownerMemberKey}` : ownerRole;
+
+function ownerOptions(profile: Profile): Record<string, string> {
+  const partner = hasPartnerStatus(profile.maritalStatus);
+  const members = (profile.household ?? []).flatMap(({ memberKey, relationship }, index) => {
+    if (!memberKey) return [];
+    const name = `가족 ${index + 1}(${relationshipNames[relationship]})`;
+    return [
+      [`HOUSEHOLD_MEMBER:${memberKey}`, name],
+      [`JOINT_WITH_HOUSEHOLD:${memberKey}`, `${name}과 공동`],
+    ];
+  });
+  return {
+    APPLICANT: '나',
+    ...(partner && { SPOUSE: '배우자', JOINT_APPLICANT_SPOUSE: '나와 배우자 공동' }),
+    ...(Object.fromEntries(members) as Record<string, string>),
+  };
+}
+
+function HomeFields({
+  home,
+  owners,
+  onChange,
+}: {
+  home: OwnedHome;
+  owners: Record<string, string>;
+  onChange: (next: OwnedHome) => void;
+}) {
+  const field = bind(home, onChange);
+  return (
+    <>
+      <SelectInput
+        name="ownerRole"
+        label="소유자"
+        options={owners}
+        value={ownerCode(home)}
+        onChange={(code) => {
+          const [ownerRole, ownerMemberKey = null] = (code ?? '').split(':');
+          onChange({ ...home, ownerRole, ownerMemberKey } as OwnedHome);
+        }}
+      />
+      {home.ownerRole.startsWith('JOINT') && (
+        <YesNoInput
+          {...field('hasDifferingCoOwnerTerms')}
+          label="공동 소유자끼리 지분이나 취득 이유가 다른가요?"
+          hint="세 명 이상이 함께 가졌어도 '예'를 골라 주세요."
+        />
+      )}
+      <SelectInput {...field('assetKind')} label="형태" options={assetNames} />
+      <SelectInput {...field('housingKind')} label="주택 유형" options={housingKindNames} />
+      <NumberInput {...field('exclusiveAreaM2')} label="전용면적" unit="㎡" />
+      <DateInput {...field('acquiredOn')} label="취득일" />
+    </>
+  );
+}
+
+function HousingFields({ profile, onChange }: SectionProps) {
+  const field = bind(profile, onChange);
+  const homes = profile.ownedHomes ?? [];
+  const setHomes = (ownedHomes: OwnedHome[]) => onChange({ ...profile, ownedHomes });
+  const owners = ownerOptions(profile);
+  const count = profile.householdOwnedHomeCount;
+  return (
+    <>
+      <HomeHistoryFields value={profile} onChange={onChange} />
+      <h2>세대가 가진 주택</h2>
+      <NumberInput
+        {...field('householdOwnedHomeCount')}
+        label="세대가 가진 주택 수"
+        hint="나와 배우자, 등본의 가족이 가진 주택을 모두 더합니다. 함께 가진 주택은 한 채로 세고, 없으면 0을 적어 주세요."
+        unit="채"
+        max={99}
+      />
+      {homes.map((home, index) =>
+        home.ownershipNeedsReconfirmation ? (
+          <div key={home.homeKey ?? index} className="note">
+            <p>
+              <strong>주택 {index + 1}</strong>은 배우자나 가족 정보가 바뀌어 소유 관계를 다시
+              확인해야 합니다. 지우지 않고 보관하며, 확인하기 전에는 무주택 조건을 판단하지
+              않습니다.
+            </p>
+          </div>
+        ) : (
+          <fieldset key={home.homeKey ?? `new-${index}`} className="answer-item">
+            <legend>주택 {index + 1}</legend>
+            <HomeFields
+              home={home}
+              owners={owners}
+              onChange={(next) => setHomes(homes.map((old, at) => (at === index ? next : old)))}
+            />
+            <button type="button" onClick={() => setHomes(homes.filter((_, at) => at !== index))}>
+              주택 {index + 1} 삭제
+            </button>
+          </fieldset>
+        ),
+      )}
+      {count != null && count !== homes.length && (
+        <p className="note">
+          적은 주택 수는 {count}채인데 목록은 {homes.length}채입니다. 둘이 같아야 무주택 조건을
+          확인할 수 있습니다.
+        </p>
+      )}
+      {homes.length < 10 && (
+        <button type="button" onClick={() => setHomes([...homes, { ownerRole: 'APPLICANT' }])}>
+          주택 추가
+        </button>
+      )}
+      <h2>당첨 이력</h2>
+      <WinningFields value={profile} onChange={onChange} />
+      <CancellationFields value={profile} onChange={onChange} />
+    </>
+  );
+}
+
+function IncomeFields({ profile, onChange }: SectionProps) {
+  const field = bind(profile, onChange);
+  return (
+    <>
+      <p>세금을 떼기 전 금액을 적어 주세요. 없으면 0을 적고, 모르면 비워 두세요.</p>
+      <NumberInput {...field('monthlyHouseholdIncomeWon')} label="가구 월평균 소득" unit="만 원" />
+      <NumberInput {...field('monthlyApplicantIncomeWon')} label="내 월평균 소득" unit="만 원" />
+      {asksPartner(profile) && <YesNoInput {...field('dualIncome')} label="맞벌이인가요?" />}
+      <NumberInput {...field('householdAssetsWon')} label="총자산" unit="만 원" />
+      <NumberInput {...field('realEstateAssetsWon')} label="부동산 자산" unit="만 원" />
+      <NumberInput {...field('carValueWon')} label="자동차 가액" unit="만 원" />
+      <YesNoInput {...field('paidIncomeTaxForFiveYears')} label={taxLabel} hint={taxHint} />
+    </>
+  );
+}
+
+export const sectionFields: Record<ProfileSection, (props: SectionProps) => ReactNode> = {
+  basic: BasicFields,
+  household: HouseholdFields,
+  spouse: SpouseFields,
+  housing: HousingFields,
+  income: IncomeFields,
+};
