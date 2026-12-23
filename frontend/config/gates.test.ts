@@ -1,12 +1,14 @@
 // @vitest-environment node
+import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { cruise, type ICruiseResult } from 'dependency-cruiser';
 import { ESLint } from 'eslint';
 import { afterEach, describe, expect, it } from 'vitest';
 import rules from '../.dependency-cruiser.mjs';
-import { findBuildProblems } from './verify-build.ts';
+import { findBuildProblems } from './build-problems.ts';
 
 /** 규칙이 있다는 사실이 아니라, 어겼을 때 실제로 실패하는지를 확인합니다. */
 
@@ -163,5 +165,14 @@ describe('빌드 결과물', () => {
   it('정상 결과물은 통과한다', async () => {
     const dist = await folderWith({ 'index.html': html, 'assets/index.js': 'export {};' });
     expect(await findBuildProblems(dist)).toEqual([]);
+  });
+
+  it('빌드 명령은 문제가 있으면 실패하고, 없으면 확인했다고 남긴다', async () => {
+    const verify = (dist: string) =>
+      promisify(execFile)(process.execPath, [join(import.meta.dirname, 'verify-build.ts'), dist]);
+    const good = await folderWith({ 'index.html': html });
+    expect((await verify(good)).stdout).toContain('빌드 결과물 확인');
+    await writeFile(join(good, 'layout.js'), '');
+    await expect(verify(good)).rejects.toMatchObject({ code: 1 });
   });
 });
