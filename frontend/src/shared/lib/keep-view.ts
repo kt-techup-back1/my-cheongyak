@@ -1,4 +1,4 @@
-import type { Location, NavigationType } from 'react-router';
+import { NavigationType, type Location } from 'react-router';
 
 interface KeepViewState {
   keepView: true;
@@ -13,4 +13,5 @@ export const keepView = {
 
 /** 뒤로 가기로 돌아온 방문 기록에도 state가 남아 있으므로, 주소를 바꾼 순간에만 인정합니다. */
 export const isKeptView = (location: Location, type: NavigationType) =>
-  type === 'REPLACE' && (location.state as Partial<KeepViewState> | null)?.keepView === true;
+  type === NavigationType.Replace &&
+  (location.state as Partial<KeepViewState> | null)?.keepView === true;

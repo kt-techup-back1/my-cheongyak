@@ -51,7 +51,8 @@ function NoticeLookup() {
   const navigate = useNavigate();
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void navigate(`/notice/${String(new FormData(event.currentTarget).get('id'))}`);
+    const id = event.currentTarget.elements.namedItem('id') as HTMLInputElement;
+    void navigate(`/notice/${id.value}`);
   };
   return (
     <form id="lookup" className="lookup" onSubmit={submit}>

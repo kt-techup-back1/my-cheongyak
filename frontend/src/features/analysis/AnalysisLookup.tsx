@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 export function AnalysisLookup({ onLookup }: { onLookup: (noticeId: string) => void }) {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onLookup(String(new FormData(event.currentTarget).get('id')));
+    onLookup((event.currentTarget.elements.namedItem('id') as HTMLInputElement).value);
   };
   return (
     <section className="form-panel">

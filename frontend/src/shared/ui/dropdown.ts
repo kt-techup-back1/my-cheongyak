@@ -50,14 +50,14 @@ export function useDropdown(minimumWidth: number, onOpen?: () => void) {
     open,
     trigger,
     panel,
-    onBeforeToggle(event: ToggleEvent<HTMLElement>) {
+    onBeforeToggle: (event: ToggleEvent<HTMLElement>) => {
       const opening = event.newState === 'open';
       setOpen(opening);
       if (!opening || !trigger.current) return;
       onOpen?.();
       place(trigger.current, event.currentTarget, minimumWidth, true);
     },
-    close() {
+    close: () => {
       panel.current?.hidePopover();
       trigger.current?.focus({ preventScroll: true });
     },

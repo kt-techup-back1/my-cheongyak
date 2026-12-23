@@ -1,6 +1,6 @@
 /**
  * Access 토큰을 메모리에만 둡니다. 저장소나 쿠키에 쓰지 않으며, 새로고침하면 사라집니다.
- * 이 모듈은 공통 API 클라이언트와 AuthProvider만 사용합니다(ESLint로 강제).
+ * 이 모듈은 공통 API 클라이언트와 AuthProvider만 사용합니다(dependency-cruiser로 강제).
  */
 let accessToken: string | null = null;
 let version = 0;

@@ -3,7 +3,14 @@
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.cache/tsconfig.node.tsbuildinfo",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["node"]
+    "types": ["node"],
+    "allowJs": true
   },
-  "include": ["vite.config.ts", "playwright.config.ts", "config", "tests"]
+  "include": [
+    "vite.config.ts",
+    "playwright.config.ts",
+    ".dependency-cruiser.mjs",
+    "config",
+    "tests"
+  ]
 }

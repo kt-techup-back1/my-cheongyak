@@ -35,7 +35,7 @@ export default defineConfig(({ mode }) => {
     build: { assetsInlineLimit: 0 },
     test: {
       environment: 'jsdom',
-      include: ['src/**/*.test.{ts,tsx}'],
+      include: ['src/**/*.test.{ts,tsx}', 'config/**/*.test.ts'],
       setupFiles: ['./config/vitest-setup.ts'],
       restoreMocks: true,
     },
