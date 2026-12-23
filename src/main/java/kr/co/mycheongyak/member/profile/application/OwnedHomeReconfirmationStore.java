@@ -59,7 +59,7 @@ public class OwnedHomeReconfirmationStore {
                     }
                 }
                 setOwner(memberId, homeId, joint.householdMemberId() == null ? OwnerRole.JOINT_APPLICANT_SPOUSE : OwnerRole.JOINT_WITH_HOUSEHOLD,
-                        joint.householdMemberId(), joint.confirmedShare(), joint.differingCoOwnerTerms());
+                        joint.householdMemberId(), joint.ownershipSharePercent(), joint.hasDifferingCoOwnerTerms());
             }
             case Disposed disposed -> dispose(memberId, homeId, disposed.on());
             case StillUncertain ignored -> { /* 주택과 재확인 표시를 그대로 둡니다. */ }
@@ -67,8 +67,8 @@ public class OwnedHomeReconfirmationStore {
     }
 
     private void setOwner(long memberId, long homeId, OwnerRole role, Long householdMemberId,
-                          BigDecimal confirmedShare, boolean differingCoOwnerTerms) {
-        if (homes.resolveReconfirmationKeep(memberId, homeId, role, householdMemberId, confirmedShare, differingCoOwnerTerms) != 1) {
+                          BigDecimal ownershipSharePercent, boolean hasDifferingCoOwnerTerms) {
+        if (homes.resolveReconfirmationKeep(memberId, homeId, role, householdMemberId, ownershipSharePercent, hasDifferingCoOwnerTerms) != 1) {
             throw ApiException.stateConflict();
         }
     }
@@ -105,11 +105,11 @@ public class OwnedHomeReconfirmationStore {
     }
 
     /** null이면 본인과 배우자의 공동 소유, 값이 있으면 확인된 세대원과의 공동 소유입니다. */
-    public record KeepJoint(Long householdMemberId, BigDecimal confirmedShare, boolean differingCoOwnerTerms)
+    public record KeepJoint(Long householdMemberId, BigDecimal ownershipSharePercent, boolean hasDifferingCoOwnerTerms)
             implements Change {
         public KeepJoint {
-            if (confirmedShare == null || confirmedShare.signum() <= 0 || confirmedShare.scale() > 2
-                    || confirmedShare.compareTo(BigDecimal.valueOf(100)) > 0) {
+            if (ownershipSharePercent == null || ownershipSharePercent.signum() <= 0 || ownershipSharePercent.scale() > 2
+                    || ownershipSharePercent.compareTo(BigDecimal.valueOf(100)) > 0) {
                 throw ApiException.invalidRequest();
             }
         }

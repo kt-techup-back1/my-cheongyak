@@ -135,7 +135,7 @@ public class ProfileAnswerReader {
                 value.householdMembersComplete(), value.householdOwnedHomeCount(), value.ownedHomesComplete(),
                 value.monthlyApplicantIncomeWon(), value.unbornChildCount(), value.isSingleParentHousehold(),
                 value.employmentStartedOn(), value.totalEmploymentMonths(), value.marriagePlannedOn(),
-                value.paidIncomeTaxFiveYears(), value.monthlyHouseholdIncomeWon(), value.householdAssetsWon(),
+                value.paidIncomeTaxForFiveYears(), value.monthlyHouseholdIncomeWon(), value.householdAssetsWon(),
                 value.realEstateAssetsWon(), value.carValueWon(), value.dualIncome(), enumValue(value.youthStatus(),
                 YouthStatus.class), value.graduatedOn(), value.monthlyParentIncomeWon(), value.parentAssetsWon(),
                 value.supportStatus(), value.hasDisqualifiedWinCancellation(), value.disqualifiedWonOn());
@@ -152,7 +152,7 @@ public class ProfileAnswerReader {
         return value == null ? null : new SpouseFacts(
                 value.marriedOn(), value.sameResidentRegisterAsApplicant(), value.ownsHome(),
                 value.ownedHomePreviously(), value.disposedHomeOn(), value.hasWinningHistory(),
-                value.monthlyIncomeWon(), value.birthDate(), value.isHouseholder(), value.paidIncomeTaxFiveYears(),
+                value.monthlyIncomeWon(), value.birthDate(), value.isHouseholder(), value.paidIncomeTaxForFiveYears(),
                 value.hasDisqualifiedWinCancellation(), value.disqualifiedWonOn());
     }
 

@@ -49,6 +49,6 @@ public class MemberProfileSpouse {
             LocalDate marriedOn, Boolean sameResidentRegisterAsApplicant, Boolean ownsHome,
             Boolean ownedHomePreviously, LocalDate disposedHomeOn, Boolean hasWinningHistory,
             Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn,
-            Long monthlyIncomeWon, LocalDate birthDate, Boolean isHouseholder, Boolean paidIncomeTaxFiveYears) {
+            Long monthlyIncomeWon, LocalDate birthDate, Boolean isHouseholder, Boolean paidIncomeTaxForFiveYears) {
     }
 }
