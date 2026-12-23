@@ -397,7 +397,9 @@ dd {
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
-  margin-right: 0.6rem;
+}
+.guide li > span {
+  display: block;
 }
 .guide dl {
   display: block;
