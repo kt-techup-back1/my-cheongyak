@@ -62,12 +62,21 @@ jobs:
         run: |
           set -euo pipefail
           docker compose up -d --wait db
-          # 브라우저 4개가 같은 IP로 동시에 요청하므로 요청 한도만 올립니다. 나머지는 local 설정 그대로입니다.
+          # 브라우저 4개가 같은 IP로 동시에 요청하고 시나리오마다 새 회원을 가입시키므로 요청 한도를 올립니다.
+          # 가족 정보 화면은 가상 회원으로 검사하려고 수집 설정을 켭니다. 이 일회용 서버에만 적용하며 나머지는 local 설정 그대로입니다.
           java -jar build/libs/my-cheongyak.jar --spring.profiles.active=local --server.port=24173 \
             --mycheongyak.rate-limit.policies.global.requests=100000 \
             --mycheongyak.rate-limit.policies.read.requests=100000 \
             --mycheongyak.rate-limit.policies.write.requests=100000 \
-            --mycheongyak.rate-limit.policies.compute.requests=100000 > "$RUNNER_TEMP/app.log" 2>&1 &
+            --mycheongyak.rate-limit.policies.compute.requests=100000 \
+            --mycheongyak.rate-limit.policies.signup.requests=100000 \
+            --mycheongyak.rate-limit.policies.auth.requests=100000 \
+            --mycheongyak.rate-limit.policies.reissue.requests=100000 \
+            --mycheongyak.rate-limit.policies.account.requests=100000 \
+            --mycheongyak.rate-limit.policies.email.requests=100000 \
+            --mycheongyak.rate-limit.policies.email-target.requests=100000 \
+            --mycheongyak.rate-limit.policies.token.requests=100000 \
+            --mycheongyak.privacy.family-profile-collection-enabled=true > "$RUNNER_TEMP/app.log" 2>&1 &
           for _ in {1..60}; do
             if curl --fail --silent --output /dev/null "$SERVICE_ORIGIN/api/v1/announcements/1024"; then
               exit 0
