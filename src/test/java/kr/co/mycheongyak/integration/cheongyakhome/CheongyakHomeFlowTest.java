@@ -1246,4 +1246,42 @@ class CheongyakHomeFlowTest {
         verify(import2).applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_OPTIONAL), cap2.capture());
         assertEquals(Outcome.PARTIAL, cap2.getValue().evidence().outcome());
     }
+
+    /** 지역명에 공백이 붙어도 저장 코드로 정규화되고 대상 지역으로 수집되어 COMPLETE가 되는지 확인합니다(#209). */
+    @Test
+    void trimsRegionWhitespaceWhenMappingAndFiltering() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        CheongyakHomeMapper mapper = new CheongyakHomeMapper();
+        JsonNode announce = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026900010","PBLANC_NO":"2026900010","HOUSE_NM":"공백지역",
+                 "SUBSCRPT_AREA_CODE_NM":"서울 ","RCRIT_PBLANC_DE":"2026-12-10"}""");
+        assertEquals("SEOUL", mapper.toNotice(announce, List.of()).region());
+
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+        JsonNode seoulRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026900010","PBLANC_NO":"2026900010","HOUSE_SECD":"04",
+                 "HOUSE_NM":"공백지역","SUBSCRPT_AREA_CODE_NM":"서울 ","RCRIT_PBLANC_DE":"2026-12-10"}""");
+        JsonNode busanRow = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026900011","PBLANC_NO":"2026900011","HOUSE_SECD":"04",
+                 "HOUSE_NM":"부산공백","SUBSCRPT_AREA_CODE_NM":"부산 ","RCRIT_PBLANC_DE":"2026-12-10"}""");
+        when(client.fetchRemainingAnnouncements(any(), any(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 2, List.of(seoulRow, busanRow)));
+        when(client.fetchRemainingModels(eq("2026900010"), eq("2026900010"), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        ManualImportRun run = new ManualImportRun(3L, java.util.UUID.randomUUID());
+        when(importService.applyWithEvidence(eq(run), eq(ManualImportRun.Stage.APPLYHOME_REMAINING), any()))
+                .thenReturn(new AnnouncementImportService.RecordedSync(
+                        1L, Outcome.COMPLETE, new SyncResult(0, 0, 0, 0, 0)));
+        Scope scope = new Scope("rem-trim", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), Set.of("서울"));
+        job.syncWithEvidence(run, ManualImportRun.Stage.APPLYHOME_REMAINING, scope, List.of());
+
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importService).applyWithEvidence(
+                eq(run), eq(ManualImportRun.Stage.APPLYHOME_REMAINING), captor.capture());
+        assertEquals(Outcome.COMPLETE, captor.getValue().evidence().outcome());
+        assertEquals(1, captor.getValue().announcements().size());
+        assertEquals("SEOUL", captor.getValue().announcements().getFirst().region());
+    }
 }

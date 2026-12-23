@@ -144,10 +144,11 @@ public class CheongyakHomeMapper {
         if (raw == null) {
             return null;
         }
-        return switch (raw) {
+        String trimmed = raw.trim();
+        return switch (trimmed) {
             case "서울", "SEOUL" -> "SEOUL";
             case "경기", "GYEONGGI" -> "GYEONGGI";
-            default -> raw;
+            default -> trimmed;
         };
     }
 
