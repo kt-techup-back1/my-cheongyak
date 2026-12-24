@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
@@ -91,7 +92,7 @@ class MemberWithdrawalIntegrationTest {
     @Test
     void withdrawalDeletesEveryOwnedRowAndNothingElse() throws Exception {
         // Given: 모든 소유 테이블에 데이터가 있는 회원 B와 공고, 그 뒤에 같은 데이터를 넣은 회원 A
-        long announcement = insertAnnouncement();
+        long announcement = insertAnnouncement("withdrawal");
         var other = startSession("owner-b@example.test");
         insertOwnedRows(other.memberId(), announcement);
         var before = snapshot();
@@ -299,13 +300,52 @@ class MemberWithdrawalIntegrationTest {
         assertThat(memberCount(session.memberId())).isEqualTo(1);
     }
 
-    private long insertAnnouncement() {
+    @Test
+    void interestCreationWaitingForAnAnnouncementFailsWhenTheMemberWithdraws() throws Exception {
+        var session = startSession("withdraw-during-interest-save@example.test");
+        long announcementId = insertAnnouncement("withdraw-during-interest-save");
+        var save = request("/interests/" + announcementId)
+                .header("Authorization", "Bearer " + session.access())
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"status\":\"INTERESTED\",\"bookmarked\":true}"))
+                .build();
+        CompletableFuture<HttpResponse<String>> pending;
+        try (var connection = dataSource.getConnection();
+             var lock = connection.prepareStatement(
+                     "select pg_backend_pid() from announcement where id = ? for update")) {
+            connection.setAutoCommit(false);
+            lock.setLong(1, announcementId);
+            int blocker;
+            try (var locked = lock.executeQuery()) {
+                assertThat(locked.next()).isTrue();
+                blocker = locked.getInt(1);
+            }
+            // 인증을 마친 저장 요청이 공고 행을 기다리는 동안 실제 탈퇴 요청을 커밋합니다.
+            pending = HTTP.sendAsync(save, HttpResponse.BodyHandlers.ofString());
+            awaitLockWait("""
+                    select count(*) from pg_stat_activity
+                    where ? = any(pg_blocking_pids(pid)) and query ilike 'insert into member_interest%'
+                    """, blocker);
+
+            var withdrawn = HTTP.sendAsync(withdrawal(session.access(), CONFIRMATION),
+                    HttpResponse.BodyHandlers.ofString()).get(10, TimeUnit.SECONDS);
+            assertThat(withdrawn.statusCode()).as(withdrawn.body()).isEqualTo(204);
+            connection.commit();
+        }
+
+        var result = pending.get(10, TimeUnit.SECONDS);
+        assertThat(memberCount(session.memberId())).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from member_interest where member_id = ?",
+                Long.class, session.memberId())).isZero();
+        verifyError(result, 401, "AUTHENTICATION_REQUIRED");
+    }
+
+    private long insertAnnouncement(String key) {
         return jdbc.queryForObject("""
                 insert into announcement (source, house_manage_no, notice_no, title, region, source_status, revision,
                     notice_fingerprint, updated_at, last_seen_at)
-                values ('FIXTURE', 'withdrawal', 'withdrawal', '탈퇴 검증 공고', 'SEOUL', 'ACTIVE', 1, 'withdrawal',
-                    now(), now()) returning id
-                """, Long.class);
+                values ('FIXTURE', ?, ?, '탈퇴 검증 공고', 'SEOUL', 'ACTIVE', 1, ?, now(), now()) returning id
+                """, Long.class, key, key, key);
     }
 
     /** 가입·로그인이 만드는 회원·알림 설정·세션을 뺀 나머지 소유 테이블에 한 행씩 넣습니다. */
@@ -364,9 +404,12 @@ class MemberWithdrawalIntegrationTest {
     }
 
     private void awaitLockWait() {
+        awaitLockWait("select count(*) from pg_stat_activity where wait_event_type = 'Lock'");
+    }
+
+    private void awaitLockWait(String sql, Object... params) {
         for (int attempt = 0; attempt < 500; attempt++) {
-            if (jdbc.queryForObject("select count(*) from pg_stat_activity where wait_event_type = 'Lock'",
-                    Long.class) > 0) {
+            if (jdbc.queryForObject(sql, Long.class, params) > 0) {
                 return;
             }
             try {
