@@ -3,14 +3,7 @@ import type { EndpointKey } from '../api/endpoints';
 
 /** 화면이 API 검증 패널에 알리는 항목입니다. 뒤쪽 항목은 아직 연결하지 않은 API입니다. */
 export type InspectionKey =
-  | EndpointKey
-  | 'map'
-  | 'calendar'
-  | 'finance'
-  | 'dashboard'
-  | 'interests'
-  | 'notifications'
-  | 'account';
+  EndpointKey | 'map' | 'calendar' | 'finance' | 'dashboard' | 'notifications';
 
 export type InspectionRetries = Partial<Record<InspectionKey, () => void>>;
 

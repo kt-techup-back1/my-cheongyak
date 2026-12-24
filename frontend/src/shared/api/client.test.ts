@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { endSession, getAccessToken, startSession } from '../auth/session';
+import { endSession, getAccessToken, getSessionId, startSession } from '../auth/session';
 import { observeRequests, request, type RequestTrace } from './client';
 import { ApiError, commonErrorMessage } from './errors';
 
@@ -281,5 +281,94 @@ describe('회원 토큰과 재발급', () => {
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('secret-token');
     expect(document.cookie).not.toContain('secret-token');
     expect(JSON.stringify(traces)).not.toContain('secret-token');
+  });
+});
+
+describe('새로고침 뒤 로그인 복원', () => {
+  /** 새로고침처럼 모듈을 새로 불러옵니다. */
+  async function reload() {
+    vi.resetModules();
+    return {
+      session: await import('../auth/session'),
+      client: await import('./client'),
+    };
+  }
+  afterEach(() => localStorage.clear());
+
+  it('로그인한 적이 없으면 복원하지 않고, 있으면 토큰 없이 복원 대기 상태로 시작한다', async () => {
+    expect((await reload()).session.getSessionStatus()).toBe('signedOut');
+    startSession('secret-token');
+    expect(JSON.stringify({ ...localStorage })).not.toContain('secret-token');
+    expect((await reload()).session.getSessionStatus()).toBe('restoring');
+    endSession();
+    expect((await reload()).session.getSessionStatus()).toBe('signedOut');
+  });
+
+  it('복원하는 동안 보낸 선택 인증 요청은 회원으로 보낸다', async () => {
+    startSession('old');
+    const { client, session } = await reload();
+    respond(Response.json({ accessToken: 'restored' }), Response.json({ checks: [] }));
+    await client.request('eligibility', { params: { announcementId: '1024', supplyId: '2050' } });
+    expect(calls).toEqual([
+      ['POST', REISSUE, null],
+      ['POST', ELIGIBILITY, 'Bearer restored'],
+    ]);
+    expect(session.getSessionStatus()).toBe('signedIn');
+  });
+
+  it('세션이 끝났으면 비회원으로 돌아간다', async () => {
+    startSession('old');
+    const { client, session } = await reload();
+    respond(fail(401), fail(401));
+    await expect(client.restoreSession()).resolves.toBeNull();
+    expect(session.getSessionStatus()).toBe('signedOut');
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it('서버 장애로 복원하지 못하면 로그인 기록을 남겨 다음에 다시 시도한다', async () => {
+    startSession('old');
+    const { client, session } = await reload();
+    respond(fail(503));
+    await expect(client.restoreSession()).rejects.toMatchObject({ status: 503 });
+    session.pauseRestore();
+    expect(session.getSessionStatus()).toBe('signedOut');
+    expect((await reload()).session.getSessionStatus()).toBe('restoring');
+  });
+});
+
+describe('다른 탭에서 계정이 바뀐 뒤의 재발급', () => {
+  const token = (sub: string, issued = 1) => `header.${btoa(JSON.stringify({ sub, issued }))}.sig`;
+  const reissued = (accessToken: string) => Response.json({ accessToken });
+  const bookmark = () =>
+    request('saveInterest', {
+      params: { announcementId: '1024' },
+      body: { status: 'INTERESTED', bookmarked: true },
+    });
+  const INTEREST = '/api/v1/interests/1024';
+
+  it('재발급한 토큰의 회원이 다르면 원래 요청을 다시 보내지 않고 새 세션으로 시작한다', async () => {
+    startSession(token('1'));
+    const before = getSessionId();
+    respond(fail(401), fail(401), reissued(token('2')));
+    await expect(Promise.all([bookmark(), bookmark()])).rejects.toMatchObject({ status: 401 });
+    expect(calls.filter(([method]) => method === 'PUT').map(([, , sent]) => sent)).toEqual([
+      `Bearer ${token('1')}`,
+      `Bearer ${token('1')}`,
+    ]);
+    expect(getSessionId()).not.toBe(before);
+    expect(getAccessToken()).toBe(token('2'));
+  });
+
+  it('같은 회원의 새 토큰이면 원래 요청을 한 번 다시 보낸다', async () => {
+    startSession(token('1'));
+    const before = getSessionId();
+    respond(fail(401), reissued(token('1', 2)), Response.json({ bookmarked: true }));
+    await bookmark();
+    expect(calls).toEqual([
+      ['PUT', INTEREST, `Bearer ${token('1')}`],
+      ['POST', REISSUE, null],
+      ['PUT', INTEREST, `Bearer ${token('1', 2)}`],
+    ]);
+    expect(getSessionId()).toBe(before);
   });
 });

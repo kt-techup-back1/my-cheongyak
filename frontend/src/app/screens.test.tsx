@@ -1,15 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
-import { createMemoryRouter } from 'react-router';
-import { RouterProvider } from 'react-router/dom';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { handlers } from '../mocks/handlers';
+import { openScreen as open } from '../mocks/open-screen';
 import { connectInspection } from '../shared/inspection/port';
-import { Layout } from './Layout';
-import { AppProviders } from './providers';
-import { pageRoutes } from './routes';
 
 /** 서버 대신 Mock 응답으로 화면 상태를 확인합니다. 실제 서버와의 연동은 tests/의 E2E가 확인합니다. */
 const requests: string[] = [];
@@ -29,17 +25,6 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
-function open(address: string) {
-  const router = createMemoryRouter([{ element: <Layout />, children: pageRoutes }], {
-    initialEntries: [address],
-  });
-  render(
-    <AppProviders>
-      <RouterProvider router={router} />
-    </AppProviders>,
-  );
-  return { router, user: userEvent.setup() };
-}
 /** 답변 화면은 저장한 답변을 조회하는 동안 입력을 잠급니다. */
 const ready = () =>
   waitFor(() => expect(screen.getByRole('button', { name: '저장 후 계속' })).toBeEnabled());

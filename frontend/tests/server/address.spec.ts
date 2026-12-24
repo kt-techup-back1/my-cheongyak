@@ -11,7 +11,7 @@ test.describe('예전 해시 주소', () => {
     ['/#guide', '/guide', '청약 신청 안내'],
     ['/#account', '/account', '로그인'],
     ['/#signup', '/signup', '회원가입'],
-    ['/#saved', '/saved', '즐겨찾기'],
+    ['/#saved', '/saved', '관심 공고'],
     ['/#dashboard', '/dashboard', '내 청약 준비'],
     ['/prototype-layout#explore', '/explore', '청약 공고 탐색'],
     ['/first-integration', '/explore', '청약 공고 탐색'],
@@ -27,14 +27,14 @@ test.describe('예전 해시 주소', () => {
 });
 
 test('메일 링크의 토큰은 서버로 보내지 않고 주소에 그대로 둔다', async ({ page }) => {
+  const token = 'secret'.padEnd(43, 'x');
   const urls: string[] = [];
   page.on('request', (request) => urls.push(request.url()));
-  await page.goto('/#reset-password/secret-token');
-  await expect(page.getByRole('heading', { name: '페이지를 찾을 수 없습니다' })).toBeVisible();
+  await page.goto(`/#reset-password/${token}`);
+  await expect(page.getByRole('heading', { name: '새 비밀번호 정하기' })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading', { name: '페이지를 찾을 수 없습니다' })).toBeVisible();
-  // #199에서 화면이 읽을 수 있어야 합니다.
-  await expect(page).toHaveURL('/#reset-password/secret-token');
+  await expect(page.getByRole('heading', { name: '새 비밀번호 정하기' })).toBeVisible();
+  await expect(page).toHaveURL(`/#reset-password/${token}`);
   await page.getByRole('link', { name: '홈', exact: true }).click();
   await expect(page.getByRole('heading', { name: '내 집을 향한 첫 청약' })).toBeVisible();
   // 해시는 브라우저가 서버로 보내지 않으므로 뺍니다.

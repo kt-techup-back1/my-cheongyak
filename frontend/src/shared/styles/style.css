@@ -381,8 +381,35 @@ dd {
 #draft-status:not(:empty) {
   margin-top: 0.8rem;
 }
+.guide {
+  display: grid;
+  gap: 1.75rem;
+  max-width: 42rem;
+  margin-top: 1.25rem;
+}
+.guide section > :not(:first-child) {
+  margin-top: 0.6rem;
+}
 .guide li {
   margin-bottom: 0.5rem;
+}
+.guide li > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.guide li > span {
+  display: block;
+}
+.guide dl {
+  display: block;
+}
+.guide dl > div {
+  padding-block: 0.6rem;
+  border-top: 1px solid var(--line);
+}
+.guide dt {
+  font-weight: 700;
 }
 .site-footer {
   display: flex;
@@ -947,6 +974,10 @@ main.analysis-page {
   font-weight: 650;
   background: var(--neutral-surface);
   color: var(--neutral-text);
+}
+.condition-assumed {
+  color: var(--info-text);
+  font-size: 0.875rem;
 }
 .condition-status[data-status='MET'] {
   background: var(--success-surface);
