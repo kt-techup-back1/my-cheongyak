@@ -7,6 +7,7 @@
 #   - openapi-lint: yaml·yml·json 변경 시 API 명세 검사
 #   - backend: backend-ci.yml 호출(빌드·단위·통합 테스트·커버리지·Sonar). 문서(.md)만 바뀐 PR은 건너뜀
 #   - frontend: frontend-ci.yml 호출(화면 정적 검사·단위 테스트, 화면을 담은 JAR의 브라우저 시나리오). 백엔드 코드만 바뀐 PR은 건너뜀
+#   - publish-image: develop push에서 위 검사가 모두 통과하면 배포용 ARM64 이미지를 GHCR에 올림(PR에서는 실행하지 않음)
 # 브랜치 보호의 필수 검사는 "Repository CI summary" 하나입니다. 개별 검사가 건너뛰어졌을 때도
 # summary가 "건너뛴 이유가 정당한지"를 확인하므로, 이 이름을 바꾸면 병합이 막힐 수 있습니다.
 # 변경 권한: .github/ 전체는 CODEOWNERS 관리자 리뷰가 필요합니다. 팀원은 수정하지 말고 Issue로 요청하세요.
@@ -196,3 +197,50 @@ jobs:
         run: |
           echo 'Repository gate cancelled.' >> "$GITHUB_STEP_SUMMARY"
           exit 1
+
+  publish-image:
+    name: Publish ARM64 image
+    needs: [changes, summary]
+    # 생략된 작업이 앞에 있으면 기본 조건(success())이 이 작업도 생략하므로 요약 게이트의 결과를 직접 확인합니다.
+    # 문서만 바뀐 push는 이미지 내용이 같아 올리지 않습니다.
+    if: >-
+      !cancelled() && needs.summary.result == 'success' && needs.changes.outputs.backend != 'false'
+      && github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    permissions:
+      contents: read
+      packages: write # GHCR 게시. 이 작업에만 줍니다.
+    runs-on: ubuntu-24.04-arm # 공개 저장소에서 무료인 표준 러너
+    timeout-minutes: 20
+    env:
+      IMAGE: ghcr.io/kt-techup-back1/my-cheongyak
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: |
+          docker build --platform linux/arm64 --tag "$IMAGE:$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+      - name: Verify image contents
+        run: deploy/verify-image.sh "$IMAGE:$GITHUB_SHA"
+      # 토큰은 빌드가 끝난 뒤에만 씁니다. 빌드 중 실행되는 Gradle·npm 코드는 게시 권한을 볼 수 없습니다.
+      - name: Push image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker logout ghcr.io' EXIT
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # 다시 실행해도 이미 올린 커밋 태그를 다른 내용으로 덮어쓰지 않습니다.
+          if docker manifest inspect "$IMAGE:$GITHUB_SHA" > /dev/null 2>&1; then
+            echo "이미 올린 커밋입니다: $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          docker push "$IMAGE:$GITHUB_SHA"
+          {
+            echo '## 배포용 이미지'
+            echo "커밋: \`$GITHUB_SHA\`"
+            echo "이미지: \`$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
