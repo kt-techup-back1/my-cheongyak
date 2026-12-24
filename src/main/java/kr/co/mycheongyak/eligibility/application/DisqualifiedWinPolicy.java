@@ -2,6 +2,7 @@ package kr.co.mycheongyak.eligibility.application;
 
 import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 
 import java.time.LocalDate;
 
@@ -9,7 +10,19 @@ import java.time.LocalDate;
 record DisqualifiedWinPolicy(LocalDate notice, String url) {
     record History(Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn) { }
 
-    record Answers(History self, History spouse) { }
+    record Answers(History self, History spouse) {
+        private static final History UNANSWERED = new History(null, null);
+
+        static Answers from(ProfileAnswersSnapshot profile) {
+            var self = profile.applicant();
+            var spouse = profile.spouse() == null ? null : profile.spouse().facts();
+            return new Answers(
+                    self == null ? UNANSWERED
+                            : new History(self.hasDisqualifiedWinCancellation(), self.disqualifiedWonOn()),
+                    spouse == null ? UNANSWERED
+                            : new History(spouse.hasDisqualifiedWinCancellation(), spouse.disqualifiedWonOn()));
+        }
+    }
 
     ConditionCheck unavailable() {
         return result("UNKNOWN", "OUT_OF_INPUT_SCOPE", "청약홈에서 부적격 취소와 수도권 1년 선정 제한 여부를 확인하세요.");

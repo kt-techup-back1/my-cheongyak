@@ -32,7 +32,8 @@ public enum ApplicantRole {
             return new Personal(facts == null ? null : facts.birthDate(), facts == null ? null : facts.isHouseholder(),
                     partner == null ? null : partner.residence(), partner == null ? null : partner.subscription(),
                     facts == null ? null : facts.ownsHome(), facts == null ? null : facts.ownedHomePreviously(),
-                    facts == null ? null : facts.disposedHomeOn(), facts == null ? null : facts.paidIncomeTaxForFiveYears());
+                    facts == null ? null : facts.disposedHomeOn(),
+                    facts == null ? null : facts.paidIncomeTaxForFiveYears());
         }
         var facts = profile.applicant();
         return new Personal(facts == null ? null : facts.birthDate(), facts == null ? null : facts.isHouseholder(),

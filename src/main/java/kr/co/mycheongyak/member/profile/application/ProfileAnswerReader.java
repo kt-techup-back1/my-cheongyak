@@ -1,6 +1,7 @@
 package kr.co.mycheongyak.member.profile.application;
 
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
+import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.AccountType;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.AcquisitionReason;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Applicant;
@@ -111,7 +112,11 @@ public class ProfileAnswerReader {
     }
 
     public ProfileAnswersSnapshot requireGuestAnswers(String cookie) {
-        var draft = mapper.map(guests.requireActiveAnswers(cookie).json());
+        return fromGuestAnswers(guests.requireActiveAnswers(cookie));
+    }
+
+    public ProfileAnswersSnapshot fromGuestAnswers(GuestAnswers answers) {
+        var draft = mapper.map(answers.json());
         var spouse = draft.spouse();
         return new ProfileAnswersSnapshot(enumValue(draft.applyingWith(), ApplyingWith.class),
                 enumValue(draft.maritalStatus(), MaritalStatus.class), convert(draft.facts()), convert(draft.dates()),
