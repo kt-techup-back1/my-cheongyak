@@ -103,7 +103,7 @@ IntelliJ의 HTTP Client를 사용할 수 있다면 [로컬 요청 예제](../req
 
 - 접수 상태의 날짜는 **처음 넣은 날** 기준입니다. 시간이 지나 어긋나면 위 초기화 절차로 DB를 다시 만들 수 있습니다.
 - 표본 SQL을 고쳐도 이미 들어간 공고는 바뀌지 않습니다. 반영하려면 DB를 다시 만듭니다.
-- 2026-12-24 이전에 표본을 넣은 DB는 문래 공고의 주택 유형이 비어 있어 회원 자격 분석이 모두 `UNSUPPORTED_SUPPLY`로 나옵니다(#324). DB를 다시 만들지 않고, DB 컨테이너가 켜진 상태에서 아래 명령을 한 번 실행하면 됩니다. `UPDATE 0`이면 바꿀 것이 없다는 뜻입니다.
+- #337(문래 표본 주택 유형 추가) 반영 전에 표본을 넣은 DB는 문래 공고의 주택 유형이 비어 있어 회원 자격 분석이 모두 `UNSUPPORTED_SUPPLY`로 나옵니다(#324). DB를 다시 만들지 않고, DB 컨테이너가 켜진 상태에서 아래 명령을 한 번 실행하면 됩니다. `UPDATE 0`이면 바꿀 것이 없다는 뜻입니다.
 
   ```bash
   docker compose exec db psql -U mycheongyak -d mycheongyak -c "UPDATE announcement SET housing_type = 'PRIVATE_APT' WHERE id = 1024 AND notice_fingerprint = 'fixture:2026000560' AND housing_type = 'UNKNOWN';"
