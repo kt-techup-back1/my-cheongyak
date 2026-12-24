@@ -65,14 +65,15 @@ public class ManualAnnouncementSyncService {
     private final boolean remainingSyncEnabled;
 
     /**
-     * 테스트에서 기본 설정(잔여세대·임의공급 비활성)으로 사용하는 생성자입니다. LH 사전청약은 실행할 수 없습니다.
+     * 테스트에서 기본 설정(잔여세대·임의공급 비활성)으로 사용하는 생성자입니다.
      */
     public ManualAnnouncementSyncService(AnnouncementSyncQueue queue,
                                          AnnouncementSyncJob cheongyakHomeSyncJob,
                                          LhAnnouncementSyncJob lhSyncJob,
+                                         LhPresubscriptionCollector lhPresubscriptionCollector,
                                          Clock clock,
                                          Executor executor) {
-        this(queue, cheongyakHomeSyncJob, lhSyncJob, null, clock, executor, false);
+        this(queue, cheongyakHomeSyncJob, lhSyncJob, lhPresubscriptionCollector, clock, executor, false);
     }
 
     /**

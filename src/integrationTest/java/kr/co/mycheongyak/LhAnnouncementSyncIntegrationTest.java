@@ -19,6 +19,7 @@ import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
 import kr.co.mycheongyak.integration.lh.LhAnnouncementSyncJob;
 import kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue;
 import kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue.Completion;
+import kr.co.mycheongyak.integration.sync.application.LhPresubscriptionCollector;
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService;
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.Source;
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.SyncRequest;
@@ -544,7 +545,8 @@ class LhAnnouncementSyncIntegrationTest {
     /** MYHOME 경로만 확인하므로 청약홈 job은 대역을 씁니다. */
     private ManualAnnouncementSyncService startupCleanupService(AtomicReference<Instant> current) {
         return new ManualAnnouncementSyncService(
-                queue, mock(AnnouncementSyncJob.class), lhSyncJob, mutableClock(current), Runnable::run);
+                queue, mock(AnnouncementSyncJob.class), lhSyncJob, mock(LhPresubscriptionCollector.class),
+                mutableClock(current), Runnable::run);
     }
 
     private static Clock mutableClock(AtomicReference<Instant> current) {
