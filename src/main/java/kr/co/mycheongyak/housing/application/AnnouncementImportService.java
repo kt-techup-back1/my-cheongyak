@@ -463,6 +463,34 @@ public class AnnouncementImportService {
         return upsertNotice(source, notice, observedAt, outcome, outcome == Outcome.COMPLETE).change();
     }
 
+    /**
+     * 식별자 통일(#162) 이전 원천값으로 저장된 같은 공고 행을 찾습니다.
+     * {@code CHEONGYAKHOME}과 {@code 청약홈}은 같은 원천으로 봅니다. 그 외 원천은 별칭이 없습니다.
+     */
+    private Optional<Announcement> findByAliasSource(String source, SourceKey key) {
+        String alias = aliasSource(source);
+        return alias == null
+            ? Optional.empty()
+            : announcements.findBySourceAndHouseManageNoAndNoticeNo(alias, key.houseManageNo(), key.noticeNo());
+    }
+
+    /** 별칭 원천이 있으면 그 값을, 없으면 {@code null}을 돌려줍니다(#162). */
+    private static String aliasSource(String source) {
+        if ("CHEONGYAKHOME".equals(source)) {
+            return "청약홈";
+        }
+        if ("청약홈".equals(source)) {
+            return "CHEONGYAKHOME";
+        }
+        return null;
+    }
+
+    /** 누락 판정 후보를 조회할 때 함께 봐야 하는 별칭 원천값입니다(#162). */
+    private static List<String> sourceWithAliases(String source) {
+        String alias = aliasSource(source);
+        return alias == null ? List.of(source) : List.of(source, alias);
+    }
+
     private RecordedNotice upsertNotice(String source, Notice notice, Instant observedAt, Outcome outcome,
                                         boolean authoritativeFacts) {
         // 지문·DB 저장 전에 지역·일정 type을 저장 계약에 맞춤. event_key는 유지함.
@@ -473,6 +501,10 @@ public class AnnouncementImportService {
         // 원천 키(UQ)로 같은 공고를 찾음. 없으면 신규 저장.
         Optional<Announcement> existing = announcements.findBySourceAndHouseManageNoAndNoticeNo(
             source, key.houseManageNo(), key.noticeNo());
+        if (existing.isEmpty()) {
+            // 식별자 통일(#162) 이전 원천값으로 저장된 행도 같은 공고로 봅니다.
+            existing = findByAliasSource(source, key);
+        }
         // 이미 주 원천(청약홈 등)으로 승격된 LH 공고는 재수집 시 새 행을 만들지 않고 기존 공고를 유지함.
         if (existing.isEmpty() && "LH".equals(source)) {
             Optional<Announcement> promoted = findPromotedLh(notice);
@@ -1495,7 +1527,12 @@ public class AnnouncementImportService {
 
         OffsetDateTime changedAt = OffsetDateTime.ofInstant(batch.observedAt(), ZoneOffset.UTC);
         int missing = 0;
-        for (Announcement existing : announcements.findBySource(batch.source())) {
+        // 식별자 통일(#162) 이전 원천값 행도 같은 원천으로 누락 판정합니다.
+        List<Announcement> candidates = new ArrayList<>();
+        for (String candidateSource : sourceWithAliases(batch.source())) {
+            candidates.addAll(announcements.findBySource(candidateSource));
+        }
+        for (Announcement existing : candidates) {
             if (!"ACTIVE".equals(existing.sourceStatus()) || existing.supersededByAnnouncementId() != null) {
                 continue;
             }
