@@ -67,6 +67,19 @@ class HouseholdEligibilityIntegrationTest {
     int port;
 
     @Test
+    void incompleteApplicantProfileCanAnalyzeAllSpecialSupplies(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
+                Long.class);
+        String token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        profileRequest(token, "{\"revision\":null,\"maritalStatus\":\"SINGLE\",\"applyingWith\":\"ALONE\"}", 200);
+
+        for (long supplyId = 2052; supplyId <= 2056; supplyId++) {
+            var result = analysisResponse(token, supplyId, "");
+            assertThat(result.path("status").asString()).isEqualTo("NEEDS_REVIEW");
+        }
+    }
+
+    @Test
     void familyOwnerBlocksConfirmedHomelessCondition(@Autowired JdbcTemplate jdbc) throws Exception {
         long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
                 Long.class);
@@ -1470,4 +1483,23 @@ class HouseholdEligibilityIntegrationTest {
         }
         throw new AssertionError(code + " 조건 누락: " + result.path("reason"));
     }
+@Test
+    void appliesDisqualifiedWinOnlyToTheApplicantWhoReportedIt(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = insertCouple(jdbc);
+        jdbc.update("update member_profile set applying_with='SPOUSE' where member_id=?", id);
+        String token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        jdbc.update("update member_profile set has_disqualified_win_cancellation=false where member_id=?", id);
+        jdbc.update("""
+                update member_profile_spouse set has_disqualified_win_cancellation=true, disqualified_won_on='2025-11-14'
+                where member_id=?
+                """, id);
+
+        var self = analyze(token, 2050, "&applicant=SELF", "MET");
+        var spouse = analyze(token, 2050, "&applicant=SPOUSE", "NOT_MET");
+
+        assertThat(status(self, "DISQUALIFIED_WIN")).isEqualTo("MET");
+        assertThat(status(spouse, "DISQUALIFIED_WIN")).isEqualTo("NOT_MET");
+        assertThat(spouse.required("receiptRouteScheduleIds").values()).isEmpty();
+    }
+
 }
