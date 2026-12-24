@@ -90,7 +90,7 @@ tasks.named('bootRun') {
 tasks.named('test') {
     inputs.file('.env.example')
     // DeployDefaultsTest가 읽는 공개 배포 기본값입니다.
-    inputs.file('deploy/app-defaults.env')
+    inputs.files('deploy/app-defaults.env', 'deploy/app.env.example')
     // FrontendControllerTest가 읽는 화면 원본입니다.
     inputs.file('frontend/index.html')
 }

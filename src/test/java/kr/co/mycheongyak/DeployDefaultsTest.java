@@ -53,9 +53,28 @@ class DeployDefaultsTest {
         assertThat(environment(values).getProperty("mycheongyak.privacy.family-profile-collection-enabled", Boolean.class)).isFalse();
     }
 
+    /** 태아 수는 별도 동의 화면(#376)보다 먼저 받으면 안 되므로 예시 값은 꺼짐이고, 같은 이름으로 켤 수 있어야 합니다. */
+    @Test
+    void sensitiveCollectionStaysOffUntilTurnedOnByName() throws IOException {
+        var name = "MYCHEONGYAK_PRIVACY_SENSITIVEPROFILECOLLECTIONENABLED";
+        var key = "mycheongyak.privacy.sensitive-profile-collection-enabled";
+        assertThat(defaults()).doesNotContainKey(name);
+        assertThat(read("deploy/app.env.example")).containsEntry(name, "false");
+
+        var values = defaults();
+        values.put(name, "false");
+        assertThat(environment(values).getProperty(key, Boolean.class)).isFalse();
+        values.put(name, "true");
+        assertThat(environment(values).getProperty(key, Boolean.class)).isTrue();
+    }
+
     private static Map<String, Object> defaults() throws IOException {
+        return read("deploy/app-defaults.env");
+    }
+
+    private static Map<String, Object> read(String file) throws IOException {
         var values = new LinkedHashMap<String, Object>();
-        for (String line : Files.readAllLines(Path.of("deploy/app-defaults.env"))) {
+        for (String line : Files.readAllLines(Path.of(file))) {
             if (!line.isBlank() && !line.startsWith("#")) {
                 var parts = line.split("=", 2);
                 values.put(parts[0], parts[1]);
