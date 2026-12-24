@@ -101,7 +101,7 @@ tasks.named('processResources') {
     }
 }
 
-// local 프로필의 SampleDataLoader가 시작할 때 읽는 표본 SQL입니다. 원본은 fixtures/에만 둡니다.
+// SampleDataLoader(local)와 DemoSampleDataLoader(demo)가 시작할 때 읽는 표본 SQL입니다. 원본은 fixtures/에만 둡니다.
 tasks.named('processResources') {
     from('fixtures') {
         include 'munrae.sql', 'local-samples.sql'
