@@ -52,7 +52,7 @@ export function NoticeDetail({ notice, interest, preferredFacilities }: Props) {
       />
       {prices && <p className="notice-price-summary">주택형별 최고가 {prices}</p>}
       <p className="note">
-        백엔드 조회 · {sourceStatusName(notice.sourceStatus)} · 모집공고일{' '}
+        실제 공고 · {sourceStatusName(notice.sourceStatus)} · 모집공고일{' '}
         {notice.noticeDate ?? UNKNOWN}
       </p>
       <p className="links">

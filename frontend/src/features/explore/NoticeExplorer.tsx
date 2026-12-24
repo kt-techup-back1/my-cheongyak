@@ -36,10 +36,11 @@ const sourceNotes = {
   restricted: '이 환경에서는 공고 목록을 열 수 없습니다.',
 };
 const backendNotes = {
-  idle: '실제 공고 · 시·도는 서버에서 조회하고, 현재 페이지에서 공고명과 공급 방식으로 필터링합니다.',
-  none: '실제 공고 · 시·도는 서버에서 조회하고, 현재 페이지에서 공고명과 공급 방식으로 필터링합니다.',
+  idle: '실제 공고 · 시·도를 하나만 고르면 전체 공고에서 찾고, 공고명과 공급 방식은 지금 보는 페이지에서 골라 보여줍니다.',
+  none: '실제 공고 · 시·도를 하나만 고르면 전체 공고에서 찾고, 공고명과 공급 방식은 지금 보는 페이지에서 골라 보여줍니다.',
   loading: '내 청약 정보를 적용해 공고별 자격을 분석하고 있습니다...',
-  ready: '내 청약 정보 적용 중 · 후보·제외 탭에서 조건별 분류를 확인할 수 있어요.',
+  ready:
+    '내 청약 정보 적용 중 · 후보·제외 탭은 일반공급 기준입니다. 일반공급이 없는 공고는 첫 번째 공급 유형 기준입니다.',
   'cookie-blocked':
     '방금 저장했지만 현재 접속 주소(HTTP)에서는 보안 쿠키가 유지되지 않아 자격을 자동 적용하지 못했습니다.',
 };
@@ -131,7 +132,7 @@ export function NoticeExplorer() {
 
   const count =
     list.source === 'backend'
-      ? `서버 공고 ${countText(list.notices.totalElements)}건 · 이 페이지 ${visibleNotices.length}건 표시`
+      ? `조회된 공고 ${countText(list.notices.totalElements)}건 · 이 페이지 ${visibleNotices.length}건 표시`
       : '';
   const pageCount = notices ? Math.ceil(notices.totalElements / notices.size) : 0;
   const isGroupHidden = (group: NoticeGroup) => isClassified(group) && !eligibility.byId;
