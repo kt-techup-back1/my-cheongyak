@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { AccountLink } from '../ui/Links';
 import { PageHeading } from '../ui/PageHeading';
 import { useAuth } from './AuthProvider';
@@ -10,8 +10,8 @@ interface Props {
 
 /** 회원 화면입니다. 비회원에게는 로그인한 뒤 이 화면으로 돌아오는 길을 안내합니다. */
 export function MemberOnly({ title, children }: Props) {
-  const { status } = useAuth();
-  if (status === 'signedIn') return children;
+  const { status, session } = useAuth();
+  if (status === 'signedIn') return <Fragment key={session}>{children}</Fragment>;
   return (
     <>
       <PageHeading

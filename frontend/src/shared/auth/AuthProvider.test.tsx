@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, render, renderHook, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it } from 'vitest';
 import { AuthProvider, useAuth } from './AuthProvider';
 import { MemberOnly } from './MemberOnly';
-import { endSession, renewSession, startSession } from './session';
+import { endSession, getSessionId, renewSession, startSession } from './session';
 
 afterEach(() => act(() => endSession()));
 
@@ -64,4 +65,27 @@ it('로그인이 끝나도 화면에 남은 공개 정보는 다시 불러온다
   act(() => endSession());
   expect(screen.queryByText('회원 정보')).toBeNull();
   await screen.findByText('공개 정보');
+});
+
+function Draft() {
+  const [value] = useState(() => getSessionId());
+  return <p>세션 {value}에서 연 화면</p>;
+}
+
+it('계정이 바뀌면 회원 화면에 남은 입력과 비교 결과를 버린다', () => {
+  startSession('first');
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AuthProvider>
+        <MemoryRouter>
+          <MemberOnly title="가져오기">
+            <Draft />
+          </MemberOnly>
+        </MemoryRouter>
+      </AuthProvider>
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText(`세션 ${getSessionId()}에서 연 화면`)).toBeVisible();
+  act(() => startSession('second'));
+  expect(screen.getByText(`세션 ${getSessionId()}에서 연 화면`)).toBeVisible();
 });

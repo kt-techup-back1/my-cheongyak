@@ -68,3 +68,30 @@ test('확인·재설정 메일을 요청하고, 쓸 수 없는 링크를 구분�
   await page.getByRole('button', { name: '비밀번호 바꾸기' }).click();
   await expect(page.getByRole('alert')).toContainText('만료됐거나 이미 사용한 링크');
 });
+
+test('다른 탭에서 계정을 바꾸면 이전 계정의 입력을 새 계정에 저장하지 않는다', async ({
+  page,
+  context,
+}) => {
+  await signUp(page);
+  await page.goto('/profile/edit/basic');
+  await page.getByLabel('생년월일').fill('1990-03-04');
+
+  const other = await context.newPage();
+  await other.goto('/account');
+  await other.getByRole('button', { name: '로그아웃' }).click();
+  await expect(other.getByRole('heading', { level: 1, name: '로그인' })).toBeVisible();
+  await signUp(other);
+
+  const saves: number[] = [];
+  page.on('response', (response) => {
+    if (response.request().method() === 'PUT') saves.push(response.status());
+  });
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  // 이전 계정의 입력은 버리고 새 계정의 정보를 다시 불러옵니다.
+  await expect(page.getByLabel('생년월일')).toHaveValue('');
+  expect(saves).toEqual([401]);
+
+  await other.goto('/profile/edit/basic');
+  await expect(other.getByLabel('생년월일')).toHaveValue('');
+});

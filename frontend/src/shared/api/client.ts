@@ -4,6 +4,7 @@ import {
   getSessionId,
   getSessionStatus,
   renewSession,
+  startSession,
 } from '../auth/session';
 import {
   endpoints,
@@ -107,11 +108,22 @@ function toError(response: Response, data: unknown) {
   );
 }
 
+/** Access 토큰의 회원(sub)입니다. 검증은 서버가 하며, 화면은 재발급 전후가 같은 회원인지 비교할 때만 읽습니다. */
+function memberOf(token: string): unknown {
+  try {
+    const payload = token.split('.')[1] ?? '';
+    const claims: unknown = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    return (claims as { sub?: unknown } | null)?.sub;
+  } catch {
+    return undefined;
+  }
+}
+
 let renewal: { session: number; token: Promise<string | null> } | undefined;
 
 /**
  * Refresh 쿠키로 토큰을 다시 받습니다. 같은 로그인에서 동시에 만료된 요청은 재발급 하나를 함께 기다립니다.
- * 기다리는 사이 로그인·로그아웃으로 세션이 바뀌면 받은 토큰을 버리고 null을 돌려줍니다.
+ * 기다리는 사이 로그인·로그아웃으로 세션이 바뀌거나 다른 회원의 토큰을 받으면 null을 돌려줍니다.
  */
 function renewToken(session: number): Promise<string | null> {
   if (renewal?.session !== session) {
@@ -144,6 +156,12 @@ async function reissue(session: number): Promise<string | null> {
   const accessToken = (data as Partial<AccessToken> | null | undefined)?.accessToken;
   if (typeof accessToken !== 'string' || !accessToken) {
     throw new Error('토큰 재발급 응답 형식이 다릅니다.');
+  }
+  // 다른 탭에서 계정이 바뀌면 쿠키도 바뀝니다. 이전 회원의 요청을 다시 보내지 않도록 새 세션으로 시작합니다.
+  const previous = getAccessToken();
+  if (previous && memberOf(previous) !== memberOf(accessToken)) {
+    startSession(accessToken);
+    return null;
   }
   renewSession(accessToken);
   return accessToken;

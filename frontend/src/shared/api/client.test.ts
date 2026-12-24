@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { endSession, getAccessToken, startSession } from '../auth/session';
+import { endSession, getAccessToken, getSessionId, startSession } from '../auth/session';
 import { observeRequests, request, type RequestTrace } from './client';
 import { ApiError, commonErrorMessage } from './errors';
 
@@ -333,5 +333,42 @@ describe('새로고침 뒤 로그인 복원', () => {
     session.pauseRestore();
     expect(session.getSessionStatus()).toBe('signedOut');
     expect((await reload()).session.getSessionStatus()).toBe('restoring');
+  });
+});
+
+describe('다른 탭에서 계정이 바뀐 뒤의 재발급', () => {
+  const token = (sub: string, issued = 1) => `header.${btoa(JSON.stringify({ sub, issued }))}.sig`;
+  const reissued = (accessToken: string) => Response.json({ accessToken });
+  const bookmark = () =>
+    request('saveInterest', {
+      params: { announcementId: '1024' },
+      body: { status: 'INTERESTED', bookmarked: true },
+    });
+  const INTEREST = '/api/v1/interests/1024';
+
+  it('재발급한 토큰의 회원이 다르면 원래 요청을 다시 보내지 않고 새 세션으로 시작한다', async () => {
+    startSession(token('1'));
+    const before = getSessionId();
+    respond(fail(401), fail(401), reissued(token('2')));
+    await expect(Promise.all([bookmark(), bookmark()])).rejects.toMatchObject({ status: 401 });
+    expect(calls.filter(([method]) => method === 'PUT').map(([, , sent]) => sent)).toEqual([
+      `Bearer ${token('1')}`,
+      `Bearer ${token('1')}`,
+    ]);
+    expect(getSessionId()).not.toBe(before);
+    expect(getAccessToken()).toBe(token('2'));
+  });
+
+  it('같은 회원의 새 토큰이면 원래 요청을 한 번 다시 보낸다', async () => {
+    startSession(token('1'));
+    const before = getSessionId();
+    respond(fail(401), reissued(token('1', 2)), Response.json({ bookmarked: true }));
+    await bookmark();
+    expect(calls).toEqual([
+      ['PUT', INTEREST, `Bearer ${token('1')}`],
+      ['POST', REISSUE, null],
+      ['PUT', INTEREST, `Bearer ${token('1', 2)}`],
+    ]);
+    expect(getSessionId()).toBe(before);
   });
 });

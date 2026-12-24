@@ -23,6 +23,8 @@ interface Auth {
   /** restoring: 새로고침 뒤 로그인을 되살리는 중입니다. */
   status: SessionStatus;
   signedIn: boolean;
+  /** 로그인·로그아웃·계정 전환 때 바뀝니다. 화면에 남은 이전 회원의 입력을 버리는 key로 씁니다. */
+  session: number;
   signIn: (token: AccessToken) => void;
   signOut: () => void;
 }
@@ -33,6 +35,7 @@ const AuthContext = createContext<Auth | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const status = useSyncExternalStore(subscribeSession, getSessionStatus);
+  const session = useSyncExternalStore(subscribeSession, getSessionId);
 
   // 로그인·로그아웃·계정 전환 때 이전 사용자의 응답을 버리고, 열린 화면은 새 상태로 다시 조회합니다.
   // 토큰만 재발급하거나 복원에 실패한 때는 이전 회원의 응답이 없으므로 그대로 둡니다.
@@ -56,10 +59,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       status,
       signedIn: status === 'signedIn',
+      session,
       signIn: ({ accessToken }) => startSession(accessToken),
       signOut: endSession,
     }),
-    [status],
+    [status, session],
   );
   return <AuthContext value={auth}>{children}</AuthContext>;
 }
