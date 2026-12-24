@@ -3,7 +3,7 @@ import { isFamilyEnabled, isUnbornEnabled } from '../config/runtime';
 
 /** 태아 수 동의 안내의 보유 기간입니다. 비회원이 답하는 화면은 모두 같은 기간을 알립니다. */
 export const guestUnbornRetention =
-  '이 브라우저의 임시 답변으로, 처음 저장한 때부터 7일 동안 보관합니다. 계정으로 옮기면 직접 지우거나 탈퇴할 때까지 보관합니다.';
+  '처음 저장한 때부터 7일 동안, 계정으로 옮기면 직접 지우거나 탈퇴할 때까지 보관합니다.';
 
 export function needsDepositAgain(account: SubscriptionAnswer | undefined): boolean {
   if (!account || account.hasAccount === false || account.type === 'NONE') return false;

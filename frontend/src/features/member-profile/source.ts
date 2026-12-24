@@ -36,7 +36,7 @@ export const memberSource: ProfileSource = {
   sections: () => allSections,
   query: profileQuery,
   save: (base, next) => request('replaceProfile', { body: toRequest(base, next) }),
-  unbornRetention: '직접 지우거나 탈퇴할 때까지 계정에 보관합니다.',
+  unbornRetention: '직접 지우거나 탈퇴할 때까지 보관합니다.',
   familyRetention: '지우거나 계정을 삭제할 때까지 보관합니다.',
   jointHomes: '함께 가진 주택은 소유 관계를 다시 확인할 때까지 보관합니다.',
 };

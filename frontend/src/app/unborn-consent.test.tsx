@@ -25,7 +25,20 @@ const collect = (setting: 'on' | 'off') => {
   document.documentElement.dataset.unborn = setting;
 };
 
-const CONSENT = '태아 수 저장에 동의합니다 (선택)';
+const CONSENT = '태아 수를 저장하고 자격 분석에 쓰는 데 동의합니다 (선택)';
+/** 짧게 줄여도 빠지면 안 되는 고지입니다. 체크 선택의 설명으로도 읽혀야 합니다. */
+function expectNotice(retention: string) {
+  const consent = screen.getByLabelText(CONSENT);
+  for (const text of [
+    '다자녀·신생아 특별공급 등의 분석에 쓸 태아 수를 받습니다.',
+    retention,
+    '건강에 관한 민감정보일 수 있어 따로 동의받습니다.',
+    '동의하지 않아도 되며, 그때는 태아 수가 필요한 조건만 확인되지 않습니다.',
+  ]) {
+    expect(screen.getByText(text, { exact: false })).toBeVisible();
+    expect(consent).toHaveAccessibleDescription(expect.stringContaining(text) as string);
+  }
+}
 const COUNT = '태아 수';
 const WITHDRAW = '동의 철회하고 지우기';
 const button = (name: string) => screen.getByRole('button', { name });
@@ -61,9 +74,7 @@ it('동의를 미리 고르지 않고, 거부해도 태아 수 없이 확인일�
   const { user } = await openHousehold();
   expect(screen.getByLabelText(CONSENT)).not.toBeChecked();
   expect(screen.queryByLabelText(COUNT)).toBeNull();
-  for (const text of ['목적', '항목', '보유 기간', '거부할 권리']) {
-    expect(screen.getByText(text)).toBeVisible();
-  }
+  expectNotice('직접 지우거나 탈퇴할 때까지 보관합니다.');
   const status = within(screen.getByRole('radiogroup', { name: '현재 혼인 상태' }));
   await user.click(status.getByLabelText('미혼'));
   await user.type(screen.getByLabelText('세대원 수'), '1');
@@ -182,7 +193,10 @@ async function finishGuest(user: ReturnType<typeof openScreen>['user']) {
 it('비회원도 동의한 뒤에만 답하고, 쓰임과 바뀌는 보유 기간을 안내받는다', async () => {
   const { user } = await openGuestQuestion();
   expect(screen.getByText(/추가 정보에서 가구 정보도 답해야/)).toBeVisible();
-  expect(screen.getByText(/계정으로 옮기면/)).toBeVisible();
+  expectNotice(
+    '처음 저장한 때부터 7일 동안, 계정으로 옮기면 직접 지우거나 탈퇴할 때까지 보관합니다.',
+  );
+  expect(screen.queryByLabelText(COUNT)).toBeNull();
   expect(screen.getByLabelText(CONSENT)).not.toBeChecked();
   await user.click(screen.getByLabelText(CONSENT));
   await user.selectOptions(screen.getByLabelText(COUNT), '0명');
