@@ -28,6 +28,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.SpringBootVersion;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Import;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -92,6 +93,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("test")
 @Testcontainers
 @ExtendWith(AwaitStartupRecovery.class)
+@Import(FakeKakaoIdentityProvider.Config.class)
 class FirstIntegrationTest {
     private static final String ORIGIN = "http://localhost:8080";
     private static final String DETAIL = "/api/v1/announcements/1024";
@@ -650,7 +652,7 @@ class FirstIntegrationTest {
                 501, "NOT_IMPLEMENTED");
     }
 
-    /** 업무 로직이 아직 501이어도 카카오 콜백 위조와 잘못된 입력은 먼저 거절하는지 확인합니다. */
+    /** 카카오 콜백 위조와 잘못된 입력을 업무 처리 전에 거절하는지 확인합니다. 이름의 "Unimplemented"는 구현 전 표현이며 지금은 실제 처리 결과를 봅니다. */
     @Test
     void kakaoAndInterestValidateInputBeforeUnimplementedBusinessFlow() throws Exception {
         // Given: 실제 테스트 세션과 가상 카카오 브라우저 결속 쿠키를 사용합니다.
@@ -663,13 +665,13 @@ class FirstIntegrationTest {
         verifyError(kakaoRequest(callback + "?code=ok", bound), 403, "ACCESS_DENIED");
         verifyError(kakaoRequest(callback + "?state=fixture&code=ok&error=denied", bound), 400, "INVALID_REQUEST");
         verifyError(kakaoRequest(callback + "?state=fixture&error=denied&error_description=", bound),
-                501, "NOT_IMPLEMENTED");
+                403, "ACCESS_DENIED");
         verifyError(kakaoRequest(callback + "?state=fixture&error=denied&error_description=User%20denied%20access", bound),
-                501, "NOT_IMPLEMENTED");
+                403, "ACCESS_DENIED");
         verifyError(request("GET", "/api/v1/auth/kakao?mode=SIGNUP", null, null), 400, "INVALID_REQUEST");
         verifyError(request("GET", "/api/v1/auth/kakao?mode=LOGIN&notifyInApp=false", null, null), 400, "INVALID_REQUEST");
-        verifyError(request("GET", "/api/v1/auth/kakao?mode=SIGNUP&notifyInApp=false&notifyEmail=true", null, null),
-                501, "NOT_IMPLEMENTED");
+        assertThat(request("GET", "/api/v1/auth/kakao?mode=SIGNUP&notifyInApp=false&notifyEmail=true", null, null)
+                .statusCode()).isEqualTo(302);
 
         // When/Then: 회원 쓰기는 요청의 필수 값·중복을 먼저 검사합니다.
         verifyError(memberJson("/api/v1/interests/1024", token, "{\"status\":\"UNKNOWN\"}"), 400, "INVALID_REQUEST");
@@ -1171,6 +1173,21 @@ class FirstIntegrationTest {
                 """, member, purpose, hash);
     }
 
+    /** 콜백 대기 또는 이 회원의 연결 대기 거래를 만듭니다. state와 결속 값은 모두 ONE_TIME_TOKEN입니다. */
+    private void seedKakaoTransaction(boolean linkPending, String token) throws Exception {
+        byte[] hash = MessageDigest.getInstance("SHA-256")
+                .digest(ONE_TIME_TOKEN.getBytes(StandardCharsets.US_ASCII));
+        long member = Long.parseLong(com.nimbusds.jwt.SignedJWT.parse(token).getJWTClaimsSet().getSubject());
+        jdbc.update("delete from kakao_login_transaction where state_hash = ?", hash);
+        jdbc.update("""
+                insert into kakao_login_transaction (state_hash, browser_binding_hash, mode, status, created_at,
+                    expires_at, consumed_at, kakao_subject, link_member_id)
+                values (?, ?, 'LOGIN', ?, now(), now() + interval '10 minutes', ?, ?, ?)
+                """, hash, hash, linkPending ? "LINK_PENDING" : "PENDING",
+                linkPending ? OffsetDateTime.now() : null, linkPending ? "contract" : null,
+                linkPending ? member : null);
+    }
+
     private HttpResponse<String> callOperation(String verb, String template, String operation, String token) throws Exception {
         String path = template.replace("{date}", "2026-11-20").replace("{complexId}", "1101")
                 .replace("{supplyId}", "2050").replace("{modelId}", "3101").replaceAll("\\{[^}]+}", "1024");
@@ -1194,7 +1211,7 @@ class FirstIntegrationTest {
         path += switch (operation) {
             case "listAnnouncementMapPins" -> "?bbox=126.9&bbox=37.4&bbox=127.0&bbox=37.6";
             case "getCalendarSummary" -> "?from=2026-11-01&to=2026-11-30";
-            case "completeKakaoLogin" -> "?code=fixture&state=fixture";
+            case "completeKakaoLogin" -> "?code=fixture&state=" + ONE_TIME_TOKEN;
             default -> "";
         };
         var exampleBodies = Map.ofEntries(
@@ -1236,7 +1253,8 @@ class FirstIntegrationTest {
             request.header("Cookie", "mycheongyak_refresh=" + refresh);
         }
         if (Set.of("completeKakaoLogin", "completeKakaoLink").contains(operation)) {
-            request.header("Cookie", "mycheongyak_kakao_tx=fixture");
+            seedKakaoTransaction("completeKakaoLink".equals(operation), token);
+            request.header("Cookie", "mycheongyak_kakao_tx=" + ONE_TIME_TOKEN);
         }
         if (Set.of("importGuestDraft", "getGuestDraft", "replaceGuestDraft", "deleteGuestDraft",
                 "analyzeGuestEligibility").contains(operation)) {

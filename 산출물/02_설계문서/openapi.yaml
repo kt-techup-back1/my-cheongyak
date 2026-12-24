@@ -13,9 +13,6 @@ x-scaffolding-contract:
     after: applicable-input-and-security-guards
     response: {$ref: '#/components/responses/ScaffoldingNotImplemented'}
     operationIds:
-    - startKakaoLogin
-    - completeKakaoLogin
-    - completeKakaoLink
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
@@ -701,7 +698,7 @@ paths:
       x-requirements:
       - FR-01
       summary: 카카오 로그인 결과 처리
-      description: 공급자와 서버가 확인한 state 및 거래 쿠키를 검증하고 거래를 한 번만 소비합니다. 토큰을 URL에 포함하지 않습니다. 결과는 세 가지입니다. (1) 이미 연결된 카카오 계정이면 로그인하고 Refresh 쿠키를 발행합니다. (2) 연결된 계정이 없고 같은 이메일의 회원도 없으면 mode=SIGNUP 거래에서만 새 회원을 만들고 로그인합니다. (3) 같은 이메일의 회원이 있으면 이메일이 같다는 이유만으로 자동 연결하지 않습니다. 거래를 LINK_PENDING으로 바꾸고 회원 세션 없이 "기존 계정으로 로그인한 뒤 연결" 안내 화면으로 보냅니다. 연결은 completeKakaoLink로만 완료합니다.
+      description: 공급자와 서버가 확인한 state 및 거래 쿠키를 검증하고 거래를 한 번만 소비합니다. 토큰을 URL에 포함하지 않습니다. 결과는 이동 주소의 결과 코드로 알립니다. (1) 이미 연결된 카카오 계정이면 로그인하고 Refresh 쿠키를 발행합니다. (2) 연결된 계정이 없고 같은 이메일의 회원도 없으면 mode=SIGNUP 거래에서만 새 회원을 만들고 로그인합니다. (3) 같은 이메일의 회원이 있으면 이메일이 같다는 이유만으로 자동 연결하지 않습니다. 거래를 LINK_PENDING으로 바꾸고 회원 세션 없이 "기존 계정으로 로그인한 뒤 연결" 안내 화면으로 보냅니다. 연결은 completeKakaoLink로만 완료합니다. (4) 연결된 계정도 같은 이메일의 회원도 없는 mode=LOGIN 거래는 가입 화면으로 보냅니다. (5) 사용자가 취소했거나 카카오와의 토큰 교환·사용자 확인에 실패하면 로그인하지 않고 실패로 돌려보냅니다. 모든 결과에서 거래는 다시 쓸 수 없습니다. state와 거래 쿠키가 같은 거래를 가리키지 않으면 403이며 다른 거래를 바꾸지 않습니다. 만료됐거나 이미 처리한 거래는 409입니다. 503은 서버에 카카오 키가 없는 경우입니다. 카카오가 확인하지 않은 이메일은 새 회원에 저장하지 않으며, 저장할 이메일이 없으면 이메일 알림을 켜도 꺼진 상태로 만듭니다.
       security: []
       parameters:
       - name: code
@@ -723,10 +720,10 @@ paths:
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
             Location:
-              description: 서비스 출처(SERVICE_ORIGIN)의 화면 주소입니다. 결과(로그인 완료·가입 필요·연결 대기·실패)는 주소의 결과 코드로만 알리고 토큰·이메일·카카오 회원번호는 넣지 않습니다. 화면 경로와 결과 코드 값은 카카오 로그인 구현(#180)에서 화면과 함께 확정해 이 계약에 적습니다.
+              description: 서비스 출처(SERVICE_ORIGIN)의 고정 화면 주소이며 쿼리 kakao가 결과 코드입니다. 로그인 완료 `/account?kakao=signed-in`, 가입 필요 `/signup?kakao=signup-required`, 연결 대기 `/account?kakao=link-required`, 취소·실패 `/account?kakao=failed`. 토큰·이메일·카카오 회원번호·공급자 오류 원문은 넣지 않으며, 요청 값으로 이동 주소를 바꿀 수 없습니다. 로그인 완료 화면은 reissue로 Access를 받습니다.
               schema: {type: string, format: uri}
             Set-Cookie:
-              description: 성공 시 Refresh 쿠키 발행
+              description: 로그인 완료면 Refresh 쿠키를 발행하고 카카오 거래 쿠키를 만료시킵니다. 연결 대기면 거래 쿠키를 10분 연장하고, 가입 필요·실패면 만료시킵니다.
               schema: {type: string}
         '400': {$ref: '#/components/responses/BadRequest'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -774,7 +771,7 @@ paths:
       x-requirements:
       - FR-01
       summary: 회원 탈퇴
-      description: 최근 재인증을 요구합니다(보안 요구사항 "재인증"). 회원 행을 실제로 삭제(Hard Delete)하며 프로필·선호·관심·알림·수신 설정·세션·일회성 토큰·서비스에 저장된 카카오 연결 정보를 같은 트랜잭션에서 함께 지웁니다. 공고·시설 등 공공 데이터는 그대로 둡니다. 카카오에 연결 해제를 요청하는 처리는 후속 이슈 #180에서 지원할 예정입니다. 탈퇴 완료 시 모든 브라우저 세션의 Access와 Refresh 사용을 즉시 종료하며, 같은 이메일로 다시 가입할 수 있습니다.
+      description: 최근 재인증을 요구합니다(보안 요구사항 "재인증"). 회원 행을 실제로 삭제(Hard Delete)하며 프로필·선호·관심·알림·수신 설정·세션·일회성 토큰·서비스에 저장된 카카오 연결 정보를 같은 트랜잭션에서 함께 지웁니다. 공고·시설 등 공공 데이터는 그대로 둡니다. 카카오로 연결된 회원은 삭제를 커밋한 뒤 카카오에 연결 해제를 요청하며, 이 요청이 실패해도 탈퇴는 완료됩니다. 탈퇴 완료 시 모든 브라우저 세션의 Access와 Refresh 사용을 즉시 종료하며, 같은 이메일로 다시 가입할 수 있습니다.
       security:
       - bearerAuth: []
       requestBody:

@@ -14,22 +14,6 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class MvpFeatureAcceptanceTest {
     @Test
-    @Disabled("미구현: #180 이메일이 같아도 카카오 자동 연결 금지")
-    void doesNotLinkExistingEmailWithoutReauthentication() {
-        // TODO(김한욱, #180): 이메일이 같다는 이유만으로 카카오 계정이 연결되지 않는지 확인합니다.
-        //   - 예방하려는 오류: 같은 이메일의 카카오 계정을 가진 사람이 남의 회원 계정에 들어가는 문제.
-        //   - 카카오 서버 대신 Fake KakaoIdentityProvider를 씁니다.
-
-        // Given: a@example.com으로 이메일 가입한 회원이 있고, 카카오 연결은 없음
-
-        // When: 이메일이 a@example.com인 카카오 계정으로 로그인한 뒤 콜백 처리
-
-        // Then: 로그인되지 않고 거래는 LINK_PENDING(본인 확인 대기), 외부 계정은 저장되지 않음
-        //   재인증한 회원이 POST /auth/kakao/link를 호출해야 연결됨
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 본인 확인 전에는 기존 계정에 로그인·연결되지 않음");
-    }
-
-    @Test
     @Disabled("미구현: #186 달력의 날짜별 건수와 상세 목록 일치")
     void calendarMonthAndDayUseSameOfficialEvents() {
         // TODO(심민승, #186): 달력의 날짜별 건수와 그 날짜의 상세 목록이 일치하는지 확인합니다.

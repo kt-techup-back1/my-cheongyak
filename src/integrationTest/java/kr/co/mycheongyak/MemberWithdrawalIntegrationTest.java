@@ -71,6 +71,8 @@ class MemberWithdrawalIntegrationTest {
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("spring.flyway.enabled", () -> true);
         properties.add("my-cheongyak.origin", () -> ORIGIN);
+        // 실행 환경에 키가 있어도 실제 카카오에 연결 해제를 요청하지 않습니다. 해제는 KakaoLoginIntegrationTest가 확인합니다.
+        properties.add("my-cheongyak.kakao.login.admin-key", () -> "");
         for (String policy : List.of("signup", "account", "auth", "reissue", "write", "global")) {
             properties.add("mycheongyak.rate-limit.policies." + policy + ".requests", () -> 1000);
         }

@@ -19,7 +19,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -38,10 +37,9 @@ import java.util.function.Function;
 @Service
 public class MemberAuthService {
     public static final String REFRESH_COOKIE = "mycheongyak_refresh";
-    public static final String KAKAO_TRANSACTION_COOKIE = "mycheongyak_kakao_tx";
 
     private static final Duration SESSION_LIFETIME = Duration.ofDays(14);
-    /** 탈퇴처럼 되돌릴 수 없는 요청에서 "최근 재인증"으로 인정하는 시간입니다(보안 요구사항 4절). */
+    /** 탈퇴와 카카오 연결에서 "최근 재인증"으로 인정하는 시간입니다(보안 요구사항 4절). */
     private static final Duration RECENT_LOGIN_LIFETIME = Duration.ofMinutes(5);
     private static final Duration PASSWORD_RESET_LIFETIME = Duration.ofMinutes(30);
     private static final Duration EMAIL_VERIFICATION_LIFETIME = Duration.ofHours(24);
@@ -52,6 +50,7 @@ public class MemberAuthService {
     private final AccountMailer mailer;
     private final InitialNotificationSettings initialSettings;
     private final AccessTokenIssuer accessTokens;
+    private final KakaoUnlinker kakaoUnlinker;
     private final TransactionTemplate transactions;
     private final Clock clock;
     private final SecureRandom tokenRandom = new SecureRandom();
@@ -67,7 +66,7 @@ public class MemberAuthService {
     MemberAuthService(MemberSessionRepository sessions, MemberAccountRepository accounts,
                       MemberOneTimeTokenRepository oneTimeTokens, AccountMailer mailer,
                       InitialNotificationSettings initialSettings, AccessTokenIssuer accessTokens,
-                      PlatformTransactionManager transactionManager, Clock clock,
+                      KakaoUnlinker kakaoUnlinker, PlatformTransactionManager transactionManager, Clock clock,
                       @Value("${mycheongyak.security.refresh-reuse-grace-seconds:10}") long reuseGraceSeconds) {
         this.sessions = sessions;
         this.accounts = accounts;
@@ -75,6 +74,7 @@ public class MemberAuthService {
         this.mailer = mailer;
         this.initialSettings = initialSettings;
         this.accessTokens = accessTokens;
+        this.kakaoUnlinker = kakaoUnlinker;
         this.transactions = new TransactionTemplate(transactionManager);
         this.clock = clock;
         this.reuseGraceSeconds = reuseGraceSeconds;
@@ -118,11 +118,16 @@ public class MemberAuthService {
         var account = accounts.findForUpdate(memberId)
                 .filter(current -> verifiedPasswordHash.equals(current.passwordHash()))
                 .orElseThrow(ApiException::authenticationRequired);
+        return issueSession(account, MemberSession.AuthMethod.PASSWORD);
+    }
+
+    /** 회원 행을 잠갔거나 새로 만든 트랜잭션 안에서 부릅니다. */
+    AccessSession issueSession(MemberAccount account, MemberSession.AuthMethod method) {
         String refresh = newToken();
         var now = sessions.databaseTime();
-        var session = sessions.save(new MemberSession(memberId, MemberSession.AuthMethod.PASSWORD,
-                tokenHash(refresh), now, now.plus(SESSION_LIFETIME)));
-        return new AccessSession(accessTokens.issue(memberId, account.role().name(), session.id()),
+        var session = sessions.save(new MemberSession(account.id(), method, tokenHash(refresh), now,
+                now.plus(SESSION_LIFETIME)));
+        return new AccessSession(accessTokens.issue(account.id(), account.role().name(), session.id()),
                 refresh, SESSION_LIFETIME);
     }
 
@@ -131,7 +136,7 @@ public class MemberAuthService {
         return Normalizer.normalize(password, Normalizer.Form.NFC);
     }
 
-    private String newToken() {
+    String newToken() {
         var bytes = new byte[32];
         tokenRandom.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -264,67 +269,45 @@ public class MemberAuthService {
         return tokenHash(token);
     }
 
-    public KakaoRedirect startKakaoLogin(KakaoMode mode, Boolean notifyInApp, Boolean notifyEmail) {
-        // TODO(김한욱, #180): 카카오 로그인·가입을 시작합니다.
-        //   - 로그인인지 가입인지(mode)와 알림 수신 선택을 로그인 거래(kakao_login_transaction)에 저장합니다.
-        //   - 같은 브라우저인지 확인할 쿠키를 발급하고, 카카오 로그인 화면 주소(인가 URL)를 돌려줍니다.
-        throw ApiException.notImplemented();
-    }
-
-    public KakaoRedirect completeKakaoLogin(String code, String state, String error, String bindingCookie) {
-        // TODO(김한욱, #180): 카카오에서 돌아온 요청(콜백)을 처리합니다.
-        //   - state·브라우저 쿠키·만료를 확인하고 거래를 가장 먼저 사용 처리합니다. 실패한 시도도 다시 쓸 수 없어야 합니다.
-        //   - 연결된 회원은 로그인합니다. 미가입자는 가입 화면에서 시작했으면 가입하고, 로그인 화면에서 시작했으면 가입 화면으로 보냅니다.
-        //   - 이메일이 같은 기존 계정은 자동 연결하지 않고 LINK_PENDING(본인 확인 대기)으로 둡니다. 사용자 취소·토큰 교환 오류는 이와 구분합니다.
-        //   - 302 Location 주소에 토큰·이메일·카카오 회원번호를 넣지 않습니다.
-        throw ApiException.notImplemented();
-    }
-
-    public void completeKakaoLink(long memberId, UUID sessionId, String bindingCookie) {
-        // TODO(김한욱, #180): 연결 대기 중인 카카오 계정을 로그인한 회원에게 연결합니다.
-        //   - 조건: 최근 재인증(비밀번호 로그인 5분 이내 제안), 거래에 기록한 회원·브라우저 쿠키 일치, 만료 전.
-        //   - 계정 연결과 거래 상태 기록을 한 트랜잭션에 저장합니다. 동시에 두 번 요청하면 하나만 성공하고 중복 연결은 409입니다.
-        throw ApiException.notImplemented();
-    }
-
     /**
      * 최근에 다시 로그인한 회원의 행을 삭제합니다. 프로필·알림·세션 등 소유 데이터는 FK CASCADE로 함께 지워집니다.
      * 로그인·비밀번호 재설정과 같이 회원 행을 먼저 잠가, 기다리는 사이 끊긴 세션으로는 탈퇴할 수 없게 합니다.
+     * 카카오 연결 해제는 커밋한 뒤 요청하므로 카카오 장애가 탈퇴를 막지 않습니다.
      */
-    @Transactional
     public void withdraw(long memberId, UUID sessionId) {
-        var account = accounts.findForUpdate(memberId).orElseThrow(ApiException::authenticationRequired);
+        var kakaoSubject = Objects.requireNonNull(transactions.execute(status -> {
+            var account = accounts.findForUpdate(memberId).orElseThrow(ApiException::authenticationRequired);
+            requireRecentLogin(memberId, sessionId, account.passwordHash() == null
+                    ? MemberSession.AuthMethod.KAKAO : MemberSession.AuthMethod.PASSWORD);
+            var subject = kakaoUnlinker.linkedSubject(memberId);
+            accounts.delete(account);
+            return subject;
+        }));
+        kakaoSubject.ifPresent(kakaoUnlinker::unlink);
+    }
+
+    /** 회원 행을 잠근 뒤 부릅니다. 재발급은 생성 시각을 바꾸지 않으므로 오래된 로그인이 최근 로그인으로 바뀌지 않습니다. */
+    void requireRecentLogin(long memberId, UUID sessionId, MemberSession.AuthMethod requiredMethod) {
         var now = sessions.databaseTime();
         var session = sessions.findByIdAndMemberId(sessionId, memberId)
                 .filter(current -> current.revokedAt() == null && current.expiresAt().isAfter(now))
                 .orElseThrow(ApiException::authenticationRequired);
-        var requiredMethod = account.passwordHash() == null
-                ? MemberSession.AuthMethod.KAKAO : MemberSession.AuthMethod.PASSWORD;
-        // 재발급은 생성 시각을 바꾸지 않으므로 오래된 로그인이 최근 로그인으로 바뀌지 않습니다.
         if (session.authMethod() != requiredMethod
                 || session.createdAt().plus(RECENT_LOGIN_LIFETIME).isBefore(now)) {
             throw ApiException.accessDenied();
         }
-        // TODO(김한욱, #180): 카카오로 연결된 회원은 탈퇴를 커밋한 뒤 카카오 연결 해제를 요청합니다.
-        //   - 회원번호는 회원 행을 지우기 전에 읽습니다. 외부 호출은 트랜잭션 밖에서 합니다.
-        //   - 실패해도 탈퇴는 유지하고 1회 재시도한 뒤 회원번호 없이 지표와 경고 로그만 남깁니다.
-        accounts.delete(account);
     }
 
-    private static boolean isTokenFormat(String refresh) {
+    static boolean isTokenFormat(String refresh) {
         return refresh != null && refresh.matches("[A-Za-z0-9_-]{43}");
     }
 
-    private static byte[] tokenHash(String token) {
+    static byte[] tokenHash(String token) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", ex);
         }
-    }
-
-    public enum KakaoMode {
-        LOGIN, SIGNUP
     }
 
     /** 토큰 또는 쿠키 값이 디버그 출력에 섞이지 않게 합니다. */
@@ -345,12 +328,5 @@ public class MemberAuthService {
     public enum TokenType {
         @com.fasterxml.jackson.annotation.JsonProperty("Bearer")
         BEARER
-    }
-
-    public record KakaoRedirect(URI location, String setCookieHeader) {
-        @Override
-        public String toString() {
-            return "KakaoRedirect";
-        }
     }
 }
