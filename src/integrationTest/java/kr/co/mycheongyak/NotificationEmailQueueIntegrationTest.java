@@ -82,6 +82,8 @@ class NotificationEmailQueueIntegrationTest {
         assertThat(queue.prepareSend(first, ignored -> draft(fixture))).isPresent();
         expireLease(fixture);
         var retry = queue.claimNextDue().orElseThrow();
+        assertThat(first.attempt()).isEqualTo(1);
+        assertThat(retry.attempt()).isEqualTo(2);
         assertThat(retry.token()).isNotEqualTo(first.token());
         assertThat(queue.prepareSend(retry, ignored -> draft(fixture))).isPresent();
         assertThat(queue.finish(first, new Accepted("stale-result"), RETRY_DELAY)).isFalse();
@@ -135,6 +137,24 @@ class NotificationEmailQueueIntegrationTest {
         assertThat(row(fixture)).containsEntry("status", "ACCEPTANCE_UNKNOWN")
                 .containsEntry("last_error_code", "IDEMPOTENCY_PAYLOAD_CONFLICT").containsEntry("lease_token", null);
         assertThat(queue.claimNextDue()).isEmpty();
+    }
+
+    /** 워커가 1차(10분)와 2차(1시간) 재시도 대기를 고를 수 있게, 실행권에 이번이 몇 번째 시도인지 담기는지 확인합니다. */
+    @Test
+    void claimExposesAttemptNumberFromFirstSendThroughBothRetries() {
+        var fixture = seed("NEW_MATCH");
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            var claim = queue.claimNextDue().orElseThrow();
+            assertThat(claim.attempt()).isEqualTo(attempt);
+            assertThat(queue.prepareSend(claim, ignored -> draft(fixture))).isPresent();
+            assertThat(queue.finish(claim, Failure.RETRYABLE_FAILURE, RETRY_DELAY)).isTrue();
+            jdbc.update("""
+                    update notification_email_delivery set next_attempt_at = clock_timestamp() - interval '1 second'
+                    where notification_id = ? and status = 'PENDING'
+                    """, fixture.notification());
+        }
+        assertThat(queue.claimNextDue()).isEmpty();
+        assertThat(row(fixture)).containsEntry("status", "FAILED").containsEntry("attempt_count", 3);
     }
 
     /** 재시도 기한과 횟수를 넘긴 메일은 더 보내지 않는지 확인합니다. */
