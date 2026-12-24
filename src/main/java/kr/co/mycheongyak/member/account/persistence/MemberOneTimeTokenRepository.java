@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.member.account.persistence;
 
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
@@ -37,4 +38,13 @@ public interface MemberOneTimeTokenRepository extends Repository<MemberOneTimeTo
             returning member_id
             """, nativeQuery = true)
     Optional<Long> consume(@Param("purpose") MemberOneTimeToken.Purpose purpose, @Param("hash") byte[] hash);
+
+    /** DB 시각으로 만료됐거나 이미 쓴 행을 지웁니다. 재발송·소비가 잠근 행은 기다리지 않고 건너뜁니다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            delete from member_one_time_token where id in (
+                select id from member_one_time_token
+                where expires_at <= now() or used_at is not null for update skip locked)
+            """, nativeQuery = true)
+    int deleteExpiredOrUsed();
 }
