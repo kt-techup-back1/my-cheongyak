@@ -3,6 +3,8 @@ package kr.co.mycheongyak.member.account.application;
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.member.account.persistence.MemberAccount;
 import kr.co.mycheongyak.member.account.persistence.MemberAccountRepository;
+import kr.co.mycheongyak.member.account.persistence.MemberOneTimeToken;
+import kr.co.mycheongyak.member.account.persistence.MemberOneTimeTokenRepository;
 import kr.co.mycheongyak.member.account.persistence.MemberSession;
 import kr.co.mycheongyak.member.account.persistence.MemberSessionRepository;
 
@@ -32,21 +34,25 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 
-/** 회원 인증 업무를 처리합니다. 검증된 요청과 쿠키 결속값을 받고 실제 외부 호출은 하지 않습니다. */
+/** 회원 인증 업무를 처리합니다. 검증된 요청과 쿠키 결속값을 받으며, 메일 발송은 {@link AccountMailer}에 맡깁니다. */
 @Service
 public class MemberAuthService {
     public static final String REFRESH_COOKIE = "mycheongyak_refresh";
     public static final String KAKAO_TRANSACTION_COOKIE = "mycheongyak_kakao_tx";
 
     private static final Duration SESSION_LIFETIME = Duration.ofDays(14);
+    private static final Duration PASSWORD_RESET_LIFETIME = Duration.ofMinutes(30);
+    private static final Duration EMAIL_VERIFICATION_LIFETIME = Duration.ofHours(24);
 
     private final MemberSessionRepository sessions;
     private final MemberAccountRepository accounts;
+    private final MemberOneTimeTokenRepository oneTimeTokens;
+    private final AccountMailer mailer;
     private final InitialNotificationSettings initialSettings;
     private final AccessTokenIssuer accessTokens;
     private final TransactionTemplate transactions;
     private final Clock clock;
-    private final SecureRandom refreshRandom = new SecureRandom();
+    private final SecureRandom tokenRandom = new SecureRandom();
     /** 비밀번호가 72바이트를 넘어도 잘리지 않도록 BCrypt 대신 PBKDF2를 씁니다. 접두어로 이후 방식 교체를 구분합니다. */
     private final PasswordEncoder passwords = new DelegatingPasswordEncoder("pbkdf2", Map.of("pbkdf2",
             new Pbkdf2PasswordEncoder("", 16, 600_000,
@@ -57,17 +63,20 @@ public class MemberAuthService {
     private final long reuseGraceSeconds;
 
     MemberAuthService(MemberSessionRepository sessions, MemberAccountRepository accounts,
+                      MemberOneTimeTokenRepository oneTimeTokens, AccountMailer mailer,
                       InitialNotificationSettings initialSettings, AccessTokenIssuer accessTokens,
                       PlatformTransactionManager transactionManager, Clock clock,
                       @Value("${mycheongyak.security.refresh-reuse-grace-seconds:10}") long reuseGraceSeconds) {
         this.sessions = sessions;
         this.accounts = accounts;
+        this.oneTimeTokens = oneTimeTokens;
+        this.mailer = mailer;
         this.initialSettings = initialSettings;
         this.accessTokens = accessTokens;
         this.transactions = new TransactionTemplate(transactionManager);
         this.clock = clock;
         this.reuseGraceSeconds = reuseGraceSeconds;
-        this.absentPasswordHash = passwords.encode(newRefresh());
+        this.absentPasswordHash = passwords.encode(newToken());
     }
 
     public void signUp(String normalizedEmail, String password, boolean inApp, boolean email) {
@@ -107,10 +116,10 @@ public class MemberAuthService {
         var account = accounts.findForUpdate(memberId)
                 .filter(current -> verifiedPasswordHash.equals(current.passwordHash()))
                 .orElseThrow(ApiException::authenticationRequired);
-        String refresh = newRefresh();
+        String refresh = newToken();
         var now = sessions.databaseTime();
         var session = sessions.save(new MemberSession(memberId, MemberSession.AuthMethod.PASSWORD,
-                refreshHash(refresh), now, now.plus(SESSION_LIFETIME)));
+                tokenHash(refresh), now, now.plus(SESSION_LIFETIME)));
         return new AccessSession(accessTokens.issue(memberId, account.role().name(), session.id()),
                 refresh, SESSION_LIFETIME);
     }
@@ -120,31 +129,32 @@ public class MemberAuthService {
         return Normalizer.normalize(password, Normalizer.Form.NFC);
     }
 
-    private String newRefresh() {
+    private String newToken() {
         var bytes = new byte[32];
-        refreshRandom.nextBytes(bytes);
+        tokenRandom.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     @Transactional
     public ReissueResult reissue(String refresh) {
-        return reissue(refresh, rotation -> {
-            // TODO(김한욱, #82): 재발급에 성공하면 새 Access와 새 Refresh를 돌려줍니다. 잠금·교체·재사용 탐지는 이미 구현돼 있어 이 발급 부분만 채웁니다.
-            //   - 값: 세션 ID와 만료 시각은 rotation의 것을 그대로 씁니다. refreshLifetime은 만료 시각에서 DB 현재 시각을 뺀 남은 시간이며 14일로 다시 늘리지 않습니다(Rotation에는 현재 시각이 없습니다).
-            //   - 토큰: Rotation에는 권한(role)이 없으므로 회원을 조회한 뒤 accessTokens.issue(회원 ID, 권한, 세션 ID)를 호출합니다.
-            //   - 노출: reissue·logout은 아직 개발 프로필 전용입니다. MemberSignInController처럼 운영에도 여는 것까지가 작업 범위입니다.
-            //   - 확인: 같은 Refresh로 20개를 동시에 보내면 200은 1번, 나머지는 401입니다. 발급이 실패하면 토큰 교체도 되돌아갑니다.
-            throw ApiException.notImplemented();
-        });
+        return reissue(refresh, this::issueAfterRotation);
+    }
+
+    /** 절대 만료는 늘리지 않습니다. 쿠키 수명은 DB 시각 기준으로 남은 시간입니다. */
+    private AccessSession issueAfterRotation(Rotation rotation) {
+        var account = accounts.findById(rotation.memberId()).orElseThrow(ApiException::authenticationRequired);
+        return new AccessSession(
+                accessTokens.issue(rotation.memberId(), account.role().name(), rotation.sessionId()),
+                rotation.refresh(), Duration.between(sessions.databaseTime(), rotation.expiresAt()));
     }
 
     /** 응답 발급 실패 시 회전도 롤백됩니다. 발급 콜백은 외부 부작용 없이 응답 값만 만듭니다. */
     @Transactional
     public ReissueResult reissue(String refresh, Function<Rotation, AccessSession> issuer) {
-        if (refresh == null || !refresh.matches("[A-Za-z0-9_-]{43}")) {
+        if (!isTokenFormat(refresh)) {
             return ReissueResult.Rejected.KEEP_COOKIE;
         }
-        byte[] hash = refreshHash(refresh);
+        byte[] hash = tokenHash(refresh);
         var matches = sessions.findByRefreshHashForUpdate(hash);
         if (matches.size() != 1) {
             return ReissueResult.Rejected.KEEP_COOKIE;
@@ -155,8 +165,8 @@ public class MemberAuthService {
             return ReissueResult.Rejected.EXPIRE_COOKIE;
         }
         if (session.matchesCurrentRefreshHash(hash)) {
-            String next = newRefresh();
-            if (sessions.rotate(session.id(), hash, refreshHash(next), now) != 1) {
+            String next = newToken();
+            if (sessions.rotate(session.id(), hash, tokenHash(next), now) != 1) {
                 return ReissueResult.Rejected.KEEP_COOKIE;
             }
             return Objects.requireNonNull(
@@ -180,42 +190,76 @@ public class MemberAuthService {
         enum Rejected implements ReissueResult { KEEP_COOKIE, EXPIRE_COOKIE }
     }
 
-    public String logout(String refresh) {
-        // TODO(김한욱, #82): 로그아웃한 브라우저의 로그인 세션을 폐기합니다.
-        //   - 대상: 받은 Refresh가 현재 값이거나 직전 값인 세션만 폐기합니다. 같은 회원의 다른 기기 세션은 남깁니다.
-        //   - 결과: 폐기한 세션의 Access·Refresh는 401이고, Refresh 쿠키는 만료시킵니다.
-        //   - 주의: application은 common.web을 쓸 수 없습니다. 반환 타입을 바꾸고 Controller에서 AuthHttp.refreshCookie("", Duration.ZERO)로 쿠키를 만료시킵니다.
-        throw ApiException.notImplemented();
+    /** 현재 값이나 직전 값이 일치하는 이 브라우저의 세션만 폐기합니다. 일치하는 세션이 없어도 성공입니다. */
+    @Transactional
+    public void logout(String refresh) {
+        if (isTokenFormat(refresh)) {
+            sessions.logout(tokenHash(refresh), sessions.databaseTime());
+        }
     }
 
+    /** 가입 여부와 처리 시간이 응답에 드러나지 않도록 조회·발급·발송을 모두 응답 뒤에 처리합니다. */
     public void requestPasswordReset(String normalizedEmail) {
-        // TODO(김한욱, #181): 비밀번호 재설정 메일을 요청받습니다.
-        //   - 가입한 이메일이든 아니든 응답이 같아야 합니다. 다르면 남의 가입 여부를 알아낼 수 있습니다.
-        //   - 일회성 토큰은 해시만 저장하고, DB 커밋이 끝난 뒤에 메일을 보냅니다. 메일 실패를 성공으로 기록하지 않습니다.
-        //   - 메일 발송은 TransactionalMailSender를 씁니다. 실제 구현체와 테스트용 대역은 #187 담당입니다.
-        throw ApiException.notImplemented();
+        mailer.dispatch(() -> transactions.execute(status -> accounts.findByEmail(normalizedEmail)
+                .flatMap(found -> accounts.findForUpdate(found.id()))
+                // 비밀번호가 없는 계정(외부 로그인 전용)에는 재설정으로 비밀번호를 새로 만들지 않습니다.
+                .filter(account -> account.passwordHash() != null)
+                .map(account -> mailer.passwordReset(account.email(), issueOneTimeToken(account.id(),
+                        MemberOneTimeToken.Purpose.PASSWORD_RESET, PASSWORD_RESET_LIFETIME)))));
     }
 
     public void confirmPasswordReset(String token, String password) {
-        // TODO(김한욱, #181): 메일로 받은 토큰으로 비밀번호를 바꿉니다.
-        //   - 토큰은 한 번만 성공합니다. 다시 쓰거나, 만료됐거나, 새 토큰으로 교체된 이전 토큰이면 실패합니다.
-        //   - 비밀번호 변경과 모든 로그인 세션 폐기를 한 트랜잭션에 묶습니다. 하나가 실패하면 둘 다 되돌립니다.
-        //   - 순서: 해시 계산은 트랜잭션 밖에서 하고, 안에서는 회원 행을 먼저 잠급니다. 그래야 옛 비밀번호로 만든 세션이 남지 않습니다.
-        //   - 새 비밀번호도 normalizePassword(NFC)를 거쳐 같은 PasswordEncoder로 저장합니다.
-        throw ApiException.notImplemented();
+        byte[] hash = oneTimeTokenHash(token);
+        // 느린 해시 계산은 회원 행을 잠그기 전에 끝냅니다.
+        String passwordHash = passwords.encode(normalizePassword(password));
+        transactions.executeWithoutResult(status -> {
+            var account = consumeOneTimeToken(MemberOneTimeToken.Purpose.PASSWORD_RESET, hash);
+            var now = sessions.databaseTime();
+            account.changePasswordHash(passwordHash, now);
+            sessions.revokeForPasswordReset(account.id(), now);
+        });
     }
 
+    /** 이미 확인했거나 주소가 없는 계정에는 보내지 않습니다. 다시 요청하면 이전 링크는 무효입니다. */
     public void requestEmailVerification(long memberId) {
-        // TODO(김한욱, #181): 로그인한 회원의 가입 이메일로 소유 확인 메일을 보냅니다.
-        //   - 기존 확인 토큰은 새 것으로 교체해 이전 링크를 못 쓰게 합니다.
-        //   - DB 커밋이 끝난 뒤에 발송합니다.
-        throw ApiException.notImplemented();
+        var mail = transactions.execute(status -> accounts.findForUpdate(memberId)
+                .filter(account -> account.email() != null && account.emailVerifiedAt() == null)
+                .map(account -> mailer.emailVerification(account.email(), issueOneTimeToken(account.id(),
+                        MemberOneTimeToken.Purpose.EMAIL_VERIFICATION, EMAIL_VERIFICATION_LIFETIME))));
+        mailer.dispatch(() -> mail);
     }
 
     public void confirmEmailVerification(String token) {
-        // TODO(김한욱, #181): 메일로 받은 토큰이 유효하면 그 회원의 이메일 소유 확인 시각을 기록합니다.
-        //   - 토큰은 한 번만 쓸 수 있습니다. 확인 시각이 있는 회원에게만 알림 메일을 보냅니다(#187).
-        throw ApiException.notImplemented();
+        byte[] hash = oneTimeTokenHash(token);
+        transactions.executeWithoutResult(status ->
+                consumeOneTimeToken(MemberOneTimeToken.Purpose.EMAIL_VERIFICATION, hash)
+                        .verifyEmail(sessions.databaseTime()));
+    }
+
+    /** 원문은 메일로만 나가고 DB에는 해시만 남깁니다. 호출자의 트랜잭션에서 실행합니다. */
+    private String issueOneTimeToken(long memberId, MemberOneTimeToken.Purpose purpose, Duration lifetime) {
+        String token = newToken();
+        var now = sessions.databaseTime();
+        oneTimeTokens.replace(memberId, purpose, tokenHash(token), now, now.plus(lifetime));
+        return token;
+    }
+
+    /** 로그인과 같이 회원 행을 먼저 잠근 뒤 토큰을 소비합니다. 없는·만료된·쓴 토큰은 구분하지 않습니다. */
+    private MemberAccount consumeOneTimeToken(MemberOneTimeToken.Purpose purpose, byte[] hash) {
+        var account = oneTimeTokens.findMemberId(purpose, hash)
+                .flatMap(accounts::findForUpdate)
+                .orElseThrow(ApiException::invalidRequest);
+        if (oneTimeTokens.consume(purpose, hash).isEmpty()) {
+            throw ApiException.invalidRequest();
+        }
+        return account;
+    }
+
+    private static byte[] oneTimeTokenHash(String token) {
+        if (!isTokenFormat(token)) {
+            throw ApiException.invalidRequest();
+        }
+        return tokenHash(token);
     }
 
     public KakaoRedirect startKakaoLogin(KakaoMode mode, Boolean notifyInApp, Boolean notifyEmail) {
@@ -247,11 +291,15 @@ public class MemberAuthService {
         //   - 최근 재인증(5분 제안)이 아니면 거절하고 아무것도 지우지 않습니다.
         //   - 회원 행을 실제로 삭제하면 프로필·알림·세션 등은 FK CASCADE로 함께 지워집니다. 공고 같은 공공 데이터는 남습니다.
         //   - 카카오 연결 해제는 커밋 뒤에 요청합니다. 실패해도 탈퇴는 유지하고 1회 재시도한 뒤 회원번호 없이 로그만 남깁니다.
-        //   - 주의: 쿠키 만료는 logout처럼 Controller에서 처리합니다.
+        //   - 주의: 쿠키 만료는 MemberSignInController.logout처럼 Controller에서 처리합니다.
         throw ApiException.notImplemented();
     }
 
-    private static byte[] refreshHash(String token) {
+    private static boolean isTokenFormat(String refresh) {
+        return refresh != null && refresh.matches("[A-Za-z0-9_-]{43}");
+    }
+
+    private static byte[] tokenHash(String token) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
         } catch (NoSuchAlgorithmException ex) {

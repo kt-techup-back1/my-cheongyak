@@ -20,6 +20,7 @@ public class RuleSetCatalog {
     // 등록된 시행 기간 밖에서는 직전 법령을 연장 적용하지 않습니다.
     private static final LawRules MOLIT_1592 = new LawRules("LAW:HSR:MOLIT-1592",
             LocalDate.of(2026, 6, 15), LocalDate.of(2026, 11, 23), 19);
+    // TODO(박상민, #269): 제1635호를 기본 시행분과 유예 시행분(2027-11-25 이후) 두 버전으로 나눕니다.
     private static final LawRules MOLIT_1635 = new LawRules("LAW:HSR:MOLIT-1635",
             LocalDate.of(2026, 11, 24), LocalDate.MAX, 19);
     private static final List<LawRules> LAWS = validatedLaws(MOLIT_1592, MOLIT_1635);
@@ -135,7 +136,7 @@ public class RuleSetCatalog {
 
     public LocalDate generalAccountPeriodMetOn(EligibilitySource source, LocalDate joinedOn) {
         var verified = memberNotice(source, selectMember(source));
-        if (verified == null || !"GENERAL".equals(source.supplyType()) || joinedOn == null
+        if (verified == null || joinedOn == null
                 || joinedOn.isAfter(source.noticeDate())) {
             return null;
         }
@@ -151,6 +152,11 @@ public class RuleSetCatalog {
             return null;
         }
         return verified.deposit().minimumFor(sido, source.model().exclusiveAreaM2(), true);
+    }
+
+    public boolean isRegulatedArea(EligibilitySource source) {
+        var verified = memberNotice(source, selectMember(source));
+        return verified != null && verified.familyNoticePrefix() != null;
     }
 
     public Integer officialPriceBaseYear(EligibilitySource source, Selection selection) {
@@ -210,7 +216,7 @@ public class RuleSetCatalog {
 
     record DepositRule(BigDecimal maxAreaInclusive, String guestSido, Map<String, Long> minimumBySido) {
         Long minimumFor(String residenceSido, BigDecimal area, boolean member) {
-            if (residenceSido == null || area.compareTo(maxAreaInclusive) > 0
+            if (residenceSido == null || area == null || area.compareTo(maxAreaInclusive) > 0
                     || !member && !guestSido.equals(residenceSido)) {
                 return null;
             }

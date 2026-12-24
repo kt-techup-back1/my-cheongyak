@@ -1,6 +1,9 @@
 package kr.co.mycheongyak;
 
 import com.nimbusds.jwt.SignedJWT;
+import com.sun.net.httpserver.HttpServer;
+import kr.co.mycheongyak.member.account.application.MemberAuthService;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,6 +22,8 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import javax.sql.DataSource;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -28,6 +33,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.text.Normalizer;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -36,11 +42,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** 이메일 가입·로그인을 실제 서버와 PostgreSQL로 확인합니다(#81). */
+// TODO(김한욱, #295): MemberAuthController의 미실행 분기를 테스트로 보강합니다.
+/** 이메일 가입·로그인과 재발급·로그아웃을 실제 서버와 PostgreSQL로 확인합니다(#81·#82). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @Testcontainers
@@ -50,6 +59,38 @@ class MemberAuthIntegrationTest {
     private static final JsonMapper JSON = new JsonMapper();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final byte[] ACCESS_TEST_KEY = new SecureRandom().generateSeed(32);
+    private static final String LH_LIST = """
+            [
+              {"dsSch": [{"SS_CODE": "Y"}]},
+              {"dsList": [
+                {"ALL_CNT": "1", "PAN_ID": "2026000010", "PAN_NM": "서울 공공임대 샘플", "CNP_CD_NM": "서울특별시",
+                 "UPP_AIS_TP_CD": "06", "AIS_TP_CD": "07", "AIS_TP_CD_NM": "국민임대",
+                 "SPL_INF_TP_CD": "060", "CCR_CNNT_SYS_DS_CD": "03", "PAN_DT": "20261101"}
+              ]}
+            ]
+            """;
+    private static final String LH_EMPTY_LIST = """
+            [
+              {"dsSch": [{"SS_CODE": "Y", "ALL_CNT": "0"}]},
+              {"dsList": []}
+            ]
+            """;
+    private static final String LH_DETAIL = """
+            [
+              {"dsSch": [{"SS_CODE": "Y"}]},
+              {"dsSbd": [{"LGDN_ADR": "서울특별시 노원구 공릉동", "LGDN_DTL_ADR": "101"}]},
+              {"dsSplScdl": [{"HS_SBSC_ACP_TRG_CD_NM": "1순위", "SBSC_ACP_ST_DT": "2026.11.10",
+                              "SBSC_ACP_CLSG_DT": "2026.11.11", "PZWR_ANC_DT": "2026.11.20"}]}
+            ]
+            """;
+    private static final String LH_SUPPLY = """
+            [
+              {"dsSch": [{"SS_CODE": "Y"}]},
+              {"dsList01": [{"HTY_NM": "36A", "RSDN_DDO_AR": "36.50", "TOT_HSH_CNT": "100"}]}
+            ]
+            """;
+    private static final AtomicInteger LH_LIST_CALLS = new AtomicInteger(0);
+    private static final HttpServer LH_STUB = startLhStub();
 
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
@@ -60,11 +101,13 @@ class MemberAuthIntegrationTest {
         properties.add("spring.datasource.username", POSTGRES::getUsername);
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("spring.flyway.enabled", () -> true);
+        properties.add("my-cheongyak.lh.base-url", () -> "http://127.0.0.1:" + LH_STUB.getAddress().getPort());
+        properties.add("my-cheongyak.lh.service-key", () -> "fake-key");
         properties.add("my-cheongyak.origin", () -> ORIGIN);
         properties.add("my-cheongyak.jwt.issuer", () -> "https://issuer.example.test");
         properties.add("my-cheongyak.jwt.audience", () -> "mycheongyak-integration");
         properties.add("my-cheongyak.jwt.secret-base64", () -> Base64.getEncoder().encodeToString(ACCESS_TEST_KEY));
-        for (String policy : List.of("signup", "account", "auth", "write", "global", "admin-service")) {
+        for (String policy : List.of("signup", "account", "auth", "reissue", "write", "global", "admin-service")) {
             properties.add("mycheongyak.rate-limit.policies." + policy + ".requests", () -> 1000);
         }
     }
@@ -74,6 +117,9 @@ class MemberAuthIntegrationTest {
 
     @Autowired
     DataSource dataSource;
+
+    @Autowired
+    MemberAuthService accounts;
 
     @LocalServerPort
     int port;
@@ -271,13 +317,15 @@ class MemberAuthIntegrationTest {
         String user = accessToken("role-check@example.test");
 
         assertThat(withBearer("GET", "/announcements", user).statusCode()).isEqualTo(200);
-        assertThat(withBearer("GET", "/interests", user).statusCode()).isEqualTo(501);
+        assertThat(withBearer("GET", "/interests", user).statusCode()).isEqualTo(200);
         verifyError(syncRequest(user), 403, "ACCESS_DENIED");
 
         jdbc.update("update member set role = 'ADMIN' where email = 'role-check@example.test'");
         verifyError(withBearer("GET", "/interests", user), 401, "AUTHENTICATION_REQUIRED");
         String admin = accessToken("role-check@example.test");
-        assertThat(syncRequest(admin).statusCode()).isEqualTo(501);
+        assertThat(syncRequest(admin).statusCode()).isEqualTo(202);
+        assertThat(awaitSyncStatus()).isEqualTo("COMPLETED");
+        assertThat(LH_LIST_CALLS.get()).isGreaterThanOrEqualTo(1);
 
         jdbc.update("""
                 update member_session set revoked_at = now(), revoke_reason = 'LOGOUT'
@@ -306,6 +354,196 @@ class MemberAuthIntegrationTest {
                 select count(*) from member_session s join member m on m.id = s.member_id
                 where m.email = 'changed@example.test'
                 """)).isZero();
+    }
+
+    /** 같은 세션으로 새 토큰이 나오고, 쿠키 수명은 14일로 늘지 않고 남은 시간인지 확인합니다. */
+    @Test
+    void reissueRotatesTokensWithinTheRemainingSessionLifetime() throws Exception {
+        var login = startSession("reissue@example.test");
+        jdbc.update("update member_session set expires_at = now() + interval '1 hour' where id = ?", login.sessionId());
+
+        var response = reissue(login.refresh());
+
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        String next = refreshFrom(response);
+        assertThat(next).matches("[A-Za-z0-9_-]{43}").isNotEqualTo(login.refresh());
+        String cookie = response.headers().firstValue("Set-Cookie").orElseThrow();
+        assertThat(cookie).contains("Path=/api/v1/auth", "Secure", "HttpOnly", "SameSite=Lax");
+        assertThat(maxAge(cookie)).isBetween(3500L, 3600L);
+        String access = JSON.readTree(response.body()).path("accessToken").asString();
+        var claims = SignedJWT.parse(access).getJWTClaimsSet();
+        assertThat(claims.getStringClaim("sid")).isEqualTo(login.sessionId().toString());
+        assertThat(claims.getStringClaim("role")).isEqualTo("USER");
+        assertThat(withBearer("GET", "/interests", access).statusCode()).isIn(200, 501);
+        assertThat(reissue(next).statusCode()).isEqualTo(200);
+    }
+
+    /** 같은 Refresh를 동시에 보내면 한 번만 교체되고, 진 요청은 쿠키와 세션을 건드리지 않는지 확인합니다. */
+    @Test
+    void onlyOneConcurrentRefreshSucceeds() throws Exception {
+        var login = startSession("concurrent@example.test");
+
+        var responses = IntStream.range(0, 20)
+                .mapToObj(index -> HTTP.sendAsync(withRefresh("/auth/reissue", login.refresh()),
+                        HttpResponse.BodyHandlers.ofString()))
+                .toList().stream().map(CompletableFuture::join).toList();
+
+        assertThat(responses).filteredOn(response -> response.statusCode() == 200).hasSize(1);
+        assertThat(responses).filteredOn(response -> response.statusCode() == 401).hasSize(19)
+                .allSatisfy(response -> assertThat(response.headers().firstValue("Set-Cookie")).isEmpty());
+        String winner = responses.stream().filter(response -> response.statusCode() == 200)
+                .map(MemberAuthIntegrationTest::refreshFrom).findFirst().orElseThrow();
+        assertThat(reissue(winner).statusCode()).isEqualTo(200);
+    }
+
+    /** 유예 시간이 지난 직전 값은 탈취로 보고 세션 전체를 끊는지 확인합니다. */
+    @Test
+    void reusingAPreviousRefreshAfterTheGracePeriodRevokesTheSession() throws Exception {
+        var login = startSession("reuse@example.test");
+        var rotated = reissue(login.refresh());
+        String access = JSON.readTree(rotated.body()).path("accessToken").asString();
+        jdbc.update("update member_session set rotated_at = now() - interval '1 minute' where id = ?",
+                login.sessionId());
+
+        var reused = reissue(login.refresh());
+
+        verifyError(reused, 401, "AUTHENTICATION_REQUIRED");
+        assertThat(maxAge(reused.headers().firstValue("Set-Cookie").orElseThrow())).isZero();
+        verifyError(reissue(refreshFrom(rotated)), 401, "AUTHENTICATION_REQUIRED");
+        verifyError(withBearer("GET", "/interests", access), 401, "AUTHENTICATION_REQUIRED");
+    }
+
+    /** 새 Access 발급에 실패하면 Refresh 교체도 되돌아가는지 확인합니다. */
+    @Test
+    void failingIssueRollsBackTheRotation() throws Exception {
+        var login = startSession("rollback-reissue@example.test");
+
+        assertThatThrownBy(() -> accounts.reissue(login.refresh(), rotation -> {
+            throw new IllegalStateException("발급 실패");
+        })).isInstanceOf(IllegalStateException.class);
+
+        assertThat(reissue(login.refresh()).statusCode()).isEqualTo(200);
+    }
+
+    /** 로그아웃한 브라우저의 토큰만 못 쓰게 되고 같은 회원의 다른 세션은 남는지 확인합니다. */
+    @Test
+    void logoutRevokesOnlyTheCurrentBrowserSession() throws Exception {
+        var first = startSession("logout@example.test");
+        var other = session(login("logout@example.test", PASSWORD));
+
+        var response = logout(first.refresh());
+
+        assertThat(response.statusCode()).isEqualTo(204);
+        assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(response.headers().firstValue("Set-Cookie").orElseThrow())
+                .startsWith("mycheongyak_refresh=;").contains("Max-Age=0", "Path=/api/v1/auth");
+        verifyError(reissue(first.refresh()), 401, "AUTHENTICATION_REQUIRED");
+        verifyError(withBearer("GET", "/interests", first.access()), 401, "AUTHENTICATION_REQUIRED");
+        assertThat(withBearer("GET", "/interests", other.access()).statusCode()).isIn(200, 501);
+        assertThat(reissue(other.refresh()).statusCode()).isEqualTo(200);
+    }
+
+    /** 재발급 직후 직전 값으로 로그아웃해도 세션이 폐기되고, 쿠키가 없거나 모르는 값도 204인지 확인합니다. */
+    @Test
+    void logoutAcceptsThePreviousValueAndIsAlwaysNoContent() throws Exception {
+        var login = startSession("logout-previous@example.test");
+        String next = refreshFrom(reissue(login.refresh()));
+
+        assertThat(logout(login.refresh()).statusCode()).isEqualTo(204);
+
+        verifyError(reissue(next), 401, "AUTHENTICATION_REQUIRED");
+        assertThat(logout(login.refresh()).statusCode()).isEqualTo(204);
+        assertThat(logout("unknown").statusCode()).isEqualTo(204);
+        assertThat(send(post("/auth/logout", "")).statusCode()).isEqualTo(204);
+        verifyError(send(post("/auth/reissue", "")), 401, "AUTHENTICATION_REQUIRED");
+    }
+
+    /** 재발급과 로그아웃이 겹쳐도 마지막 상태는 항상 폐기인지 확인합니다. */
+    @Test
+    void sessionEndsRevokedWhenReissueRacesWithLogout() throws Exception {
+        var login = startSession("race-logout@example.test");
+
+        var reissued = HTTP.sendAsync(withRefresh("/auth/reissue", login.refresh()),
+                HttpResponse.BodyHandlers.ofString());
+        var loggedOut = HTTP.sendAsync(withRefresh("/auth/logout", login.refresh()),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(loggedOut.join().statusCode()).isEqualTo(204);
+        assertThat(reissued.join().statusCode()).isIn(200, 401);
+        assertThat(count("select count(*) from member_session where revoked_at is null and id = '"
+                + login.sessionId() + "'")).isZero();
+    }
+
+    /** 다른 Origin이 보낸 재발급·로그아웃은 거절하고 세션을 그대로 두는지 확인합니다. */
+    @Test
+    void foreignOriginCannotReissueOrLogout() throws Exception {
+        var login = startSession("foreign-origin@example.test");
+
+        for (String path : List.of("/auth/reissue", "/auth/logout")) {
+            var response = send(request(path).header("Origin", "http://other.example.test")
+                    .header("Cookie", "mycheongyak_refresh=" + login.refresh())
+                    .POST(HttpRequest.BodyPublishers.noBody()).build());
+
+            verifyError(response, 403, "REQUEST_ORIGIN_REJECTED");
+            assertThat(response.headers().firstValue("Set-Cookie")).isEmpty();
+        }
+        assertThat(reissue(login.refresh()).statusCode()).isEqualTo(200);
+    }
+
+    /** 만료·무효 Access가 헤더에 남아 있어도 Refresh 쿠키만으로 재발급과 로그아웃이 되는지 확인합니다. */
+    @Test
+    void invalidBearerDoesNotBlockReissueOrLogout() throws Exception {
+        var login = startSession("stale-bearer@example.test");
+
+        var reissued = send(withStaleBearer("/auth/reissue", login.refresh()));
+        assertThat(reissued.statusCode()).as(reissued.body()).isEqualTo(200);
+        String next = refreshFrom(reissued);
+
+        assertThat(send(withStaleBearer("/auth/logout", next)).statusCode()).isEqualTo(204);
+        verifyError(reissue(next), 401, "AUTHENTICATION_REQUIRED");
+    }
+
+    private HttpRequest withStaleBearer(String path, String refresh) {
+        return HttpRequest.newBuilder(withRefresh(path, refresh), (name, value) -> true)
+                .header("Authorization", "Bearer a.b.c").build();
+    }
+
+    private record Session(UUID sessionId, String access, String refresh) {
+    }
+
+    private Session startSession(String email) throws Exception {
+        signUp(email, PASSWORD, false, false);
+        return session(login(email, PASSWORD));
+    }
+
+    private static Session session(HttpResponse<String> login) throws Exception {
+        String access = JSON.readTree(login.body()).path("accessToken").asString();
+        var sid = UUID.fromString(SignedJWT.parse(access).getJWTClaimsSet().getStringClaim("sid"));
+        return new Session(sid, access, refreshFrom(login));
+    }
+
+    private static String refreshFrom(HttpResponse<String> response) {
+        String cookie = response.headers().firstValue("Set-Cookie").orElseThrow();
+        return cookie.substring(cookie.indexOf('=') + 1, cookie.indexOf(';'));
+    }
+
+    private static long maxAge(String cookie) {
+        return Arrays.stream(cookie.split("; ")).filter(part -> part.startsWith("Max-Age="))
+                .mapToLong(part -> Long.parseLong(part.substring("Max-Age=".length()))).findFirst().orElseThrow();
+    }
+
+    private HttpRequest withRefresh(String path, String refresh) {
+        return request(path).header("Origin", ORIGIN).header("Cookie", "mycheongyak_refresh=" + refresh)
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+    }
+
+    private HttpResponse<String> reissue(String refresh) throws Exception {
+        return send(withRefresh("/auth/reissue", refresh));
+    }
+
+    private HttpResponse<String> logout(String refresh) throws Exception {
+        return send(withRefresh("/auth/logout", refresh));
     }
 
     private void awaitLockWait() throws InterruptedException {
@@ -362,6 +600,55 @@ class MemberAuthIntegrationTest {
         return send(request("/admin/announcements/sync").header("Authorization", "Bearer " + token)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"MYHOME\"}")).build());
+    }
+
+    @AfterAll
+    static void stopLhStub() {
+        LH_STUB.stop(0);
+    }
+
+    private static HttpServer startLhStub() {
+        try {
+            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/", exchange -> {
+                String path = exchange.getRequestURI().getPath();
+                String query = exchange.getRequestURI().getQuery();
+                String body;
+                if (path.endsWith("lhLeaseNoticeInfo1")) {
+                    LH_LIST_CALLS.incrementAndGet();
+                    body = query != null && query.contains("CNP_CD=41") ? LH_EMPTY_LIST : LH_LIST;
+                } else if (path.contains("Dtl")) {
+                    body = LH_DETAIL;
+                } else {
+                    body = LH_SUPPLY;
+                }
+                byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json; charset=UTF-8");
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(bytes);
+                }
+            });
+            server.start();
+            return server;
+        } catch (IOException ex) {
+            throw new IllegalStateException("LH 대역 서버 시작 실패", ex);
+        }
+    }
+
+    private String awaitSyncStatus() throws InterruptedException {
+        Instant deadline = Instant.now().plusSeconds(15);
+        while (Instant.now().isBefore(deadline)) {
+            var statuses = jdbc.queryForList(
+                    "select status from announcement_sync_request", String.class);
+            if (statuses.size() == 1
+                    && ("COMPLETED".equals(statuses.getFirst()) || "FAILED".equals(statuses.getFirst()))) {
+                return statuses.getFirst();
+            }
+            Thread.sleep(50);
+        }
+        var statuses = jdbc.queryForList("select status from announcement_sync_request", String.class);
+        return statuses.size() == 1 ? statuses.getFirst() : "NONE";
     }
 
     private static HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {

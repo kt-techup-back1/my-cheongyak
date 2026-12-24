@@ -17,6 +17,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
@@ -59,16 +60,7 @@ class ScaffoldingProfileIntegrationTest {
             assertThat(get(client, port, "/error").statusCode()).isEqualTo(403);
             assertThat(get(client, port, "/api/v1/unknown").statusCode()).isEqualTo(404);
             assertAllMvpScaffoldsClosed(client, port);
-            var page = get(client, port, "/");
-            assertThat(page.statusCode()).isEqualTo(200);
-            assertThat(page.headers().firstValue("Content-Security-Policy")).isPresent();
-            assertThat(page.body()).contains(profiles.isEmpty() ? "data-inspection=\"off\"" : "data-inspection=\"on\"");
-            assertThat(get(client, port, "/prototype-layout").body()).isEqualTo(page.body());
-            assertThat(get(client, port, "/first-integration").statusCode()).isEqualTo(200);
-            assertThat(get(client, port, "/app.js").statusCode()).isEqualTo(200);
-            assertThat(get(client, port, "/layout.css").statusCode()).isEqualTo(200);
-            assertThat(get(client, port, "/inspection.js").statusCode()).isEqualTo(profiles.isEmpty() ? 404 : 200);
-            assertThat(get(client, port, "/frontend/inspection.js").statusCode()).isEqualTo(404);
+            assertFrontend(client, port, !profiles.isEmpty());
             var contract = get(client, port, "/dev/openapi");
             if (profiles.isEmpty()) {
                 assertThat(contract.statusCode()).isEqualTo(403);
@@ -80,6 +72,50 @@ class ScaffoldingProfileIntegrationTest {
                 assertThat(get(client, port, "/swagger-ui/index.html").statusCode()).isEqualTo(200);
             }
         }
+    }
+
+    /**
+     * 화면 주소는 모두 같은 index.html을, 빌드 자산은 허용한 위치에서만 주는지 확인합니다.
+     * <p>자산은 {@code src/integrationTest/resources/static}의 표본입니다. 실제 화면은 테스트에 넣지 않습니다.
+     */
+    private static void assertFrontend(HttpClient client, int port, boolean inspection) throws Exception {
+        var page = get(client, port, "/");
+        assertThat(page.statusCode()).isEqualTo(200);
+        assertThat(page.headers().firstValue("Content-Security-Policy")).isPresent();
+        assertThat(page.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(page.body()).contains("data-draft=\"off\"")
+                .contains(inspection ? "data-inspection=\"on\"" : "data-inspection=\"off\"");
+        for (String path : List.of("/prototype-layout", "/first-integration", "/explore", "/calendar", "/notice/1024",
+                "/example/1", "/analysis", "/analysis/1024/2050/3101", "/profile", "/profile/restore", "/guide",
+                "/dashboard", "/account", "/account/password", "/signup", "/signup/kakao", "/saved", "/saved/list",
+                "/not-found")) {
+            var screen = get(client, port, path);
+            assertThat(screen.statusCode()).as(path).isEqualTo(200);
+            assertThat(screen.body()).as(path).isEqualTo(page.body());
+            assertThat(status(client, port, "HEAD", path)).as("HEAD %s", path).isEqualTo(200);
+            assertThat(status(client, port, "POST", path)).as("POST %s", path).isEqualTo(403);
+        }
+        for (String path : List.of("/assets/index-fixture.js", "/manifest.webmanifest", "/sw.js",
+                "/icons/icon-fixture.svg")) {
+            assertThat(get(client, port, path).statusCode()).as(path).isEqualTo(200);
+        }
+        // 검증 패널은 문서를 여는 환경에서만 줍니다. 주소를 인코딩해도 운영에서 받을 수 없어야 합니다.
+        for (String path : List.of("/assets/inspection-fixture.js", "/assets/%69nspection-fixture.js")) {
+            assertThat(get(client, port, path).statusCode()).as(path).isEqualTo(inspection ? 200 : 404);
+        }
+        for (String path : List.of("/assets/missing.js", "/index.html", "/frontend/index.html", "/nope", "/notices",
+                "/explore/1", "/static/sw.js", "/app.js", "/layout.css", "/inspection.js", "/actuator")) {
+            var denied = get(client, port, path);
+            assertThat(denied.statusCode()).as(path).isEqualTo(404);
+            assertThat(denied.body()).as(path).contains("RESOURCE_NOT_FOUND");
+        }
+    }
+
+    private static int status(HttpClient client, int port, String method, String path)
+            throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .method(method, HttpRequest.BodyPublishers.noBody()).build();
+        return client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
     }
 
     /**

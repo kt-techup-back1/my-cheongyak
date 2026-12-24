@@ -87,6 +87,7 @@ record SpecialIncomePolicy(IncomeRules rules) {
         if (income > rules.limit(persons, general)) {
             return lottery(profile, url);
         }
+        boolean priorityEligible = income <= rules.limit(persons, priority);
         if (dual) {
             var self = applicant.monthlyApplicantIncomeWon();
             var spouse = profile.spouse() == null ? null : profile.spouse().facts();
@@ -97,12 +98,13 @@ record SpecialIncomePolicy(IncomeRules rules) {
             if (self > income || partner > income - self) {
                 return missing("부부 소득 합계와 가구 월평균 소득을 다시 확인하세요.", url);
             }
-            long individualLimit = rules.limit(persons, income <= rules.limit(persons, priority) ? 100 : 140);
-            if (Math.min(self, partner) > individualLimit) {
-                return missing("맞벌이 부부 중 한 명의 소득 상한을 확인하세요.", url);
+            long higherIncome = Math.max(self, partner);
+            if (higherIncome > rules.limit(persons, 140)) {
+                return lottery(profile, url);
             }
+            priorityEligible = priorityEligible && higherIncome <= rules.limit(persons, 100);
         }
-        return income <= rules.limit(persons, priority)
+        return priorityEligible
                 ? met("우선공급 소득 기준(" + priority + "% 이하)을 충족합니다.", url)
                 : met("일반공급 소득 기준(" + general + "% 이하)을 충족합니다.", url);
     }
@@ -114,7 +116,7 @@ record SpecialIncomePolicy(IncomeRules rules) {
             return missing("소득 상한을 초과했습니다. " + rules.assetYear() + "년 기준 세대 부동산 가액을 확인하세요.", url);
         }
         return assets <= rules.realEstateLimitWon() ? met("소득 초과 시 추첨공급 부동산 기준을 충족합니다.", url)
-                : check("NOT_MET", "가구 소득과 추첨공급 부동산 상한을 모두 초과했습니다.", null, url);
+                : check("NOT_MET", "소득 기준과 추첨공급 부동산 상한을 모두 초과했습니다.", null, url);
     }
 
     private static ConditionCheck met(String message, String url) {

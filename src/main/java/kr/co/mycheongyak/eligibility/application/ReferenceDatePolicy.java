@@ -22,6 +22,23 @@ import static kr.co.mycheongyak.eligibility.application.EligibilityResult.Assume
 /** 06-1 D1. 공급별 요건을 적용하기 전에 공고일에 유효한 사실과 추정 근거를 구분한다. */
 record ReferenceDatePolicy(LocalDate date, ConfirmationDates dates) {
     enum Exemption { APPLIES, DOES_NOT_APPLY, UNKNOWN }
+    enum Adoption { NOT_ADOPTED, DOCUMENT_REQUIRED, AFTER_NOTICE, MISSING }
+
+    Adoption adoption(Boolean adopted, LocalDate adoptedOn, LocalDate birth) {
+        if (adopted == null) {
+            return Adoption.MISSING;
+        }
+        if (!adopted) {
+            return adoptedOn == null ? Adoption.NOT_ADOPTED : Adoption.MISSING;
+        }
+        if (adoptedOn == null) {
+            return Adoption.MISSING;
+        }
+        if (adoptedOn.isAfter(date)) {
+            return Adoption.AFTER_NOTICE;
+        }
+        return birth == null || adoptedOn.isBefore(birth) ? Adoption.MISSING : Adoption.DOCUMENT_REQUIRED;
+    }
 
     /** 제53조 적용 결과는 공급별 예외 판정에서 받는다. */
     record HeldHome(LocalDate acquiredOn, Exemption exemption) { }
@@ -51,11 +68,25 @@ record ReferenceDatePolicy(LocalDate date, ConfirmationDates dates) {
         return dates.factAsOfDate();
     }
 
+    LocalDate effectiveConfirmationDate(LocalDate confirmedOn) {
+        return confirmedOn != null ? confirmedOn : legacyConfirmationDate();
+    }
+
+    boolean assumesCurrentState(AssumedGroup group) {
+        var confirmedOn = switch (group) {
+            case HOUSEHOLD -> dates.householdConfirmedOn();
+            case HOUSING -> dates.housingConfirmedOn();
+            case SUBSCRIPTION -> dates.subscriptionConfirmedOn();
+        };
+        return snapshot(group, true, confirmedOn).assumedCurrentState();
+    }
+
     private Check snapshot(AssumedGroup group, Boolean met, LocalDate confirmedOn) {
-        if (met == null || (confirmedOn == null && legacyConfirmationDate() == null)) {
+        LocalDate effective = effectiveConfirmationDate(confirmedOn);
+        if (met == null || effective == null) {
             return new Check(group, "UNKNOWN", false, "NOT_ANSWERED");
         }
-        return new Check(group, met ? "MET" : "NOT_MET", !date.equals(confirmedOn), null);
+        return new Check(group, met ? "MET" : "NOT_MET", !date.equals(effective), null);
     }
 
     Check householder(Boolean isHouseholder) {

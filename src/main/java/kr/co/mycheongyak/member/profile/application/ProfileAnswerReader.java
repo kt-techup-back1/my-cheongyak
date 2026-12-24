@@ -1,6 +1,7 @@
 package kr.co.mycheongyak.member.profile.application;
 
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
+import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.AccountType;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.AcquisitionReason;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Applicant;
@@ -39,7 +40,6 @@ import kr.co.mycheongyak.member.profile.persistence.MemberProfileSpouseRepositor
 import kr.co.mycheongyak.member.profile.persistence.MemberHouseholdMemberRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberOwnedHomeRepository;
 import kr.co.mycheongyak.member.profile.persistence.MemberWinningRecordRepository;
-import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -78,8 +78,16 @@ public class ProfileAnswerReader {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public Optional<ProfileAnswersSnapshot> findMemberAnswers(long memberId) {
-        return profiles.findById(memberId).map(profile -> readProfile(memberId, profile));
+        return findVersionedAnswers(memberId).map(VersionedAnswers::answers);
     }
+
+    // 조회 API는 같은 트랜잭션에서 읽은 revision과 답변을 함께 반환합니다.
+    Optional<VersionedAnswers> findVersionedAnswers(long memberId) {
+        return profiles.findById(memberId)
+                .map(profile -> new VersionedAnswers(profile.revision(), readProfile(memberId, profile)));
+    }
+
+    record VersionedAnswers(long revision, ProfileAnswersSnapshot answers) { }
 
     private ProfileAnswersSnapshot readProfile(long memberId, MemberProfile profile) {
         var spouse = spouses.findById(memberId)
@@ -132,10 +140,10 @@ public class ProfileAnswerReader {
                 value.householdMembersComplete(), value.householdOwnedHomeCount(), value.ownedHomesComplete(),
                 value.monthlyApplicantIncomeWon(), value.unbornChildCount(), value.isSingleParentHousehold(),
                 value.employmentStartedOn(), value.totalEmploymentMonths(), value.marriagePlannedOn(),
-                value.paidIncomeTaxFiveYears(), value.monthlyHouseholdIncomeWon(), value.householdAssetsWon(),
+                value.paidIncomeTaxForFiveYears(), value.monthlyHouseholdIncomeWon(), value.householdAssetsWon(),
                 value.realEstateAssetsWon(), value.carValueWon(), value.dualIncome(), enumValue(value.youthStatus(),
                 YouthStatus.class), value.graduatedOn(), value.monthlyParentIncomeWon(), value.parentAssetsWon(),
-                value.supportStatus());
+                value.supportStatus(), value.hasDisqualifiedWinCancellation(), value.disqualifiedWonOn());
     }
 
     private static ConfirmationDates convert(MemberProfile.ConfirmationDates value) {
@@ -149,7 +157,8 @@ public class ProfileAnswerReader {
         return value == null ? null : new SpouseFacts(
                 value.marriedOn(), value.sameResidentRegisterAsApplicant(), value.ownsHome(),
                 value.ownedHomePreviously(), value.disposedHomeOn(), value.hasWinningHistory(),
-                value.monthlyIncomeWon(), value.birthDate(), value.isHouseholder(), value.paidIncomeTaxFiveYears());
+                value.monthlyIncomeWon(), value.birthDate(), value.isHouseholder(), value.paidIncomeTaxForFiveYears(),
+                value.hasDisqualifiedWinCancellation(), value.disqualifiedWonOn());
     }
 
     private static HouseholdFacts convert(MemberHouseholdMember.Facts value) {

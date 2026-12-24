@@ -17,19 +17,46 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** 검증된 임시 답변의 안정 키와 명시적 사실을 유지하면서 첫 저장 형식으로 변환합니다. */
+/** 각 입력 스키마로 검증한 후 안정 키와 명시적 사실을 첫 저장 형식으로 변환합니다. */
 @Component
 class ProfileDraftMapper {
     private final JsonMapper mapper;
     private final ProfileAnswerValidator validator;
+    private final ProfileConfirmationPolicy confirmations;
 
-    public ProfileDraftMapper(JsonMapper mapper, ProfileAnswerValidator validator) {
+    public ProfileDraftMapper(JsonMapper mapper, ProfileAnswerValidator validator, ProfileConfirmationPolicy confirmations) {
         this.mapper = mapper;
         this.validator = validator;
+        this.confirmations = confirmations;
     }
 
     ProfileDraftStorage.Draft map(JsonNode answers) {
         validator.validateGuest(answers);
+        return mapValidated(answers);
+    }
+
+    ProfileDraftStorage.Draft mapForImport(JsonNode answers) {
+        validator.validateGuest(answers);
+        return mapNewProfile(answers);
+    }
+
+    ProfileDraftStorage.Draft mapMember(JsonNode answers) {
+        validator.validateMember(answers);
+        return mapNewProfile(answers);
+    }
+
+    private ProfileDraftStorage.Draft mapNewProfile(JsonNode answers) {
+        var before = mapper.createObjectNode();
+        var next = ProfileReplacementInput.prepare(before, answers);
+        confirmations.apply(before, answers, next);
+        return mapValidatedMember(next);
+    }
+
+    ProfileDraftStorage.Draft mapValidatedMember(JsonNode answers) {
+        return mapValidated(answers);
+    }
+
+    private ProfileDraftStorage.Draft mapValidated(JsonNode answers) {
         var household = new ArrayList<ProfileDraftStorage.HouseholdMember>();
         var winnings = new ArrayList<ProfileDraftStorage.Winning>();
         readWins(winnings, answers, MemberWinningRecord.OwnerRole.APPLICANT, null);
@@ -86,10 +113,9 @@ class ProfileDraftMapper {
     private <T extends Record> T facts(JsonNode source, Class<T> type) {
         var target = mapper.createObjectNode();
         for (var component : type.getRecordComponents()) {
-            String column = component.getName();
-            String input = "paidIncomeTaxFiveYears".equals(column) ? "paidIncomeTaxForFiveYears" : column;
-            if (source.has(input)) {
-                target.set(column, source.path(input));
+            String name = component.getName();
+            if (source.has(name)) {
+                target.set(name, source.path(name));
             }
         }
         return target.isEmpty() ? null : mapper.treeToValue(target, type);

@@ -1,8 +1,10 @@
 package kr.co.mycheongyak.member.guest.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.member.guest.persistence.GuestDraft;
 import kr.co.mycheongyak.member.guest.persistence.GuestDraftRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -106,9 +108,11 @@ public class GuestDraftService {
         var draft = repository.findByTokenHash(tokenHash)
                 .orElseThrow(() -> ApiException.guestDraftNotFound());
 
-        OffsetDateTime now = OffsetDateTime.now(clock);
+        return activeDraft(draft);
+    }
 
-        if (!now.isBefore(draft.expiresAt())) {
+    private Draft activeDraft(GuestDraft draft) {
+        if (!OffsetDateTime.now(clock).isBefore(draft.expiresAt())) {
             throw ApiException.guestDraftNotFound();
         }
 
@@ -171,6 +175,25 @@ public class GuestDraftService {
     @Transactional(readOnly = true)
     public GuestAnswers requireActiveAnswers(String cookieToken) {
         return get(cookieToken).answers();
+    }
+
+    /** 회원 행 잠금과 완료 기록 확인 뒤 호출합니다. 초안 잠금은 호출자 트랜잭션이 끝날 때까지 유지됩니다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public GuestAnswers requireActiveAnswersForImport(String cookieToken) {
+        if (cookieToken == null) {
+            throw ApiException.guestDraftNotFound();
+        }
+        var draft = repository.findByTokenHashForUpdate(hashToken(cookieToken))
+                .orElseThrow(ApiException::guestDraftNotFound);
+        return activeDraft(draft).answers();
+    }
+
+    /** 같은 트랜잭션에서 잠금 조회한 초안을 소비합니다. 삭제 건수가 다르면 이관을 롤백합니다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void deleteImportedDraft(String cookieToken) {
+        if (cookieToken == null || repository.deleteImportedDraftByTokenHash(hashToken(cookieToken)) != 1) {
+            throw ApiException.stateConflict();
+        }
     }
 
     /** 저장된 초안의 답변과 만료 시각. */

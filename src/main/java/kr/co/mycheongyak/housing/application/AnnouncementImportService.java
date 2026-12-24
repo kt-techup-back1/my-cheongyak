@@ -30,6 +30,7 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -128,7 +129,9 @@ public class AnnouncementImportService {
      * event_key → 원천 날짜 필드. 파싱 실패로 슬롯이 빠진 경우 기존 일정을 지우지 않기 위해 씀.
      */
     private static final Map<String, List<String>> SCHEDULE_SOURCE_DATE_FIELDS = Map.ofEntries(
-        Map.entry("RECEIPT", List.of("RCEPT_BGNDE", "RCEPT_ENDDE")),
+        Map.entry("RECEIPT", List.of("RCEPT_BGNDE", "RCEPT_ENDDE",
+            "SUBSCRPT_RCEPT_BGNDE", "SUBSCRPT_RCEPT_ENDDE")),
+        Map.entry("GENERAL_RECEIPT", List.of("GNRL_RCEPT_BGNDE", "GNRL_RCEPT_ENDDE")),
         Map.entry("SPECIAL_RECEIPT", List.of("SPSPLY_RCEPT_BGNDE", "SPSPLY_RCEPT_ENDDE")),
         Map.entry("GENERAL_RANK1_LOCAL", List.of("GNRL_RNK1_CRSPAREA_RCPTDE", "GNRL_RNK1_CRSPAREA_ENDDE")),
         Map.entry("GENERAL_RANK1_PROVINCE", List.of("GNRL_RNK1_ETC_GG_RCPTDE", "GNRL_RNK1_ETC_GG_ENDDE")),
@@ -178,13 +181,40 @@ public class AnnouncementImportService {
 
     /** 관리자가 공식 근거로 확인한 공고 전체 취소를 반영합니다. */
     public void confirmCancellation(long administratorId, long announcementId, CancellationConfirmation evidence) {
-        // TODO(강영훈, #235): 관리자가 확인한 공고 전체 취소를 저장합니다.
-        //   - applyCancellation과 V2 근거 제약(공식 URL·게시일)을 재사용합니다.
-        //   - 게시일이 오늘(KST) 이후면 400, 공고가 없으면 404, 정정본으로 대체됐으면 409입니다.
-        //   - 이미 취소가 확정된 공고는 바꾸지 않고 성공(204)입니다.
-        //   - 취소 알림 사건(canceled)을 같은 트랜잭션에서 남기는 방식은 #187 담당자와 정합니다. 정정 분류(ChangeCategory)에는 취소가 없습니다.
-        //   - 취소가 확정된 공고에는 이후 정정 사건을 만들지 않습니다.
-        throw ApiException.notImplemented();
+        if (evidence == null
+                || !evidence.entireNotice()
+                || !isOfficialCancellationUrl(evidence.officialUrl())
+                || NoticeLinks.publicLink(evidence.officialUrl()) == null
+                || evidence.publishedOn() == null
+                || evidence.publishedOn().isAfter(LocalDate.now(ZoneId.of("Asia/Seoul")))) {
+            throw ApiException.invalidRequest();
+        }
+        String source = announcements.findById(announcementId)
+                .orElseThrow(ApiException::resourceNotFound)
+                .source();
+        Boolean changed = transaction.execute(status -> {
+            if (fence != null) {
+                fence.lockSource(source);
+            }
+            Announcement announcement = announcements.findById(announcementId)
+                    .orElseThrow(ApiException::resourceNotFound);
+            if (!source.equals(announcement.source()) || announcement.supersededByAnnouncementId() != null) {
+                throw ApiException.stateConflict();
+            }
+            if ("CANCELED_CONFIRMED".equals(announcement.sourceStatus())) {
+                return false;
+            }
+            Instant verifiedAt = Instant.now();
+            Map<String, Object> evidenceMap = buildCancellationEvidence(
+                    announcement, evidence.officialUrl(), evidence.publishedOn(), verifiedAt, administratorId);
+            OffsetDateTime changedAt = OffsetDateTime.ofInstant(verifiedAt, ZoneOffset.UTC);
+            announcement.applyState("CANCELED_CONFIRMED", evidenceMap, announcement.revision() + 1L, changedAt);
+            announcements.save(announcement);
+            return true;
+        });
+        if (Boolean.TRUE.equals(changed)) {
+            LOG.info("관리자 공고 전체 취소 확정 announcementId={} administratorId={}", announcementId, administratorId);
+        }
     }
 
     /**
@@ -443,6 +473,14 @@ public class AnnouncementImportService {
         // 원천 키(UQ)로 같은 공고를 찾음. 없으면 신규 저장.
         Optional<Announcement> existing = announcements.findBySourceAndHouseManageNoAndNoticeNo(
             source, key.houseManageNo(), key.noticeNo());
+        // 이미 주 원천(청약홈 등)으로 승격된 LH 공고는 재수집 시 새 행을 만들지 않고 기존 공고를 유지함.
+        if (existing.isEmpty() && "LH".equals(source)) {
+            Optional<Announcement> promoted = findPromotedLh(notice);
+            if (promoted.isPresent()) {
+                return recordedNotice(key, promoted.get(), Change.UNCHANGED);
+            }
+        }
+        // TODO(강영훈, #249): 누락 처리 뒤에 도착한 중간 시각의 과거 관측이 공고를 ACTIVE로 되살리는지 재현하고, 그렇다면 막습니다.
         // 더 최신 관측이 이미 있으면 오래된 배치가 내용을 덮지 않음(다중 인스턴스).
         if (existing.isPresent()
                 && existing.get().lastSeenAt() != null
@@ -486,6 +524,7 @@ public class AnnouncementImportService {
         //   - 수집 배치 증거 ID는 공고별 쓰기가 끝난 뒤에 생겨 쓰지 않습니다.
         //   - 값이 있던 항목의 변경과, 원천이 비워 둔 것으로 기록된 항목의 채움(최초 수집 제외)을 기록합니다. 먼저 MissingField에 구조화된 종류(SOURCE_OMITTED 등)를 추가해야 채움을 구분할 수 있습니다.
         //   - 수집 보강(부분 수집·해석 불가였던 항목)과 원천 근거 없는 지문 변경은 기록하지 않습니다.
+        //   - 취소가 확정된(CANCELED_CONFIRMED) 공고에는 정정 사건을 만들지 않습니다(#235·#187 기준).
         if (contentChanged) {
             applyContent(announcement, notice, fingerprint);
             syncChildren(announcement, notice, outcome, authoritativeFacts);
@@ -511,6 +550,16 @@ public class AnnouncementImportService {
         announcement.markSeen(seenAt);
         announcements.save(announcement);
         return recordedNotice(key, announcement, Change.REVISED);
+    }
+
+    private Optional<Announcement> findPromotedLh(Notice notice) {
+        if (notice.recruitment() == null || notice.recruitment().lhPanId() == null || notice.region() == null) {
+            return Optional.empty();
+        }
+        return announcements.findByLhPanIdAndRegionAndSupersededByAnnouncementIdIsNullOrderById(
+                notice.recruitment().lhPanId(), notice.region()).stream()
+                .filter(row -> !"LH".equals(row.source()))
+                .findFirst();
     }
 
     private static RecordedNotice recordedNotice(SourceKey key, Announcement row, Change change) {
@@ -1535,20 +1584,34 @@ public class AnnouncementImportService {
             return false;
         }
 
-        Map<String, Object> key = new LinkedHashMap<>();
-        key.put("houseManageNo", announcement.houseManageNo());
-        key.put("noticeNo", announcement.noticeNo());
-        Map<String, Object> evidence = new LinkedHashMap<>();
-        evidence.put("key", key);
-        evidence.put("officialUrl", cancellation.officialUrl());
-        evidence.put("publishedOn", cancellation.publishedOn().toString());
-        evidence.put("verifiedAt", cancellation.verifiedAt().toString());
-        evidence.put("entireNotice", true);
+        Map<String, Object> evidence = buildCancellationEvidence(
+                announcement, cancellation.officialUrl(), cancellation.publishedOn(), cancellation.verifiedAt(), null);
 
         OffsetDateTime changedAt = OffsetDateTime.ofInstant(cancellation.verifiedAt(), ZoneOffset.UTC);
         announcement.applyState("CANCELED_CONFIRMED", evidence, announcement.revision() + 1L, changedAt);
         announcements.save(announcement);
         return true;
+    }
+
+    private static Map<String, Object> buildCancellationEvidence(
+            Announcement announcement,
+            String officialUrl,
+            LocalDate publishedOn,
+            Instant verifiedAt,
+            Long confirmedByAdministratorId) {
+        Map<String, Object> key = new LinkedHashMap<>();
+        key.put("houseManageNo", announcement.houseManageNo());
+        key.put("noticeNo", announcement.noticeNo());
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("key", key);
+        evidence.put("officialUrl", officialUrl);
+        evidence.put("publishedOn", publishedOn.toString());
+        evidence.put("verifiedAt", verifiedAt.toString());
+        evidence.put("entireNotice", true);
+        if (confirmedByAdministratorId != null) {
+            evidence.put("confirmedByAdministratorId", confirmedByAdministratorId);
+        }
+        return evidence;
     }
 
     private static boolean isBlank(String value) {

@@ -2,6 +2,7 @@ package kr.co.mycheongyak.eligibility.application;
 
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ProfileScore;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreItem;
+import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultAssumedCurrentStateGroupItem;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultScoreCompleteness;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultStatus;
 import kr.co.mycheongyak.eligibility.domain.EligibilityEvaluator;
@@ -22,10 +23,12 @@ import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Spouse
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.SpouseFacts;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Subscription;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
+import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -38,7 +41,9 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class ProfileScoreTest {
@@ -65,7 +70,79 @@ class ProfileScoreTest {
         assertThat(result.totalPoints()).isEqualTo(64);
         assertThat(result.partialConfirmedPoints()).isNull();
         assertThat(result.missingItemCodes()).isEmpty();
+        assertThat(result.assumedCurrentStateGroups()).isEmpty();
         verifyNoInteractions(announcements);
+    }
+
+    @Test
+    void scoresGuestDraftWithoutReadingMemberOrAnnouncement() {
+        // Given: 검증된 비회원 초안이 회원의 64점 사례와 같은 프로필로 변환된다.
+        var today = LocalDate.of(2026, 12, 19);
+        var draft = mock(GuestAnswers.class);
+        var answers = mock(ProfileAnswerReader.class);
+        var announcements = mock(AnnouncementQueryService.class);
+        when(answers.fromGuestAnswers(draft)).thenReturn(marriedApplicantWithChild(today));
+        var service = scoreService(announcements, answers);
+
+        // When
+        var result = service.profileScore(new AnalysisIdentity.Guest(draft));
+
+        // Then
+        assertThat(result.referenceDate()).isEqualTo(today);
+        assertThat(result.totalPoints()).isEqualTo(64);
+        assertThat(result.status()).isEqualTo(ScoreResultStatus.AVAILABLE);
+        assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.CONFIRMED);
+        assertThat(result.assumedCurrentStateGroups()).isEmpty();
+        verify(answers).fromGuestAnswers(draft);
+        verifyNoMoreInteractions(answers);
+        verifyNoInteractions(announcements);
+    }
+
+    @ParameterizedTest(name = "전날 확인한 {0} 그룹만 추정으로 표시한다")
+    @EnumSource(ScoreResultAssumedCurrentStateGroupItem.class)
+    void marksOnlyGroupConfirmedYesterday(ScoreResultAssumedCurrentStateGroupItem group) {
+        // Given: 전체 확인일은 오늘이지만 한 그룹만 전날 확인했고 이후 변동은 없다.
+        var today = LocalDate.of(2026, 12, 19);
+        var yesterday = today.minusDays(1);
+        var dates = new ConfirmationDates(today,
+                group == ScoreResultAssumedCurrentStateGroupItem.HOUSEHOLD ? yesterday : today,
+                group == ScoreResultAssumedCurrentStateGroupItem.HOUSING ? yesterday : today, null,
+                group == ScoreResultAssumedCurrentStateGroupItem.SUBSCRIPTION ? yesterday : today, null, null);
+        var profile = marriedApplicantWithChild(today);
+
+        // When
+        var result = scoreFor(withConfirmations(profile, dates, profile.subscription()));
+
+        // Then: 추정 표시는 점수와 산정 완료도를 바꾸지 않는다.
+        assertThat(result.assumedCurrentStateGroups()).containsExactly(group);
+        assertThat(result.totalPoints()).isEqualTo(64);
+        assertThat(result.status()).isEqualTo(ScoreResultStatus.AVAILABLE);
+        assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.CONFIRMED);
+    }
+
+    @Test
+    void reportsOnlyGroupsUsedForPartialPoints() {
+        // Given: 모든 확인일이 전날이지만 통장 입력이 없어 무주택과 부양가족만 산정한다.
+        var today = LocalDate.of(2026, 12, 19);
+        var yesterday = today.minusDays(1);
+        var dates = new ConfirmationDates(yesterday, yesterday, yesterday, null, yesterday, null, null);
+        var profile = withConfirmations(marriedApplicantWithChild(today), dates, null);
+
+        // When
+        var result = scoreFor(profile);
+
+        // Then: 두 항목에서 쓰인 세대 정보는 한 번만 표시한다.
+        assertThat(result.assumedCurrentStateGroups()).containsExactlyInAnyOrder(
+                ScoreResultAssumedCurrentStateGroupItem.HOUSEHOLD, ScoreResultAssumedCurrentStateGroupItem.HOUSING);
+        assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.PARTIAL);
+        assertThat(result.partialConfirmedPoints()).isEqualTo(47);
+        assertThat(result.missingItemCodes()).containsExactly("POINT-ACCOUNT");
+    }
+
+    private static ProfileAnswersSnapshot withConfirmations(ProfileAnswersSnapshot profile, ConfirmationDates dates,
+                                                             Subscription account) {
+        return new ProfileAnswersSnapshot(profile.applyingWith(), profile.maritalStatus(), profile.applicant(),
+                dates, profile.residence(), account, profile.spouse(), profile.household(), profile.homes(), profile.winnings());
     }
 
     @ParameterizedTest
@@ -121,6 +198,70 @@ class ProfileScoreTest {
         assertThat(result.totalPoints()).isEqualTo(expectedTotal);
         assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.CONFIRMED);
         assertThat(result.partialConfirmedPoints()).isNull();
+    }
+
+    @ParameterizedTest(name = "배우자 통장 개설일 {0}, 인정 가입일 {1} → 통장 {2}점")
+    @CsvSource({
+            "2026-12-19, 2026-12-19, 13, 60",
+            "2026-12-20, 2026-12-20, 12, 59",
+            "2026-12-20,           , 12, 59",
+            "          , 2026-12-20, 12, 59"
+    })
+    void scoresSpouseAccountAtNoticeDate(LocalDate openedOn, LocalDate joinedOn, int accountPoints, int total) {
+        // Given: 본인 통장은 10년(12점)이고 배우자 통장 개설일과 인정 가입일을 각각 확인한다.
+        var date = LocalDate.of(2026, 12, 19);
+        var spouseAccount = new Subscription(true, AccountType.HOUSING_SUBSCRIPTION_SAVINGS, joinedOn, null,
+                openedOn, null, null, null, false);
+        var profile = marriedApplicant(date, date.minusYears(45), 1, date.minusYears(10), spouseAccount);
+
+        // When
+        var result = ProfileScoreCalculator.calculate(profile, date);
+
+        // Then: 공고일 당일 가입은 1점 가산하고 이후 가입이 확인되면 본인 점수만 확정한다.
+        assertThat(result.items()).extracting(ScoreItem::name, ScoreItem::points)
+                .contains(tuple("POINT-ACCOUNT", accountPoints));
+        assertThat(result.status()).isEqualTo(ScoreResultStatus.AVAILABLE);
+        assertFamilyScore(result, 15, total);
+    }
+
+    @Test
+    void scoresPreMarriedApplicantWithoutCountingFiance() {
+        // Given: 혼인 신고 전인 만 45세 단독 신청자로, 본인 통장 가입기간은 5년이다.
+        var date = LocalDate.of(2026, 12, 19);
+        var profile = applicantWithoutSpouse(date, date.minusYears(45), true, date.minusYears(5),
+                MaritalStatus.PRE_MARRIED);
+
+        // When
+        var result = ProfileScoreCalculator.calculate(profile, date);
+
+        // Then: 만 30세부터 무주택 15년을 인정하고 예비 배우자는 합산하지 않는다.
+        assertThat(result.items()).extracting(ScoreItem::name, ScoreItem::points)
+                .containsExactlyInAnyOrder(tuple("POINT-HOME", 32), tuple("POINT-DEP", 5), tuple("POINT-ACCOUNT", 7));
+        assertThat(result.status()).isEqualTo(ScoreResultStatus.AVAILABLE);
+        assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.CONFIRMED);
+        assertThat(result.totalPoints()).isEqualTo(44);
+        assertThat(result.partialConfirmedPoints()).isNull();
+        assertThat(result.missingItemCodes()).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0} 단독 신청자는 무주택 기간만 보류한다")
+    @EnumSource(value = MaritalStatus.class, names = {"DIVORCED", "WIDOWED"})
+    void defersOnlyHomePointsAfterDivorceOrBereavement(MaritalStatus status) {
+        // Given: 과거 혼인일은 알 수 없지만 부양가족 0명과 본인 통장 가입기간 5년은 확인된다.
+        var date = LocalDate.of(2026, 12, 19);
+        var profile = applicantWithoutSpouse(date, date.minusYears(45), true, date.minusYears(5), status);
+
+        // When
+        var result = ProfileScoreCalculator.calculate(profile, date);
+
+        // Then
+        assertThat(result.items()).extracting(ScoreItem::name, ScoreItem::points)
+                .containsExactlyInAnyOrder(tuple("POINT-HOME", null), tuple("POINT-DEP", 5), tuple("POINT-ACCOUNT", 7));
+        assertThat(result.status()).isEqualTo(ScoreResultStatus.NEEDS_REVIEW);
+        assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.PARTIAL);
+        assertThat(result.totalPoints()).isNull();
+        assertThat(result.partialConfirmedPoints()).isEqualTo(12);
+        assertThat(result.missingItemCodes()).containsExactly("POINT-HOME");
     }
 
     // 06-1 §4 POINT-HOME 및 주택공급에 관한 규칙 별표 1. 기준일은 2026-12-19로 고정한다.
@@ -245,9 +386,7 @@ class ProfileScoreTest {
     void keepsOnlyConfirmedPointsWhenAccountIsMissing() {
         LocalDate today = LocalDate.of(2026, 12, 19);
         var profile = marriedApplicantWithChild(today);
-        var incomplete = new ProfileAnswersSnapshot(profile.applyingWith(), profile.maritalStatus(),
-                profile.applicant(), profile.confirmationDates(), profile.residence(), null,
-                profile.spouse(), profile.household(), profile.homes(), profile.winnings());
+        var incomplete = withConfirmations(profile, profile.confirmationDates(), null);
         ProfileAnswerReader answers = mock(ProfileAnswerReader.class);
         when(answers.findMemberAnswers(1L)).thenReturn(Optional.of(incomplete));
         var service = scoreService(mock(AnnouncementQueryService.class), answers);
@@ -385,6 +524,45 @@ class ProfileScoreTest {
         assertThat(result.missingItemCodes()).isEmpty();
     }
 
+    @ParameterizedTest(name = "본인 가입 {0}년, 배우자 통장 미입력 → 통장 17점 확정")
+    @CsvSource({"15", "16"})
+    void confirmsAccountCapWithoutSpouseAccount(int ownYears) {
+        // Given: 기혼 단독 신청자의 본인 통장만으로 17점에 도달했고 배우자 통장 정보는 없다.
+        var date = LocalDate.of(2026, 12, 19);
+        var profile = marriedApplicant(date, date.minusYears(45), 1, date.minusYears(ownYears), (Subscription) null);
+
+        // When
+        var result = ProfileScoreCalculator.calculate(profile, date);
+
+        // Then: 배우자 가산 여부가 합산 상한을 바꾸지 않으므로 32 + 15 + 17점을 확정한다.
+        assertThat(result.items()).extracting(ScoreItem::name, ScoreItem::points)
+                .contains(tuple("POINT-ACCOUNT", 17));
+        assertThat(result.status()).isEqualTo(ScoreResultStatus.AVAILABLE);
+        assertFamilyScore(result, 15, 64);
+        assertThat(ProfileScoreCalculator.missingInputs(profile, date, false)).isEmpty();
+    }
+
+    @Test
+    void defersAccountWithoutSpouseAccountOneDayBeforeCap() {
+        // Given: 본인 가입 15년까지 하루 남아 배우자 가산에 따라 16점 또는 17점이 된다.
+        var date = LocalDate.of(2026, 12, 19);
+        var profile = marriedApplicant(date, date.minusYears(45), 1, date.minusYears(15).plusDays(1),
+                (Subscription) null);
+
+        // When
+        var result = ProfileScoreCalculator.calculate(profile, date);
+
+        // Then: 통장만 보류하고 무주택 32점과 부양가족 15점을 합산한다.
+        assertThat(result.items()).extracting(ScoreItem::name, ScoreItem::points)
+                .contains(tuple("POINT-ACCOUNT", null));
+        assertThat(result.status()).isEqualTo(ScoreResultStatus.NEEDS_REVIEW);
+        assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.PARTIAL);
+        assertThat(result.totalPoints()).isNull();
+        assertThat(result.partialConfirmedPoints()).isEqualTo(47);
+        assertThat(result.missingItemCodes()).containsExactly("POINT-ACCOUNT");
+        assertThat(ProfileScoreCalculator.missingInputs(profile, date, false)).containsExactly("POINT-ACCOUNT");
+    }
+
     private static ProfileAnswersSnapshot leapDaySpouseProfile(LocalDate referenceDate) {
         return marriedApplicant(referenceDate, LocalDate.of(1979, 1, 1), 1,
                 referenceDate.minusYears(10), LocalDate.of(2024, 2, 29));
@@ -424,6 +602,140 @@ class ProfileScoreTest {
                 .contains(tuple("POINT-DEP", expectedPoints));
     }
 
+    @ParameterizedTest(name = "공고일 {0}, 해외체류 초과 {1} → 부양가족 {2}점")
+    @CsvSource({
+            "2027-11-24, NO,  15, 57",
+            "2027-11-24, YES, 15, 57",
+            "2027-11-24,    , 15, 57",
+            "2027-11-25, NO,  15, 57",
+            "2027-11-25, YES, 10, 52",
+            "2027-11-25,    ,   ,   "
+    })
+    void appliesOverseasStayLimitFromEffectiveDate(LocalDate date, OverseasStay stay,
+                                                  Integer expectedDependents, Integer expectedTotal) {
+        // Given: 두 공고일 모두 3년 이상 등재된 만 31세 미혼 자녀로 등재기간 변경의 영향을 배제한다.
+        var profile = familyWithAdultChild(date, true, stay);
+
+        // When: 06-2 별표 1 나목4 및 제1635호 부칙 제2조에 따라 모집공고일 기준 가점을 계산한다.
+        var result = ProfileScoreCalculator.calculate(profile, date);
+
+        // Then: 배우자만 인정하면 10점, 자녀까지 인정하면 15점이다. 미확정 시 무주택 32점과 통장 10점만 합산한다.
+        assertFamilyScore(result, expectedDependents, expectedTotal);
+    }
+
+    @ParameterizedTest(name = "성인 자녀 실제 동거 {0} → 부양가족 {1}점, 총점 {2}점")
+    @CsvSource({
+            "true,  15, 57",
+            "false, 10, 52",
+            "    ,   ,   "
+    })
+    void distinguishesNonResidenceFromUnknownResidence(Boolean together, Integer expectedDependents,
+                                                      Integer expectedTotal) {
+        // Given: 동일 등본에 3년 이상 등재된 미혼 성인 자녀로, 별도 인정 예외 없이 실제 동거 여부만 다르다.
+        var date = LocalDate.of(2027, 11, 25);
+        var profile = familyWithAdultChild(date, together, OverseasStay.NO);
+
+        // When
+        var result = ProfileScoreCalculator.calculate(profile, date);
+
+        // Then: 비동거가 확인되면 자녀만 제외하고, 동거 여부가 미확인이면 부양가족 항목만 보류한다.
+        assertFamilyScore(result, expectedDependents, expectedTotal);
+    }
+
+    @ParameterizedTest(name = "분리세대 배우자 등본의 미혼 자녀, 실제 동거 {0} → 부양가족 {1}점")
+    @CsvSource({
+            "true,  15, 57",
+            "false, 10, 52",
+            "    ,   ,   "
+    })
+    void scoresUnmarriedChildOnSeparateSpouseRegister(Boolean together, Integer expectedDependents,
+                                                     Integer expectedTotal) {
+        // Given: 혼인 후 출생한 미혼 자녀가 신청자와 분리된 배우자의 등본에만 등재돼 있다.
+        var date = LocalDate.of(2027, 11, 25);
+        var family = marriedApplicant(date, LocalDate.of(1981, 1, 1), 1,
+                LocalDate.of(2022, 11, 23), LocalDate.of(2024, 11, 23));
+        var spouseFacts = new SpouseFacts(LocalDate.of(2013, 12, 19), false, false, false, null,
+                false, null, LocalDate.of(1983, 5, 1), false, null, null, null);
+        var spouse = new Spouse(spouseFacts, null, family.spouse().subscription());
+        var birth = LocalDate.of(2015, 12, 19);
+        var child = new HouseholdMember("child", new HouseholdFacts(Relationship.LINEAL_DESCENDANT,
+                birth, false, birth, false, null, false, RegisteredWith.SPOUSE, together, true,
+                OverseasStay.NO, null, false, null));
+        var profile = new ProfileAnswersSnapshot(family.applyingWith(), family.maritalStatus(), family.applicant(),
+                family.confirmationDates(), null, family.subscription(), spouse, List.of(child), List.of(), List.of());
+
+        // When
+        var result = ProfileScoreCalculator.calculate(profile, date);
+
+        // Then: 배우자는 세대 분리와 관계없이 인정하고, 자녀는 실제 동거 여부에 따라 인정·제외·보류한다.
+        assertFamilyScore(result, expectedDependents, expectedTotal);
+    }
+
+    @Test
+    void defersHomeAndDependentPointsWhenChildDisposalDateIsUnknown() {
+        // Given: 현재 무주택인 자녀가 과거에 주택을 소유했지만 처분일은 확인되지 않았다.
+        var date = LocalDate.of(2027, 11, 25);
+        var profile = familyWithMember(date, new HouseholdFacts(Relationship.LINEAL_DESCENDANT,
+                LocalDate.of(1996, 1, 1), false, LocalDate.of(2023, 1, 1), true, null,
+                true, RegisteredWith.APPLICANT, true, true, OverseasStay.NO, null, false, null));
+
+        // When
+        var result = ProfileScoreCalculator.calculate(profile, date);
+
+        // Then: 통장 점수만 확정한다.
+        assertThat(result.items()).extracting(ScoreItem::name, ScoreItem::points)
+                .contains(tuple("POINT-HOME", null), tuple("POINT-DEP", null), tuple("POINT-ACCOUNT", 10));
+        assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.PARTIAL);
+        assertThat(result.totalPoints()).isNull();
+        assertThat(result.partialConfirmedPoints()).isEqualTo(10);
+        assertThat(result.missingItemCodes()).containsExactlyInAnyOrder("POINT-HOME", "POINT-DEP");
+    }
+
+    @Test
+    void ignoresHomeOwnedByUnrelatedResident() {
+        // Given: 같은 등본에서 실제로 함께 사는 동거인만 주택을 소유한다.
+        var date = LocalDate.of(2027, 11, 25);
+        var profile = familyWithMember(date, new HouseholdFacts(Relationship.OTHER,
+                LocalDate.of(1996, 1, 1), true, LocalDate.of(2023, 1, 1), false, null,
+                true, RegisteredWith.APPLICANT, true, true, OverseasStay.NO, null, false, null));
+
+        // When
+        var result = ProfileScoreCalculator.calculate(profile, date);
+
+        // Then: 무주택 32점을 유지하고 부양가족은 배우자만 인정한다.
+        assertThat(result.items()).extracting(ScoreItem::name, ScoreItem::points).contains(tuple("POINT-HOME", 32));
+        assertFamilyScore(result, 10, 52);
+    }
+
+    private static ProfileAnswersSnapshot familyWithAdultChild(LocalDate date, Boolean together, OverseasStay stay) {
+        return familyWithMember(date, new HouseholdFacts(Relationship.LINEAL_DESCENDANT,
+                LocalDate.of(1996, 1, 1), false, LocalDate.of(2023, 1, 1), false, null,
+                true, RegisteredWith.APPLICANT, together, true, stay, null, false, null));
+    }
+
+    private static ProfileAnswersSnapshot familyWithMember(LocalDate date, HouseholdFacts facts) {
+        var family = marriedApplicant(date, LocalDate.of(1967, 1, 1), 1,
+                LocalDate.of(2022, 11, 23), LocalDate.of(2024, 11, 23));
+        var member = new HouseholdMember("adult", facts);
+        return new ProfileAnswersSnapshot(family.applyingWith(), family.maritalStatus(), family.applicant(),
+                family.confirmationDates(), null, family.subscription(), family.spouse(), List.of(member), List.of(), List.of());
+    }
+
+    private static void assertFamilyScore(ProfileScore result, Integer expectedDependents, Integer expectedTotal) {
+        assertThat(result.items()).extracting(ScoreItem::name, ScoreItem::points)
+                .contains(tuple("POINT-DEP", expectedDependents));
+        assertThat(result.totalPoints()).isEqualTo(expectedTotal);
+        if (expectedTotal == null) {
+            assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.PARTIAL);
+            assertThat(result.partialConfirmedPoints()).isEqualTo(42);
+            assertThat(result.missingItemCodes()).containsExactly("POINT-DEP");
+        } else {
+            assertThat(result.scoreCompleteness()).isEqualTo(ScoreResultScoreCompleteness.CONFIRMED);
+            assertThat(result.partialConfirmedPoints()).isNull();
+            assertThat(result.missingItemCodes()).isEmpty();
+        }
+    }
+
     private static MemberEligibilityService scoreService(AnnouncementQueryService announcements, ProfileAnswerReader answers) {
         var rules = new RuleSetCatalog();
         return new MemberEligibilityService(announcements, answers, rules, new EligibilityEvaluator(rules), KST_MIDNIGHT);
@@ -443,11 +755,16 @@ class ProfileScoreTest {
 
     private static ProfileAnswersSnapshot singleApplicant(LocalDate today, LocalDate birthDate,
                                                           Boolean householdComplete, LocalDate joinedOn) {
+        return applicantWithoutSpouse(today, birthDate, householdComplete, joinedOn, MaritalStatus.SINGLE);
+    }
+
+    private static ProfileAnswersSnapshot applicantWithoutSpouse(LocalDate today, LocalDate birthDate,
+            Boolean householdComplete, LocalDate joinedOn, MaritalStatus status) {
         Applicant applicant = new Applicant(birthDate, true, false, false, null, false,
                 1, 0, householdComplete, (short) 0, true, null, (short) 0, false, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null);
         var dates = new ConfirmationDates(today, today, today, null, today, null, null);
-        return new ProfileAnswersSnapshot(ApplyingWith.ALONE, MaritalStatus.SINGLE, applicant, dates,
+        return new ProfileAnswersSnapshot(ApplyingWith.ALONE, status, applicant, dates,
                 null, subscription(joinedOn), null, List.of(), List.of(), List.of());
     }
 
@@ -458,12 +775,18 @@ class ProfileScoreTest {
     private static ProfileAnswersSnapshot marriedApplicant(LocalDate today, LocalDate birthDate,
                                                            int childCount, LocalDate accountJoinedOn,
                                                            LocalDate spouseJoinedOn) {
+        return marriedApplicant(today, birthDate, childCount, accountJoinedOn, subscription(spouseJoinedOn));
+    }
+
+    private static ProfileAnswersSnapshot marriedApplicant(LocalDate today, LocalDate birthDate,
+                                                           int childCount, LocalDate accountJoinedOn,
+                                                           Subscription spouseAccount) {
         Applicant applicant = new Applicant(birthDate, true, false, false, null, false,
                 2 + childCount, childCount, true, (short) 0, true, null, (short) 0, false, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null);
         SpouseFacts spouseFacts = new SpouseFacts(LocalDate.of(2013, 12, 19), true, false, false, null,
-                false, null, LocalDate.of(1983, 5, 1), false, null);
-        Spouse spouse = new Spouse(spouseFacts, null, subscription(spouseJoinedOn));
+                false, null, LocalDate.of(1983, 5, 1), false, null, null, null);
+        Spouse spouse = new Spouse(spouseFacts, null, spouseAccount);
         List<HouseholdMember> children = IntStream.range(0, childCount)
                 .mapToObj(index -> child(index + 1, LocalDate.of(2015 + index * 2, 12, 19)))
                 .toList();

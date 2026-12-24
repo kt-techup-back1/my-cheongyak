@@ -2,6 +2,7 @@ package kr.co.mycheongyak.eligibility.application;
 
 import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.AssumedGroup;
+import kr.co.mycheongyak.eligibility.application.ReferenceDatePolicy.Adoption;
 import kr.co.mycheongyak.eligibility.application.ReferenceDatePolicy.Check;
 import kr.co.mycheongyak.eligibility.domain.FamilySupply;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
@@ -62,7 +63,11 @@ record FamilyEligibilityPolicy(ReferenceDatePolicy policy) {
                 // 이 프로필의 직계비속은 저장한 회원 기준이다. 혼인일이나 등본만으로 친자 관계를 증명할 수 없다.
                 evidence = Evidence.DOCUMENT_REQUIRED;
             }
-            if (role == ApplicantRole.SPOUSE && elder && evidence == Evidence.MISSING) {
+            if (role == ApplicantRole.SPOUSE && elder && evidence == Evidence.MISSING
+                    && Boolean.FALSE.equals(profile.spouse().facts().sameResidentRegisterAsApplicant())
+                    && Boolean.TRUE.equals(facts.sameResidentRegister())
+                    && facts.birthDate() != null && facts.spouseOwnsHome() != null) {
+                // 분리세대에서 배우자 기준으로 재사용할 수 없는 동거 기간·거주 사실만 증빙으로 확인한다.
                 evidence = Evidence.DOCUMENT_REQUIRED;
             }
             switch (evidence) {
@@ -148,8 +153,8 @@ record FamilyEligibilityPolicy(ReferenceDatePolicy policy) {
             return Evidence.EXCLUDED;
         }
         // 공고 이후 신고한 입양은 전입일이나 생년월일이 누락돼도 공고일의 입양 자녀로 셀 수 없다.
-        if (Boolean.TRUE.equals(facts.isAdopted()) && facts.adoptedOn() != null
-                && facts.adoptedOn().isAfter(policy.date())) {
+        var adoption = policy.adoption(facts.isAdopted(), facts.adoptedOn(), facts.birthDate());
+        if (adoption == Adoption.AFTER_NOTICE) {
             return Evidence.EXCLUDED;
         }
         var birth = facts.birthDate();
@@ -166,16 +171,10 @@ record FamilyEligibilityPolicy(ReferenceDatePolicy policy) {
         if (facts.joinedHouseholdOn() != null && facts.joinedHouseholdOn().isAfter(policy.date())) {
             return Evidence.MISSING;
         }
-        if (facts.isAdopted() == null) {
+        if (adoption == Adoption.MISSING) {
             return Evidence.MISSING;
         }
-        if (facts.isAdopted()) {
-            if (facts.adoptedOn() == null || facts.adoptedOn().isBefore(birth)) {
-                return Evidence.MISSING;
-            }
-            return Evidence.ADOPTION;
-        }
-        return facts.adoptedOn() == null ? Evidence.QUALIFIES : Evidence.MISSING;
+        return adoption == Adoption.DOCUMENT_REQUIRED ? Evidence.ADOPTION : Evidence.QUALIFIES;
     }
 
     private static Check pending(String cause) {

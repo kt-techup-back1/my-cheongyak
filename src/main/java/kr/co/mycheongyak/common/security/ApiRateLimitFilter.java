@@ -65,7 +65,10 @@ final class ApiRateLimitFilter extends GenericFilterBean {
             limiter.requireService("admin-service");
         } else if ("external".equals(group)) {
             limiter.requireIp(operation.id(), group, ip);
-            limiter.requireService("getWalkingRoute".equals(operation.id()) ? "walking-service" : "kakao-service");
+            // 도보 일 한도는 캐시 적중·잘못된 요청을 세지 않도록 LocationMvpService가 카카오 호출 직전에 차감합니다.
+            if (!"getWalkingRoute".equals(operation.id())) {
+                limiter.requireService("kakao-service");
+            }
         } else {
             var auth = SecurityContextHolder.getContext().getAuthentication();
             if (auth != null && auth.getPrincipal() instanceof AuthenticatedMember member) {

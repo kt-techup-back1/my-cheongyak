@@ -45,6 +45,8 @@ Successfully applied 2 migrations to schema "public", now at version v2
 Started MyCheongyakApplication
 ```
 
+- 화면(React)도 ②가 함께 준비합니다. **Node.js를 설치하거나 npm을 실행할 필요가 없습니다.** 처음에는 Gradle이 정해진 버전의 Node.js와 화면 패키지를 내려받아 더 오래 걸리고, 화면 소스가 그대로면 다음 실행부터 `:buildFrontend UP-TO-DATE`로 건너뜁니다.
+- 화면 준비에 실패해도 서버는 켜집니다. 마지막으로 성공한 화면을 쓰고, 없으면 `/`에서 안내를 보여 줍니다. API와 Swagger는 그대로 사용할 수 있습니다.
 - 마이그레이션 개수와 번호는 팀이 파일을 추가하면 늘어납니다.
 - 두 번째 실행부터는 `Schema "public" is up to date. No migration necessary.`가 정상입니다.
 - DB(`mycheongyak`)와 계정은 ①이 처음 실행될 때 `compose.yaml`이 만들고, 테이블은 ②의 Flyway가 만듭니다. 직접 `CREATE DATABASE`를 할 일은 없습니다.
@@ -64,6 +66,8 @@ IntelliJ의 HTTP Client를 사용할 수 있다면 [로컬 요청 예제](../req
 | 하고 싶은 일 | 명령 |
 | --- | --- |
 | 앱 종료 | 앱 터미널에서 `Ctrl+C` |
+| 화면 빌드를 건너뛰고 켜기 | `.\gradlew.bat bootRun -PskipFrontend` (마지막으로 성공한 화면 또는 안내를 표시) |
+| 앱까지 컨테이너로 켜기 (배포 이미지 확인용) | `docker compose --profile full up --build`, 끌 때 `docker compose --profile full down` |
 | DB 끄기 (데이터 유지) | `docker compose down` |
 | DB를 처음부터 다시 만들기 (**내 PC 데이터 삭제**) | 아래 초기화 절차를 따릅니다 |
 
@@ -126,7 +130,7 @@ curl -i -X POST http://localhost:8080/api/v1/auth/login -H 'Origin: http://local
 | `local`·`shared-dev`·`development`·`test`·`demo` | 실행마다 임의 키 생성 |
 | 프로필 없음(운영) 및 그 밖의 프로필 | **시작 실패** |
 
-운영에서는 `ACCESS_JWT_ISSUER`, `ACCESS_JWT_AUDIENCE`, `ACCESS_JWT_SECRET_BASE64`(32바이트 이상 난수의 Base64, 예: `openssl rand -base64 32`)를 배포 환경의 비밀값 관리로 주입합니다. 파일이나 Git에 남기지 않고 환경마다 다른 값을 씁니다. 세 값 중 일부만 있거나 형식이 틀리면 어느 환경에서도 시작하지 않습니다. 운영의 가입·로그인은 기본으로 닫혀 있습니다. `demo` 검증을 마친 뒤 `SIGN_IN_ENABLED=true`와 `SERVICE_ORIGIN`(서비스 주소)을 함께 지정합니다(하나라도 없으면 403).
+운영에서는 `ACCESS_JWT_ISSUER`, `ACCESS_JWT_AUDIENCE`, `ACCESS_JWT_SECRET_BASE64`(32바이트 이상 난수의 Base64, 예: `openssl rand -base64 32`)를 배포 환경의 비밀값 관리로 주입합니다. 파일이나 Git에 남기지 않고 환경마다 다른 값을 씁니다. 세 값 중 일부만 있거나 형식이 틀리면 어느 환경에서도 시작하지 않습니다. 운영의 가입·로그인·재발급·로그아웃은 기본으로 닫혀 있습니다. `demo` 검증을 마친 뒤 `SIGN_IN_ENABLED=true`와 `SERVICE_ORIGIN`(서비스 주소)을 함께 지정합니다(하나라도 없으면 403).
 
 ## 3. IntelliJ에서 실행하기
 
@@ -136,6 +140,10 @@ curl -i -X POST http://localhost:8080/api/v1/auth/login -H 'Origin: http://local
 4. 오른쪽 위 실행 구성 목록에서 **`서버 실행 - 로컬 개발 환경`**을 고르고 ▶(실행) 또는 🐞(디버그)를 누릅니다.
 
 `MyCheongyakApplication`의 `main` 옆 ▶는 프로필 없이 실행되어 `DB 접속 설정이 잘못되었습니다`로 멈춥니다. 위 실행 구성을 사용하세요. 목록에 안 보이면 저장소 루트(`.run` 폴더가 있는 위치)를 열었는지 확인합니다.
+
+이 구성은 Gradle의 `bootRun`을 실행하므로 화면도 함께 준비합니다. 별도 Node.js 설정은 필요 없습니다.
+
+`docker compose --profile full`의 앱은 `development` 프로필로 실행됩니다. `local` 프로필은 내 PC의 DB와 접속만 허용해 컨테이너에서 쓸 수 없기 때문이며, 표본 공고는 자동으로 들어가지 않습니다. 같은 DB에 `bootRun`으로 한 번 넣어 둔 표본은 그대로 보입니다. 8080 포트를 함께 쓰므로 `bootRun`과 동시에 켜지 않습니다.
 
 ## 4. 팀 공용 Supabase로 실행하기 (shared-dev)
 
@@ -228,6 +236,7 @@ IntelliJ에서는 실행 구성 **`서버 실행 - 공용 개발 환경`**을 �
 | `UnknownHostException: db.…supabase.co` | Direct connection(IPv6) 주소 사용 | Session pooler 주소로 변경 |
 | `Tenant or user not found` 류 | pooler 호스트·계정 이름 불일치 | 호스트와 `역할이름.PROJECT-REF` 다시 확인 |
 | `Port 8080 was already in use` | 앱이 이미 실행 중 | 기존 실행 종료 |
+| `화면 준비 실패` 로그, 또는 `/`에 화면 대신 안내가 나옴 | Node.js·패키지를 내려받지 못했거나(네트워크·프록시) 화면 소스에 오류가 있음 | API 개발은 계속할 수 있음. 로그의 원인을 확인하고 네트워크를 점검한 뒤 다시 `bootRun`. 계속되면 로그를 GitHub Issue에 남김 |
 | `languageVersion=21`을 찾을 수 없다는 Gradle 오류 | JDK 21이 없음 | JDK 21 설치, IntelliJ는 Gradle JVM 확인 |
 | 안내의 한글이 깨짐 | 터미널 문자 인코딩 | PowerShell에서 `chcp 65001` 실행 후 다시, 또는 IntelliJ에서 실행 |
 
@@ -289,7 +298,7 @@ docker compose up -d --wait db
 
 ### 순서
 
-1. <http://localhost:8080/#notice/1024>에서 **내 자격 분석하기**를 누릅니다.
+1. <http://localhost:8080/notice/1024>에서 **내 자격 분석하기**를 누릅니다.
 2. 일반공급, `084.9409A`가 선택된 상태에서 **자격 분석하기**를 누르면 "저장한 답변이 없거나 만료됐습니다"가 나옵니다.
 3. **청약 정보 입력하기**를 눌러 아래 값을 입력하고 마지막에 **임시 저장**을 누릅니다.
 

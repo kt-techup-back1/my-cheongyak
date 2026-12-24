@@ -60,13 +60,14 @@ public interface MemberOwnedHomeRepository extends Repository<MemberOwnedHome, L
     @Query(value = """
             update member_owned_home
             set owner_role = :#{#role.name()}, household_member_id = :household,
-                ownership_share_percent = :share, has_differing_co_owner_terms = :differing,
+                ownership_share_percent = :ownershipSharePercent, has_differing_co_owner_terms = :hasDifferingCoOwnerTerms,
                 ownership_needs_reconfirmation = false
             where member_id = :memberId and id = :homeId and ownership_needs_reconfirmation
             """, nativeQuery = true)
     int resolveReconfirmationKeep(@Param("memberId") long memberId, @Param("homeId") long homeId,
                                   @Param("role") MemberOwnedHome.OwnerRole role, @Param("household") Long household,
-                                  @Param("share") BigDecimal share, @Param("differing") boolean differing);
+                                  @Param("ownershipSharePercent") BigDecimal ownershipSharePercent,
+                                  @Param("hasDifferingCoOwnerTerms") boolean hasDifferingCoOwnerTerms);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """

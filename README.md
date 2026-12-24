@@ -18,7 +18,7 @@
 KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2027-01-07).
 
 > [!IMPORTANT]
-> **개발 중입니다.** 첫 통합 API **7개가 모두 동작**합니다. 비회원 입력과 자격 분석은 개발 프로필에서만 열리며, 자격 규칙은 표본 공고 1건(해링턴 플레이스 문래)의 민영 일반공급만 검증했고 종합 결과는 항상 `NEEDS_REVIEW`입니다. 청약홈 공고 수집·저장은 구현됐지만 정기 실행은 기본으로 꺼져 있고, 회원 기능은 이메일 가입·로그인(JWT)만 구현됐고 재발급·로그아웃과 배포는 아직 없습니다. ([상세 상태](#구현-상태))
+> **개발 중입니다.** 전체 MVP 43개 API 중 **12개가 실제 동작**합니다(첫 통합 7개 + 이메일 가입·로그인·재발급·로그아웃 4개 + 관리자 수동 수집 1개). 나머지 31개는 요청 검증·보안·DB 저장 기반까지 연결된 스켈레톤(`501`) 상태입니다. 비회원 입력·자격 분석·수동 수집은 개발 환경에서만 열리며 자격 분석은 비회원 기준 표본 공고 1건(해링턴 플레이스 문래)의 민영 일반공급만 검증돼 종합 결과로 `NEEDS_REVIEW`를 돌려줍니다. 청약홈 본청약과 LH 일반·사전청약 수집은 구현됐으나 정기 실행은 기본 꺼져 있고 프로필·관심·알림·배포는 진행 중이거나 예정입니다. ([상세 상태](#구현-상태))
 
 ## 해결하려는 문제
 
@@ -37,7 +37,7 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 ### 화면 미리보기 (UI 프로토타입)
 
 > [!NOTE]
-> 아래는 **예시 데이터로 만든 HTML 데모**이며 이 백엔드와 연결되어 있지 않습니다. 공고, 시설, 자격 판정, 금융 계산은 모두 가상입니다. 직접 눌러 보려면 [프로토타입 HTML](산출물/00_UI_프로토타입/마이청약_프로토타입.html)을 내려받아 브라우저로 여세요. Spring Boot에 통합된 실제 화면은 `frontend/`에 있으며, 로컬 실행 후 `http://localhost:8080/`에서 확인할 수 있습니다([프론트엔드 안내](frontend/README.md)).
+> 아래는 **예시 데이터로 만든 HTML 데모**이며 이 백엔드와 연결되어 있지 않습니다. 공고, 시설, 자격 판정, 금융 계산은 모두 가상입니다. 직접 눌러 보려면 [프로토타입 HTML](산출물/00_UI_프로토타입/마이청약_프로토타입.html)을 내려받아 브라우저로 여세요. Spring Boot에 통합된 실제 화면은 `frontend/`에 있으며 로컬 실행 후 `http://localhost:8080/`에서 확인할 수 있습니다([프론트엔드 안내](frontend/README.md)).
 
 | 공고 탐색 | 자격 · 필요 자금 |
 | :---: | :---: |
@@ -47,49 +47,68 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 
 ## 구현 상태
 
-<!-- 갱신 위치: API를 완성한 PR에서 아래 표와 상단 IMPORTANT 문구의 개수를 함께 고칩니다. -->
+<!-- 갱신 위치: 김한욱이 주 1회 아래 표와 상단 IMPORTANT 문구의 개수를 함께 고칩니다. 팀원 PR에서는 고치지 않고 PR 본문의 "문서에 반영할 점"에 적습니다. -->
 
-첫 통합은 **공고 조회 → 비회원 정보 입력 → 민영 일반공급 자격 사전점검**까지입니다. 요청·응답의 기준은 [첫 통합 OpenAPI](산출물/02_설계문서/openapi-first-integration.yaml)입니다.
+기준: `develop` (`2026-12-22`, 전체 MVP 43개 API 중 **12개 동작 · 31개 501 스켈레톤**). 첫 통합 7개 API의 기준은 [첫 통합 OpenAPI](산출물/02_설계문서/openapi-first-integration.yaml), 전체 43개 계약은 [전체 MVP OpenAPI](산출물/02_설계문서/openapi.yaml)입니다.
+
+### 동작 중 (12개 API + 수집 배치 2종)
 
 | 기능 | API (`/api/v1`) | 상태 | 담당 이슈 |
 | --- | --- | --- | --- |
 | 공고 상세 | `GET /announcements/{id}` | ✅ 동작 | [#42](https://github.com/kt-techup-back1/my-cheongyak/issues/42) |
-| 공고 목록 | `GET /announcements` | ✅ 동작 | [#57](https://github.com/kt-techup-back1/my-cheongyak/issues/57) |
-| 비회원 임시 입력 | `POST` `GET` `PUT` `DELETE /guest/draft` | ✅ 동작(개발 프로필). 호출자 IP별 요청 제한 적용(저장·교체·삭제 30회/분, 복원 120회/분, 초과 시 `429`·`Retry-After`) | [#59](https://github.com/kt-techup-back1/my-cheongyak/issues/59), 제한 보완 테스트 [#68](https://github.com/kt-techup-back1/my-cheongyak/issues/68) |
-| 자격 분석 | `POST /announcements/{id}/supplies/{supplyId}/eligibility` | ✅ 동작(개발 프로필), 문래 표본 규칙만 검증 | [#60](https://github.com/kt-techup-back1/my-cheongyak/issues/60) |
-| 청약홈 공고 수집 | (API 아님, 배치) | ✅ 저장·개정·누락 처리 구현(정기 실행 기본 꺼짐), 공식 취소 근거 자동 수집은 없음 | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58) |
-| 회원·JWT 인증 | 전체 MVP 계약 | ⬜ 예정 | [#217](https://github.com/kt-techup-back1/my-cheongyak/issues/217) |
+| 공고 목록 | `GET /announcements` | ✅ 동작(기본 지역·페이지 필터) | [#57](https://github.com/kt-techup-back1/my-cheongyak/issues/57) |
+| 비회원 임시 입력 | `POST` `GET` `PUT` `DELETE /guest/draft` (4개) | ✅ 동작(개발 프로필). 호출자 IP별 요청 제한 적용(저장·교체·삭제 30회/분, 복원 120회/분, 초과 시 `429`·`Retry-After`) | [#59](https://github.com/kt-techup-back1/my-cheongyak/issues/59), [#68](https://github.com/kt-techup-back1/my-cheongyak/issues/68) |
+| 자격 분석 (비회원) | `POST /announcements/{id}/supplies/{supplyId}/eligibility` | ✅ 비회원 동작(개발 프로필, 문래 표본·민영 일반공급 한정). 회원 경로는 스켈레톤(`501`) | [#60](https://github.com/kt-techup-back1/my-cheongyak/issues/60), 회원 [#192](https://github.com/kt-techup-back1/my-cheongyak/issues/192) |
+| 이메일 가입·로그인·세션 | `POST /auth/signup`, `/auth/login`, `/auth/reissue`, `/auth/logout` (4개) | ✅ 동작(`sign-in-enabled=true`, PBKDF2·JWT 발급, Refresh 회전·재사용 탐지·세션 폐기) | [#81](https://github.com/kt-techup-back1/my-cheongyak/issues/81), [#82](https://github.com/kt-techup-back1/my-cheongyak/issues/82) |
+| 관리자 수동 수집 | `POST /admin/announcements/sync` | ✅ 동작(개발 프로필, `ADMIN` 권한, 비동기 접수 `202`·중복 차단 `409`) | [#189](https://github.com/kt-techup-back1/my-cheongyak/issues/189) |
+| 청약홈·LH 공고 수집 | (API 아님, 배치) | ✅ 청약홈 본청약·LH 일반/사전청약 수집·저장·개정·누락 처리 구현(정기 실행 기본 꺼짐). 공식 취소 자동 수집 없음 | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58), [#189](https://github.com/kt-techup-back1/my-cheongyak/issues/189) |
 
-회원, 순위·가점, 자금, 생활환경·지도, 알림을 포함한 전체 MVP는 [전체 MVP 43개 API 계약](산출물/02_설계문서/openapi.yaml)(기존 구현 7개 + 후속 36개)과 [MVP 기능 정의서](산출물/02_설계문서/04_MVP_기능정의서.md), [MVP 구현 명세 및 인수 기준](산출물/02_설계문서/07_MVP_구현명세_및_인수기준.md)에서 관리합니다.
+### 스켈레톤 완료 · 구현 중/예정 (31개 API, `501`)
+
+[#178](https://github.com/kt-techup-back1/my-cheongyak/issues/178)에서 전체 34개 테이블(Flyway V1~V5)과 API 창구·입력 검증·보안 규칙·DB 연동 코드를 먼저 만들었고 각 기능의 핵심 로직을 순서대로 채우고 있습니다.
+
+| 영역 | 포함 API 수 | 현재 상태 | 주요 담당 이슈 |
+| --- | :---: | --- | --- |
+| 회원 인증·계정 (후속) | 8개 | ✅ 이메일 확인·비밀번호 재설정 4개(`EMAIL_AUTH_ENABLED`) / ⬜ 스켈레톤(`501`) — 카카오 로그인·연결, 탈퇴 | [#180](https://github.com/kt-techup-back1/my-cheongyak/issues/180), [#181](https://github.com/kt-techup-back1/my-cheongyak/issues/181), [#182](https://github.com/kt-techup-back1/my-cheongyak/issues/182) |
+| 회원 프로필·선호·이관 | 5개 | 🔄 PR 검토 중(`#270` 내 정보·선호 4개) / ⬜ 비회원 입력 옮기기 1개 스켈레톤 | [#183](https://github.com/kt-techup-back1/my-cheongyak/issues/183), [#184](https://github.com/kt-techup-back1/my-cheongyak/issues/184) |
+| 회원 자격 요약·가점 | 2개 | 🔄 PR 검토 중(`#264` 유형별·배우자 명의, `#265` 요약·가점) / ⬜ 잔여세대 판정 예정 | [#191](https://github.com/kt-techup-back1/my-cheongyak/issues/191), [#192](https://github.com/kt-techup-back1/my-cheongyak/issues/192), [#215](https://github.com/kt-techup-back1/my-cheongyak/issues/215) |
+| 관심 공고·알림·이메일 | 7개 | ⬜ 스켈레톤(`501`) — DB 알림 대기함(Outbox)·이메일 발송 큐 저장 구현 완료, 실행 작업자·API 로직 예정 | [#185](https://github.com/kt-techup-back1/my-cheongyak/issues/185), [#187](https://github.com/kt-techup-back1/my-cheongyak/issues/187) |
+| 공고 지도·자금·취소 확정 | 3개 | ⬜ 스켈레톤(`501`) — 지도 핀, 필요 자금 계산, 관리자 취소 등록 | [#193](https://github.com/kt-techup-back1/my-cheongyak/issues/193), [#188](https://github.com/kt-techup-back1/my-cheongyak/issues/188), [#235](https://github.com/kt-techup-back1/my-cheongyak/issues/235) |
+| 생활환경·달력·대시보드·추천 | 6개 | ⬜ 스켈레톤(`501`) — 주변 시설·도보 10분 경로, 청약 달력, 대시보드, 맞춤 추천 | [#190](https://github.com/kt-techup-back1/my-cheongyak/issues/190), [#186](https://github.com/kt-techup-back1/my-cheongyak/issues/186), [#194](https://github.com/kt-techup-back1/my-cheongyak/issues/194), [#195](https://github.com/kt-techup-back1/my-cheongyak/issues/195) |
+
+전체 MVP 요구사항과 인수 기준은 [전체 MVP 43개 API 계약](산출물/02_설계문서/openapi.yaml)(동작 12개 + 501 스켈레톤 31개), [MVP 기능 정의서](산출물/02_설계문서/04_MVP_기능정의서.md), [MVP 구현 명세 및 인수 기준](산출물/02_설계문서/07_MVP_구현명세_및_인수기준.md)에서 관리합니다.
 
 ## 아키텍처
 
-서버는 하나, 내부는 업무 도메인별로 나눈 **모듈형 모놀리스**입니다. 5명이 기능을 나눠 개발하면서 배포·운영 복잡도는 늘리지 않기 위해서입니다.
+서버는 하나로 두되 내부를 업무 영역별 6개 구역으로 나눈 **모듈형 모놀리스**입니다. 5명이 기능을 나눠 개발하면서도 배포와 운영을 단순하게 유지하려는 선택입니다.
 
 ```mermaid
 flowchart LR
-    client([클라이언트]) --> security[Spring Security<br/>기본 거부 · 개인 경로 필터]
+    client(["클라이언트<br/>웹 화면 · Swagger"]) --> security["common<br/>보안 · JWT · 요청 제한 · 검증"]
 
-    subgraph app[Spring Boot 단일 서버]
-        security --> housing[housing<br/>공고]
-        security --> guest[member.guest<br/>비회원 입력]
-        security --> eligibility[eligibility<br/>자격 분석]
-        collector[integration.cheongyakhome<br/>수집]
-        eligibility --> guest
-        eligibility --> housing
-        collector -.-> housing
+    subgraph app["Spring Boot 단일 서버 (6개 도메인 구역)"]
+        security --> housing["housing<br/>공고 조회·수집저장<br/>자금·지도(스켈레톤)"]
+        security --> member["member<br/>비회원·가입로그인 동작<br/>프로필·관심·알림(스켈레톤)"]
+        security --> eligibility["eligibility<br/>자격 분석(비회원 동작)<br/>유형·가점(PR 검토)"]
+        security --> location["location<br/>시설·도보(스켈레톤)"]
+        security --> personalization["personalization<br/>달력·요약·추천(스켈레톤)"]
+        security --> integration["integration<br/>청약홈·LH·수동수집 동작"]
+
+        personalization -.-> eligibility & member & housing & location
+        eligibility --> member & housing
+        location -.-> housing
+        integration --> housing
     end
 
-    source[(청약홈 공공 API)] -.-> collector
-    housing --> db[(PostgreSQL)]
-    guest --> db
+    source[("공공 API<br/>청약홈 · LH")] -.-> integration
+    housing & member & integration --> db[("PostgreSQL 17<br/>34개 테이블")]
 ```
 
-실선은 지금 동작하는 흐름(공고 조회, 비회원 입력, 자격 분석), 점선은 설정을 켜야 동작하는 청약홈 수집입니다(기본 꺼짐).
+실선은 현재 동작하는 요청 흐름(공고 조회·비회원 입력·이메일 가입/로그인·비회원 자격 분석·관리자 수동 수집), 점선은 설정을 켜야 도는 정기 수집(기본 꺼짐)과 스켈레톤 단계의 호출 방향입니다.
 
-- 각 도메인은 `web → application → persistence` 한 방향으로만 호출합니다.
-- 다른 도메인의 데이터는 그 도메인의 **Service**를 통해서만 가져옵니다.
-- 위 두 규칙은 [`ArchitectureTest`](src/test/java/kr/co/mycheongyak/ArchitectureTest.java)가 빌드에서 검사합니다.
+- 각 도메인 내부는 `web → application → persistence` 한 방향으로만 호출합니다.
+- 다른 도메인의 데이터는 그 도메인의 **Service(`application`)**를 통해서만 가져옵니다.
+- 위 규칙과 순환 의존 금지, 인증 정보 수신 규칙은 [`ArchitectureTest`](src/test/java/kr/co/mycheongyak/ArchitectureTest.java)가 빌드할 때마다 자동 검사합니다.
 
 요청 하나가 처리되는 순서, 수집 상태 전이, 자격 분석 흐름은 [학습 가이드 3~5절](docs/LEARNING_GUIDE.md#3-요청이-db를-거쳐-응답이-되기까지)의 다이어그램을 보세요. 데이터 모델은 [ERD·스키마 정의서](산출물/02_설계문서/02_ERD_스키마정의서.md), 실제 테이블은 [Flyway 마이그레이션](src/main/resources/db/migration)에 있습니다.
 
@@ -99,13 +118,13 @@ flowchart LR
 | --- | --- | --- |
 | 언어·프레임워크 | Java 21, Spring Boot 4.1.3, [Gradle Wrapper](gradle/wrapper/gradle-wrapper.properties) | 팀 확정 버전. Toolchain과 CI를 같은 Java 21로 고정 |
 | 데이터 | PostgreSQL 17.12, Spring Data JPA | 팀 공용 Supabase, 로컬 Compose, 테스트 컨테이너의 DB 버전을 일치 |
-| 스키마 | Flyway + Hibernate `validate` | 변경 이력을 파일로 남기고, 앱은 테이블을 만들지 않고 검사만 함 |
-| 보안 | Spring Security (JWT는 예정) | 등록하지 않은 경로는 모두 거부 |
+| 스키마 | Flyway(V1~V5, 34개 테이블) + Hibernate `validate` | 변경 이력을 파일로 남기고 앱은 테이블을 만들지 않고 검증만 수행 |
+| 보안·제한 | Spring Security, JWT(가입·로그인·재발급·로그아웃 동작), Bucket4j·Caffeine | 등록하지 않은 경로는 모두 거부하고 IP별 과다 요청을 차단 |
 | API 문서 | OpenAPI YAML, springdoc 3.1.1 | 승인한 계약 파일 하나를 Swagger와 테스트가 함께 사용 |
 | 테스트 | JUnit 5, Mockito, Testcontainers, ArchUnit | DB 동작은 실제 PostgreSQL로, 계층 규칙은 코드로 검증 |
-| 품질·CI | Checkstyle, JaCoCo, SonarQube Cloud, GitHub Actions | 병합 전에 같은 기준을 자동 적용 |
+| 품질·CI | Checkstyle, JaCoCo, SonarQube Cloud, GitHub Actions | 병합 전에 같은 기준과 Docker 이미지 빌드를 자동 검증 |
 
-Docker 배포는 이후 단계에서 도입합니다. 위치 검색은 MVP에서 PostGIS 없이 위·경도 열로 처리합니다. 전체 선정 기준은 [아키텍처·기술 스택](산출물/02_설계문서/05_시스템아키텍처_기술스택.md)에 있습니다.
+서버 자동 배포(CD)는 다음 단계에서 구축합니다. 위치 검색은 PostGIS 없이 위·경도 열과 거리 계산으로 처리합니다. 전체 선정 기준은 [아키텍처·기술 스택](산출물/02_설계문서/05_시스템아키텍처_기술스택.md)에 있습니다.
 
 ## 빠른 시작
 
@@ -131,13 +150,13 @@ docker compose up -d --wait db
 .\gradlew.bat bootRun
 ```
 
-macOS·Linux·WSL에서는 `.\gradlew.bat` 대신 `./gradlew`를 씁니다. 로그에 `Started MyCheongyakApplication`이 보이면 성공이며, 이 터미널은 켜 둡니다.
+macOS·Linux·WSL에서는 `.\gradlew.bat` 대신 `./gradlew`를 씁니다. 로그에 `Started MyCheongyakApplication`이 보이면 성공이며 이 터미널은 켜 둡니다.
 
 `bootRun`은 프로필을 지정하지 않으면 `local`(내 PC의 Docker DB, 포트 15432)로 시작하고 Flyway 마이그레이션을 자동 적용합니다.
 
 ### 2. API 호출
 
-`local`로 켜면 서버가 표본 공고 60건을 자동으로 넣습니다. `1024`는 실제 공고(해링턴 플레이스 문래) 표본이고, `9001`~`9059`는 제목이 `[샘플]`로 시작하는 가상 공고입니다. 이미 있는 공고는 건너뛰므로 직접 바꾼 값은 유지됩니다.
+`local`로 켜면 서버가 표본 공고 60건을 자동으로 넣습니다. `1024`는 실제 공고(해링턴 플레이스 문래) 표본이고 `9001`~`9059`는 제목이 `[샘플]`로 시작하는 가상 공고입니다. 이미 있는 공고는 건너뛰므로 직접 바꾼 값은 유지됩니다.
 
 **새 터미널**에서 실행합니다.
 
@@ -166,7 +185,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 
 - **IntelliJ**: DB를 켠 뒤 실행 구성 `서버 실행 - 로컬 개발 환경`을 고릅니다. `main` 옆의 ▶는 프로필이 없어 실패합니다.
 - **팀 공용 Supabase**: `shared-dev` 프로필을 사용하며 `.env.shared-dev`에 `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `SERVICE_ORIGIN`을 설정합니다([예시](.env.example)). 공용 DB 스키마는 스키마 담당자만 적용합니다.
-- **청약홈 수집**: 기본으로 꺼져 있습니다. 환경변수 `DATA_GO_SERVICE_KEY`를 설정하고 `.\gradlew.bat bootRun --args="--my-cheongyak.cheongyakhome.sync-enabled=true"`로 실행하면(macOS·Linux·WSL은 `./gradlew`), 시작할 때 최근 60일 수집(이후 1시간마다)과 날짜 제한 없는 전체 수집(이후 24시간마다)이 함께 실행되어 서울·경기 공고를 로컬 DB에 저장합니다. 전체 수집은 공고·주택형 페이지를 모두 조회하므로 API 호출량과 소요 시간이 크게 늘 수 있습니다.
+- **공고 수집 (청약홈·LH)**: 정기 수집은 기본으로 꺼져 있습니다. 청약홈은 환경변수 `DATA_GO_SERVICE_KEY`를 설정하고 `.\gradlew.bat bootRun --args="--my-cheongyak.cheongyakhome.sync-enabled=true"`로 실행하면(macOS·Linux·WSL은 `./gradlew`) 시작 시 최근 60일 수집(이후 1시간마다)과 전체 수집(이후 24시간마다)이 서울·경기 공고를 로컬 DB에 저장합니다. 전체 수집은 모든 페이지를 조회하므로 API 호출량과 소요 시간이 크게 늘어납니다. LH 일반·사전청약 수집과 관리자 수동 수집(`POST /api/v1/admin/announcements/sync`)도 구현돼 있습니다.
 
 설정 절차와 오류 문구별 해결 방법은 [개발 환경 설정과 실행](docs/LOCAL_SETUP.md)에 있습니다.
 
@@ -183,7 +202,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 - 통합 테스트는 일회용 PostgreSQL 컨테이너를 띄우며 로컬·공용 DB를 사용하지 않습니다.
 - PR에서는 비밀값 스캔, 의존성 취약점 검토, OpenAPI 검사, SonarQube Quality Gate가 추가로 실행됩니다([CI/CD 운영 기준](docs/CI_CD.md)).
 - 의존성을 바꾸면 `.\gradlew.bat dependencies --write-locks`로 `gradle.lockfile`을 갱신합니다.
-- 미구현 기능(현재 비회원 요청 제한 429)의 테스트는 `@Disabled` 상태로 남아 있습니다. 담당자가 기능과 함께 채웁니다.
+- 미구현 스켈레톤 기능의 인수 테스트는 사유와 이슈 번호를 적어 `@Disabled` 상태로 관리하며 각 기능 구현 PR에서 활성화해 통과시켜야 병합합니다.
 
 ## 기술적 의사결정
 
@@ -209,11 +228,11 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 
 | 이름 | GitHub | 팀 역할 | 담당 영역 |
 | --- | --- | --- | --- |
-| 강영훈 | [kyhdudgns113](https://github.com/kyhdudgns113) | 팀장 | 청약홈 공고 수집과 상태 전이 |
-| 김한욱 | [1wxxk](https://github.com/1wxxk) | 부팀장 | 공통 기반, 회원 인증, 통합 지원 |
-| 김동윤 | [Dy-990221](https://github.com/Dy-990221) | 팀원 | 공고 목록, 자격 분석용 공고 조회 |
-| 심민승 | [minseung0521](https://github.com/minseung0521) | 문서 관리 | 비회원 임시 답변 API |
-| 박상민 | [Sara03C](https://github.com/Sara03C) | 회의록 | 민영 일반공급 자격 사전점검 |
+| 강영훈 | [kyhdudgns113](https://github.com/kyhdudgns113) | 팀장 | 청약홈·LH·잔여세대 공고 수집, 수동 수집, 정정·취소 처리 |
+| 김한욱 | [1wxxk](https://github.com/1wxxk) | 부팀장 | 공통 기반·DB·보안, 회원 인증·계정, 생활환경·추천, 프론트엔드, CI/통합 |
+| 김동윤 | [Dy-990221](https://github.com/Dy-990221) | 팀원 | 공고 목록·상세 조회, 지도 핀, 필요 자금 계산, 대시보드 |
+| 심민승 | [minseung0521](https://github.com/minseung0521) | 문서 관리 | 비회원 임시 입력, 회원 프로필·이관, 관심 공고, 알림·이메일, 캘린더 |
+| 박상민 | [Sara03C](https://github.com/Sara03C) | 회의록 | 청약 법령 규칙, 유형별 자격·배우자 명의·가점 분석 |
 
 작업별 시작 파일과 리뷰어는 [팀 개발 준비](docs/TEAM_PREPARATION.md#스켈레톤-기준-시작점), 현재 진행 상황은 [Issues](https://github.com/kt-techup-back1/my-cheongyak/issues)에서 확인합니다.
 
@@ -224,7 +243,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 ```
 
 - 기본 브랜치는 `develop`, 발표용은 `main`입니다. 두 브랜치에는 직접 push하지 않습니다.
-- 커밋·PR 제목은 `타입: 요약` 형식의 한국어로 쓰고, PR 본문에 `Closes #이슈번호`를 적습니다.
+- 커밋·PR 제목은 `타입: 요약` 형식의 한국어로 쓰고 PR 본문에 `Closes #이슈번호`를 적습니다.
 - 일정과 작업 상태는 조직의 GitHub Projects `마이청약 개발 보드`(팀 비공개)에서 관리합니다.
 - 자세한 규칙은 [협업 가이드](docs/GUIDE.md), AI 에이전트 공통 지침은 [AGENTS.md](AGENTS.md)를 따릅니다.
 - 보안 취약점은 공개 이슈 대신 [보안 정책](SECURITY.md)의 비공개 신고를 이용해 주세요.
@@ -241,6 +260,7 @@ macOS·Linux·WSL에서는 `curl.exe` 대신 `curl`을 씁니다. `"title":"해�
 | 협업 | 담당 작업·시작점·공용 표본 | [팀 개발 준비](docs/TEAM_PREPARATION.md) |
 | 협업 | 브랜치·PR·리뷰 규칙 | [협업 가이드](docs/GUIDE.md) |
 | 운영 | 테스트·품질 게이트·CI/CD, 개발 보드 자동화 | [CI/CD 운영 기준](docs/CI_CD.md) |
+| 품질 | 중간 발표 이후 코드 안전장치 계획과 점검 결과 | [코드 안전장치 개선 계획](docs/POST_MIDTERM_CODE_SAFETY.md), [점검 결과(12/18)](docs/CODE_SAFETY_AUDIT_2026-12-18.md) |
 | 설계 | 기획·요구사항·ERD·보안·청약 규칙, 제출 일정 | [산출물 안내](산출물/README.md) |
 | 설계 | 전체 MVP 43개 API 구현 명세·인수 기준 및 후속 로드맵 | [MVP 구현·인수 기준](산출물/02_설계문서/07_MVP_구현명세_및_인수기준.md), [후속 로드맵·품질 검증](산출물/02_설계문서/08_후속_개선_로드맵_및_품질_검증_체계.md) |
 | 설계 | API 계약 | [첫 통합 7개](산출물/02_설계문서/openapi-first-integration.yaml), [전체 MVP 43개](산출물/02_설계문서/openapi.yaml) |

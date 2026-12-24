@@ -58,7 +58,7 @@ class SignInProfileIntegrationTest {
             var member = HttpRequest.newBuilder(uri(app, "/interests"))
                     .header("Authorization", "Bearer " + token).GET().build();
             assertThat(client.send(member, HttpResponse.BodyHandlers.ofString()).statusCode())
-                    .isEqualTo(profiles.isEmpty() ? 403 : 501);
+                    .isEqualTo(profiles.isEmpty() ? 403 : 200);
         }
     }
 
@@ -69,14 +69,44 @@ class SignInProfileIntegrationTest {
                 "--my-cheongyak.jwt.audience=production-like",
                 "--my-cheongyak.jwt.secret-base64=" + TestJwtKey.BASE64);
                 var client = HttpClient.newHttpClient()) {
-            for (String path : List.of("/auth/reissue", "/auth/logout", "/auth/password-reset/request",
+            for (String path : List.of("/auth/password-reset/request",
                     "/auth/password-reset/confirm", "/auth/email-verification/confirm",
                     "/auth/email-verification/request", "/auth/kakao/link", "/admin/announcements/1/cancellation")) {
                 assertThat(post(client, app, path, "{}").statusCode()).as(path).isEqualTo(403);
             }
+            assertThat(post(client, app, "/auth/reissue", "").statusCode()).isEqualTo(401);
+            assertThat(post(client, app, "/auth/logout", "").statusCode()).isEqualTo(204);
             var foreign = HttpRequest.newBuilder(uri(app, "/auth/login")).header("Origin", "http://other.example.test")
                     .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
             assertThat(client.send(foreign, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+        }
+    }
+
+    /** 이메일 인증 API는 가입·로그인과 별개로 EMAIL_AUTH_ENABLED=true일 때만 운영에서 열립니다(#181). */
+    @Test
+    void productionOpensEmailOperationsOnlyWhenActivated() throws Exception {
+        try (var app = start("", "--EMAIL_AUTH_ENABLED=true", "--my-cheongyak.jwt.issuer=production-like",
+                "--my-cheongyak.jwt.audience=production-like",
+                "--my-cheongyak.jwt.secret-base64=" + TestJwtKey.BASE64);
+                var client = HttpClient.newHttpClient()) {
+            assertThat(post(client, app, "/auth/password-reset/request",
+                    "{\"email\":\"closed@example.test\"}").statusCode()).isEqualTo(202);
+            assertThat(post(client, app, "/auth/password-reset/confirm",
+                    "{\"token\":\"unknown\",\"newPassword\":\"fixture\"}").statusCode()).isEqualTo(400);
+            assertThat(post(client, app, "/auth/email-verification/confirm",
+                    "{\"token\":\"unknown\"}").statusCode()).isEqualTo(400);
+            assertThat(post(client, app, "/auth/email-verification/request", "").statusCode()).isEqualTo(401);
+            assertThat(post(client, app, "/auth/login", "{}").statusCode()).isEqualTo(403);
+        }
+    }
+
+    /** 시연 환경은 메일 발송이 차단되므로 이메일 인증 API를 열지 않습니다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"demo", "development,demo"})
+    void demoKeepsEmailOperationsClosed(String profiles) throws Exception {
+        try (var app = start(profiles); var client = HttpClient.newHttpClient()) {
+            assertThat(post(client, app, "/auth/password-reset/request", "{}").statusCode()).isEqualTo(403);
+            assertThat(post(client, app, "/auth/email-verification/confirm", "{}").statusCode()).isEqualTo(403);
         }
     }
 
@@ -96,6 +126,8 @@ class SignInProfileIntegrationTest {
                 var client = HttpClient.newHttpClient()) {
             assertThat(post(client, app, "/auth/signup", "{}").statusCode()).isEqualTo(403);
             assertThat(post(client, app, "/auth/login", "{}").statusCode()).isEqualTo(403);
+            assertThat(post(client, app, "/auth/reissue", "{}").statusCode()).isEqualTo(403);
+            assertThat(post(client, app, "/auth/logout", "{}").statusCode()).isEqualTo(403);
         }
     }
 
@@ -119,7 +151,8 @@ class SignInProfileIntegrationTest {
             assertThat(post(client, app, "/auth/signup", "{" + credentials
                     + ",\"notificationChoice\":{\"inApp\":true,\"email\":false}}").statusCode()).isEqualTo(201);
             assertThat(post(client, app, "/auth/login", "{" + credentials + "}").statusCode()).isEqualTo(200);
-            assertThat(post(client, app, "/auth/reissue", "{}").statusCode()).isEqualTo(403);
+            assertThat(post(client, app, "/auth/reissue", "").statusCode()).isEqualTo(401);
+            assertThat(post(client, app, "/auth/logout", "").statusCode()).isEqualTo(204);
         }
     }
 

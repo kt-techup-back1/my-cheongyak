@@ -1,0 +1,7 @@
+node_modules/
+dist/
+# openapi.yaml에서 다시 만드는 파일입니다. 직접 고치지 않습니다.
+src/shared/api/generated/
+test-results/
+playwright-report/
+*.tsbuildinfo

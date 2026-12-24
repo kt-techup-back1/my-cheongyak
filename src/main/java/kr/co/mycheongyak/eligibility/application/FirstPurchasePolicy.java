@@ -59,8 +59,13 @@ record FirstPurchasePolicy(ReferenceDatePolicy policy) {
         if (applicant.householdSize() != 1 || !members.isEmpty() || applicant.childCount() != 0) {
             return policy.householdComplete(null);
         }
-        if (model == null || model.exclusiveAreaM2() == null || model.exclusiveAreaM2().signum() <= 0) {
-            return new Check(AssumedGroup.HOUSEHOLD, "UNKNOWN", false, "SOURCE_MISSING");
+        if (model == null) {
+            return new Check(AssumedGroup.HOUSEHOLD, "UNKNOWN", false, "NOT_ANSWERED",
+                    "단독세대 전용면적 60㎡ 이하 여부를 확인하려면 주택형을 선택하세요.");
+        }
+        if (model.exclusiveAreaM2() == null || model.exclusiveAreaM2().signum() <= 0) {
+            return new Check(AssumedGroup.HOUSEHOLD, "UNKNOWN", false, "SOURCE_MISSING",
+                    "모집공고에서 선택한 주택형의 전용면적을 확인하세요.");
         }
         return model.exclusiveAreaM2().compareTo(BigDecimal.valueOf(60)) <= 0 ? complete
                 : new Check(AssumedGroup.HOUSEHOLD, "NOT_MET", complete.assumedCurrentState(), null);

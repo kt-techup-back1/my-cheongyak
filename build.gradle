@@ -3,7 +3,7 @@
 //   test             단위 테스트(DB 불필요)
 //   integrationTest  통합 테스트(Docker 필요, Testcontainers가 PostgreSQL을 띄움)
 //   check            위 둘 + Checkstyle + 커버리지 검사(단위+통합 합산 LINE 70%, 단위·통합 리포트는 따로 생성) - PR 전에 반드시 실행
-//   bootRun --args='--spring.profiles.active=local'  로컬 실행
+//   bootRun --args='--spring.profiles.active=local'  로컬 실행(화면 포함, -PskipFrontend로 화면 빌드 생략)
 // 변경 권한: 이 파일과 gradle.lockfile은 .github/CODEOWNERS에 등록된 관리자 리뷰가 필요합니다. 의존성 추가는 PR에서 이유를 설명하세요.
 // ─────────────────────────────────────────────────────────────────────────────
 plugins {
@@ -89,6 +89,8 @@ tasks.named('bootRun') {
 // EnvExampleContractTest가 읽는 파일입니다. 이 파일만 바꿔도 테스트가 다시 실행되게 등록합니다.
 tasks.named('test') {
     inputs.file('.env.example')
+    // FrontendControllerTest가 읽는 화면 원본입니다.
+    inputs.file('frontend/index.html')
 }
 
 // 승인된 OpenAPI 계약 파일을 앱 리소스(contracts/)로 복사합니다. 문서 화면과 계약 테스트가 같은 원본을 쓰게 하려는 것입니다.
@@ -120,11 +122,18 @@ tasks.named('processIntegrationTestResources') {
         include 'munrae.sql'
         into 'fixtures'
     }
+    // 테스트는 화면을 빌드하지 않습니다. 서버가 바꾸는 속성은 화면 원본의 index.html로 확인합니다.
+    from('frontend/index.html') {
+        into 'frontend'
+    }
 }
 
 def integration = tasks.register('integrationTest', Test) {
     description = 'Runs the HTTP and PostgreSQL integration tests'
     group = 'verification'
+    // DatabaseGrantScriptTest가 실행하는 SQL입니다. 스크립트만 바꿔도 테스트가 다시 실행되게 등록합니다.
+    inputs.dir('scripts/shared-dev')
+    inputs.dir('scripts/prod')
     testClassesDirs = sourceSets.integrationTest.output.classesDirs
     classpath = sourceSets.integrationTest.runtimeClasspath
     systemProperty 'my-cheongyak.expected-boot-version',
@@ -230,15 +239,5 @@ sonar {
     }
 }
 
-// 네이티브 CSS와 JavaScript 모듈을 JAR에 포함합니다. Node.js는 개발 서버와 프론트엔드 검사에만 사용합니다.
-tasks.named('processResources') {
-    from('frontend/public') {
-        include '*.css', '*.js', '*.svg', '*.webp'
-        exclude 'inspection.js'
-        into 'static'
-    }
-    from('frontend/public') {
-        include 'layout.html', 'index.html', 'inspection.js'
-        into 'frontend'
-    }
-}
+// 화면 빌드(Node.js 내려받기 → npm ci → Vite)를 bootRun·bootJar에 연결합니다.
+apply from: 'gradle/frontend.gradle'

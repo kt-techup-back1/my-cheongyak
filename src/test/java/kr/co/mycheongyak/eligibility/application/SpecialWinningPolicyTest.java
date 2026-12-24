@@ -108,6 +108,57 @@ class SpecialWinningPolicyTest {
     }
 
     @Test
+    void missingWinningHistoryCannotSuspendChildlessHomeFailure() {
+        assertHomeDecision(null, null, "NOT_ANSWERED", false);
+    }
+
+    @Test
+    void childBornBeforeCutoffCannotSuspendHomeFailure() {
+        assertHomeDecision(BIRTH.minusDays(1), null, "NOT_ANSWERED", false);
+    }
+
+    @Test
+    void qualifyingBirthWithoutPriorSpecialSupplyCannotSuspendHomeFailure() {
+        assertHomeDecision(BIRTH, false, "MET", false);
+    }
+
+    @Test
+    void qualifyingBirthWithPriorSpecialSupplyRequiresDisposalReview() {
+        add(APPLICANT, MARRIED, SP_MULTI, NONE, DATE.minusDays(1));
+        assertHomeDecision(BIRTH, true, "MET", true);
+    }
+
+    @Test
+    void qualifyingBirthWithMissingHistoryKeepsPossibleExemptionOpen() {
+        assertHomeDecision(BIRTH, null, "NOT_ANSWERED", true);
+    }
+
+    private void assertHomeDecision(LocalDate birth, Boolean history, String onceStatus, boolean review) {
+        when(applicant.hasWinningHistory()).thenReturn(history);
+        when(applicant.childCount()).thenReturn(birth == null ? 0 : 1);
+        when(child.birthDate()).thenReturn(birth);
+        var dates = new ProfileAnswersSnapshot.ConfirmationDates(DATE, DATE, DATE, DATE, DATE, null, null);
+        var spouse = new ProfileAnswersSnapshot.SpouseFacts(MARRIED, false, false, false, null,
+                false, null, null, null, null, null, null);
+        var home = new ProfileAnswersSnapshot.Home("home", ProfileAnswersSnapshot.HomeOwner.APPLICANT,
+                null, mock(ProfileAnswersSnapshot.HomeFacts.class), false);
+        var profile = new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE,
+                ProfileAnswersSnapshot.MaritalStatus.MARRIED, applicant, dates, null, null,
+                new ProfileAnswersSnapshot.Spouse(spouse, null, null),
+                birth == null ? List.of() : List.of(new ProfileAnswersSnapshot.HouseholdMember("child", child)),
+                List.of(home), wins);
+        var policy = new SpecialWinningPolicy(new ReferenceDatePolicy(DATE, dates), NEWLYWED, role, "https://example.com");
+        var checks = new ArrayList<>(policy.evaluate(profile, Optional.of(birth == null ? Set.of() : Set.of("child"))));
+        assertThat(checks).extracting(ConditionCheck::conditionCode, ConditionCheck::status)
+                .contains(tuple(ONCE, onceStatus));
+        assertThat(checks.stream().anyMatch(c -> "CHILDBIRTH_HOME_REVIEW".equals(c.conditionCode())))
+                .isEqualTo(review);
+        checks.add(new ConditionCheck("HOUSEHOLD_HOMELESS", "무주택", "APPLICATION", "NOT_MET", "", "", null));
+        var decision = MemberEligibilityDecision.decide(NEWLYWED, checks, "PARTIAL_RULES", false, false);
+        assertThat(decision.status()).isEqualTo(review ? "NEEDS_REVIEW" : "NOT_MET");
+    }
+
+    @Test
     void t06BirthDoesNotWaiveRewinningOrApplyToFirstPurchase() {
         when(child.birthDate()).thenReturn(BIRTH);
         add(APPLICANT, MARRIED, SP_MULTI, NONE, DATE);
@@ -145,9 +196,67 @@ class SpecialWinningPolicyTest {
         assertThat(check(MULTI_CHILD, LIMIT).status()).isEqualTo("NOT_ANSWERED");
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "2021-11-13, 2026-11-13, NOT_MET, NOT_ANSWERED",
+            "2021-11-14, 2026-11-12, NOT_ANSWERED, NOT_MET",
+            "2021-11-14, 2026-11-13, NOT_MET, NOT_MET",
+            "2021-11-13, 2026-11-12, NOT_ANSWERED, NOT_ANSWERED"
+    })
+    void undatedWinKeepsIndependentConfirmedRestrictions(LocalDate won, LocalDate until,
+                                                        String restriction, String recent) {
+        add(APPLICANT, null, GENERAL_LOTTERY, NONE, null);
+        add(APPLICANT, won, GENERAL_LOTTERY, NONE, until);
+        for (int i = 0; i < 2; i++) {
+            assertThat(check(FIRST_TIME_BUYER, LIMIT).status()).isEqualTo(restriction);
+            assertThat(check(FIRST_TIME_BUYER, "NO_RECENT_WIN").status()).isEqualTo(recent);
+            assertThat(check(FIRST_TIME_BUYER, ONCE).status()).isEqualTo("NOT_ANSWERED");
+            assertThat(check(null, LIMIT).status()).isEqualTo(restriction);
+            java.util.Collections.reverse(wins);
+        }
+    }
+
+    @Test
+    void undatedWinDoesNotReinstateExcludedPartnerWin() {
+        add(APPLICANT, null, GENERAL_LOTTERY, NONE, null);
+        add(SPOUSE, MARRIED.minusDays(1), GENERAL_LOTTERY, NONE, DATE);
+        assertThat(check(FIRST_TIME_BUYER, LIMIT).status()).isEqualTo("NOT_ANSWERED");
+        assertThat(check(FIRST_TIME_BUYER, "NO_RECENT_WIN").status()).isEqualTo("NOT_ANSWERED");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "true, 2026-11-14, NOT_MET,",
+            "true, 2026-11-13, UNKNOWN, RULE_NOT_VERIFIED",
+            "true,           , NOT_ANSWERED,",
+            "true, 2024-06-18, NOT_ANSWERED,",
+            "    ,           , NOT_ANSWERED,",
+            "false,2026-11-13, NOT_ANSWERED,",
+            "false,          , MET,"
+    })
+    void childbirthRequiresConsistentAdoptionAtNotice(Boolean adopted, LocalDate adoptedOn,
+                                                      String status, String cause) {
+        add(APPLICANT, MARRIED, SP_MULTI, NONE, DATE.minusDays(1));
+        when(child.birthDate()).thenReturn(BIRTH);
+        when(child.isAdopted()).thenReturn(adopted);
+        when(child.adoptedOn()).thenReturn(adoptedOn);
+        var result = check(MULTI_CHILD, ONCE);
+        assertThat(result.status()).isEqualTo(status);
+        assertThat(result.unknownCause()).isEqualTo(cause);
+    }
+
     @Test
     void t10NoCancellationFieldCannotCertifyArticle58() {
         assertThat(check(MULTI_CHILD, "DISQUALIFIED_WIN").unknownCause()).isEqualTo("OUT_OF_INPUT_SCOPE");
+    }
+
+    // 태아 수 답변에 따른 출산 특례 판정을 고정해, 본인 정보 null 처리가 기존 답변의 결과를 바꾸지 않는지 확인한다.
+    @ParameterizedTest
+    @CsvSource({"0,NOT_MET", "1,UNKNOWN", ",NOT_ANSWERED"})
+    void answeredUnbornChildCountDecidesBirthException(Short unborn, String expected) {
+        when(applicant.unbornChildCount()).thenReturn(unborn);
+        add(APPLICANT, DATE.minusYears(1), SP_MULTI, NONE, DATE.minusDays(1));
+        assertThat(check(MULTI_CHILD, ONCE).status()).isEqualTo(expected);
     }
 
     private void add(WinningOwner owner, LocalDate won, SupplyCategory category,
@@ -231,6 +340,28 @@ class SpecialWinningPolicyTest {
         assertRestrictions("재당첨 제한 종료일 누락", answers, "NOT_ANSWERED", "NOT_MET", null);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "2026-11-13,           , NOT_MET,",
+            "2026-11-12,           , UNKNOWN, RULE_NOT_VERIFIED",
+            "2026-11-13, 2026-11-14, UNKNOWN, RULE_NOT_VERIFIED",
+            "2026-11-14, 2026-11-13, NOT_MET,"
+    })
+    void passesEffectiveHousingDateToCancellationPolicy(LocalDate legacy, LocalDate housing,
+                                                        String status, String cause) {
+        var dates = new ProfileAnswersSnapshot.ConfirmationDates(legacy, null, housing, null, null, null, null);
+        var active = new DisqualifiedWinPolicy.History(true, DATE.minusMonths(1));
+        var answers = new DisqualifiedWinPolicy.Answers(active, null);
+
+        assertThat(evaluate(null, answers, dates))
+                .filteredOn(c -> "DISQUALIFIED_WIN".equals(c.conditionCode()))
+                .singleElement().satisfies(check -> {
+                    assertThat(check.status()).isEqualTo(status);
+                    assertThat(check.unknownCause()).isEqualTo(cause);
+                    assertThat(check.assumedCurrentState()).isNotEqualTo(true);
+                });
+    }
+
     private void assertRestrictions(String scenario, DisqualifiedWinPolicy.Answers answers,
                                     String expected54, String expected58, String cause58) {
         for (FamilySupply supply : new FamilySupply[]{null, MULTI_CHILD}) {
@@ -260,9 +391,14 @@ class SpecialWinningPolicyTest {
 
     private List<ConditionCheck> evaluate(FamilySupply supply, DisqualifiedWinPolicy.Answers answers) {
         var dates = new ProfileAnswersSnapshot.ConfirmationDates(DATE, DATE, DATE, DATE, DATE, null, null);
+        return evaluate(supply, answers, dates);
+    }
+
+    private List<ConditionCheck> evaluate(FamilySupply supply, DisqualifiedWinPolicy.Answers answers,
+                                          ProfileAnswersSnapshot.ConfirmationDates dates) {
         when(applicant.hasWinningHistory()).thenReturn(wins.stream().anyMatch(w -> w.role() == APPLICANT));
         var spouse = new ProfileAnswersSnapshot.SpouseFacts(MARRIED, false, false, false, null,
-                wins.stream().anyMatch(w -> w.role() == SPOUSE), null, null, null, null);
+                wins.stream().anyMatch(w -> w.role() == SPOUSE), null, null, null, null, null, null);
         var profile = new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE,
                 ProfileAnswersSnapshot.MaritalStatus.MARRIED, applicant, dates, null, null,
                 new ProfileAnswersSnapshot.Spouse(spouse, null, null),

@@ -1,10 +1,12 @@
 package kr.co.mycheongyak.eligibility.application;
 
+import kr.co.mycheongyak.eligibility.application.EligibilityResult.AssumedGroup;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.DeferralCause;
 import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 import kr.co.mycheongyak.eligibility.domain.EligibilityEvaluator;
 import kr.co.mycheongyak.eligibility.domain.FamilySupply;
+import kr.co.mycheongyak.eligibility.domain.GeneralNoticeFixture;
 import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
@@ -28,6 +30,9 @@ import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -59,9 +64,174 @@ class SupplyTypeAcceptanceTest {
     private Spouse spouse;
     private short unborn;
     private Boolean taxFiveYears;
+    private Boolean previouslyOwned = false;
     private LocalDate employment;
     private Long income = 6_780_387L;
     private Long assets;
+    private ConfirmationDates dates = new ConfirmationDates(DATE, DATE, DATE, DATE, DATE, (short) 2025, (short) 2026);
+
+    @ParameterizedTest(name = "{2} / {3} → {4}")
+    @CsvSource({
+            "3000000, 2023-11-13, FIRST,  LOCAL,              4103",
+            "3000000, 2024-11-14, FIRST,  METROPOLITAN_OTHER, 4104",
+            "2999999, 2023-11-13, SECOND, LOCAL,              4105",
+            "2999999, 2024-11-14, SECOND, METROPOLITAN_OTHER, 4106"
+    })
+    void assumedNoCancellationPreservesGeneralRoute(long deposit, LocalDate since, String rank,
+                                                    String priority, String schedule) {
+        account = savings(THREE_YEARS, deposit);
+        seoulSince = since;
+        var confirmed = generalWithHistory(Cancellation.NONE);
+        assertThat(confirmed.rankGroup()).isEqualTo(rank);
+        assertThat(confirmed.priorityGroup()).isEqualTo(priority);
+        assertThat(confirmed.receiptRouteScheduleIds()).containsExactly(schedule);
+        assertThat(confirmed.status()).isEqualTo("MET");
+        assertThat(confirmed.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
+        assertThat(confirmed.assumedCurrentStateGroups()).isEmpty();
+        assertThat(expect(confirmed, "DISQUALIFIED_WIN", "MET").assumedCurrentState()).isFalse();
+
+        for (LocalDate housing : Arrays.asList(DATE.minusDays(1), DATE.plusDays(1), null)) {
+            dates = new ConfirmationDates(DATE, DATE, housing, DATE, DATE, (short) 2025, (short) 2026);
+            var result = generalWithHistory(Cancellation.NONE);
+            assertThat(expect(result, "DISQUALIFIED_WIN", "MET").assumedCurrentState()).isTrue();
+            assertThat(result.assumedCurrentStateGroups()).containsExactly(AssumedGroup.HOUSING);
+            assertThat(result.deferralCauses()).isEmpty();
+            assertThat(result.checks()).filteredOn(c -> !"DISQUALIFIED_WIN".equals(c.conditionCode()))
+                    .containsExactlyElementsOf(confirmed.checks().stream()
+                            .filter(c -> !"DISQUALIFIED_WIN".equals(c.conditionCode())).toList());
+            assertThat(result).as("주택 확인일 %s", housing)
+                    .usingRecursiveComparison().ignoringFields("checks", "assumedCurrentStateGroups")
+                    .isEqualTo(confirmed);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, false", "false, true", "true, true"})
+    void otherRankAssumptionsRemainVisibleAlongsideCancellation(boolean household, boolean subscription) {
+        var earlier = DATE.minusDays(1);
+        dates = new ConfirmationDates(DATE, household ? earlier : DATE, earlier, DATE,
+                subscription ? earlier : DATE, (short) 2025, (short) 2026);
+        var result = generalWithHistory(Cancellation.NONE);
+        var groups = new ArrayList<>(List.of(AssumedGroup.HOUSING));
+        if (household) {
+            groups.add(AssumedGroup.HOUSEHOLD);
+        }
+        if (subscription) {
+            groups.add(AssumedGroup.SUBSCRIPTION);
+        }
+        assertThat(expect(result, "DISQUALIFIED_WIN", "MET").assumedCurrentState()).isTrue();
+        assertThat(expect(result, "HOUSEHOLDER", "MET").assumedCurrentState()).isEqualTo(household);
+        assertThat(expect(result, "SUBSCRIPTION_ACCOUNT_AMOUNT", "MET").assumedCurrentState()).isEqualTo(subscription);
+        assertThat(result.assumedCurrentStateGroups()).containsExactlyInAnyOrderElementsOf(groups);
+        assertThat(result.status()).isEqualTo("MET");
+        assertThat(result.rankGroup()).isEqualTo("UNKNOWN");
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    @Test
+    void housingGroupOccursOnceForOwnershipAndCancellation() {
+        dates = new ConfirmationDates(DATE, DATE, DATE.minusDays(1), DATE, DATE, null, null);
+        previouslyOwned = null;
+        var result = generalWithHistory(Cancellation.NONE);
+        for (String code : List.of("DISQUALIFIED_WIN", "APPLICANT_HOMELESS", "HOUSEHOLD_HOMELESS")) {
+            assertThat(expect(result, code, "MET").assumedCurrentState()).as(code).isTrue();
+        }
+        assertThat(result.assumedCurrentStateGroups()).containsExactly(AssumedGroup.HOUSING);
+        assertThat(result.rankGroup()).isEqualTo("UNKNOWN");
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"UNANSWERED, NOT_ANSWERED, MORE_INPUT_REQUIRED", "ACTIVE, UNKNOWN, RULE_NOT_VERIFIED"})
+    void unresolvedCancellationCannotCreateAssumedGroupOrReceipt(Cancellation input, String status, String reason) {
+        dates = new ConfirmationDates(DATE, DATE, DATE.plusDays(1), DATE, DATE, null, null);
+        var result = generalWithHistory(input);
+        assertThat(expect(result, "DISQUALIFIED_WIN", status).assumedCurrentState()).isNull();
+        assertThat(result.assumedCurrentStateGroups()).isEmpty();
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo(reason);
+        assertThat(result.rankGroup()).isEqualTo("FIRST");
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "false, false, MET,     FIRST,   4103",
+            "true,  false, UNKNOWN, UNKNOWN,",
+            "true,  true,  NOT_MET, SECOND,  4105"
+    })
+    void separatedSpouseRankUsesConfirmedCoupleHomes(boolean withChild, boolean spouseOwns,
+                                                     String status, String rank, String schedule) {
+        var result = separatedSpouseAnalysis(withChild, spouseOwns);
+        var count = expect(result, "HOUSEHOLD_UNDER_TWO_HOMES", status);
+        assertThat(count.unknownCause()).isEqualTo(schedule == null ? "RULE_NOT_VERIFIED" : null);
+        assertThat(result.rankGroup()).isEqualTo(rank);
+        assertThat(result.priorityGroup()).isEqualTo("LOCAL");
+        assertThat(result.receiptRouteScheduleIds()).isEqualTo(schedule == null ? List.of() : List.of(schedule));
+    }
+
+    @Test
+    void assumedHouseholdDoesNotConfirmSecondRankForSeparatedSpouseWithTwoHomes() {
+        dates = new ConfirmationDates(DATE, DATE.minusDays(1), DATE, DATE, DATE, (short) 2025, (short) 2026);
+        var result = separatedSpouseAnalysis(true, true);
+
+        var count = expect(result, "HOUSEHOLD_UNDER_TWO_HOMES", "NOT_MET");
+        assertThat(count.assumedCurrentState()).isTrue();
+        assertThat(count.unknownCause()).isNull();
+        assertThat(result.assumedCurrentStateGroups()).containsExactly(AssumedGroup.HOUSEHOLD);
+        assertThat(result.rankGroup()).isEqualTo("UNKNOWN");
+        assertThat(result.priorityGroup()).isEqualTo("LOCAL");
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    private EligibilityResult separatedSpouseAnalysis(boolean withChild, boolean spouseOwns) {
+        ownHome(null);
+        if (withChild) {
+            child(TEN_YEARS_OLD, null);
+        }
+        if (spouseOwns) {
+            homes.add(new Home("spouse-home", HomeOwner.SPOUSE, null, homes.getFirst().facts(), false));
+        }
+        var facts = new SpouseFacts(THREE_YEARS, false, spouseOwns, false, null, false, 0L,
+                DATE.minusYears(35), true, null, null, null);
+        spouse = new Spouse(facts, profile().residence(), account);
+
+        return generalWithHistory(Cancellation.NONE, ApplicantRole.SPOUSE);
+    }
+
+    private EligibilityResult generalWithHistory(Cancellation input) {
+        return generalWithHistory(input, ApplicantRole.SELF);
+    }
+
+    private EligibilityResult generalWithHistory(Cancellation input, ApplicantRole role) {
+        var rules = new RuleSetCatalog();
+        var clock = Clock.fixed(Instant.parse("2026-12-17T00:00:00Z"), ZoneOffset.UTC);
+        var service = new MemberEligibilityService(mock(AnnouncementQueryService.class), mock(ProfileAnswerReader.class),
+                rules, new EligibilityEvaluator(rules), clock);
+        var source = noticeSource(1024, 2050, "GENERAL", 3101, false);
+        var answers = role == ApplicantRole.SELF ? new DisqualifiedWinPolicy.Answers(input.history, null)
+                : new DisqualifiedWinPolicy.Answers(null, input.history);
+        return service.evaluate(source, profile(), role, LocalDate.now(clock), answers);
+    }
+
+    @Test
+    void legacyNoticeDatePreservesFirstRankAndLocalReceipt() {
+        dates = new ConfirmationDates(DATE, null, null, null, null, null, null);
+        account = savings(DATE.minusYears(2), 3_000_000L);
+        ownHome(null);
+        var result = legacyGeneral(GoldenCase.G01);
+        assertThat(result.assumedCurrentStateGroups()).isEmpty();
+        assertThat(expect(result, "SUBSCRIPTION_ACCOUNT_AMOUNT", "MET").assumedCurrentState()).isFalse();
+    }
+
+    @Test
+    void legacyNoticeDatePreservesSecondRankAndLocalReceipt() {
+        dates = new ConfirmationDates(DATE, null, null, null, null, null, null);
+        account = savings(THREE_YEARS, 2_999_999L);
+        var result = legacyGeneral(GoldenCase.G02);
+        assertThat(result.assumedCurrentStateGroups()).isEmpty();
+        assertThat(expect(result, "SUBSCRIPTION_ACCOUNT_AMOUNT", "NOT_MET").assumedCurrentState()).isFalse();
+    }
 
     @Test
     @DisplayName("G01 2024-11-13 가입, 300만원, 세대 1주택 → 수기 충족 (24개월 경계, 1순위 가능)")
@@ -125,7 +295,7 @@ class SupplyTypeAcceptanceTest {
         expect(result, "HOUSEHOLDER", "MET");
         expect(result, "NO_RECENT_WIN", "MET");
         expect(result, "SUBSCRIPTION_ACCOUNT_PERIOD", "MET");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
     }
 
     @Test
@@ -149,6 +319,56 @@ class SupplyTypeAcceptanceTest {
         var result = analyze(GoldenCase.F03, 2055, "FIRST_TIME_BUYER");
         assertThat(expect(result, "FIRST_INCOME_TAX", "NOT_ANSWERED").reason()).contains("최근 1년", "5개년");
         assertThat(result.reason()).isEqualTo("MORE_INPUT_REQUIRED");
+    }
+
+    @Test
+    void singleBuyerWithoutModelNeedsUserSelection() {
+        var result = singleBuyer(null);
+        var area = expect(result, "FIRST_SINGLE_AREA", "NOT_ANSWERED");
+        assertThat(area.unknownCause()).isNull();
+        assertThat(area.reason()).contains("주택형을 선택");
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("MORE_INPUT_REQUIRED");
+        assertThat(result.deferralCauses()).containsExactly(DeferralCause.USER_INPUT_MISSING);
+    }
+
+    @ParameterizedTest
+    @CsvSource({", missing", "0, zero", "-1, negative"})
+    void selectedModelWithInvalidAreaNeedsNoticeEvidence(BigDecimal area, String scenario) {
+        var result = singleBuyer(new EligibilitySource.Model(3101, area, 1, "CONFIRMED"));
+        var check = expect(result, "FIRST_SINGLE_AREA", "UNKNOWN");
+        assertThat(check.unknownCause()).as(scenario).isEqualTo("SOURCE_MISSING");
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("MISSING_NOTICE_EVIDENCE");
+        assertThat(result.deferralCauses()).containsExactly(DeferralCause.NOTICE_DATA_MISSING);
+    }
+
+    @Test
+    void singleBuyerAtSixtySquareMetersMeetsAreaLimit() {
+        var result = singleBuyer(new EligibilitySource.Model(3101, BigDecimal.valueOf(60), 1, "CONFIRMED"));
+        expect(result, "FIRST_SINGLE_AREA", "MET");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
+    }
+
+    private EligibilityResult singleBuyer(EligibilitySource.Model model) {
+        taxFiveYears = true;
+        employment = DATE.minusYears(5);
+        Long modelId = model == null ? null : model.id();
+        var source = new EligibilitySource(1024, 1, "fixture:2026000560", DATE, "https://example.com/notice",
+                "SEOUL", "ACTIVE", "PRIVATE", List.of("11"), 2055, "FIRST_TIME_BUYER", model, List.of(),
+                new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null), HousingType.PRIVATE_APT);
+        return analyzeSource(source, 2055, modelId);
+    }
+
+    private EligibilityResult analyzeSource(EligibilitySource source, long id, Long modelId) {
+        var announcements = mock(AnnouncementQueryService.class);
+        var profiles = mock(ProfileAnswerReader.class);
+        when(announcements.requireEligibilitySource(1024, id, modelId)).thenReturn(source);
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile()));
+        var rules = new RuleSetCatalog();
+        var clock = Clock.fixed(Instant.parse("2026-12-17T00:00:00Z"), ZoneOffset.UTC);
+        var service = new MemberEligibilityService(announcements, profiles, rules, new EligibilityEvaluator(rules), clock);
+        return service.analyzeSupply(new AnalysisIdentity.Member(42), 1024, id, modelId);
     }
 
     @Test
@@ -219,7 +439,7 @@ class SupplyTypeAcceptanceTest {
         var result = analyze(GoldenCase.W04, 2053, "NEWLYWED");
         assertThat(expect(result, "INCOME_OR_REAL_ESTATE", "MET").reason()).contains("추첨공급");
         expect(result, "SP-MARRY", "MET");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
     }
 
     @Test
@@ -241,7 +461,7 @@ class SupplyTypeAcceptanceTest {
         child(LocalDate.of(2007, 11, 14), null);
         account = savings(LocalDate.of(2026, 5, 13), 3_000_000L);
         var result = analyze(GoldenCase.M01, 2052, "MULTI_CHILD");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
         expect(result, "SP-MULTI", "MET");
         expect(result, "HOUSEHOLD_HOMELESS", "MET");
         expect(result, "SUBSCRIPTION_ACCOUNT_PERIOD", "MET");
@@ -285,7 +505,7 @@ class SupplyTypeAcceptanceTest {
     void e01InLawAtBothBoundaries() {
         marry(DATE.minusYears(5), false);
         parent(Relationship.SPOUSE_LINEAL_ASCENDANT, LocalDate.of(1961, 11, 13), THREE_YEARS, false, false);
-        assertThat(elder(GoldenCase.E01, "MET").reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(elder(GoldenCase.E01, "MET").reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
     }
 
     @Test
@@ -366,7 +586,7 @@ class SupplyTypeAcceptanceTest {
         child(LocalDate.of(2024, 11, 13), null);
         income = 9_793_892L;
         var result = newborn(GoldenCase.N01, "MET");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
         assertThat(expect(result, "INCOME_OR_REAL_ESTATE", "MET").reason()).contains("우선공급", "130%");
     }
 
@@ -449,11 +669,14 @@ class SupplyTypeAcceptanceTest {
         return new EligibilitySource.Schedule(id, type, date, date, area);
     }
 
-    private EligibilityResult analyze(GoldenCase scenario, long id, String type) {
-        boolean relocated = type.equals("RELOCATED_INSTITUTION");
-        long notice = relocated ? 9000 : 1024;
-        long model = relocated ? 9002 : 3101;
-        var source = new EligibilitySource(notice, 1, relocated ? "example:relocated" : "fixture:2026000560",
+    private EligibilityResult legacyGeneral(GoldenCase scenario) {
+        var result = analyzeSource(noticeSource(1024, 2050, "GENERAL", 3101, false), 2050, 3101L);
+        scenario.verify(result);
+        return result;
+    }
+
+    private static EligibilitySource noticeSource(long notice, long id, String type, long model, boolean relocated) {
+        return new EligibilitySource(notice, 1, relocated ? "example:relocated" : "fixture:2026000560",
                 DATE, "https://example.com/notice", relocated ? "GANGWON" : "SEOUL", "ACTIVE", "PRIVATE",
                 List.of(relocated ? "51" : "11"), id, type,
                 new EligibilitySource.Model(model, new BigDecimal("84.9409"), 1, "CONFIRMED"),
@@ -463,6 +686,13 @@ class SupplyTypeAcceptanceTest {
                         slot(4105, "PRIORITY_2_RECEIPT", 26, "LOCAL"),
                         slot(4106, "PRIORITY_2_RECEIPT", 26, "OTHER_AREA")) : List.of(),
                 new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null), HousingType.PRIVATE_APT);
+    }
+
+    private EligibilityResult analyze(GoldenCase scenario, long id, String type) {
+        boolean relocated = type.equals("RELOCATED_INSTITUTION");
+        long notice = relocated ? 9000 : 1024;
+        long model = relocated ? 9002 : 3101;
+        var source = noticeSource(notice, id, type, model, relocated);
         var announcements = mock(AnnouncementQueryService.class);
         var profiles = mock(ProfileAnswerReader.class);
         when(announcements.requireEligibilitySource(notice, id, model)).thenReturn(source);
@@ -477,8 +707,7 @@ class SupplyTypeAcceptanceTest {
         if (id == 2050 || id >= 2052 && id <= 2056) {
             expect(result, "MINIMUM_ADULT_AGE", "MET");
             expect(result, "APPLICATION_RESIDENCE", "MET");
-            assertThat(expect(result, "DISQUALIFIED_WIN", "UNKNOWN").unknownCause())
-                    .isEqualTo("OUT_OF_INPUT_SCOPE");
+            expect(result, "DISQUALIFIED_WIN", "MET");
             String history = spouse != null && spouse.facts().marriedOn() == null ? "NOT_ANSWERED" : "MET";
             expect(result, "REWINNING_RESTRICTION", history);
             if (id != 2050) {
@@ -486,11 +715,10 @@ class SupplyTypeAcceptanceTest {
             }
         }
         scenario.verify(result);
-        // #183 연결 전 실제 응답을 먼저 검증하고, 같은 공고·답변에 #252 입력만 추가해 전체 판정을 다시 실행한다.
+        // 제58조 답변만 교체해 실제 회원 조회와 명의별 매핑을 함께 검증한다.
         assertAll(scenario.name(), Arrays.stream(Cancellation.values()).map(input -> () -> {
-            var answers = new DisqualifiedWinPolicy.Answers(input.history, null);
-            var connected = service.evaluate(source, snapshot, ApplicantRole.SELF, LocalDate.now(clock),
-                    Optional.of(answers));
+            when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(input.history)));
+            var connected = service.analyzeSupply(new AnalysisIdentity.Member(42), notice, id, model);
             scenario.verifyConnected(result, connected, input);
             if (input == Cancellation.NONE && !"UNSUPPORTED_SUPPLY".equals(scenario.knownDeferral())) {
                 scenario.verifyGoldenDecision(connected.checks(), type);
@@ -502,14 +730,18 @@ class SupplyTypeAcceptanceTest {
     }
 
     private ProfileAnswersSnapshot profile() {
+        return profile(Cancellation.NONE.history);
+    }
+
+    private ProfileAnswersSnapshot profile(DisqualifiedWinPolicy.History history) {
         boolean owns = homes.stream().anyMatch(h -> h.role() == HomeOwner.APPLICANT);
         int children = (int) members.stream()
                 .filter(m -> m.facts().relationship() == Relationship.LINEAL_DESCENDANT).count();
-        var applicant = new Applicant(DATE.minusYears(35), true, owns, false, null, false,
+        var applicant = new Applicant(DATE.minusYears(35), true, owns, previouslyOwned, null, false,
                 1 + members.size() + (spouse == null ? 0 : 1), children, true, (short) homes.size(), true,
                 income, unborn, null, employment, null, null, taxFiveYears, income, null, assets,
-                null, false, null, null, null, null, null);
-        var dates = new ConfirmationDates(DATE, DATE, DATE, DATE, DATE, (short) 2025, (short) 2026);
+                null, false, null, null, null, null, null,
+                history.hasDisqualifiedWinCancellation(), history.disqualifiedWonOn());
         var area = new Residence("11", null, ProfileAnswersSnapshot.OverseasStay.NO, null, true,
                 "11", seoulSince, null, null);
         return new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE,
@@ -524,7 +756,7 @@ class SupplyTypeAcceptanceTest {
 
     private void marry(LocalDate date, boolean previouslyOwned) {
         spouse = new Spouse(new SpouseFacts(date, true, false, previouslyOwned, null, false, 0L,
-                DATE.minusYears(35), false, null), null, null);
+                DATE.minusYears(35), false, null, null, null), null, null);
     }
 
     private void child(LocalDate birth, LocalDate adopted) {
@@ -639,7 +871,6 @@ class SupplyTypeAcceptanceTest {
         // #192 입력이나 지원 범위가 확장되면 해당 사례만 제거하고 수기 정답은 유지한다.
         private String knownDeferral() {
             return switch (this) {
-                case G01, G02, G05, F01, W01, W04, M01, E01, N01 -> "PARTIAL_RULES";
                 case I01, I02, I03, R01, R02, R03 -> "UNSUPPORTED_SUPPLY";
                 case N03, N04 -> "RULE_NOT_VERIFIED";
                 default -> null;
@@ -757,4 +988,42 @@ class SupplyTypeAcceptanceTest {
             };
         }
     }
+@ParameterizedTest(name = "1주택 세대의 일반공급 가점제 제외 여부, 규제지역={0}")
+    @ValueSource(booleans = {true, false})
+    void excludesOneHomeFromPointsOnlyForRegulatedNotice(boolean regulated) {
+        // Given: 06-2 §7 제28조제6항. 최근 가점제 당첨 이력이 없는 동일한 1주택 세대다.
+        ownHome(null);
+        var source = new EligibilitySource(1024, 1, "fixture:2026000560", DATE,
+                "https://example.com/notice", "SEOUL", "ACTIVE", "PRIVATE", List.of("11"), 2050,
+                "GENERAL", new EligibilitySource.Model(3101, new BigDecimal("84.9409"), 1, "CONFIRMED"),
+                List.of(), new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null),
+                HousingType.PRIVATE_APT);
+        var rules = regulated ? new RuleSetCatalog() : GeneralNoticeFixture.nonRegulated(source);
+        var selection = rules.selectMember(source);
+        assertThat(selection.noticeRuleSetKey()).isNotNull();
+        var announcements = mock(AnnouncementQueryService.class);
+        var profiles = mock(ProfileAnswerReader.class);
+        when(announcements.requireEligibilitySource(1024, 2050, null)).thenReturn(source);
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile()));
+        var clock = Clock.fixed(Instant.parse("2026-12-17T00:00:00Z"), ZoneOffset.UTC);
+        var service = new MemberEligibilityService(announcements, profiles, rules, new EligibilityEvaluator(rules), clock);
+
+        // When
+        var result = service.score(new AnalysisIdentity.Member(42), 1024, 2050);
+
+        // Then: 양쪽 모두 1순위이며 비규제 공고비율에서는 1주택만으로 가점제에서 제외하지 않는다.
+        assertThat(result.rank()).isEqualTo("FIRST");
+        assertThat(result.ruleVersion()).isEqualTo(selection.noticeRuleSetKey());
+        if (regulated) {
+            assertThat(result.status()).isEqualTo(EligibilityMvpContract.ScoreResultStatus.NOT_APPLICABLE);
+            assertThat(result.notApplicableReason()).contains("1주택");
+            assertThat(result.items()).isEmpty();
+        } else {
+            assertThat(result.status()).isNotEqualTo(EligibilityMvpContract.ScoreResultStatus.NOT_APPLICABLE);
+            assertThat(result.notApplicableReason()).isNull();
+            assertThat(result.items()).extracting(EligibilityMvpContract.ScoreItem::name)
+                    .containsExactlyInAnyOrder("POINT-HOME", "POINT-DEP", "POINT-ACCOUNT");
+        }
+    }
+
 }

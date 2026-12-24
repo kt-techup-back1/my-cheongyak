@@ -43,6 +43,25 @@ class ApplicantRoleTest {
     }
 
     @Test
+    void sharedRegisterMissingParentBirthRequiresAnswer() {
+        var parent = person(Relationship.LINEAL_ASCENDANT, RegisteredWith.BOTH, null);
+        var input = profile(parent, true, DATE.minusYears(10));
+        for (var role : ApplicantRole.values()) {
+            var result = families.evaluate(FamilySupply.ELDERLY_PARENT_SUPPORT, input, role);
+            assertThat(result.status()).isEqualTo("UNKNOWN");
+            assertThat(result.unknownCause()).isEqualTo("NOT_ANSWERED");
+        }
+    }
+
+    @Test
+    void separatedRegisterMissingParentBirthStillRequiresAnswer() {
+        var parent = person(Relationship.LINEAL_ASCENDANT, RegisteredWith.SPOUSE, null);
+        var input = profile(parent, false, DATE.minusYears(10));
+        var result = families.evaluate(FamilySupply.ELDERLY_PARENT_SUPPORT, input, spouse);
+        assertThat(result.unknownCause()).isEqualTo("NOT_ANSWERED");
+    }
+
+    @Test
     void separatedRegistersDoNotTransferResidenceOrDuration() {
         var parent = person(Relationship.LINEAL_ASCENDANT, RegisteredWith.SPOUSE, DATE.minusYears(70));
         var input = profile(parent, false, DATE.minusYears(10));
@@ -51,6 +70,8 @@ class ApplicantRoleTest {
         assertThat(viewed.sameResidentRegister()).isTrue();
         assertThat(viewed.actuallyResidingTogether()).isNull();
         assertThat(viewed.joinedHouseholdOn()).isNull();
+        assertThat(families.evaluate(FamilySupply.ELDERLY_PARENT_SUPPORT, input, spouse).unknownCause())
+                .isEqualTo("RULE_NOT_VERIFIED");
         assertThat(families.evaluate(FamilySupply.ELDERLY_PARENT_SUPPORT, input, spouse).status()).isEqualTo("UNKNOWN");
         assertThat(families.evaluate(FamilySupply.ELDERLY_PARENT_SUPPORT, input).status()).isEqualTo("NOT_MET");
     }
@@ -173,7 +194,7 @@ class ApplicantRoleTest {
         Applicant self = mock(Applicant.class);
         when(self.householdMembersComplete()).thenReturn(true);
         when(self.childCount()).thenReturn(null);
-        var partner = new SpouseFacts(married, same, false, false, null, false, null, DATE.minusYears(35), false, true);
+        var partner = new SpouseFacts(married, same, false, false, null, false, null, DATE.minusYears(35), false, true, null, null);
         return new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE,
                 ProfileAnswersSnapshot.MaritalStatus.MARRIED, self, DATES, null, null, new Spouse(partner, null, null),
                 List.of(new HouseholdMember("relative", relative)), List.of(), List.of());

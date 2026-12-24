@@ -22,9 +22,8 @@ import java.util.List;
 
 /** 06-1 §4. 민영 84점표의 적용 근거와 점수 항목의 산정 완료도를 구분한다. */
 final class AnnouncementScore {
-    record Requirements(Long depositMinimum, LocalDate accountPeriodMetOn, LocalDate residenceMetOn) {
-        static final Requirements NONE = new Requirements(null, null, null);
-    }
+    record Requirements(Long depositMinimum, LocalDate accountPeriodMetOn, LocalDate residenceMetOn,
+                        boolean regulatedArea) { }
 
     private AnnouncementScore() {
     }
@@ -46,7 +45,7 @@ final class AnnouncementScore {
         if ("GENERAL".equals(source.supplyType()) && profile != null
                 && eligibility.noticeRuleSetKey() != null
                 && eligibility.evaluationBasis() == EligibilityResult.EvaluationBasis.CONFIRMED) {
-            String exclusion = generalExclusion(profile, eligibility);
+            String exclusion = generalExclusion(profile, eligibility, requirements.regulatedArea());
             if (exclusion != null) {
                 return empty(eligibility, url, rank, exclusion);
             }
@@ -76,10 +75,14 @@ final class AnnouncementScore {
     }
 
     private static String notApplicableReason(EligibilitySource source) {
+        if (source.recruitment() != null && source.recruitment().type() == EligibilitySource.RecruitmentType.REMAINING) {
+            return "잔여세대 모집에는 민영주택 84점 가점표를 적용하지 않습니다.";
+        }
         if ("NATIONAL".equals(source.housingClassification()) || source.housingType() == HousingType.PUBLIC_SALE) {
             return "국민주택에는 민영주택 84점 가점표를 적용하지 않습니다.";
         }
         return switch (source.housingType()) {
+            case OFFICETEL_URBAN -> "오피스텔·도시형 생활주택에는 민영주택 84점 가점표를 적용하지 않습니다.";
             case HAPPY_RENTAL, NATIONAL_RENTAL, PURCHASE_RENTAL, JEONSE_RENTAL ->
                     "임대주택은 별도의 선정 기준을 적용합니다.";
             case PRIVATE_APT -> switch (source.supplyType()) {
@@ -93,12 +96,13 @@ final class AnnouncementScore {
         };
     }
 
-    // 06-2 §7 제28조제6항. 현재 검증된 문래 일반공급은 규제지역으로, 순위와 가점제 제외를 구분한다.
-    private static String generalExclusion(ProfileAnswersSnapshot profile, EligibilityResult eligibility) {
+    // 06-2 §7 제28조제6항. 비규제 공고비율의 예외는 1주택에만 적용하고 최근 가점제 당첨은 별도로 확인한다.
+    private static String generalExclusion(ProfileAnswersSnapshot profile, EligibilityResult eligibility,
+                                           boolean regulatedArea) {
         var checks = eligibility.checks();
         boolean ownsHome = checks.stream().anyMatch(c -> "HOUSEHOLD_HOMELESS".equals(c.conditionCode())
                 && "NOT_MET".equals(c.status()));
-        if (ownsHome && checks.stream().anyMatch(c -> "HOUSEHOLD_UNDER_TWO_HOMES".equals(c.conditionCode())
+        if (regulatedArea && ownsHome && checks.stream().anyMatch(c -> "HOUSEHOLD_UNDER_TWO_HOMES".equals(c.conditionCode())
                 && "MET".equals(c.status()))) {
             return "1주택 보유 세대는 이 공고의 일반공급 가점제 대상에서 제외됩니다.";
         }
@@ -125,18 +129,14 @@ final class AnnouncementScore {
 
     private static List<ScoreResultAssumedCurrentStateGroupItem> assumptions(ProfileScore points,
                                                                              EligibilityResult eligibility) {
-        var missing = points.missingItemCodes();
-        return eligibility.assumedCurrentStateGroups().stream().filter(group -> switch (group) {
-            case HOUSEHOLD -> !missing.contains("POINT-DEP") || !missing.contains("POINT-HOME");
-            case HOUSING -> !missing.contains("POINT-HOME");
-            case SUBSCRIPTION -> !missing.contains("POINT-ACCOUNT");
-        }).map(group -> ScoreResultAssumedCurrentStateGroupItem.valueOf(group.name())).toList();
+        return ProfileScoreCalculator.scoreGroups(eligibility.assumedCurrentStateGroups(), points.missingItemCodes());
     }
 
     // 가점표 적용 여부나 기준일이 불명확하면 점수 계산 없이 확인 가능한 입력 누락만 안내한다.
     private static ScoreResult missingEvidence(ProfileAnswersSnapshot profile, EligibilitySource source,
                                                String rank, URI url) {
-        var missing = missingInputs(profile);
+        boolean elder = FamilySupply.from(source.supplyType()) == FamilySupply.ELDERLY_PARENT_SUPPORT;
+        var missing = ProfileScoreCalculator.missingInputs(profile, source.noticeDate(), elder);
         var hints = inputHints(missing, url);
         String summary = source.noticeDate() == null ? "모집공고일과 공식 공고 원문을 확인하세요."
                 : "공식 공고 원문에서 주택 분류와 모집 유형을 확인하세요.";
@@ -144,25 +144,6 @@ final class AnnouncementScore {
         return new ScoreResult(ScoreResultStatus.NEEDS_REVIEW, null, rank, null, List.of(),
                 ScoreResultScoreCompleteness.UNKNOWN, null, missing, List.copyOf(hints), List.of(),
                 null, source.noticeDate(), url);
-    }
-
-    private static List<String> missingInputs(ProfileAnswersSnapshot profile) {
-        var applicant = profile == null ? null : profile.applicant();
-        var account = profile == null ? null : profile.subscription();
-        var missing = new ArrayList<String>();
-        if (applicant == null || applicant.birthDate() == null || applicant.ownsHome() == null
-                || !Boolean.TRUE.equals(applicant.ownedHomesComplete()) || applicant.ownedHomePreviously() == null
-                || Boolean.TRUE.equals(applicant.ownedHomePreviously()) && applicant.disposedHomeOn() == null) {
-            missing.add("POINT-HOME");
-        }
-        if (applicant == null || !Boolean.TRUE.equals(applicant.householdMembersComplete())) {
-            missing.add("POINT-DEP");
-        }
-        if (account == null || account.accountHasAccount() == null
-                || Boolean.TRUE.equals(account.accountHasAccount()) && account.accountQualifyingJoinedOn() == null) {
-            missing.add("POINT-ACCOUNT");
-        }
-        return List.copyOf(missing);
     }
 
     private static List<ImprovementHint> inputHints(List<String> missing, URI url) {

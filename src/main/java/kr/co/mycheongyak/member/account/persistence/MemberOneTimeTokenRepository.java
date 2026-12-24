@@ -22,6 +22,13 @@ public interface MemberOneTimeTokenRepository extends Repository<MemberOneTimeTo
                  @Param("hash") byte[] hash, @Param("createdAt") OffsetDateTime createdAt,
                  @Param("expiresAt") OffsetDateTime expiresAt);
 
+    /** 소비하지 않고 토큰의 회원만 찾습니다. 회원 행을 먼저 잠그기 위한 조회이며 유효성은 {@link #consume}에서 판정합니다. */
+    @Query(value = """
+            select member_id from member_one_time_token
+            where purpose = :#{#purpose.name()} and token_hash = :hash
+            """, nativeQuery = true)
+    Optional<Long> findMemberId(@Param("purpose") MemberOneTimeToken.Purpose purpose, @Param("hash") byte[] hash);
+
     /** 미사용·미만료인 해시만 소비해 회원 ID를 반환합니다. 값이 이미 소비됐으면 빈 결과입니다. */
     @Query(value = """
             update member_one_time_token set used_at = clock_timestamp()

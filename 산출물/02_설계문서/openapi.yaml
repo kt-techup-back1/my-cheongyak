@@ -13,34 +13,16 @@ x-scaffolding-contract:
     after: applicable-input-and-security-guards
     response: {$ref: '#/components/responses/ScaffoldingNotImplemented'}
     operationIds:
-    - reissue
-    - logout
-    - requestPasswordReset
-    - confirmPasswordReset
-    - requestEmailVerification
-    - confirmEmailVerification
     - startKakaoLogin
     - completeKakaoLogin
     - completeKakaoLink
     - withdrawMember
-    - getMyProfile
-    - replaceMyProfile
-    - importGuestDraft
-    - getMyPreferences
-    - replaceMyPreferences
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
-    - requestAnnouncementSync
-    - confirmAnnouncementCancellation
     - searchRecommendations
     - getDashboard
     - estimateFinances
-    - listNearbyFacilities
-    - getWalkingRoute
-    - listMyInterests
-    - saveMyInterest
-    - removeMyInterest
     - listMyNotifications
     - markMyNotificationRead
     - getMyNotificationSettings
@@ -333,7 +315,7 @@ paths:
         유효한 회원 Bearer 토큰을 제출하면 쿠키 유무와 관계없이 회원 분기를 선택합니다.
         회원은 본인 프로필로 분석하며 프로필이 없으면 USER_INPUT_MISSING을 포함해 보류합니다. 문래 민영 일반공급 및 특별공급의 검증된 조건을 판정합니다.
         회원은 확정된 필수 조건 미충족 시 NOT_MET, 필수 조건을 모두 충족하면 MET, 추가 확인이 필요하거나 미래 공고이면 NEEDS_REVIEW입니다.
-        제58조 답변 연결 전에는 해당 조건이 남아 있어 다른 필수 조건을 모두 충족해도 PARTIAL_RULES로 보류합니다.
+        제58조 부적격 당첨 제한은 신청 명의자의 프로필 답변으로 판정합니다. ALONE에서 배우자 명의로 분석하면 배우자의 제58조 답변은 미입력으로 처리합니다.
         회원이 선택한 명의로 노부모부양(SP-ELDER), 다자녀(SP-MULTI), 신생아(SP-NEW)의 가족 조건을 APPLICATION 범위에서 제공합니다.
         세대 무주택은 별도 조건이고 노부모부양·신생아는 세대주 조건도 확인합니다.
         자녀 인정에 임신·입양 증빙이 필요하면 UNKNOWN, 판단에 필요한 입력이 부족하면 NOT_ANSWERED로 표시합니다.
@@ -576,6 +558,7 @@ paths:
       x-requirements:
       - FR-01
       summary: 비밀번호 재설정 요청
+      description: 비밀번호가 있는 계정이면 가입 주소로 30분 동안 한 번 쓸 수 있는 링크({서비스 Origin}/#reset-password/{token})를 보냅니다. 다시 요청하면 이전 토큰은 무효입니다. 발송은 응답 뒤에 처리하며 성공 여부를 알려 주지 않습니다.
       security: []
       parameters:
       - {$ref: '#/components/parameters/Origin'}
@@ -597,7 +580,7 @@ paths:
       tags:
       - 회원·인증
       operationId: confirmPasswordReset
-      description: 재설정 완료 시 기존 모든 브라우저 세션의 Access와 Refresh 사용을 즉시 종료합니다.
+      description: 재설정 완료 시 기존 모든 브라우저 세션의 Access와 Refresh 사용을 즉시 종료합니다. 없는·만료된·이미 쓴 토큰은 구분하지 않고 같은 400입니다.
       x-stage: mvp-draft
       x-requirements:
       - FR-01
@@ -628,7 +611,7 @@ paths:
       - FR-01
       - FR-08
       summary: 내 가입 이메일로 소유 확인 메일 요청
-      description: 로그인한 회원의 가입 이메일로 일회성 확인 링크를 보냅니다. 받을 주소는 토큰의 회원에서만 정하며 본문으로 받지 않습니다. 다시 요청하면 이전 토큰은 무효입니다. 이미 확인된 계정은 메일을 보내지 않고 같은 202를 반환합니다. 이메일 알림은 확인된 주소에만 보냅니다.
+      description: 로그인한 회원의 가입 이메일로 24시간 동안 한 번 쓸 수 있는 확인 링크({서비스 Origin}/#verify-email/{token})를 보냅니다. 받을 주소는 토큰의 회원에서만 정하며 본문으로 받지 않습니다. 다시 요청하면 이전 토큰은 무효입니다. 이미 확인된 계정은 메일을 보내지 않고 같은 202를 반환합니다. 이메일 알림은 확인된 주소에만 보냅니다.
       security:
       - bearerAuth: []
       responses:
@@ -826,6 +809,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Profile'}
+              examples:
+                empty:
+                  value: {}
+                minimal:
+                  value: {revision: 0, applyingWith: ALONE, maritalStatus: SINGLE, winningHistory: [], household: [], ownedHomes: []}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
@@ -837,7 +825,10 @@ paths:
       x-requirements:
       - FR-02
       summary: 내 청약 프로필 교체
-      description: revision으로 동시 수정을 막습니다. 다른 화면에서 먼저 저장해 버전이 바뀌었으면 409 STATE_CONFLICT이고, 다시 조회한 뒤 저장합니다.
+      description: |
+        최초 저장은 revision을 생략하거나 null로 보내고, 교체는 조회한 revision을 보냅니다.
+        400 INVALID_REQUEST이면 입력값을 수정합니다. 409 STATE_CONFLICT이면 최신 프로필을 다시 조회해
+        혼인 상태, 배우자, 주택 소유 관계와 변경 내용을 확인한 뒤 다시 저장합니다.
       security:
       - bearerAuth: []
       requestBody:
@@ -853,9 +844,42 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Profile'}
-        '400': {$ref: '#/components/responses/BadRequest'}
+        '400':
+          description: |
+            INVALID_REQUEST. 형식 오류, 수집이 허용되지 않은 답변, 혼인 상태와 신청 명의의 모순,
+            중복·타 회원·삭제된 세대원 또는 주택 키 참조 등 잘못된 입력입니다.
+            - 병합 후 최종 applyingWith가 ALONE일 때 spouse.hasDisqualifiedWinCancellation 또는
+              spouse.disqualifiedWonOn에 null이 아닌 값(false 포함)을 보내면 거절합니다.
+              명의를 생략해 ALONE이 되는 경우도 포함합니다. v1 교체에서 명의를 생략하면 기존 명의를 유지합니다.
+            - P01. spouseResetConfirmed=true와 신규 spouse를 함께 보낼 때 maritalStatus가 생략·null이거나
+              신규 배우자 또는 applyingWith와 모순되는 경우입니다.
+            - P04. DISPOSED 처리 시 명시한 ownedHomePreviously가 true가 아니거나 disposedHomeOn이
+              기존 처분일과 이번 처분일 중 가장 최근 날짜와 다른 경우입니다. 두 값을 생략하면 처분 결과를 반영합니다.
+              최종 ownedHomesComplete와 남은 소유 관계에 따른 ownsHome 또는 기존 보유 수에서 처분 수를 뺀 값
+              (최소 0)과 요청값이 충돌해도 거절합니다. 처분만으로 목록 완전성을 확정하지 않습니다.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
         '401': {$ref: '#/components/responses/Unauthorized'}
-        '409': {$ref: '#/components/responses/Conflict'}
+        '409':
+          description: |
+            STATE_CONFLICT. 기존 프로필과 revision 및 하위 데이터는 변경되지 않습니다.
+            - 최초 저장에 숫자 revision을 보내거나 기존 프로필 교체 시 revision을 생략·null로 보내거나
+              현재 revision과 다른 값을 보낸 경우입니다.
+            - P02. 기존 배우자가 있고 명시적 배우자 초기화 없이 최종 applyingWith가 ALONE이며 혼인 상태를 알 수 없는 경우입니다. v1(clientSchemaVersion 생략 포함)은 maritalStatus를 생략하면 기존 값을 유지하므로 기존 값도 없을 때 거절합니다. v2는 생략하면 거절하며, 명시적 null은 두 버전 모두 거절합니다.
+            - P03. 혼인 종료 또는 배우자 초기화 없이 v2 요청에서 기존 배우자와 공동 소유 주택이 함께 빠진 경우입니다.
+            - 구버전 요청으로 기존 세대원·소유 관계 또는 당첨 이력의 확장 정보가 손실될 수 있는 경우입니다.
+            - v2 요청에서 재확인 대기 주택을 누락하거나 재확인 대상이 아닌 주택에 해제 처리를 요청한 경우입니다.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              examples:
+                revisionConflict:
+                  value: {code: STATE_CONFLICT, message: 현재 상태와 충돌하는 요청입니다.}
         '429': {$ref: '#/components/responses/TooManyRequests'}
   /members/me/profile/import-draft:
     post:
@@ -868,6 +892,9 @@ paths:
       summary: 동의한 임시 답변을 프로필에 이관
       description: >-
         전체 저장 동의 후 프로필과 선호를 원자적으로 이관합니다.
+        클라이언트는 로그인·가입 화면에서 "입력하신 정보를 계정에 저장합니다"에 미리 동의받은 경우에만 호출합니다. 동의하지 않으면 호출하지 않으며 임시 입력은 기존 만료 시점까지 보관합니다.
+        프로필이 없으면 사전 동의 후 overwriteExisting=false로 자동 이관합니다. 처리 중 프로필이 생기면 교체 확인이 필요합니다.
+        preferredHousingTypes는 임시 입력에 비어 있지 않은 배열이 있을 때만 옮기고, 생략 또는 빈 배열이면 선호를 바꾸지 않습니다. 희망 지역·생활시설은 이관하지 않고 기존 값을 유지합니다.
         최초 처리에는 유효한 임시 쿠키가 필요합니다. 성공한 같은 회원·키·정규화 본문은 쿠키 없이도 현재 프로필을 반환하며 다시 쓰지 않습니다.
         최초 커밋에 성공한 요청만 임시 쿠키를 만료시킵니다. 충돌·검증 실패 시 기존 프로필과 임시 입력을 보존합니다.
       security:
@@ -906,6 +933,7 @@ paths:
             기존 프로필에 overwriteExisting=false이면 PROFILE_EXISTS입니다.
             덮어쓰기를 승인했지만 revision이 생략·null이거나 현재 버전과 다르면 STATE_CONFLICT입니다.
             프로필이 없는데 숫자 revision을 보내거나, 성공한 동일 키에 다른 본문을 보내도 STATE_CONFLICT입니다.
+            초안과 기존 항목의 안정 키가 충돌하거나 보호된 확장 정보 또는 재확인 대기 주택이 손실될 경우 STATE_CONFLICT입니다.
             버전 충돌 후 최신 프로필을 다시 읽고 변경 내용을 재확인합니다.
           content:
             application/json:
@@ -933,6 +961,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Preferences'}
+              examples:
+                empty:
+                  value: {preferredRegions: [], facilityCategories: [], preferredHousingTypes: []}
+                saved:
+                  value: {preferredRegions: [GYEONGGI, SEOUL], facilityCategories: [PARK, SUBWAY], preferredHousingTypes: [HAPPY_RENTAL, PRIVATE_APT]}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
@@ -959,6 +992,9 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Preferences'}
+              examples:
+                replaced:
+                  value: {preferredRegions: [GYEONGGI, SEOUL], facilityCategories: [PARK, SUBWAY], preferredHousingTypes: [HAPPY_RENTAL, PRIVATE_APT]}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
@@ -1228,6 +1264,7 @@ paths:
       - FR-11
       summary: 입력에 따른 공고별 자격 분류 건수
       description: 접수 마감이 확인된 공고를 제외하고 모집 유형별로 공고당 한 번 집계합니다. 본인 및 답변이 있는 배우자의 공급·주택형 중 확정 충족이 하나라도 있으면 met, 모두 확정 미충족이면 notMet, 미래 기준일과 그 밖의 보류는 needsReview에 포함합니다.
+      x-approval-sample-input: '문래 fixture, 2026-11-12 23:59:59 KST. 공고 1024의 공고일은 2026-11-13이며 공급이 여러 개여도 미래 공고 한 건을 needsReview로 집계합니다.'
       security:
       - bearerAuth: []
       - guestDraft: []
@@ -1241,6 +1278,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AnalysisCounts'}
+              example:
+                groups:
+                  - {type: MAIN, total: 1, met: 0, needsReview: 1, notMet: 0}
+                  - {type: REMAINING, total: 0, met: 0, needsReview: 0, notMet: 0}
+                  - {type: RENTAL, total: 0, met: 0, needsReview: 0, notMet: 0}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -1256,6 +1298,7 @@ paths:
       - FR-06
       summary: 공급별 순위와 가점 분석
       description: 공고일 기준 민영주택 가점을 산정합니다. 가점표 미적용 시 NOT_APPLICABLE과 사유를 반환합니다. 미래 기준일이나 근거 미확인은 NEEDS_REVIEW로 구분하며, 점수 산정 완료도는 scoreCompleteness로 표시합니다. 가점은 신청 자격이나 당첨을 보장하지 않습니다.
+      x-approval-sample-input: '문래 fixture, 2026-12-19 00:00 KST, 공고 1024 / 일반공급 2050, 공고일 2026-11-13. 공고일 기준 무주택 기간 6년 이상 7년 미만(14점), 부양가족 0명(5점), 통장 가입기간 5년 이상 6년 미만(7점)입니다.'
       security:
       - bearerAuth: []
       - guestDraft: []
@@ -1277,6 +1320,23 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ScoreResult'}
+              example:
+                status: NEEDS_REVIEW
+                notApplicableReason: null
+                rank: UNKNOWN
+                totalPoints: 26
+                assumedCurrentStateGroups: [HOUSEHOLD, SUBSCRIPTION]
+                scoreCompleteness: CONFIRMED
+                partialConfirmedPoints: null
+                missingItemCodes: []
+                improvementHints: []
+                items:
+                  - {name: POINT-HOME, points: 14, reason: 무주택 기간 기준 14점}
+                  - {name: POINT-DEP, points: 5, reason: 부양가족 수 기준 5점}
+                  - {name: POINT-ACCOUNT, points: 7, reason: 청약통장 가입기간 기준 7점}
+                ruleVersion: 'NOTICE:CHEONGYAKHOME:2026000560:2026000560:GENERAL@v1'
+                referenceDate: '2026-11-13'
+                officialUrl: 'https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1'
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -1387,6 +1447,9 @@ paths:
       x-requirements:
       - FR-10
       summary: 단지 주변 시설
+      description: >-
+        검증된 단지 좌표에서 직선거리 1,500m 안의 시설을 가까운 순으로 돌려줍니다. category를 생략하면 모든 유형을 조회합니다.
+        좌표를 확인하지 못한 단지는 status가 NEEDS_REVIEW이고 items가 비어 있습니다.
       security: []
       parameters:
       - name: announcementId
@@ -1419,7 +1482,9 @@ paths:
       - FR-10
       - FR-11
       summary: 선택 시설 도보 예상값
-      description: 검증된 경로 결과를 사용합니다. 경로 확인이 안 되면 시간과 충족 여부는 null입니다.
+      description: >-
+        검증된 경로 결과를 사용합니다. 경로 확인이 안 되면 시간과 충족 여부는 null입니다.
+        직선거리 1,500m 밖의 시설은 404입니다. 직선거리 5m 미만은 경로를 조회하지 않고 0m·0초로 답합니다.
       security: []
       parameters:
       - name: announcementId
@@ -2129,7 +2194,7 @@ components:
           - NEEDS_REVIEW
           - MET
           - NOT_MET
-          description: 신청 자격의 종합 상태입니다. 문래 회원 일반·특별공급은 재당첨 제한을 평가하고 특별공급은 공급 횟수를 별도로 확인하며, 제58조 답변 연결 전에는 DISQUALIFIED_WIN을 UNKNOWN(OUT_OF_INPUT_SCOPE)으로 표시합니다. 연결 후 취소 여부 미입력은 NOT_ANSWERED, 취소 이력이 있으나 당첨일 미상은 UNKNOWN(RULE_NOT_VERIFIED)입니다. 문래 생애최초·신혼부부·신생아의 INCOME_OR_REAL_ESTATE는 소득 또는 추첨공급 부동산 요건을 평가합니다. 회원 문래 생애최초의 SP-FIRST는 과거 주택 소유 이력, FIRST_INCOME_TAX는 명의별 납세 자기신고, FIRST_SINGLE_AREA는 단독세대 면적 조건입니다. 신혼부부의 SP-MARRY는 혼인기간 조건이며 해당 조건 충족만으로 종합 MET을 확정하지 않습니다. 순위, 지역 우선공급, 가점은 별도 결과입니다. 미래 기준일(referenceDate > today)의 예상 분석은 확정 MET으로 반환하지 않고 NEEDS_REVIEW와 evaluationBasis=PROJECTED_FUTURE로 구분합니다.
+          description: 신청 자격의 종합 상태입니다. 문래 회원 일반·특별공급은 재당첨 제한을 평가하고 특별공급은 공급 횟수를 별도로 확인하며, 제58조 DISQUALIFIED_WIN은 명의별로 판정합니다. 취소 여부 미입력은 NOT_ANSWERED, 취소 이력이 있으나 당첨일 미상은 UNKNOWN(RULE_NOT_VERIFIED)입니다. 문래 생애최초·신혼부부·신생아의 INCOME_OR_REAL_ESTATE는 소득 또는 추첨공급 부동산 요건을 평가합니다. 회원 문래 생애최초의 SP-FIRST는 과거 주택 소유 이력, FIRST_INCOME_TAX는 명의별 납세 자기신고, FIRST_SINGLE_AREA는 단독세대 면적 조건입니다. 신혼부부의 SP-MARRY는 혼인기간 조건이며 해당 조건 충족만으로 종합 MET을 확정하지 않습니다. 순위, 지역 우선공급, 가점은 별도 결과입니다. 미래 기준일(referenceDate > today)의 예상 분석은 확정 MET으로 반환하지 않고 NEEDS_REVIEW와 evaluationBasis=PROJECTED_FUTURE로 구분합니다.
         evaluationBasis:
           type: string
           nullable: true
@@ -2463,7 +2528,7 @@ components:
           - SPOUSE
           - FIANCE
           default: ALONE
-          description: 청약 분석 명의 범위입니다(필수 선택형 — ALONE 본인만 분석, SPOUSE 본인과 배우자 각각 분석, FIANCE 본인과 예비 배우자 각각 분석). 생략하면 ALONE으로 저장하고 null은 400입니다. 법적 혼인 상태(maritalStatus)와 독립 관리하며, 모든 모순 조합(SINGLE·DIVORCED·WIDOWED + SPOUSE/FIANCE, PRE_MARRIED + SPOUSE, MARRIED + FIANCE)은 400 INVALID_REQUEST로 거부하고 혼인 상태를 임의 추정하지 않습니다. maritalStatus가 null이면 SPOUSE/FIANCE를 허용하되 혼인 관련 조건은 보류합니다. 분석 명의를 ALONE으로 변경해도 maritalStatus가 MARRIED·PRE_MARRIED이면 법령상 세대 판정에 필요한 배우자 정보는 삭제하지 않고 보존합니다.
+          description: 청약 분석 명의 범위입니다(필수 선택형 — ALONE 본인만 분석, SPOUSE 본인과 배우자 각각 분석, FIANCE 본인과 예비 배우자 각각 분석). 최초 저장 및 v2 교체에서 생략하면 ALONE입니다. 기존 프로필의 v1 교체(clientSchemaVersion 생략 포함)에서 생략하면 저장된 명의를 유지합니다. 명시적 null은 400입니다. 법적 혼인 상태(maritalStatus)와 독립 관리하며, 모든 모순 조합(SINGLE·DIVORCED·WIDOWED + SPOUSE/FIANCE, PRE_MARRIED + SPOUSE, MARRIED + FIANCE)은 400 INVALID_REQUEST로 거부하고 혼인 상태를 임의 추정하지 않습니다. maritalStatus가 null이면 SPOUSE/FIANCE를 허용하되 혼인 관련 조건은 보류합니다. 분석 명의를 ALONE으로 변경해도 maritalStatus가 MARRIED·PRE_MARRIED이면 법령상 세대 판정에 필요한 배우자 정보는 삭제하지 않고 보존합니다.
         maritalStatus:
           type: string
           enum:
@@ -2520,7 +2585,7 @@ components:
             hasDisqualifiedWinCancellation:
               type: boolean
               nullable: true
-              description: '배우자·예비 배우자의 제58조 부적격 당첨 취소 이력 여부입니다. 단순 계약 포기·미계약만 있는 경우는 제외하며 일반 당첨 이력과 별도로 판단합니다. null은 미입력, false는 이력 없음입니다. 확인일은 기존 당첨 이력과 같은 factConfirmationDates.housingConfirmedOn을 사용합니다. applyingWith가 SPOUSE 또는 FIANCE일 때만 수집하며 ALONE이면 null입니다.'
+              description: '배우자·예비 배우자의 제58조 부적격 당첨 취소 이력 여부입니다. 단순 계약 포기·미계약만 있는 경우는 제외하며 일반 당첨 이력과 별도로 판단합니다. null은 미입력, false는 이력 없음입니다. 확인일은 기존 당첨 이력과 같은 factConfirmationDates.housingConfirmedOn을 사용합니다. 최종 applyingWith가 SPOUSE 또는 FIANCE일 때만 수집합니다. ALONE으로 전환하면 배우자의 이력 여부와 disqualifiedWonOn만 null로 초기화하며, 이 초기화만으로 housingConfirmedOn을 무효화하지 않습니다. 배우자의 주택·혼인·청약통장 정보는 유지합니다.'
             disqualifiedWonOn:
               type: string
               format: date
@@ -2579,6 +2644,7 @@ components:
       - overwriteExisting
       properties:
         consent:
+          description: 로그인·가입 화면에서 "입력하신 정보를 계정에 저장합니다"에 받은 동의입니다. 동의 문구와 처리 근거는 공개 전에 확인합니다(#243).
           type: boolean
           enum:
           - true
@@ -2774,6 +2840,7 @@ components:
       properties:
         source:
           type: string
+          description: "수집 대상 원천. #258에서 LH 원천을 분리하기 전까지 MYHOME 요청은 임시로 LH 일반 공고(LH_NEW) 수집을 실행합니다."
           enum:
           - APPLYHOME
           - MYHOME

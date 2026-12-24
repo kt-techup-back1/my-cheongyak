@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.member.profile.application;
 
+import jakarta.persistence.EntityManager;
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.member.account.application.MemberAccountAccess;
 import kr.co.mycheongyak.member.profile.persistence.MemberHouseholdMember;
@@ -20,12 +21,14 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
-/** 검증된 이관 스냅샷을 관계형 프로필로 옮깁니다. 회원 잠금 뒤 최초 작성 여부를 확인합니다. 동의·멱등 키는 호출자 계약입니다. */
+/** 회원 입력과 비회원 초안의 저장에 같은 회원 잠금과 관계형 저장 순서를 적용합니다. */
 @Component
 public class ProfileDraftStorage {
     private final ProfileDraftMapper mapper;
@@ -35,10 +38,12 @@ public class ProfileDraftStorage {
     private final MemberHouseholdMemberRepository households;
     private final MemberOwnedHomeRepository homes;
     private final MemberWinningRecordRepository winnings;
+    private final EntityManager entities;
 
     ProfileDraftStorage(ProfileDraftMapper mapper, MemberAccountAccess accounts, MemberProfileRepository profiles, MemberProfileSpouseRepository spouses,
                         MemberHouseholdMemberRepository households, MemberOwnedHomeRepository homes,
-                        MemberWinningRecordRepository winnings) {
+                        MemberWinningRecordRepository winnings, EntityManager entities) {
+        this.entities = entities;
         this.mapper = mapper;
         this.accounts = accounts;
         this.profiles = profiles;
@@ -54,34 +59,142 @@ public class ProfileDraftStorage {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void insert(long memberId, JsonNode answers, OffsetDateTime now) {
-        var draft = mapper.map(answers);
+        var draft = mapper.mapForImport(answers);
+        lockUnwrittenProfile(memberId);
+        persist(memberId, draft, now);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void insertMember(long memberId, JsonNode answers, OffsetDateTime now) {
+        var draft = mapper.mapMember(answers);
+        lockUnwrittenProfile(memberId);
+        // 미작성 상태의 기대 버전은 생략 또는 null입니다. 0도 기존 프로필의 버전입니다.
+        if (answers.path("revision").isIntegralNumber()) {
+            throw ApiException.stateConflict();
+        }
+        ProfileWritePreflight.checkKeys(answers, Set.of(), Set.of());
+        persist(memberId, draft, now);
+    }
+
+    private void lockUnwrittenProfile(long memberId) {
         accounts.lock(memberId);
         if (profiles.findById(memberId).isPresent()) {
             throw ApiException.stateConflict();
         }
+    }
+
+    private void persist(long memberId, Draft draft, OffsetDateTime now) {
         var profile = new MemberProfile(memberId, draft.applyingWith(), draft.maritalStatus(), now);
         profile.replaceFacts(draft.facts(), draft.dates(), draft.residence(), draft.subscription(), now);
-        profiles.save(profile);
+        var saved = profiles.save(profile);
+        saveChildren(memberId, draft, List.of(), List.of());
+        entities.flush();
+        entities.refresh(saved);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    Map<String, Long> replaceChildren(long memberId, Draft draft, boolean resetPartner) {
+        if (resetPartner) {
+            homes.preserveJointHomesForReconfirmation(memberId);
+        }
+        var memberKeys = draft.household().stream().map(HouseholdMember::memberKey).toList();
+        var homeKeys = draft.homes().stream().map(Home::homeKey).toList();
+        for (var home : homes.findByMemberIdOrderBySortOrder(memberId)) {
+            if (!homeKeys.contains(home.homeKey())
+                    && (home.ownershipNeedsReconfirmation() || homes.deleteOrdinaryHome(memberId, home.homeKey()) != 1)) {
+                throw ApiException.stateConflict();
+            }
+        }
+        for (var role : MemberWinningRecord.OwnerRole.values()) {
+            winnings.deleteByMemberIdAndOwnerRole(memberId, role);
+        }
+        if (resetPartner || draft.spouse() == null) {
+            spouses.deleteById(memberId);
+        }
+        entities.flush();
+        for (var member : households.findByMemberIdOrderBySortOrder(memberId)) {
+            if (!memberKeys.contains(member.memberKey())
+                    && households.deleteKeepingJointHomes(memberId, member.memberKey()) != 1) {
+                throw ApiException.stateConflict();
+            }
+        }
+
+        // 중간 삭제나 이전 처분이 남긴 순서 공백을 먼저 압축해야 최대 개수에서도 끝에 추가할 수 있습니다.
+        var remainingMembers = households.findByMemberIdOrderBySortOrder(memberId).stream()
+                .map(MemberHouseholdMember::memberKey).toList();
+        var remainingHomes = homes.findByMemberIdOrderBySortOrder(memberId).stream()
+                .map(MemberOwnedHome::homeKey).toList();
+        if (!remainingMembers.isEmpty()) {
+            remainingMembers = memberKeys.stream().filter(remainingMembers::contains).toList();
+            households.reorderHouseholdMembers(memberId, remainingMembers);
+        }
+        if (!remainingHomes.isEmpty()) {
+            remainingHomes = homeKeys.stream().filter(java.util.Objects::nonNull).filter(remainingHomes::contains).toList();
+            homes.reorderOwnedHomes(memberId, remainingHomes);
+        }
+        return saveChildren(memberId, draft, remainingMembers, remainingHomes);
+    }
+
+    private Map<String, Long> saveChildren(long memberId, Draft draft, List<String> memberOrder, List<String> homeOrder) {
         if (draft.spouse() != null) {
             var spouse = draft.spouse();
             spouses.save(new MemberProfileSpouse(memberId, spouse.facts(), spouse.residence(), spouse.subscription()));
         }
-        Map<String, Long> householdIds = new HashMap<>();
-        for (short i = 0; i < draft.household().size(); i++) {
-            var member = draft.household().get(i);
-            String key = stableKey(member.memberKey());
-            var stored = households.save(new MemberHouseholdMember(memberId, key, i, member.facts()));
-            householdIds.put(key, stored.id());
+        // native 변경은 컨텍스트를 비우므로 기존 행도 이 시점에서 새로 읽습니다.
+        var existingMembers = new HashMap<String, MemberHouseholdMember>();
+        if (!memberOrder.isEmpty()) {
+            households.findByMemberIdOrderBySortOrder(memberId).forEach(row -> existingMembers.put(row.memberKey(), row));
         }
-        for (short i = 0; i < draft.homes().size(); i++) {
-            var home = draft.homes().get(i);
-            homes.save(new MemberOwnedHome(memberId, stableKey(home.homeKey()), i, home.role(),
-                    resolveHousehold(householdIds, home.memberKey()), home.facts()));
+        var memberIds = new HashMap<String, Long>();
+        var orderedMembers = new ArrayList<String>();
+        short tail = (short) memberOrder.size();
+        for (var member : draft.household()) {
+            String key = stableKey(member.memberKey());
+            var stored = existingMembers.get(key);
+            if (stored == null) {
+                stored = households.save(new MemberHouseholdMember(memberId, key, tail++, member.facts()));
+            } else {
+                stored.apply((short) memberOrder.indexOf(key), member.facts());
+            }
+            memberIds.put(key, stored.id());
+            orderedMembers.add(key);
+        }
+        entities.flush();
+        if (!memberOrder.isEmpty() && !memberOrder.equals(orderedMembers)) {
+            households.reorderHouseholdMembers(memberId, orderedMembers);
+        }
+
+        var existingHomes = new HashMap<String, MemberOwnedHome>();
+        if (!homeOrder.isEmpty()) {
+            homes.findByMemberIdOrderBySortOrder(memberId).forEach(row -> existingHomes.put(row.homeKey(), row));
+        }
+        var orderedHomes = new ArrayList<String>();
+        tail = (short) homeOrder.size();
+        for (var home : draft.homes()) {
+            var key = stableKey(home.homeKey());
+            var owner = resolveHousehold(memberIds, home.memberKey());
+            var stored = existingHomes.get(key);
+            if (stored == null) {
+                homes.save(new MemberOwnedHome(memberId, key, tail++, home.role(), owner, home.facts()));
+            } else {
+                short order = (short) homeOrder.indexOf(key);
+                if (stored.ownershipNeedsReconfirmation()) {
+                    stored.apply(order, stored.ownerRole(), stored.householdMemberId(), home.facts());
+                } else {
+                    stored.apply(order, home.role(), owner, home.facts());
+                }
+            }
+            orderedHomes.add(key);
+        }
+        entities.flush();
+        if (!homeOrder.isEmpty() && !homeOrder.equals(orderedHomes)) {
+            homes.reorderOwnedHomes(memberId, orderedHomes);
         }
         for (var win : draft.winnings()) {
             winnings.save(new MemberWinningRecord(memberId, win.role(),
-                    resolveHousehold(householdIds, win.memberKey()), win.facts()));
+                    resolveHousehold(memberIds, win.memberKey()), win.facts()));
         }
+        return memberIds;
     }
 
     private static Long resolveHousehold(Map<String, Long> ids, String memberKey) {

@@ -1,4 +1,5 @@
 # 로컬 개발용 PostgreSQL(변경은 .github/CODEOWNERS 관리자 리뷰 필요). 실행: docker compose up -d  /  중지: docker compose down
+# 앱까지 컨테이너로 실행: docker compose --profile full up --build  /  중지: docker compose --profile full down
 # 데이터는 local-db 볼륨에 남습니다. 완전히 초기화하려면 docker compose down -v (내 PC의 로컬 DB만 지워짐).
 # 운영과 같은 PostgreSQL 17.12를 써서 "내 PC에선 되는데 서버에선 안 되는" 차이를 줄입니다.
 # name을 고정해, 클론한 폴더 이름(한글 포함)과 상관없이 같은 컨테이너·볼륨을 씁니다.
@@ -22,6 +23,26 @@ services:
       retries: 15
     volumes:
       - local-db:/var/lib/postgresql/data
+
+  # 화면을 포함한 배포 이미지를 확인할 때만 켭니다. 평소 개발은 DB만 켜고 bootRun을 씁니다.
+  app:
+    profiles: [full]
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # local 프로필은 루프백 DB와 루프백 접속만 허용해 컨테이너에서 쓸 수 없습니다.
+      SPRING_PROFILES_ACTIVE: development
+      SPRING_FLYWAY_ENABLED: "true"
+      DATABASE_URL: jdbc:postgresql://db:5432/mycheongyak
+      DATABASE_USERNAME: mycheongyak
+      DATABASE_PASSWORD: local-only-placeholder
+      SERVICE_ORIGIN: http://localhost:8080
+      NAVER_MAPS_WEB_CLIENT_ID: ${NAVER_MAPS_WEB_CLIENT_ID:-}
+    ports:
+      # 개발용 API가 열리므로 내 PC에서만 접속하게 합니다.
+      - "127.0.0.1:8080:8080"
 
 volumes:
   local-db:

@@ -1,0 +1,31 @@
+import type { RouteObject } from 'react-router';
+import { AnalysisPage } from '../pages/AnalysisPage';
+import { CalendarPage } from '../pages/CalendarPage';
+import { ExamplePage } from '../pages/ExamplePage';
+import { ExplorePage } from '../pages/ExplorePage';
+import { HomePage } from '../pages/HomePage';
+import { AccountPage, DashboardPage, GuidePage, SavedPage } from '../pages/InfoPages';
+import { MissingPage } from '../pages/MissingPage';
+import { NoticePage } from '../pages/NoticePage';
+import { ProfilePage } from '../pages/ProfilePage';
+import type { RouteHandle } from './Layout';
+
+const analysis: RouteHandle = { mainClass: 'analysis-page' };
+const profile: RouteHandle = { mainClass: 'variant-profile', needsDraft: true };
+
+export const pageRoutes: RouteObject[] = [
+  { index: true, element: <HomePage /> },
+  { path: 'explore', element: <ExplorePage /> },
+  { path: 'calendar', element: <CalendarPage /> },
+  { path: 'notice/:noticeId', element: <NoticePage /> },
+  { path: 'example/:exampleId', element: <ExamplePage /> },
+  { path: 'profile', element: <ProfilePage />, handle: profile },
+  { path: 'profile/restore', element: <ProfilePage restore />, handle: profile },
+  { path: 'analysis/:noticeId?/:supplyId?/:modelId?', element: <AnalysisPage />, handle: analysis },
+  { path: 'guide', element: <GuidePage /> },
+  { path: 'dashboard', element: <DashboardPage /> },
+  { path: 'account', element: <AccountPage title="로그인" /> },
+  { path: 'signup', element: <AccountPage title="회원가입" /> },
+  { path: 'saved', element: <SavedPage /> },
+  { path: '*', element: <MissingPage /> },
+];

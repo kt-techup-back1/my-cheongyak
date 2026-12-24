@@ -40,12 +40,12 @@ final class MemberEligibilityResponseContract {
         return result;
     }
 
-    static void error(HttpResponse<String> response, int status, String code) {
+    static String errorCode(HttpResponse<String> response, int status) {
         var error = body(response, status);
         assertThat(error.propertyNames()).isEqualTo(Set.of("code", "message"));
         verify(error, SCHEMAS.required("Error"), "Error");
-        assertThat(error.required("code").asString()).isEqualTo(code);
         assertThat(error.required("message").asString()).isNotBlank();
+        return error.required("code").asString();
     }
 
     private static JsonNode body(HttpResponse<String> response, int status) {

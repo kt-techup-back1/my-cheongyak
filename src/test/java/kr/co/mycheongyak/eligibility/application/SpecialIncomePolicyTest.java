@@ -62,6 +62,37 @@ class SpecialIncomePolicyTest {
     }
 
     @Test
+    void dualIncomePriorityRequiresBothIndividualsWithinOneHundredPercent() {
+        when(applicant.dualIncome()).thenReturn(true);
+        when(spouse.monthlyIncomeWon()).thenReturn(1_000_000L);
+        when(applicant.monthlyApplicantIncomeWon()).thenReturn(7_533_763L);
+        assertThat(evaluate(NEWLYWED, 8_533_763L).reason()).contains("우선공급");
+        when(applicant.monthlyApplicantIncomeWon()).thenReturn(7_533_764L);
+        assertThat(evaluate(NEWLYWED, 8_533_764L).reason()).contains("일반공급");
+    }
+
+    @Test
+    void higherSpouseIncomeAboveGeneralLimitRequiresLotteryAssets() {
+        when(applicant.dualIncome()).thenReturn(true);
+        when(applicant.monthlyApplicantIncomeWon()).thenReturn(500_000L);
+        when(spouse.monthlyIncomeWon()).thenReturn(10_547_268L);
+        assertThat(evaluate(NEWLYWED, 11_047_268L).reason()).contains("일반공급");
+        when(spouse.monthlyIncomeWon()).thenReturn(10_547_269L);
+        assertThat(evaluate(NEWLYWED, 11_047_269L).status()).isEqualTo("NOT_ANSWERED");
+        when(applicant.realEstateAssetsWon()).thenReturn(331_000_000L);
+        assertThat(evaluate(NEWLYWED, 11_047_269L).reason()).contains("추첨공급");
+    }
+
+    @Test
+    void higherApplicantIncomeAboveGeneralLimitAndExcessAssetsFailDespiteValidHouseholdIncome() {
+        when(applicant.dualIncome()).thenReturn(true);
+        when(applicant.monthlyApplicantIncomeWon()).thenReturn(11_000_000L);
+        when(spouse.monthlyIncomeWon()).thenReturn(500_000L);
+        when(applicant.realEstateAssetsWon()).thenReturn(331_000_001L);
+        assertThat(evaluate(NEWLYWED, 11_500_000L).status()).isEqualTo("NOT_MET");
+    }
+
+    @Test
     void wrongOrMissingReferenceYearCannotUseCurrentValue() {
         when(applicant.realEstateAssetsWon()).thenReturn(0L);
         incomeYear = 2026;
