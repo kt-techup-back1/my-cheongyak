@@ -11,7 +11,8 @@
 # 종료 코드: 0 성공 · 1 실패(기존 서비스는 유지되거나 이전 이미지로 복귀) · 2 실패했고 서비스도 정상이 아님
 #            3 이미지를 확인하거나 받지 못해 아무것도 하지 않음
 #
-# 볼륨·데이터베이스를 지우는 명령은 넣지 않습니다. 백업은 BACKUP_KEEP개만 남깁니다. 비밀값은 환경 변수와 표준 입력으로만 넘깁니다.
+# 볼륨·데이터베이스를 지우는 명령은 넣지 않습니다. 백업 파일은 BACKUP_KEEP개, BACKUP_MAX_DAYS일까지만 남깁니다.
+# 비밀값은 환경 변수와 표준 입력으로만 넘깁니다.
 # macOS 기본 bash 3.2에서 실행됩니다.
 set -euo pipefail
 umask 077
@@ -48,14 +49,14 @@ require_private_file() {
 # 파일을 실행(source)하지 않고 아는 이름만 읽습니다. 오류에는 값을 찍지 않습니다.
 load_settings() {
     DB_ADMIN_PASSWORD='' DB_OWNER_PASSWORD='' DB_APP_PASSWORD=''
-    APP_PORT='' HEALTH_TIMEOUT_SECONDS='' IMAGE_REPOSITORY='' PROJECT_NAME='' BACKUP_KEEP=''
+    APP_PORT='' HEALTH_TIMEOUT_SECONDS='' IMAGE_REPOSITORY='' PROJECT_NAME='' BACKUP_KEEP='' BACKUP_MAX_DAYS=''
     local line key value number=0
     while IFS= read -r line || [ -n "$line" ]; do
         number=$((number + 1))
         case "$line" in ''|'#'*) continue ;; *=*) ;; *) die "deploy.env ${number}번째 줄이 이름=값 형식이 아닙니다." ;; esac
         key="${line%%=*}" value="${line#*=}"
         case "$key" in
-            DB_ADMIN_PASSWORD|DB_OWNER_PASSWORD|DB_APP_PASSWORD|APP_PORT|HEALTH_TIMEOUT_SECONDS|IMAGE_REPOSITORY|PROJECT_NAME|BACKUP_KEEP)
+            DB_ADMIN_PASSWORD|DB_OWNER_PASSWORD|DB_APP_PASSWORD|APP_PORT|HEALTH_TIMEOUT_SECONDS|IMAGE_REPOSITORY|PROJECT_NAME|BACKUP_KEEP|BACKUP_MAX_DAYS)
                 printf -v "$key" '%s' "$value" ;;
             *) die "deploy.env ${number}번째 줄에 모르는 이름이 있습니다." ;;
         esac
@@ -66,6 +67,7 @@ load_settings() {
     IMAGE_REPOSITORY="${IMAGE_REPOSITORY:-ghcr.io/kt-techup-back1/my-cheongyak}"
     PROJECT_NAME="${PROJECT_NAME:-mc-deploy}"
     BACKUP_KEEP="${BACKUP_KEEP:-10}"
+    BACKUP_MAX_DAYS="${BACKUP_MAX_DAYS:-30}"
     for key in DB_ADMIN_PASSWORD DB_OWNER_PASSWORD DB_APP_PASSWORD; do
         [[ "${!key}" =~ ^[A-Za-z0-9_-]{24,}$ ]] || die "$key 는 영문·숫자·_·- 24자 이상이어야 합니다."
     done
@@ -76,6 +78,7 @@ load_settings() {
     [[ "$APP_PORT" =~ ^[1-9][0-9]{3,4}$ ]] || die "APP_PORT가 올바르지 않습니다."
     [[ "$HEALTH_TIMEOUT_SECONDS" =~ ^[1-9][0-9]{0,3}$ ]] || die "HEALTH_TIMEOUT_SECONDS가 올바르지 않습니다."
     [[ "$BACKUP_KEEP" =~ ^[1-9][0-9]{0,2}$ ]] || die "BACKUP_KEEP이 올바르지 않습니다."
+    [[ "$BACKUP_MAX_DAYS" =~ ^[1-9][0-9]{0,2}$ ]] || die "BACKUP_MAX_DAYS가 올바르지 않습니다."
     [[ "$IMAGE_REPOSITORY" =~ ^[a-z0-9.:/_-]+$ ]] || die "IMAGE_REPOSITORY가 올바르지 않습니다."
     [[ "$PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "PROJECT_NAME이 올바르지 않습니다."
     case "$PROJECT_NAME" in my-cheongyak*|mycheongyak*) die "PROJECT_NAME이 개발용 이름과 겹칩니다." ;; esac
@@ -235,6 +238,7 @@ backup_db() {
     mv "$BACKUP_FILE.partial" "$BACKUP_FILE"
     log "백업: $BACKUP_FILE"
     prune_backups
+    expire_backups
 }
 
 # 이 스크립트가 만든 이름의 파일만 셉니다. 오래 둘 백업은 이름을 바꾸거나 다른 곳으로 옮깁니다.
@@ -245,6 +249,19 @@ prune_backups() {
         [ -n "$file" ] || continue
         rm -f "$BACKUPS/$file"
         log "오래된 백업을 지웠습니다: $file"
+    done
+}
+
+# 이용자가 지운 정보가 백업에 계속 남지 않게 기한이 지난 파일을 지웁니다. 만들다 만 파일(.partial)도 포함합니다.
+# 파일을 복사하면 수정 시각이 바뀌므로 이름에 적힌 시각으로 셉니다.
+expire_backups() {
+    local file cutoff
+    cutoff="$(date -v"-${BACKUP_MAX_DAYS}d" +%Y%m%d-%H%M%S 2>/dev/null || date -d "$BACKUP_MAX_DAYS days ago" +%Y%m%d-%H%M%S)"
+    find "$BACKUPS" -maxdepth 1 -type f -exec basename {} \; \
+        | { grep -E '^[0-9]{8}-[0-9]{6}-v[0-9]+\.dump(\.partial)?$' || true; } | while read -r file; do
+        [[ "${file:0:15}" < "$cutoff" ]] || continue
+        rm -f "$BACKUPS/$file"
+        log "${BACKUP_MAX_DAYS}일이 지난 백업을 지웠습니다: $file"
     done
 }
 
@@ -571,11 +588,23 @@ cmd_tunnel() {
 }
 
 cmd_status() {
+    local kept
     echo "현재 이미지: $(record_commit current) $(record_image current) (V$(record_schema current))"
     echo "이전 이미지: $(record_commit previous) $(record_image previous) (V$(record_schema previous))"
     if [ -f "$STATE/paused" ]; then echo "자동 배포: 멈춤 ($(cat "$STATE/paused"))"; else echo "자동 배포: 멈추지 않음"; fi
     if [ -s "$STATE/skipped" ]; then echo "자동 배포가 건너뛰는 이미지:"; sed 's/^/  /' "$STATE/skipped"; fi
     if [ -f "$STATE/history.log" ]; then echo "최근 기록:"; tail -n 5 "$STATE/history.log" | sed 's/^/  /'; fi
+    echo "백업: 최근 ${BACKUP_KEEP}개, 최대 ${BACKUP_MAX_DAYS}일 보관"
+    # 복원하면서 이름을 바꿔 남긴 DB와 복원하다 실패한 DB입니다.
+    if kept="$(db_psql postgres postgres -At -c \
+        "SELECT datname FROM pg_database WHERE datname ~ '^${DB_NAME}_(before|restore)_' ORDER BY 1" < /dev/null 2>/dev/null)"; then
+        if [ -n "$kept" ]; then
+            echo "복원 뒤 남은 DB(회원 정보 포함, 이름의 날짜부터 30일 안에 직접 정리):"
+            printf '%s\n' "$kept" | sed 's/^/  /'
+        fi
+    else
+        echo "복원 뒤 남은 DB: DB가 실행 중이 아니라 확인하지 못했습니다."
+    fi
     compose --profile tunnel ps -a
     if host_health; then echo "상태 확인: 정상"; else echo "상태 확인: 실패"; return 1; fi
 }
@@ -585,8 +614,10 @@ case "$command" in
     auto)
         shift
         prepare
-        [ ! -f "$STATE/paused" ] || exit 0
         lock
+        # 자동 배포를 멈춰도 백업의 보관 기한은 지킵니다.
+        expire_backups
+        [ ! -f "$STATE/paused" ] || exit 0
         cmd_auto "$@"
         ;;
     deploy|rollback|backup|restore|tunnel) shift; prepare; lock; "cmd_$command" "$@" ;;

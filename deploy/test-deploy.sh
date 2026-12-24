@@ -206,6 +206,22 @@ echo "== 멈춤·동시 실행·수동 롤백"
 develop third second first
 expect 0 "자동 배포 멈춤" pause 발표
 expect_idle "멈춘 동안 새 이미지가 있어도 배포하지 않음"
+# 기한은 파일 이름의 시각으로 셉니다. 31일 전은 지우고 29일 전과 사용자가 이름을 바꾼 파일은 남깁니다.
+stamp() { date -v"-$1d" +%Y%m%d-%H%M%S 2>/dev/null || date -d "$1 days ago" +%Y%m%d-%H%M%S; }
+backups="$MC_DEPLOY_HOME/backups"
+expired="$(stamp 31)" recent="$(stamp 29)"
+touch "$backups/$expired-v1.dump" "$backups/$expired-v1.dump.partial" "$backups/$recent-v1.dump" "$backups/$expired-v1-keep.dump"
+expect 0 "멈춘 상태의 주기 실행" auto
+check "30일이 지난 백업과 만들다 만 파일을 지움" test ! -e "$backups/$expired-v1.dump" -a ! -e "$backups/$expired-v1.dump.partial"
+check "기한 안의 백업과 이름을 바꾼 백업은 남김" test -e "$backups/$recent-v1.dump" -a -e "$backups/$expired-v1-keep.dump"
+check "멈춘 동안 앱은 그대로" test "$(running)" = "$second"
+echo BACKUP_MAX_DAYS=28 >> "$MC_DEPLOY_HOME/deploy.env"
+expect 0 "기한을 28일로 바꿈" auto
+check "바꾼 기한으로 지움" test ! -e "$backups/$recent-v1.dump"
+sed -i.bak '/^BACKUP_MAX_DAYS=/d' "$MC_DEPLOY_HOME/deploy.env"
+rm "$MC_DEPLOY_HOME/deploy.env.bak" "$backups/$expired-v1-keep.dump"
+status="$(deploy_command status 2>&1)" || fail "status"
+check "status가 복원 뒤 남은 DB와 정리 기한을 알림" test "$(grep -c '직접 정리' <<< "$status"):$(grep -c 'mycheongyak_before_' <<< "$status")" = 1:1
 expect 0 "다시 시작" resume
 deploy_command auto > "$home/auto1.log" 2>&1 & one=$!
 deploy_command auto > "$home/auto2.log" 2>&1 & two=$!
