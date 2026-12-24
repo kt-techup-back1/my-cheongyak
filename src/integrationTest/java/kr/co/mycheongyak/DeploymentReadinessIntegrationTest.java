@@ -108,8 +108,8 @@ class DeploymentReadinessIntegrationTest {
                 "GET /announcements/1/complexes/1/facilities/1/walking-route");
         var limits = new ArrayList<String>();
         for (String policy : List.of("recommendation", "compute", "external")) {
-            limits.add("--mycheongyak.rate-limit.policies." + policy + ".requests=1");
-            limits.add("--mycheongyak.rate-limit.policies." + policy + ".period=10m");
+            limits.add("--my-cheongyak.rate-limit.policies." + policy + ".requests=1");
+            limits.add("--my-cheongyak.rate-limit.policies." + policy + ".period=10m");
         }
         try (var app = start(POSTGRES, "demo", with(limits.toArray(String[]::new), TRUST_PROXY));
                 var client = HttpClient.newHttpClient()) {

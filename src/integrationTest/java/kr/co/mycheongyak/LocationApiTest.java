@@ -356,7 +356,7 @@ class LocationApiTest {
     /** 공개 배포는 약관 때문에 캐시를 끕니다. 같은 시설을 다시 물어도 매번 하루 상한을 써야 합니다(#378). */
     @Nested
     @TestPropertySource(properties = {"my-cheongyak.walking.cache-enabled=false",
-            "mycheongyak.rate-limit.policies.walking-service.requests=2"})
+            "my-cheongyak.rate-limit.policies.walking-service.requests=2"})
     class DailyProviderQuotaWithoutCache {
         @Test
         void repeatedRequestsStopAtTheDailyQuota() throws Exception {
