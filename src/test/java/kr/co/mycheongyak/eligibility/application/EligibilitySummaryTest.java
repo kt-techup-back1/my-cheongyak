@@ -129,6 +129,6 @@ class EligibilitySummaryTest {
     private static CandidateNotice notice(long id, HousingType housing, RecruitmentType type) {
         return new CandidateNotice(id, 1, null, "SEOUL", LocalDate.of(2026, 11, 13), "test", null,
                 "ACTIVE", "PRIVATE", List.of("11"), type == RecruitmentType.REMAINING ? "UNKNOWN" : null,
-                housing, type, List.of(), List.of(), List.of(), List.of());
+                housing, type, List.of(), List.of(), List.of(), List.of(), null);
     }
 }

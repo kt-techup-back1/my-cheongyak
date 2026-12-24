@@ -8,6 +8,7 @@ import '../shared/styles/layout.css';
 import { Layout } from './Layout';
 import { fromLegacyAddress } from './legacy-address';
 import { AppProviders } from './providers';
+import { ErrorPage } from '../pages/ErrorPage';
 import { pageRoutes } from './routes';
 
 /** Mock은 `npm run dev:mock`에서만 켭니다. 운영 빌드에서는 이 분기와 src/mocks가 함께 사라집니다. */
@@ -36,7 +37,15 @@ const moved = fromLegacyAddress(window.location);
 if (moved !== null) window.history.replaceState(null, '', moved);
 
 const router = createBrowserRouter([
-  { element: <Layout notice={notice} {...inspection} />, children: pageRoutes },
+  {
+    element: <Layout notice={notice} {...inspection} />,
+    errorElement: (
+      <main id="main">
+        <ErrorPage />
+      </main>
+    ),
+    children: pageRoutes,
+  },
 ]);
 createRoot(container).render(
   <StrictMode>

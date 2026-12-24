@@ -1,4 +1,10 @@
-import type { AnnouncementDetail, EligibilityResult, Schedule, SupplyType } from '../api/types';
+import type {
+  AnnouncementDetail,
+  EligibilityResult,
+  FacilityCategory,
+  Schedule,
+  SupplyType,
+} from '../api/types';
 
 /** 계약에 새 값이 늘어도 화면이 깨지지 않도록, 모르는 값은 원래 코드를 그대로 보여줍니다. */
 const lookup =
@@ -56,3 +62,17 @@ export const sourceStatusName = (status: AnnouncementDetail['sourceStatus']) =>
     MISSING_UNCONFIRMED: '원천 상태 미확인',
     CANCELED_CONFIRMED: '취소 확인',
   })[status] ?? '상태 미확인';
+
+/** 화면에 보여주는 순서이기도 합니다. */
+export const facilityNames: Record<FacilityCategory, string> = {
+  SUBWAY: '지하철역',
+  BUS_STOP: '버스정류장',
+  CONVENIENCE_STORE: '편의점',
+  SUPERMARKET: '마트·슈퍼마켓',
+  HYPERMARKET: '대형마트',
+  MEDICAL: '의료시설',
+  CHILDCARE: '어린이집·유치원',
+  ELEMENTARY_SCHOOL: '초등학교',
+  GYM: '헬스장',
+  PARK: '공원',
+};

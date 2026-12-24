@@ -1,4 +1,11 @@
-import { endSession, getAccessToken, getSessionId, renewSession } from '../auth/session';
+import {
+  endSession,
+  getAccessToken,
+  getSessionId,
+  getSessionStatus,
+  renewSession,
+  startSession,
+} from '../auth/session';
 import {
   endpoints,
   type BodyOf,
@@ -29,9 +36,16 @@ export function observeRequests(next: Observer | undefined) {
 }
 
 export interface RequestOptions<K extends EndpointKey> {
-  params?: { announcementId?: string; supplyId?: string };
+  params?: {
+    announcementId?: string;
+    supplyId?: string;
+    complexId?: string;
+    facilityId?: string;
+  };
   query?: QueryOf<K>;
   body?: BodyOf<K>;
+  /** 같은 요청을 다시 보낼 때 같은 키를 쓰면 서버가 한 번만 처리합니다. */
+  idempotencyKey?: string;
   signal?: AbortSignal;
 }
 
@@ -42,7 +56,7 @@ function buildPath(
 ) {
   const path = template.replace(/\{(\w+)\}/g, (_, name: string) => {
     const value = params[name];
-    if (!value || !/^\d+$/.test(value)) throw new Error('공고·공급 번호를 확인해 주세요.');
+    if (!value || !/^\d+$/.test(value)) throw new Error('주소에 넣을 번호를 확인해 주세요.');
     return value;
   });
   const search = new URLSearchParams();
@@ -56,12 +70,14 @@ interface RawRequest {
   method: string;
   path: string;
   body?: unknown;
+  idempotencyKey?: string;
   signal?: AbortSignal;
 }
 
-function send({ method, path, body, signal }: RawRequest, token: string | null) {
+function send({ method, path, body, idempotencyKey, signal }: RawRequest, token: string | null) {
   const headers = new Headers();
   if (body !== undefined) headers.set('Content-Type', 'application/json');
+  if (idempotencyKey) headers.set('Idempotency-Key', idempotencyKey);
   if (token) headers.set('Authorization', `Bearer ${token}`);
   return fetch(path, {
     method,
@@ -92,11 +108,22 @@ function toError(response: Response, data: unknown) {
   );
 }
 
+/** Access 토큰의 회원(sub)입니다. 검증은 서버가 하며, 화면은 재발급 전후가 같은 회원인지 비교할 때만 읽습니다. */
+function memberOf(token: string): unknown {
+  try {
+    const payload = token.split('.')[1] ?? '';
+    const claims: unknown = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    return (claims as { sub?: unknown } | null)?.sub;
+  } catch {
+    return undefined;
+  }
+}
+
 let renewal: { session: number; token: Promise<string | null> } | undefined;
 
 /**
  * Refresh 쿠키로 토큰을 다시 받습니다. 같은 로그인에서 동시에 만료된 요청은 재발급 하나를 함께 기다립니다.
- * 기다리는 사이 로그인·로그아웃으로 세션이 바뀌면 받은 토큰을 버리고 null을 돌려줍니다.
+ * 기다리는 사이 로그인·로그아웃으로 세션이 바뀌거나 다른 회원의 토큰을 받으면 null을 돌려줍니다.
  */
 function renewToken(session: number): Promise<string | null> {
   if (renewal?.session !== session) {
@@ -130,16 +157,26 @@ async function reissue(session: number): Promise<string | null> {
   if (typeof accessToken !== 'string' || !accessToken) {
     throw new Error('토큰 재발급 응답 형식이 다릅니다.');
   }
+  // 다른 탭에서 계정이 바뀌면 쿠키도 바뀝니다. 이전 회원의 요청을 다시 보내지 않도록 새 세션으로 시작합니다.
+  const previous = getAccessToken();
+  if (previous && memberOf(previous) !== memberOf(accessToken)) {
+    startSession(accessToken);
+    return null;
+  }
   renewSession(accessToken);
   return accessToken;
 }
+
+/** 새로고침으로 사라진 로그인을 되살립니다. 세션이 끝났으면 null입니다. */
+export const restoreSession = () => renewToken(getSessionId());
 
 async function sendWithSession(raw: RawRequest, auth: 'none' | 'optional' | 'required') {
   if (auth === 'none') return send(raw, null);
   const session = getSessionId();
   let token = getAccessToken();
   let renewed = false;
-  if (!token && auth === 'required') {
+  // 로그인을 되살리는 중에는 회원 요청이 비회원으로 나가지 않도록 기다립니다.
+  if (!token && (auth === 'required' || getSessionStatus() === 'restoring')) {
     token = await renewToken(session);
     raw.signal?.throwIfAborted();
     renewed = true;
@@ -157,7 +194,7 @@ async function sendWithSession(raw: RawRequest, auth: 'none' | 'optional' | 'req
 /** 모든 화면은 이 함수로만 서버를 호출합니다. 실패를 다른 데이터로 바꾸지 않고 그대로 던집니다. */
 export async function request<K extends EndpointKey>(
   key: K,
-  { params, query, body, signal }: RequestOptions<K> = {},
+  { params, query, body, idempotencyKey, signal }: RequestOptions<K> = {},
 ): Promise<ResponseOf<K>> {
   const endpoint = endpoints[key];
   const path = buildPath(endpoint.path, params, query as object | undefined);
@@ -180,7 +217,7 @@ export async function request<K extends EndpointKey>(
     });
   try {
     const response = await sendWithSession(
-      { method: endpoint.method, path, body, signal },
+      { method: endpoint.method, path, body, idempotencyKey, signal },
       endpoint.auth,
     );
     status = response.status;

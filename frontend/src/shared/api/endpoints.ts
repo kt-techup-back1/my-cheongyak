@@ -36,6 +36,73 @@ export const endpoints = {
     auth: 'optional',
     private: true,
   },
+  signUp: { method: 'POST', path: '/auth/signup', auth: 'none', private: true },
+  login: { method: 'POST', path: '/auth/login', auth: 'none', private: true },
+  logout: { method: 'POST', path: '/auth/logout', auth: 'none', private: true },
+  requestPasswordReset: {
+    method: 'POST',
+    path: '/auth/password-reset/request',
+    auth: 'none',
+    private: true,
+  },
+  confirmPasswordReset: {
+    method: 'POST',
+    path: '/auth/password-reset/confirm',
+    auth: 'none',
+    private: true,
+  },
+  requestEmailVerification: {
+    method: 'POST',
+    path: '/auth/email-verification/request',
+    auth: 'required',
+    private: true,
+  },
+  confirmEmailVerification: {
+    method: 'POST',
+    path: '/auth/email-verification/confirm',
+    auth: 'none',
+    private: true,
+  },
+  profile: { method: 'GET', path: '/members/me/profile', auth: 'required', private: true },
+  replaceProfile: { method: 'PUT', path: '/members/me/profile', auth: 'required', private: true },
+  importDraft: {
+    method: 'POST',
+    path: '/members/me/profile/import-draft',
+    auth: 'required',
+    private: true,
+  },
+  preferences: { method: 'GET', path: '/members/me/preferences', auth: 'required', private: true },
+  replacePreferences: {
+    method: 'PUT',
+    path: '/members/me/preferences',
+    auth: 'required',
+    private: true,
+  },
+  interests: { method: 'GET', path: '/interests', auth: 'required', private: true },
+  saveInterest: {
+    method: 'PUT',
+    path: '/interests/{announcementId}',
+    auth: 'required',
+    private: true,
+  },
+  removeInterest: {
+    method: 'DELETE',
+    path: '/interests/{announcementId}',
+    auth: 'required',
+    private: true,
+  },
+  facilities: {
+    method: 'GET',
+    path: '/announcements/{announcementId}/complexes/{complexId}/facilities',
+    auth: 'none',
+    private: false,
+  },
+  walkingRoute: {
+    method: 'GET',
+    path: '/announcements/{announcementId}/complexes/{complexId}/facilities/{facilityId}/walking-route',
+    auth: 'none',
+    private: false,
+  },
 } as const satisfies Record<string, Endpoint>;
 
 export type EndpointKey = keyof typeof endpoints;

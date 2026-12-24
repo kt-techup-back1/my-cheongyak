@@ -47,7 +47,9 @@ declare global {
 let sdk: Promise<NaverMaps> | undefined;
 let invalidCredentials = false;
 
+/** 불러오기에 실패하면 다음 호출에서 새로 시도합니다. 거절된 키는 다시 요청해도 같으므로 바로 알립니다. */
 export async function loadNaverMaps(clientId: string): Promise<NaverMaps> {
+  if (invalidCredentials) throw new Error(AUTH_FAILURE_MESSAGE);
   sdk ??= new Promise((resolve, reject) => {
     const script = document.createElement('script');
     const url = new URL(SDK_ENDPOINT);
@@ -56,7 +58,9 @@ export async function loadNaverMaps(clientId: string): Promise<NaverMaps> {
     const timeout = setTimeout(() => fail('네이버지도 응답이 지연되고 있습니다.'), TIMEOUT_MS);
     function fail(message: string) {
       clearTimeout(timeout);
+      script.onload = null;
       script.remove();
+      sdk = undefined;
       reject(new Error(message));
     }
     window.navermap_authFailure = () => {

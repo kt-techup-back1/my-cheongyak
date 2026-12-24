@@ -1,6 +1,8 @@
 package kr.co.mycheongyak.housing.application;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 
@@ -35,5 +37,25 @@ class EligibilitySourceTest {
 
         assertThat(typed.housingType()).isEqualTo(AnnouncementImportService.HousingType.HAPPY_RENTAL);
         assertThat(missing.housingType()).isEqualTo(AnnouncementImportService.HousingType.UNKNOWN);
+    }
+
+    /** 원천 Y·N만 규제 여부로 읽고, 값이 없거나 모르는 코드는 "규제 아님"이 아니라 UNKNOWN인지 확인합니다. */
+    @ParameterizedTest
+    @CsvSource({"Y,REGULATED", "N,NOT_REGULATED", ",UNKNOWN", "S,UNKNOWN", "y,UNKNOWN"})
+    void onlyDocumentedSourceValuesDecideRegulation(String sourceValue, EligibilitySource.RegulationStatus expected) {
+        assertThat(EligibilitySource.RegulationStatus.fromSource(sourceValue)).isEqualTo(expected);
+    }
+
+    /** 규제지역 정보를 넘기지 않으면 두 값 모두 UNKNOWN인지 확인합니다. */
+    @Test
+    void missingRegulatedAreaMeansUnknown() {
+        var legacy = new EligibilitySource(1, 1, null, null, null, "SEOUL", "ACTIVE", "PRIVATE", null, 2, "GENERAL",
+                null, List.of(), REMAINING, AnnouncementImportService.HousingType.PRIVATE_APT);
+        var missing = new EligibilitySource(1, 1, null, null, null, "SEOUL", "ACTIVE", "PRIVATE", null, 2, "GENERAL",
+                null, List.of(), REMAINING, AnnouncementImportService.HousingType.PRIVATE_APT, null);
+
+        assertThat(legacy.regulatedArea()).isEqualTo(new EligibilitySource.RegulatedArea(
+                EligibilitySource.RegulationStatus.UNKNOWN, EligibilitySource.RegulationStatus.UNKNOWN));
+        assertThat(missing.regulatedArea()).isEqualTo(legacy.regulatedArea());
     }
 }

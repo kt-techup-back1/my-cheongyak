@@ -1,6 +1,10 @@
 import { request } from '../../shared/api/client';
 import { isMissingDraft } from '../../shared/api/errors';
-import type { AnnouncementSummary, EligibilityResult } from '../../shared/api/types';
+import type {
+  AnnouncementSummary,
+  ConditionCheck,
+  EligibilityResult,
+} from '../../shared/api/types';
 import { priorityName } from '../../shared/domain/labels';
 
 export interface NoticeEligibility {
@@ -11,15 +15,16 @@ export interface NoticeEligibility {
 }
 
 const CONCURRENCY = 4;
+const notRequired: ConditionCheck['scope'][] = ['REGIONAL_PRIORITY', 'RANK', 'SCORE'];
 
 /**
  * 서버가 판정한 조건 수만 세어 묶습니다. 화면에서 자격을 새로 판단하지 않습니다.
- * 지역 우선순위는 미충족이어도 신청할 수 있으므로 세지 않고 배지로만 알립니다(청약 규칙 문서).
+ * 지역 우선순위·순위·가점은 미충족이어도 신청할 수 있으므로 세지 않습니다(청약 규칙 문서).
  */
 export function summarizeEligibility(
   result: EligibilityResult,
 ): Pick<NoticeEligibility, 'bucket' | 'label' | 'priority'> {
-  const checks = result.checks.filter(({ scope }) => scope !== 'REGIONAL_PRIORITY');
+  const checks = result.checks.filter(({ scope }) => !notRequired.includes(scope));
   const count = (status: string) => checks.filter((check) => check.status === status).length;
   const met = count('MET');
   const notMet = count('NOT_MET');
@@ -27,6 +32,7 @@ export function summarizeEligibility(
     result.priorityGroup && result.priorityGroup !== 'UNKNOWN'
       ? priorityName(result.priorityGroup)
       : undefined;
+  if (result.status === 'MET') return { bucket: 'candidate', label: '신청 자격 충족', priority };
   if (notMet > 0) return { bucket: 'excluded', label: `미충족 ${notMet}건`, priority };
   if (met > 0) return { bucket: 'candidate', label: `충족 ${met}건 · 확인 필요`, priority };
   return {

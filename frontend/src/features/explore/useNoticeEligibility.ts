@@ -4,6 +4,7 @@ import { isMissingDraft, statusOf } from '../../shared/api/errors';
 import type { AnnouncementPage } from '../../shared/api/types';
 import { isDraftEnabled } from '../../shared/config/runtime';
 import { classifyNotices, type NoticeEligibility } from './classify-notices';
+import { useAuth } from '../../shared/auth/AuthProvider';
 import { useNoticeSearch } from './search';
 
 interface Classification {
@@ -16,19 +17,32 @@ interface Classification {
 /** 저장한 답변이 있으면 지금 보이는 목록을 공고별로 분석합니다. 목록이 바뀌면 처음부터 다시 합니다. */
 export function useNoticeEligibility(notices: AnnouncementPage | undefined) {
   const { search, update, takeDraftSaved } = useNoticeSearch();
+  const { status } = useAuth();
   const [classification, setClassification] = useState<Classification | null>(null);
 
   useEffect(() => {
-    if (!notices || !isDraftEnabled()) return;
+    if (!notices || !isDraftEnabled() || status === 'restoring') return;
     const controller = new AbortController();
     const { signal } = controller;
     const publish = (state: Classification['state'], byId: Classification['byId'] = new Map()) => {
       if (!signal.aborted) setClassification({ source: notices, state, byId });
     };
 
+    /** 회원은 계정에 저장한 정보로, 비회원은 임시 답변으로 분석합니다. */
+    async function hasAnswers() {
+      if (status !== 'signedIn') {
+        await request('draft', { signal });
+        return true;
+      }
+      return (await request('profile', { signal })).revision != null;
+    }
+
     async function classify(source: AnnouncementPage) {
       try {
-        await request('draft', { signal });
+        if (!(await hasAnswers())) {
+          publish('none');
+          return;
+        }
       } catch (error) {
         if (signal.aborted) return;
         publish(takeDraftSaved() && statusOf(error) === 404 ? 'cookie-blocked' : 'none');
@@ -51,7 +65,7 @@ export function useNoticeEligibility(notices: AnnouncementPage | undefined) {
     }
     void classify(notices);
     return () => controller.abort();
-  }, [notices, takeDraftSaved]);
+  }, [notices, takeDraftSaved, status]);
 
   const current = classification && classification.source === notices ? classification : null;
   const active = current?.state === 'loading' || current?.state === 'ready';
