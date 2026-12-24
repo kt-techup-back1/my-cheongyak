@@ -5,7 +5,7 @@
 - 코드 품질: SonarQube Cloud. 코드 스타일: Checkstyle.
 - 커버리지: 전체 프로덕션 Java 코드의 LINE 기준 70% 이상을 첫 백엔드 PR부터 강제한다. 단위/통합 테스트 실행 데이터를 합산해 판정한다(강사·멘토 확인, 이슈 #72). 단위·통합 리포트는 합산과 별도로 생성해 참고용으로 남긴다. 제외는 테스트 대상이 아닌 패키지에만 허용하며, 제외하려면 대상과 이유를 이슈에 기록한다. 임의 제외로 수치를 부풀리지 않는다. SonarQube Cloud Quality Gate의 **신규 코드 커버리지 80%**는 전체 70% 하한과 대상이 달라(새로 쓰는 코드 기준) 유지한다. 이 값은 저장소 파일이 아니라 SonarQube Cloud 웹의 Quality Gate 설정에 있으며, 정당한 PR이 80% 때문에만 반복해서 막히면 그때 조정한다(이슈 #72).
 - 병합 정책: 보안·빌드·단위/통합 테스트 및 커버리지·Checkstyle 통과 필수. 팀 리뷰 1명 등 기존 협업 규칙은 유지한다. SonarQube Cloud Quality Gate(신규 코드 커버리지 80% 포함)는 필수 검사에 포함한다(아래 "SonarQube Cloud 및 시크릿 정책" 참고).
-- 배포: 맥미니(ARM64)와 GHCR(2026-12-24 결정, #213). 이미지 게시까지 자동이고 배포는 맥미니에서 직접 실행한다(#374, 아래 "CD").
+- 배포: 맥미니(ARM64)와 GHCR(2026-12-24 결정, #213). 이미지 게시부터 맥미니 배포까지 자동이다(#374, 아래 "CD").
 
 ## 현재 적용
 
@@ -41,10 +41,12 @@
 
 `develop` push에서 `Repository CI summary`까지 성공하면 `Publish ARM64 image` 작업이 이미지를 만들어 `ghcr.io/kt-techup-back1/my-cheongyak:<커밋 SHA>`로 올린다(2026-12-25, #374). PR·포크·수동 실행과 문서만 바뀐 push에서는 올리지 않는다.
 
-- **권한** · `packages: write`는 이 작업에만 준다. 토큰은 빌드가 끝난 뒤 게시 단계에서만 쓴다. 이미 올린 커밋 태그는 덮어쓰지 않는다.
+- **권한** · `packages: write`와 출처 증명용 `id-token: write`·`attestations: write`는 이 작업에만 준다. 토큰은 빌드가 끝난 뒤에만 쓴다.
+- **출처 증명** · `actions/attest`로 게시한 digest를 증명한다. 맥미니는 `gh attestation verify`로 저장소·`develop`·워크플로·GitHub 러너를 확인한 digest만 배포한다. 같은 커밋을 다시 실행하면 태그의 내용이 바뀔 수 있지만 배포는 digest로 한다.
+- **동시 실행** · push 검사는 커밋마다 따로 끝까지 실행한다. 새 push가 이전 검사를 취소하면, 코드 병합 직후 문서만 병합됐을 때 그 코드의 이미지가 만들어지지 않기 때문이다.
 - **비용** · `ubuntu-24.04-arm`은 공개 저장소에서 무료인 표준 러너이고, 공개 패키지와 Container registry도 현재 무료다(2026-12-25 GitHub 문서 확인). 저장소를 비공개로 바꾸면 다시 확인한다.
 - **이미지 내용 검사** · [verify-image.sh](../deploy/verify-image.sh)가 PR의 이미지와 게시할 이미지에서 OpenAPI 계약·화면·표본·마이그레이션이 있는지, 비밀값 파일이 없는지, Flyway 버전이 같은지 확인한다.
-- **배포** · 맥미니를 runner로 등록하지 않는다. 배포·상태 확인·롤백·복원은 [맥미니 배포와 롤백](DEPLOYMENT.md)을 따른다.
+- **배포** · 맥미니를 runner로 등록하지 않는다. 맥미니가 5분마다 새 이미지를 확인한다. 배포·멈춤·상태 확인·롤백·복원은 [맥미니 배포와 롤백](DEPLOYMENT.md)을 따른다.
 
 ## 공통 설정 소유권 및 Actions 보안 감사
 
@@ -75,7 +77,7 @@
 - [ ] **OSV-Scanner (보류)**: PR Dependency Review와 기본 브랜치 Dependency Submission(GHSA/CVE/OSV 연동)과 탐지 범위가 중복된다. 병합 후 Dependency Graph 기반 취약점 탐지에 공백이 확인될 때 추가한다.
 - [ ] **Postman E2E**: 첫 통합 7개 API의 컬렉션과 12/14 실행 결과는 [테스트 결과](../산출물/03_테스트결과/README.md)에 있다. 회원 기능 등 후속 범위는 별도 검증 결과를 남긴다.
 - [x] **Docker 이미지 빌드**: 백엔드 CI에서 Spring Boot 단일 서비스 이미지를 빌드한다.
-- [ ] **GHCR 게시·배포·롤백**: 워크플로와 스크립트는 마련했고(#374), 첫 실제 게시와 맥미니 배포는 #213에서 확인한다.
+- [ ] **GHCR 게시·배포·롤백**: 워크플로와 스크립트는 마련했고(#374), 첫 실제 게시·출처 증명과 맥미니 자동 배포는 #213에서 확인한다.
 - [ ] **컨테이너 보안 검사 (향후 도입)**: Hadolint, Trivy, SBOM, 이미지 서명을 단계적으로 도입한다.
 
 ## 저장소 보호 정책 (2026-12-08 갱신)
@@ -91,7 +93,7 @@
 
 ## CI 실행 최적화 및 OpenAPI 검사
 
-- 일반 CI는 workflow/ref별 Concurrency로 오래된 실행을 취소한다. 자동 분류는 이벤트 유실 방지를 위해 제외하고, backend-ci 재사용 워크플로의 Concurrency는 호출부에서만 설정한다.
+- 일반 CI는 workflow/ref별 Concurrency로 오래된 실행을 취소한다. 저장소 검사의 push 실행은 취소하지 않는다(위 "CD"). 자동 분류는 이벤트 유실 방지를 위해 제외하고, backend-ci 재사용 워크플로의 Concurrency는 호출부에서만 설정한다.
 - PR은 base SHA와 merge commit, push는 before SHA와 HEAD의 변경 경로를 비교한다. 변경 경로에 따라 백엔드 작업(문서 전용이면 생략)과 Actionlint·zizmor(CI 설정 변경이 없으면 생략)의 불필요한 단계를 건너뛴다. 수동 실행, 비교 실패 또는 불명확한 이벤트는 전체 검사한다. 필수 체크 이름은 유지하며 Secret scan과 Dependency review는 기존대로 실행한다.
 - Redocly CLI는 .github/tools/openapi에 정확한 버전과 npm lockfile을 두고, npm ci --ignore-scripts로 설치한다. 두 OpenAPI 명세를 minimal 규칙으로 검증하며 오류는 실패, 경고는 리뷰 참고로 처리한다. 필수 병합 검사는 위 저장소 보호 정책을 따른다.
 - 2026-12-15 PR #196의 `33df1ed` 기준 경고는 15건이다. 전체 계약은 태그 설명 9건·카카오 302 응답 2건, 첫 통합 계약은 태그 설명 3건·미사용 응답 정의 1건이다.

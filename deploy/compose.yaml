@@ -67,6 +67,9 @@ services:
     restart: unless-stopped
     env_file:
       # raw: 비밀값의 $와 따옴표를 바꾸지 않습니다.
+      # 뒤의 파일이 이깁니다. 앞은 저장소가 관리하는 공개 배포 기본값, 뒤는 맥미니의 비밀값입니다.
+      - path: ./app-defaults.env
+        format: raw
       - path: ${APP_ENV_FILE:?}
         format: raw
     environment:
@@ -94,12 +97,41 @@ services:
     security_opt: ["no-new-privileges:true"]
     logging: *logging
 
+  # 이 서비스 전용 Cloudflare Tunnel. deploy.sh tunnel up 으로만 켜며 토큰 파일이 없으면 켜지지 않습니다.
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate run
+    restart: unless-stopped
+    environment:
+      TUNNEL_TOKEN_FILE: /run/secrets/tunnel_token
+      TUNNEL_METRICS: 127.0.0.1:2000
+    secrets: [tunnel_token]
+    # data에는 연결하지 않아 DB에 닿을 수 없습니다.
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    mem_limit: 128m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
 networks:
   # DB 전용. internal이라 외부로 나가는 길도 없습니다.
   data:
     internal: true
-  # 앱의 외부 API 호출과 127.0.0.1 포트용. 나중에 이 서비스 전용 터널은 여기에만 붙입니다(docs/DEPLOYMENT.md).
+  # 앱의 외부 API 호출과 127.0.0.1 포트, 터널용. 앱과 터널만 있습니다.
   edge:
+
+secrets:
+  # 컨테이너 안 파일로만 전달해 docker inspect의 환경 변수에 남지 않게 합니다.
+  tunnel_token:
+    environment: TUNNEL_TOKEN
 
 volumes:
   db-data:

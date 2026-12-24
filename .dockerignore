@@ -26,6 +26,10 @@ frontend/src/shared/api/generated
 !scripts/
 !scripts/prod/
 !scripts/prod/01-grants.sql
+!deploy/
+!deploy/compose.yaml
+!deploy/deploy.sh
+!deploy/app-defaults.env
 !산출물/
 !산출물/02_설계문서/
 !산출물/02_설계문서/openapi-first-integration.yaml

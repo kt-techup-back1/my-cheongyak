@@ -11,7 +11,9 @@ COPY --from=postgres / /
 ARG MODE
 ARG EXTRA_SQL=""
 ARG EXTRA_GRANT=""
+ARG CHANGE_FILES=""
 COPY --from=app /app/db /app/db
+COPY --from=app /app/deploy /app/deploy
 COPY health.sh /health.sh
 # EXTRA_SQL이 있으면 다음 번호의 마이그레이션을 더합니다. EXTRA_GRANT는 그 테이블을 권한 목록에 넣습니다.
 RUN if [ -n "$EXTRA_SQL" ]; then \
@@ -20,7 +22,8 @@ RUN if [ -n "$EXTRA_SQL" ]; then \
     fi; \
     if [ -n "$EXTRA_GRANT" ]; then \
         sed -i "s/^INSERT INTO app_grant VALUES$/&\n    ('$EXTRA_GRANT', 'SELECT'),/" /app/db/01-grants.sql; \
-    fi
+    fi; \
+    if [ -n "$CHANGE_FILES" ]; then echo '# changed' >> /app/deploy/compose.yaml; fi
 ENV MODE=${MODE}
 STOPSIGNAL SIGKILL
 USER 10001:10001

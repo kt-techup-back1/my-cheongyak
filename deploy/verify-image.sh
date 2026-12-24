@@ -24,6 +24,9 @@ for file in openapi.yaml openapi-first-integration.yaml; do
 done
 diff -r "$work/app/db/migration" src/main/resources/db/migration >/dev/null || fail "마이그레이션이 저장소와 다릅니다."
 cmp -s "$work/app/db/01-grants.sql" scripts/prod/01-grants.sql || fail "01-grants.sql이 저장소와 다릅니다."
+for file in compose.yaml deploy.sh app-defaults.env; do
+    cmp -s "$work/app/deploy/$file" "deploy/$file" || fail "deploy/$file 이 저장소와 다릅니다."
+done
 find src/main/resources/db/migration -type f -exec basename {} \; | while read -r file; do
     grep -qxF "$classes/db/migration/$file" "$work/entries" || fail "JAR에 $file 이 없습니다."
 done

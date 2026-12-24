@@ -9,6 +9,8 @@ WORKDIR /app
 # 배포 스크립트(deploy/deploy.sh)가 꺼내 씁니다. 앱과 같은 커밋의 마이그레이션·권한만 적용하도록 이미지에 함께 담습니다.
 COPY src/main/resources/db/migration /app/db/migration
 COPY scripts/prod/01-grants.sql /app/db/01-grants.sql
+# 맥미니에 설치된 파일과 같은지 비교하는 데만 씁니다(docs/DEPLOYMENT.md).
+COPY deploy/compose.yaml deploy/deploy.sh deploy/app-defaults.env /app/deploy/
 COPY --from=build --chown=10001:10001 /workspace/build/libs/*.jar app.jar
 USER 10001:10001
 EXPOSE 8080

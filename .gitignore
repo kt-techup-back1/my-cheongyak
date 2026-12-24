@@ -45,6 +45,7 @@ Thumbs.db
 .env.*
 !.env.example
 /deploy/*.env
+!/deploy/app-defaults.env
 application-local.yml
 application-local.properties
 application-secret.yml
