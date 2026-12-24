@@ -10,15 +10,16 @@ package kr.co.mycheongyak.common.dev;
  *
  * <table>
  *   <caption>이 프로젝트의 프로필</caption>
- *   <tr><th>프로필</th><th>용도</th><th>미구현 API(501)·개인 경로</th><th>Swagger·검증 화면</th></tr>
+ *   <tr><th>프로필</th><th>용도</th><th>미구현 API(501)·회원 프로필</th><th>Swagger·검증 화면</th></tr>
  *   <tr><td>local</td><td>내 PC + Docker Compose DB</td><td>열림</td><td>열림</td></tr>
  *   <tr><td>shared-dev</td><td>팀 공용 Supabase DB</td><td>열림</td><td>열림</td></tr>
  *   <tr><td>development, test</td><td>개발 서버, 통합 테스트</td><td>열림</td><td>열림</td></tr>
- *   <tr><td>demo</td><td>발표 시연</td><td>닫힘(403)</td><td>계약의 {@code demo.operationIds}에 승인한 API만 표시(현재 공고 상세)</td></tr>
+ *   <tr><td>demo</td><td>발표 시연</td><td>닫힘(403)</td><td>계약의 {@code demo.operationIds}에 승인한 API만 표시(현재 공고 목록·상세, 비회원 답변, 자격 분석)</td></tr>
  *   <tr><td>(지정 없음)</td><td>운영과 같은 가장 엄격한 기본값</td><td>닫힘(403)</td><td>닫힘(403)</td></tr>
  * </table>
  * <p>가입·로그인은 프로필이 아니라 {@code my-cheongyak.auth.sign-in-enabled} 설정으로 엽니다. 개발·demo는 켜져 있고,
  * 지정 없음(운영)은 demo에서 동작을 검증한 뒤 {@code SIGN_IN_ENABLED=true}로 켭니다.
+ * 비회원 임시 답변·자격 분석은 {@code my-cheongyak.guest.api-enabled}로 엽니다. 개발·demo는 켜져 있고 운영은 꺼져 있습니다.
  * 관심 공고는 {@code my-cheongyak.alerts.api-enabled}로 엽니다. 개발·demo는 켜져 있고 운영은 꺼져 있습니다.
  * 이메일 확인·비밀번호 재설정은 {@code my-cheongyak.auth.email-enabled}로 따로 엽니다. 개발은 켜져 있고 demo·운영은 꺼져 있습니다.
  *
@@ -37,9 +38,9 @@ package kr.co.mycheongyak.common.dev;
  * 기능을 완성해 501을 제거하는 PR에서는 해당 Controller의 {@code @Profile} 제거 여부를 함께 검토합니다.
  */
 public final class ScaffoldingProfiles {
-    /** 미구현 API와 개인 경로(비회원 임시 답변·자격 분석)를 여는 개발 환경. demo가 함께 켜지면 닫힙니다. */
+    /** 미구현 API와 아직 공개하지 않은 회원·관리자 API를 여는 개발 환경. demo가 함께 켜지면 닫힙니다. */
     public static final String DEVELOPMENT = "(local | shared-dev | development | test) & !demo";
-    /** Swagger와 API 검증 화면을 여는 환경. 개발 환경 + demo(demo는 구현 완료된 상세 API만 표시). */
+    /** Swagger와 API 검증 화면을 여는 환경. 개발 환경 + demo(demo는 승인한 API만 표시). */
     public static final String DOCUMENTATION = "(" + DEVELOPMENT + ") | demo";
 
     private ScaffoldingProfiles() { }

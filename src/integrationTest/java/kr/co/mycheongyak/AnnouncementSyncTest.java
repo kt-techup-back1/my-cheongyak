@@ -163,6 +163,102 @@ class AnnouncementSyncTest {
                 .isEqualTo(2);
     }
 
+    /** 문래 표본(CHEONGYAKHOME)이 있는 DB에 청약홈 수집기로 재수집해도 중복 행이 생기지 않습니다(#162). */
+    @Test
+    void cheongyakHomeJobReimportUpdatesExistingMunraeWithoutDuplicate() throws Exception {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T00:00:00Z")));
+        Long existingId = jdbc.queryForObject(
+                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000560'",
+                Long.class);
+
+        var json = new tools.jackson.databind.ObjectMapper();
+        var row = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026000560","PBLANC_NO":"2026000560","HOUSE_NM":"해링턴 플레이스 문래(정정)",
+                 "SUBSCRPT_AREA_CODE_NM":"서울","RCRIT_PBLANC_DE":"2026-11-13","HOUSE_DTL_SECD":"01",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail","HSSPLY_ADRES":"서울특별시 영등포구 문래동3가"}""");
+        var client = org.mockito.Mockito.mock(kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.class);
+        org.mockito.Mockito.when(client.fetchAnnouncements(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("서울"), org.mockito.ArgumentMatchers.eq(1)))
+                .thenReturn(new kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage(
+                        1, true, 1, List.of(row)));
+        org.mockito.Mockito.when(client.fetchModels("2026000560", "2026000560", 1))
+                .thenReturn(new kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage(
+                        1, true, 0, List.of()));
+
+        var job = new AnnouncementSyncJob(client, cheongyakHomeMapper, importService,
+                java.time.Clock.fixed(Instant.parse("2026-12-08T01:00:00Z"), java.time.ZoneOffset.UTC));
+        job.sync(defaultScope(), List.of());
+
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement where house_manage_no = '2026000560'", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select source from announcement where id = ?", String.class, existingId))
+                .isEqualTo("CHEONGYAKHOME");
+        assertThat(jdbc.queryForObject(
+                "select title from announcement where id = ?", String.class, existingId))
+                .isEqualTo("해링턴 플레이스 문래(정정)");
+    }
+
+    /** 이전 원천값("청약홈")으로 저장된 문래 행도 CHEONGYAKHOME 수집 시 기존 ID를 유지하고 중복이 생기지 않습니다(#162). */
+    @Test
+    void cheongyakHomeJobReimportKeepsLegacySourceRowIdWithoutDuplicate() throws Exception {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T00:00:00Z")));
+        Long existingId = jdbc.queryForObject(
+                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000560'",
+                Long.class);
+        jdbc.update("update announcement set source = '청약홈' where id = ?", existingId);
+
+        var json = new tools.jackson.databind.ObjectMapper();
+        var row = json.readTree("""
+                {"HOUSE_MANAGE_NO":"2026000560","PBLANC_NO":"2026000560","HOUSE_NM":"해링턴 플레이스 문래(정정)",
+                 "SUBSCRPT_AREA_CODE_NM":"서울","RCRIT_PBLANC_DE":"2026-11-13","HOUSE_DTL_SECD":"01",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail","HSSPLY_ADRES":"서울특별시 영등포구 문래동3가"}""");
+        var client = org.mockito.Mockito.mock(kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.class);
+        org.mockito.Mockito.when(client.fetchAnnouncements(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("서울"), org.mockito.ArgumentMatchers.eq(1)))
+                .thenReturn(new kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage(
+                        1, true, 1, List.of(row)));
+        org.mockito.Mockito.when(client.fetchModels("2026000560", "2026000560", 1))
+                .thenReturn(new kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage(
+                        1, true, 0, List.of()));
+
+        var job = new AnnouncementSyncJob(client, cheongyakHomeMapper, importService,
+                java.time.Clock.fixed(Instant.parse("2026-12-08T01:00:00Z"), java.time.ZoneOffset.UTC));
+        job.sync(defaultScope(), List.of());
+
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement where house_manage_no = '2026000560'", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select title from announcement where id = ?", String.class, existingId))
+                .isEqualTo("해링턴 플레이스 문래(정정)");
+        // 기존 행의 source 값은 그대로 유지되고 별칭 조회로 같은 공고로 취급합니다(#162).
+        assertThat(jdbc.queryForObject(
+                "select source from announcement where id = ?", String.class, existingId))
+                .isEqualTo("청약홈");
+
+        // 이전 원천값("청약홈") 행에 CHEONGYAKHOME 수집 경로로 전체 취소 근거를 전달해도 기존 ID가 유지되며 CANCELED_CONFIRMED가 됩니다(#162).
+        Cancellation cancellation = new Cancellation(
+                new SourceKey("2026000560", "2026000560"),
+                "https://www.applyhome.co.kr/cancel-notice",
+                LocalDate.of(2026, 12, 8),
+                Instant.parse("2026-12-08T02:00:00Z"),
+                true);
+        job.sync(defaultScope(), List.of(cancellation));
+
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement where house_manage_no = '2026000560'", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, existingId))
+                .isEqualTo("CANCELED_CONFIRMED");
+    }
+
     /** 실호출 표본(무순위·불법행위 재공급·임의공급)을 저장·재수집하고 일정 유형별 저장과 본청약 분리를 확인합니다(#209). */
     @Test
     void remainingBatchStoresRecruitmentMetadataAndStaysSeparateFromMain() throws Exception {

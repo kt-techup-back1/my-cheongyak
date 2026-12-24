@@ -8,6 +8,7 @@ import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreRes
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultStatus;
 import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.FamilySupply;
+import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog.DependentRules;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
@@ -23,7 +24,7 @@ import java.util.List;
 /** 06-1 §4. 민영 84점표의 적용 근거와 점수 항목의 산정 완료도를 구분한다. */
 final class AnnouncementScore {
     record Requirements(Long depositMinimum, LocalDate accountPeriodMetOn, LocalDate residenceMetOn,
-                        boolean regulatedArea) { }
+                        boolean regulatedArea, DependentRules dependentRules) { }
 
     private AnnouncementScore() {
     }
@@ -40,7 +41,7 @@ final class AnnouncementScore {
             return empty(eligibility, url, rank, reason);
         }
         if (source.noticeDate() == null) {
-            return missingEvidence(profile, source, rank, url);
+            return missingEvidence(profile, source, rank, url, requirements.dependentRules());
         }
         if ("GENERAL".equals(source.supplyType()) && profile != null
                 && eligibility.noticeRuleSetKey() != null
@@ -56,14 +57,15 @@ final class AnnouncementScore {
         }
         if ("UNKNOWN".equals(source.housingClassification()) || source.recruitment() == null
                 || source.recruitment().type() == EligibilitySource.RecruitmentType.UNKNOWN) {
-            return missingEvidence(profile, source, rank, url);
+            return missingEvidence(profile, source, rank, url, requirements.dependentRules());
         }
         if (!"PRIVATE".equals(source.housingClassification())
                 || source.recruitment().type() != EligibilitySource.RecruitmentType.MAIN) {
             return empty(eligibility, url, rank, null);
         }
 
-        var points = ProfileScoreCalculator.calculate(profile, source.noticeDate(), elder);
+        var points = ProfileScoreCalculator.calculate(profile, source.noticeDate(), elder,
+                requirements.dependentRules());
         boolean verified = eligibility.noticeRuleSetKey() != null && url != null
                 && eligibility.evaluationBasis() == EligibilityResult.EvaluationBasis.CONFIRMED
                 && !"NOT_MET".equals(eligibility.status()) && (elder || "FIRST".equals(rank));
@@ -134,16 +136,24 @@ final class AnnouncementScore {
 
     // 가점표 적용 여부나 기준일이 불명확하면 점수 계산 없이 확인 가능한 입력 누락만 안내한다.
     private static ScoreResult missingEvidence(ProfileAnswersSnapshot profile, EligibilitySource source,
-                                               String rank, URI url) {
+                                               String rank, URI url, DependentRules dependentRules) {
         boolean elder = FamilySupply.from(source.supplyType()) == FamilySupply.ELDERLY_PARENT_SUPPORT;
-        var missing = ProfileScoreCalculator.missingInputs(profile, source.noticeDate(), elder);
+        var missing = ProfileScoreCalculator.missingInputs(profile, source.noticeDate(), elder, dependentRules);
         var hints = inputHints(missing, url);
         String summary = source.noticeDate() == null ? "모집공고일과 공식 공고 원문을 확인하세요."
                 : "공식 공고 원문에서 주택 분류와 모집 유형을 확인하세요.";
         hints.add(new ImprovementHint("MISSING_NOTICE_EVIDENCE", null, null, null, summary, url));
+        if (source.noticeDate() != null && dependentRules == null) {
+            hints.add(unregisteredLawHint(url));
+        }
         return new ScoreResult(ScoreResultStatus.NEEDS_REVIEW, null, rank, null, List.of(),
                 ScoreResultScoreCompleteness.UNKNOWN, null, missing, List.copyOf(hints), List.of(),
                 null, source.noticeDate(), url);
+    }
+
+    private static ImprovementHint unregisteredLawHint(URI url) {
+        return new ImprovementHint("RULE_NOT_VERIFIED", null, null, null,
+                "모집공고일에 적용할 가점 규칙이 등록되지 않았습니다. 공고 원문에서 부양가족 인정 기준을 확인하세요.", url);
     }
 
     private static List<ImprovementHint> inputHints(List<String> missing, URI url) {
@@ -170,7 +180,10 @@ final class AnnouncementScore {
         if (url == null) {
             hints.add(new ImprovementHint("MISSING_NOTICE_EVIDENCE", null, null, null,
                     "모집공고일과 공식 공고 원문을 확인하세요.", url));
-        } else if (eligibility.noticeRuleSetKey() == null) {
+        }
+        if (requirements.dependentRules() == null) {
+            hints.add(unregisteredLawHint(url));
+        } else if (url != null && eligibility.noticeRuleSetKey() == null) {
             hints.add(new ImprovementHint("RULE_NOT_VERIFIED", null, null, null,
                     "공고 원문의 공급별 가점제 적용 여부를 확인하세요.", url));
         }

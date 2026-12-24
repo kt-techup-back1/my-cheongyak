@@ -49,9 +49,12 @@ class DevelopmentDocsControllerTest {
         // 기대값은 계약의 승인 목록에서 읽습니다.
         var approved = new TreeSet<String>();
         source.at("/x-scaffolding-contract/demo/operationIds").forEach(id -> approved.add(id.asString()));
-        assertThat(approved).containsExactly("getAnnouncement");
+        assertThat(approved).containsExactlyInAnyOrder("listAnnouncements", "getAnnouncement", "createGuestDraft",
+                "getGuestDraft", "replaceGuestDraft", "deleteGuestDraft", "analyzeGuestEligibility");
         assertThat(operationIds(demo)).isEqualTo(approved);
-        assertThat(demo.path("paths").propertyNames()).isEqualTo(Set.of("/announcements/{announcementId}"));
+        assertThat(demo.path("paths").propertyNames()).isEqualTo(Set.of("/announcements",
+                "/announcements/{announcementId}", "/guest/draft",
+                "/announcements/{announcementId}/supplies/{supplyId}/eligibility"));
         assertThat(demo.has("x-scaffolding-contract")).isFalse();
     }
 
