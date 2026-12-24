@@ -163,7 +163,7 @@ public class AnnouncementQueryService {
                         .map(c -> new CandidateComplex(c.id(), c.name(), c.address(),
                                 c.coordinatesVerified() && "VERIFIED".equals(c.associationStatus()) ? c.latitude() : null,
                                 c.coordinatesVerified() && "VERIFIED".equals(c.associationStatus()) ? c.longitude() : null))
-                        .toList())).toList();
+                        .toList(), regulatedAreaOf(notice))).toList();
     }
 
     public record CandidateNotice(long announcementId, long revision, String noticeFingerprint, String region, LocalDate noticeDate,
@@ -172,7 +172,8 @@ public class AnnouncementQueryService {
                                   AnnouncementImportService.HousingType housingType,
                                   AnnouncementImportService.RecruitmentType recruitmentType,
                                   List<CandidateSupply> supplies, List<CandidateModel> models,
-                                  List<OfficialSchedule> schedules, List<CandidateComplex> complexes) {
+                                  List<OfficialSchedule> schedules, List<CandidateComplex> complexes,
+                                  EligibilitySource.RegulatedArea regulatedArea) {
         public boolean receiptsClosed(LocalDate today) {
             var receipts = schedules.stream().filter(s -> RECEIPT_TYPES.contains(s.eventType())).toList();
             return !receipts.isEmpty() && receipts.stream()
@@ -218,7 +219,7 @@ public class AnnouncementQueryService {
                                          List<EligibilitySource.Schedule> routes, EligibilitySource.Recruitment recruitment) {
             return new EligibilitySource(announcementId, revision, noticeFingerprint, noticeDate, officialUrl, region,
                     sourceStatus, housingClassification, housingAreaCodes, supply.supplyId(), supply.type(), model,
-                    routes, recruitment, housingType);
+                    routes, recruitment, housingType, regulatedArea);
         }
     }
 
@@ -372,7 +373,13 @@ public class AnnouncementQueryService {
                 new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.valueOf(notice.recruitmentType()),
                         notice.remainingSupplyKind() == null ? null
                                 : EligibilitySource.RemainingSupplyKind.valueOf(notice.remainingSupplyKind())),
-                AnnouncementImportService.HousingType.valueOf(notice.housingType()));
+                AnnouncementImportService.HousingType.valueOf(notice.housingType()), regulatedAreaOf(notice));
+    }
+
+    private static EligibilitySource.RegulatedArea regulatedAreaOf(Announcement notice) {
+        return new EligibilitySource.RegulatedArea(
+                EligibilitySource.RegulationStatus.fromSource(notice.speculativeOverheated()),
+                EligibilitySource.RegulationStatus.fromSource(notice.adjustmentArea()));
     }
 
     /** 지정한 공고에 속한 단지의 확인된 좌표만 공개합니다. 공고 또는 단지 소속 불일치는 404입니다. */
