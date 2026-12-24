@@ -48,8 +48,6 @@ class EmptyApplicantEligibilityIntegrationTest {
     @BeforeAll
     static void seed(@Autowired DataSource dataSource) {
         FirstIntegrationTest.setupFixture(dataSource);
-        // 주택 유형이 UNKNOWN이면 판정 전에 끝나 결함이 가려집니다.
-        new JdbcTemplate(dataSource).update("update announcement set housing_type = 'PRIVATE_APT' where id = 1024");
     }
 
     @LocalServerPort

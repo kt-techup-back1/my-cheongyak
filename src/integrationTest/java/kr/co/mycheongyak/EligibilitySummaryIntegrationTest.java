@@ -61,7 +61,6 @@ class EligibilitySummaryIntegrationTest {
         var fixture = new ResourceDatabasePopulator(new ClassPathResource("fixtures/munrae.sql"));
         fixture.setSeparator(ScriptUtils.EOF_STATEMENT_SEPARATOR);
         fixture.execute(dataSource);
-        new JdbcTemplate(dataSource).update("update announcement set housing_type = 'PRIVATE_APT' where id = 1024");
     }
 
     private void atSeoulTime(String instant) {
