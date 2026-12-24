@@ -8,6 +8,8 @@ import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 /** 회원 소유 알림의 저장과 읽음 처리를 원자적으로 실행합니다. */
@@ -39,6 +41,16 @@ public interface MemberNotificationRepository extends Repository<MemberNotificat
 
     /** 내부 멱등 검사에는 이메일 전용 행도 포함합니다. */
     Optional<MemberNotification> findByMemberIdAndCorrectionIncidentKey(long memberId, String correctionIncidentKey);
+
+    /** 주어진 공고 중 하나라도 신규 맞춤 알림이 저장된 회원을 고릅니다. 이메일 전용 행도 포함합니다. */
+    @Query("""
+            select distinct n.memberId from MemberNotification n
+            where n.memberId in :memberIds and n.announcementId in :announcementIds
+                and n.type = kr.co.mycheongyak.member.notification.persistence.MemberNotification$Type.NEW_MATCH
+            order by n.memberId
+            """)
+    List<Long> findNewMatchNotifiedMemberIds(@Param("announcementIds") Collection<Long> announcementIds,
+                                             @Param("memberIds") Collection<Long> memberIds);
 
     /** 이전에 읽은 시각을 보존합니다. 회원에게 표시된 알림이 없으면 0행을 반환합니다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
