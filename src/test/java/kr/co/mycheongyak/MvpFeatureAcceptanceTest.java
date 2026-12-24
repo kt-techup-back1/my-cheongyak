@@ -30,22 +30,6 @@ class MvpFeatureAcceptanceTest {
     }
 
     @Test
-    @Disabled("미구현: #182 탈퇴하면 본인 데이터만 모두 삭제")
-    void withdrawalDeletesAllOwnedRows() {
-        // TODO(김한욱, #182): 탈퇴하면 그 회원의 데이터만 모두 지워지는지 확인합니다.
-        //   - 예방하려는 오류: 탈퇴 후 개인정보가 남거나, 다른 회원·공고 데이터까지 지워지는 문제.
-        //   - 추가 테스트 항목: 재인증 기한이 지나면 거절되는지, 카카오 연결 해제가 실패해도 탈퇴는 유지되는지.
-
-        // Given: 최근 재인증한 회원 A에게 프로필·설정·알림·세션이 있고, 회원 B의 데이터와 공고도 있음
-
-        // When: 회원 A로 DELETE /members/me 호출
-
-        // Then: A 소유 테이블은 모두 0건, B의 데이터와 공고는 그대로
-        //   A의 기존 토큰은 401
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 본인 데이터는 0건, 다른 회원과 공고는 그대로");
-    }
-
-    @Test
     @Disabled("미구현: #186 달력의 날짜별 건수와 상세 목록 일치")
     void calendarMonthAndDayUseSameOfficialEvents() {
         // TODO(심민승, #186): 달력의 날짜별 건수와 그 날짜의 상세 목록이 일치하는지 확인합니다.

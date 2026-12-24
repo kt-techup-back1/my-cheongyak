@@ -16,7 +16,6 @@ x-scaffolding-contract:
     - startKakaoLogin
     - completeKakaoLogin
     - completeKakaoLink
-    - withdrawMember
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay

@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Duration;
 
 /** 계정과 OAuth 요청의 구조·필수값을 검사하고, 응답 상태·쿠키·리다이렉트를 적용합니다. */
 @RestController
@@ -81,7 +82,10 @@ class MemberAuthController {
     @DeleteMapping("/members/me")
     ResponseEntity<Void> withdrawMember(@AuthenticationPrincipal AuthenticatedMember member, HttpServletRequest request) {
         http.body("WithdrawalConfirmation", request);
-        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, accounts.withdraw(member.memberId(), member.sessionId())).build();
+        accounts.withdraw(member.memberId(), member.sessionId());
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, AuthHttp.refreshCookie("", Duration.ZERO))
+                .build();
     }
 
     private static void requireKakaoBinding(String cookie) {
