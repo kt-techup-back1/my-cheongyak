@@ -37,10 +37,6 @@ public class ProfileCollectionPolicy {
         return familyEnabled;
     }
 
-    public boolean sensitiveEnabled() {
-        return sensitiveEnabled;
-    }
-
     private static boolean containsFamilyInformation(JsonNode answers) {
         for (String name : Set.of("spouse", "household", "childCount", "householdSize",
                 "householdOwnedHomeCount", "householdMembersComplete")) {

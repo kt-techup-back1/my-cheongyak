@@ -24,7 +24,7 @@ class FrontendControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).contains("data-inspection=\"off\"", "data-draft=\"off\"",
-                "data-naver-map-client-id=\"\"", "data-email=\"off\"");
+                "data-naver-map-client-id=\"\"", "data-email=\"off\"", "data-unborn=\"off\"");
         assertThat(response.getHeaders().getFirst("Content-Security-Policy")).doesNotContain("naver");
         assertThat(response.getHeaders().getFirst("Referrer-Policy")).isEqualTo("no-referrer");
     }
@@ -46,6 +46,17 @@ class FrontendControllerTest {
 
         assertThat(new FrontendController(environment, PAGE).page().getBody())
                 .contains("data-email=\"" + expected + "\"");
+    }
+
+    /** 태아 수 수집 설정이 켜진 환경에서만 화면이 별도 동의와 입력란을 보여 줍니다(#376). */
+    @ParameterizedTest
+    @CsvSource({"true, on", "false, off"})
+    void asksUnbornChildCountOnlyWhenCollectionIsEnabled(String value, String expected) throws IOException {
+        var environment = new MockEnvironment()
+                .withProperty("mycheongyak.privacy.sensitive-profile-collection-enabled", value);
+
+        assertThat(new FrontendController(environment, PAGE).page().getBody())
+                .contains("data-unborn=\"" + expected + "\"");
     }
 
     @Test

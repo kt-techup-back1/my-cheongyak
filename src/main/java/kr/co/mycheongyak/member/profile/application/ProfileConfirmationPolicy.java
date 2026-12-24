@@ -93,8 +93,8 @@ final class ProfileConfirmationPolicy {
 
     private boolean complete(Group group, JsonNode input, JsonNode next) {
         if (group == HOUSEHOLD) {
-            if (!answered(input, "maritalStatus", "applyingWith")
-                    || (gates.sensitiveEnabled() && !answered(input, "unbornChildCount"))) {
+            // 태아 수는 별도 동의를 거부할 수 있는 선택 항목이라 비어 있어도 확인일을 막지 않습니다.
+            if (!answered(input, "maritalStatus", "applyingWith")) {
                 return false;
             }
             if (gates.familyEnabled()) {
@@ -174,6 +174,10 @@ final class ProfileConfirmationPolicy {
         boolean changed(JsonNode before, JsonNode next) {
             for (var field : fields) {
                 if ("applyingWith".equals(field) && !next.has(field) && "ALONE".equals(before.path(field).asString(""))) {
+                    continue;
+                }
+                // 동의를 철회해 태아 수만 지우는 것은 가구 사실 변경이 아닙니다.
+                if ("unbornChildCount".equals(field) && !answered(next, field)) {
                     continue;
                 }
                 if (!"household".equals(field) && !same(before.path(field), next.path(field))) {
