@@ -1,7 +1,6 @@
 package kr.co.mycheongyak.eligibility.web;
 
 import jakarta.servlet.http.HttpServletRequest;
-import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.ApiInput;
 import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
@@ -11,7 +10,7 @@ import kr.co.mycheongyak.eligibility.application.EligibilityService;
 import kr.co.mycheongyak.eligibility.application.MemberEligibilityService;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
-import org.springframework.context.annotation.Profile;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -39,10 +38,10 @@ import java.util.Set;
  *       MISSING_NOTICE_EVIDENCE입니다(OpenAPI reason 설명, S06 기대값).</li>
  * </ul>
  *
- * 개발 프로필에서 제공하며, 인증된 회원 요청은 회원 분석 서비스로 전달합니다.
+ * 비회원 입력과 같은 설정({@code my-cheongyak.guest.api-enabled})으로 열며, 인증된 회원 요청은 회원 분석 서비스로 전달합니다.
  */
 @RestController
-@Profile(ScaffoldingProfiles.DEVELOPMENT)
+@ConditionalOnProperty(name = "my-cheongyak.guest.api-enabled", havingValue = "true")
 public class EligibilityController {
     private final EligibilityService service;
     private final MemberEligibilityService members;

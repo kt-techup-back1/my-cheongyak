@@ -6,6 +6,7 @@ import { draftQuery, preferencesQuery, profileQuery } from '../../shared/api/que
 import { ErrorFeedback, LoadingRows } from '../../shared/ui/Feedback';
 import type { ReturnState } from '../../shared/ui/Links';
 import { describePreferences, describeProfile, type Row } from './describe';
+import { depositAgainReason, needsDepositAgain } from './model';
 import { profileSections, type ProfileSection } from './sections';
 
 interface CardProps {
@@ -65,6 +66,9 @@ export function ProfileOverview({ returnTo }: { returnTo: string | undefined }) 
             저장한 답변 가져오기
           </Link>
         </div>
+      )}
+      {needsDepositAgain(profile.data?.subscriptionAccount) && (
+        <p className="note">{depositAgainReason}</p>
       )}
       {answers ? (
         <div className="detail-grid">

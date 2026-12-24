@@ -203,6 +203,14 @@ export type ConfirmationGroup = keyof typeof confirmationGroups;
 
 type Requirement = [label: string, answer: unknown];
 
+export function needsDepositAgain(account: Profile['subscriptionAccount']): boolean {
+  if (!account || account.hasAccount === false || account.type === 'NONE') return false;
+  return account.recognizedAmountWon != null && account.depositWon == null;
+}
+
+export const depositAgainReason =
+  '청약통장에 인정된 납입 금액과 예치금은 다를 수 있습니다. 예치금 조건을 확인하려면 예치금을 입력해 주세요.';
+
 function subscriptionRequirements(profile: Profile): Requirement[] {
   const { subscriptionAccount: account, residence } = profile;
   const required: Requirement[] = [

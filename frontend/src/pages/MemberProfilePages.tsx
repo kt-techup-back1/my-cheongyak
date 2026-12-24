@@ -1,10 +1,13 @@
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { depositAgainReason, needsDepositAgain } from '../features/member-profile/model';
 import { ImportDraft } from '../features/member-profile/ImportDraft';
 import { PreferencesForm } from '../features/member-profile/PreferencesForm';
 import { ProfileOverview } from '../features/member-profile/ProfileOverview';
 import { SectionForm } from '../features/member-profile/SectionForm';
 import { isProfileSection, profileSections } from '../features/member-profile/sections';
+import { profileQuery } from '../shared/api/queries';
 import { MemberOnly } from '../shared/auth/MemberOnly';
 import { useInspectionContext } from '../shared/inspection/port';
 import { BackLink, type ReturnState } from '../shared/ui/Links';
@@ -79,15 +82,31 @@ export function ProfileEditPage() {
   );
 }
 
+function ImportedDepositNote({ initiallyNeeded }: { initiallyNeeded: boolean }) {
+  const profile = useQuery(profileQuery());
+  const needed =
+    profile.isFetching || profile.isError || profile.isPending
+      ? initiallyNeeded
+      : needsDepositAgain(profile.data.subscriptionAccount);
+  if (!needed) return null;
+  return (
+    <p className="note">
+      {profile.isError && <span>옮긴 정보를 다시 불러오지 못했습니다. </span>}
+      {depositAgainReason}
+    </p>
+  );
+}
+
 export function ProfileImportPage() {
   const { returnTo, consented = false } = useProfileState();
-  const [imported, setImported] = useState(false);
+  const [depositNeeded, setDepositNeeded] = useState<boolean>();
   useInspectionContext(['importDraft']);
   const title = '저장한 답변 가져오기';
-  if (imported) {
+  if (depositNeeded !== undefined) {
     return (
       <>
         <PageHeading title={title} description="저장한 답변을 계정으로 옮겼습니다." />
+        <ImportedDepositNote initiallyNeeded={depositNeeded} />
         <p className="links">
           {returnTo && (
             <Link className="button" to={returnTo}>
@@ -107,7 +126,10 @@ export function ProfileImportPage() {
         title={title}
         description="로그인하기 전에 이 브라우저에서 답한 내용을 계정에 저장합니다."
       />
-      <ImportDraft consented={consented} onImported={() => setImported(true)} />
+      <ImportDraft
+        consented={consented}
+        onImported={(profile) => setDepositNeeded(needsDepositAgain(profile.subscriptionAccount))}
+      />
       <p className="links">
         <Link to={returnTo ?? '/profile'}>옮기지 않고 계속하기</Link>
       </p>

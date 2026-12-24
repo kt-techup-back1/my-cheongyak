@@ -1,10 +1,9 @@
 package kr.co.mycheongyak.member.guest.web;
 
 import jakarta.servlet.http.HttpServletRequest;
-import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
 import kr.co.mycheongyak.common.web.SecureCookie;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
-import org.springframework.context.annotation.Profile;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.CookieValue;
@@ -32,7 +31,7 @@ import java.time.OffsetDateTime;
  * <h2>지금 상태와 보안</h2>
  * 개인정보를 다루는 경로는 {@code PersonalRequestFilter}가 Controller보다 먼저
  * no-store 헤더, Origin 확인(403), CSRF 처리를 맡습니다.
- * 개발 프로필에서만 켜지는 이유는 {@code AnnouncementListController} 설명과 같습니다.
+ * {@code my-cheongyak.guest.api-enabled}가 켜진 환경에서만 만들어집니다. 개발·demo는 기본 켜짐, 운영은 기본 꺼짐입니다(#325).
  *
  * <h2>구현 안내</h2>
  * 근거: docs/TEAM_PREPARATION.md 작업 표 "임시 입력", 03 보안 요구사항(산출물/02_설계문서/03_보안요구사항.md) 2절, OpenAPI guest draft 경로.
@@ -42,7 +41,7 @@ import java.time.OffsetDateTime;
  */
 @RestController
 @RequestMapping("/api/v1/guest/draft")
-@Profile(ScaffoldingProfiles.DEVELOPMENT)
+@ConditionalOnProperty(name = "my-cheongyak.guest.api-enabled", havingValue = "true")
 public class GuestDraftController {
     private final GuestAnswersRequest answersRequest;
     private final GuestDraftService drafts;

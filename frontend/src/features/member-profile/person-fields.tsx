@@ -1,5 +1,6 @@
 import type { Residence, SubscriptionAnswer, WinningRecord } from '../../shared/api/types';
 import { bind, DateInput, NumberInput, SelectInput, YesNoInput } from './inputs';
+import { depositAgainReason, needsDepositAgain } from './model';
 import { accountNames, cities, cityName, provinces, winningNames } from './names';
 
 /** 본인과 배우자가 함께 쓰는 질문입니다. prefix로 분석 결과에서 찾아올 질문 이름을 구분합니다. */
@@ -119,7 +120,11 @@ export function AccountFields({
           <NumberInput
             {...field('depositWon')}
             label="예치금"
-            hint="통장에 지금까지 넣은 금액입니다. 민영주택 청약에 필요한 금액을 확인할 때 씁니다."
+            hint={
+              needsDepositAgain(value)
+                ? depositAgainReason
+                : '통장에 지금까지 넣은 금액입니다. 민영주택 청약에 필요한 금액을 확인할 때 씁니다.'
+            }
             unit="만 원"
           />
           {type !== 'SUBSCRIPTION_DEPOSIT' && (

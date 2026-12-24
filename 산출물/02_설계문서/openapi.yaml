@@ -28,7 +28,14 @@ x-scaffolding-contract:
     - getMyNotificationSettings
     - replaceMyNotificationSettings
   demo:
-    operationIds: [getAnnouncement]
+    operationIds:
+    - listAnnouncements
+    - getAnnouncement
+    - createGuestDraft
+    - getGuestDraft
+    - replaceGuestDraft
+    - deleteGuestDraft
+    - analyzeGuestEligibility
 tags:
 - {name: 공고}
 - {name: 비회원 입력}

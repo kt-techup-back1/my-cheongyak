@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * 개발 환경이 아닐 때 미완성 API가 열리지 않는지 실제 앱을 띄워 검사합니다.
  * <p>Given 프로필 없음 또는 development+demo → When 상세·목록·초안·자격 API 호출 →
- * Then 구현된 상세는 동작하고(잘못된 ID 0 → 400) 미완성 경로는 403. demo가 섞이면 개발 기능은 꺼져야 합니다.
+ * Then 상세·목록은 둘 다 열리고, 초안·자격은 demo에서만 열리며, 미완성 경로는 403. demo가 섞이면 개발 기능은 꺼져야 합니다.
  * <p>프로필마다 설정이 달라 {@code @SpringBootTest} 대신 SpringApplicationBuilder로 앱을 직접 띄우고 닫습니다.
  */
 @Testcontainers
@@ -52,11 +52,11 @@ class ScaffoldingProfileIntegrationTest {
              var client = HttpClient.newHttpClient()) {
             int port = ((WebServerApplicationContext) app).getWebServer().getPort();
             assertThat(get(client, port, "/api/v1/announcements/0").statusCode()).isEqualTo(400);
-            assertThat(get(client, port, "/api/v1/announcements").statusCode())
-                    .isEqualTo(profiles.isEmpty() ? 200 : 403);
-            assertThat(get(client, port, "/api/v1/guest/draft").statusCode()).isEqualTo(403);
+            assertThat(get(client, port, "/api/v1/announcements").statusCode()).isEqualTo(200);
+            // 비회원 입력·분석은 demo에서 열려 있습니다(#325). 초안이 없으면 404, 분석은 POST만 받아 405입니다.
+            assertThat(get(client, port, "/api/v1/guest/draft").statusCode()).isEqualTo(profiles.isEmpty() ? 403 : 404);
             assertThat(get(client, port, "/api/v1/announcements/1024/supplies/2050/eligibility").statusCode())
-                    .isEqualTo(403);
+                    .isEqualTo(profiles.isEmpty() ? 403 : 405);
             assertThat(get(client, port, "/error").statusCode()).isEqualTo(403);
             assertThat(get(client, port, "/api/v1/unknown").statusCode()).isEqualTo(404);
             assertAllMvpScaffoldsClosed(client, port);
@@ -68,7 +68,9 @@ class ScaffoldingProfileIntegrationTest {
             } else {
                 assertThat(contract.statusCode()).isEqualTo(200);
                 var paths = new JsonMapper().readTree(contract.body()).path("paths");
-                assertThat(paths.propertyNames()).containsExactly("/announcements/{announcementId}");
+                assertThat(paths.propertyNames()).containsExactlyInAnyOrder("/announcements",
+                        "/announcements/{announcementId}", "/guest/draft",
+                        "/announcements/{announcementId}/supplies/{supplyId}/eligibility");
                 assertThat(get(client, port, "/swagger-ui/index.html").statusCode()).isEqualTo(200);
             }
         }
@@ -83,7 +85,7 @@ class ScaffoldingProfileIntegrationTest {
         assertThat(page.statusCode()).isEqualTo(200);
         assertThat(page.headers().firstValue("Content-Security-Policy")).isPresent();
         assertThat(page.headers().firstValue("Cache-Control")).hasValue("no-store");
-        assertThat(page.body()).contains("data-draft=\"off\"")
+        assertThat(page.body()).contains(inspection ? "data-draft=\"on\"" : "data-draft=\"off\"")
                 .contains(inspection ? "data-inspection=\"on\"" : "data-inspection=\"off\"");
         for (String path : List.of("/prototype-layout", "/first-integration", "/explore", "/calendar", "/notice/1024",
                 "/example/1", "/analysis", "/analysis/1024/2050/3101", "/profile", "/profile/restore", "/guide",

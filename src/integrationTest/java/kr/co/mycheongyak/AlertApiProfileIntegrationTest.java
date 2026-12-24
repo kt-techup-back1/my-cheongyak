@@ -28,7 +28,7 @@ class AlertApiProfileIntegrationTest {
     private static final String ORIGIN = "http://localhost:8080";
     private static final String STATUS = "{\"status\":\"INTERESTED\",\"bookmarked\":true}";
 
-    /** 이 설정과 무관하게 운영·demo에서 닫혀 있어야 하는 회원·개인 API입니다. */
+    /** 이 설정과 무관하게 운영·demo에서 닫혀 있어야 하는 API입니다. 비회원 입력은 GuestApiProfileIntegrationTest가 검사합니다. */
     private static final List<Call> STILL_CLOSED = List.of(
             new Call("GET", "/notifications"),
             new Call("PUT", "/notifications/1/read"),
@@ -43,7 +43,6 @@ class AlertApiProfileIntegrationTest {
             new Call("POST", "/auth/kakao/link"),
             new Call("POST", "/auth/email-verification/request"),
             new Call("POST", "/admin/announcements/1/cancellation"),
-            new Call("GET", "/guest/draft"),
             new Call("GET", "/dashboard"));
 
     @Container

@@ -22,7 +22,7 @@ const importError = (error: unknown) =>
 interface Props {
   /** 로그인·가입 화면에서 이미 저장에 동의했습니다. */
   consented: boolean;
-  onImported: () => void;
+  onImported: (profile: Profile) => void;
 }
 
 /** 비회원 답변을 계정으로 옮깁니다. 동의한 뒤에만 요청하고, 있던 정보는 확인받은 뒤에만 바꿉니다. */
@@ -44,7 +44,11 @@ export function ImportDraft({ consented, onImported }: Props) {
           attempt.current = { body: text, key: crypto.randomUUID() };
         }
         try {
-          await request('importDraft', { body, idempotencyKey: attempt.current.key });
+          const imported = await request('importDraft', {
+            body,
+            idempotencyKey: attempt.current.key,
+          });
+          onImported(imported);
         } catch (reason) {
           if (!(reason instanceof ApiError && reason.code === 'PROFILE_EXISTS')) {
             // 버전이 달라졌으면 새로 비교한 뒤 다시 확인받습니다.
@@ -55,7 +59,6 @@ export function ImportDraft({ consented, onImported }: Props) {
           setReview({ profile, changes: findLosses(profile, answers ?? {}) });
           return;
         }
-        onImported();
       }),
     [run, answers, onImported],
   );
