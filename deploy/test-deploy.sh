@@ -107,7 +107,7 @@ for key in DB_ADMIN_PASSWORD DB_OWNER_PASSWORD DB_APP_PASSWORD ACCESS_JWT_SECRET
     value="$(openssl rand -hex 24)"
     echo "$value" >> "$secrets"
     if [ "$key" = ACCESS_JWT_SECRET_BASE64 ]; then
-        printf 'SPRING_PROFILES_ACTIVE=demo\nACCESS_JWT_ISSUER=deploy-test\nACCESS_JWT_AUDIENCE=deploy-test\n%s=%s\n' "$key" "$value" > "$MC_DEPLOY_HOME/app.env"
+        printf 'SPRING_PROFILES_ACTIVE=demo\nSERVICE_ORIGIN=https://mycheongyak.example.com\nACCESS_JWT_ISSUER=deploy-test\nACCESS_JWT_AUDIENCE=deploy-test\n%s=%s\n' "$key" "$value" > "$MC_DEPLOY_HOME/app.env"
     else
         echo "$key=$value" >> "$MC_DEPLOY_HOME/deploy.env"
     fi
@@ -125,6 +125,7 @@ echo "== 설치와 입력 검사"
 ./install.sh >> "$output" 2>&1 || fail "설치"
 check "launchd 설정 파일 형식" plutil -lint -s "$MC_DEPLOY_HOME/kr.co.mycheongyak.deploy.plist"
 docker image inspect --format '{{index .RepoDigests 0}}' "$repository:$(tag rogue)" | sed 's/.*@//' > "$FAKE_GH/unattested"
+check "처음 설치하면 자동 배포는 멈춘 상태" grep -q "처음 설치" "$MC_DEPLOY_HOME/state/paused"
 expect 1 "권한이 600이 아닌 환경 파일을 거부" deploy "$(tag first)"
 chmod 600 "$MC_DEPLOY_HOME/deploy.env"
 expect 1 "커밋 SHA나 digest가 아닌 태그를 거부" deploy latest
@@ -145,6 +146,10 @@ add_draft a
 
 echo "== 자동 배포"
 develop docs-only second first
+expect_idle "켜기 전에는 새 이미지가 있어도 배포하지 않음"
+expect 0 "첫 배포를 확인한 뒤 자동 배포를 켬" resume
+./install.sh >> "$output" 2>&1 || fail "다시 설치"
+check "다시 설치해도 켠 상태 유지" test ! -f "$MC_DEPLOY_HOME/state/paused"
 expect 0 "이미지가 있는 가장 최신 커밋을 자동 배포" auto
 second="$(running)"
 check "두 번째 이미지로 바뀜" test "$(cut -f3 "$MC_DEPLOY_HOME/state/current")" = "$(tag second)"
@@ -217,6 +222,8 @@ check "가족 정보 수집은 기본으로 켜짐" test "$(family)" = true
 echo MYCHEONGYAK_PRIVACY_FAMILYPROFILECOLLECTIONENABLED=false >> "$MC_DEPLOY_HOME/app.env"
 expect 0 "app.env를 고치고 같은 커밋을 다시 배포" deploy "$(tag third)"
 check "app.env의 값으로 꺼짐" test "$(family)" = false
+sed -i.bak '/FAMILYPROFILECOLLECTION/d' "$MC_DEPLOY_HOME/app.env"
+rm "$MC_DEPLOY_HOME/app.env.bak"
 expect 0 "백업 복원과 이전 이미지 실행을 함께" restore "$backup" --confirm --previous-image
 check "이전 이미지와 백업 데이터로 정상 응답" test "$(running):$(drafts):$(answers && echo up)" = "$second:a:up"
 check "백업은 정한 개수만 남고 소유자만 읽음" test "$(find "$MC_DEPLOY_HOME/backups" -name '*.dump' | wc -l | tr -d ' '):$(find "$MC_DEPLOY_HOME/backups" -type f ! -perm 600 | wc -l | tr -d ' ')" = 3:0
@@ -248,6 +255,22 @@ if [ "$real_app" = --real-app ]; then
     develop real third second first
     expect 0 "실제 앱을 자동 배포" auto
     check "실제 앱이 상태 확인에 응답" answers
+    # 환경 변수 이름이 실제 앱에서 효과가 있는지 API 응답으로 봅니다.
+    api="http://127.0.0.1:$port/api/v1"
+    status_of() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H 'Origin: https://mycheongyak.example.com' -H 'Content-Type: application/json' "$@"; }
+    unborn='{"unbornChildCount":0}' spouse='{"spouse":{"ownsHome":false}}'
+    check "가입·로그인은 닫혀 있음" test "$(status_of -d '{}' "$api/auth/login"):$(status_of -d '{}' "$api/auth/signup")" = 403:403
+    check "가족 정보는 받고 태아 수는 거부" test "$(status_of -d "$spouse" "$api/guest/draft"):$(status_of -d "$unborn" "$api/guest/draft")" = 201:400
+    check "문래 표본 공고 1건" test "$(sql postgres "SELECT count(*) FROM announcement WHERE notice_fingerprint = 'fixture:2026000560'")" = 1
+    for _ in $(seq 130); do printf 'url = "%s/announcements"\noutput = /dev/null\n' "$api"; done > "$home/burst"
+    curl -s --max-time 30 -H 'X-Forwarded-For: 203.0.113.1' -K "$home/burst"
+    check "요청 제한은 방문자 IP마다 따로 적용" test \
+        "$(status_of -H 'X-Forwarded-For: 203.0.113.1' "$api/announcements"):$(status_of -H 'X-Forwarded-For: 203.0.113.2' "$api/announcements")" = 429:200
+    printf '%s\n' SIGN_IN_ENABLED=true MYCHEONGYAK_PRIVACY_FAMILYPROFILECOLLECTIONENABLED=false \
+        MYCHEONGYAK_PRIVACY_SENSITIVEPROFILECOLLECTIONENABLED=true >> "$MC_DEPLOY_HOME/app.env"
+    expect 0 "app.env에서 값을 바꾸고 다시 배포" deploy "$(tag real)"
+    check "가입·로그인이 열림" test "$(status_of -d '{}' "$api/auth/login")" = 400
+    check "가족 정보는 거부하고 태아 수는 받음" test "$(status_of -d "$spouse" "$api/guest/draft"):$(status_of -d "$unborn" "$api/guest/draft")" = 400:201
 fi
 
 echo "== 비밀값"

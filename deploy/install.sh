@@ -19,6 +19,10 @@ if ! git -C "$source_dir" diff --quiet HEAD -- "${files[@]}"; then
 fi
 
 mkdir -p "$home/bin" "$home/state"
+# 처음 설치하면 자동 배포를 멈춰 둡니다. 첫 배포를 확인한 사람이 resume으로 켭니다.
+if [ ! -f "$home/bin/deploy.sh" ] && [ ! -f "$home/state/paused" ]; then
+    printf '%s %s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "처음 설치: 첫 배포를 확인한 뒤 resume으로 켜세요" > "$home/state/paused"
+fi
 for file in "${files[@]}"; do
     cp "$source_dir/$file" "$home/bin/$file.new"
     mv "$home/bin/$file.new" "$home/bin/$file"
@@ -65,4 +69,5 @@ cat > "$home/$label.plist" <<PLIST
 </plist>
 PLIST
 echo "설치했습니다: $home/bin ($(git -C "$source_dir" rev-parse --short HEAD))"
+if [ -f "$home/state/paused" ]; then echo "자동 배포는 멈춘 상태입니다."; fi
 echo "launchd 설정 파일: $home/$label.plist (등록은 docs/DEPLOYMENT.md의 '자동 배포 켜기')"

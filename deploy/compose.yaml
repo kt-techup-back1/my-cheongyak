@@ -84,6 +84,7 @@ services:
       - "127.0.0.1:${APP_PORT:?}:8080"
     healthcheck:
       # 본문까지 봅니다. 상태 코드만 보면 다른 화면으로 돌려보내는 응답도 정상으로 읽힙니다.
+      # DB가 멈추면 503까지 5초쯤 걸리지만 어차피 실패이므로 3초(-T 3)만 기다립니다.
       test: ["CMD-SHELL", "wget -q -T 3 -O - http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
       interval: 10s
       timeout: 5s

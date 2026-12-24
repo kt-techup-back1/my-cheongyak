@@ -32,6 +32,7 @@ class DeployDefaultsTest {
         assertThat(deployed.getProperty("my-cheongyak.purge.enabled", Boolean.class)).isTrue();
         assertThat(deployed.getProperty("server.forward-headers-strategy")).isEqualTo("native");
         assertThat(deployed.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class)).isFalse();
+        assertThat(deployed.getProperty("my-cheongyak.demo-sample-data.enabled", Boolean.class)).isTrue();
     }
 
     /** 위 값이 파일 없이도 같다면 검증이 의미가 없으므로, demo 프로필만으로는 반대임을 확인합니다. */
@@ -43,6 +44,18 @@ class DeployDefaultsTest {
         assertThat(demo.getProperty("my-cheongyak.purge.enabled", Boolean.class)).isFalse();
         assertThat(demo.getProperty("server.forward-headers-strategy")).isEqualTo("none");
         assertThat(demo.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class)).isTrue();
+        assertThat(demo.getProperty("my-cheongyak.demo-sample-data.enabled", Boolean.class)).isFalse();
+    }
+
+    /** 예시 파일이 안내하는 기본값이 실제 기본값과 달라지지 않게 합니다. */
+    @Test
+    void exampleListsEveryDefaultWithTheSameValue() throws IOException {
+        var example = Files.readAllLines(Path.of("deploy/app.env.example"));
+        defaults().forEach((name, value) -> {
+            if (!name.equals("SPRING_PROFILES_ACTIVE")) {
+                assertThat(example).contains("#" + name + "=" + value);
+            }
+        });
     }
 
     /** 문제가 생겼을 때 app.env에 적는 이름으로 가족 정보 수집이 실제로 꺼지는지 확인합니다(docs/DEPLOYMENT.md). */

@@ -302,6 +302,7 @@ same_deploy_files() {
     done
 }
 
+# 정상 응답은 바로 오고, DB가 멈추면 5초 뒤 503이거나 응답이 없습니다. 어느 쪽이든 실패이므로 3초만 기다립니다.
 host_health() {
     local attempt body
     for attempt in 1 2 3 4 5 6 7 8 9 10; do
