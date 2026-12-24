@@ -1,3 +1,4 @@
+# 모두 막고 빌드에 필요한 파일만 엽니다. 필요한 파일이 빠졌는지는 deploy/verify-image.sh가 완성된 이미지로 확인합니다.
 **
 !gradlew
 !gradle.properties
@@ -15,9 +16,20 @@ frontend/node_modules
 frontend/dist
 frontend/public
 frontend/docs
+frontend/server.js
+frontend/test
+frontend/tests
+frontend/**/*.md
 frontend/test-results
 frontend/playwright-report
 frontend/src/shared/api/generated
+!scripts/
+!scripts/prod/
+!scripts/prod/01-grants.sql
+!deploy/
+!deploy/compose.yaml
+!deploy/deploy.sh
+!deploy/app-defaults.env
 !산출물/
 !산출물/02_설계문서/
 !산출물/02_설계문서/openapi-first-integration.yaml
