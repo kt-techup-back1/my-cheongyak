@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import {
   demoProfile,
   emptyProfile,
@@ -8,6 +8,10 @@ import {
   toIsoDate,
 } from './answers';
 import { visibleQuestions } from './questions';
+
+afterEach(() => {
+  delete document.documentElement.dataset.unborn;
+});
 
 it('인정 금액을 만원으로 받아 원으로 보내고, 0원도 답변으로 남긴다', () => {
   const amount = (recognizedAmount: string) =>
@@ -60,4 +64,21 @@ it('앞선 답변에 필요한 질문만 묻는다', () => {
     'overseasStayExceeded',
     'accountType',
   ]);
+});
+
+it('태아 수는 받는 환경에서만 묻고 보내며, 답하지 않으면 0명으로 바꾸지 않는다', () => {
+  const asked = () =>
+    visibleQuestions({ sidoCode: '', accountType: '' }).some(
+      ({ name }) => name === 'unbornChildCount',
+    );
+  const answered = { ...emptyProfile, unbornChildCount: '0' };
+  expect(asked()).toBe(false);
+  expect(toAnswers(answered)).toBeNull();
+
+  document.documentElement.dataset.unborn = 'on';
+  expect(asked()).toBe(true);
+  expect(toAnswers(answered)).toEqual({ unbornChildCount: 0 });
+  expect(toAnswers(emptyProfile)).toBeNull();
+  expect(fromAnswers({ unbornChildCount: 0 }).unbornChildCount).toBe('0');
+  expect(fromAnswers({ unbornChildCount: null }).unbornChildCount).toBe('');
 });

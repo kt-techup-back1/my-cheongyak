@@ -32,7 +32,9 @@ function useDraftConsent() {
   const { signedIn } = useAuth();
   const [consented, setConsented] = useState(false);
   const { data } = useQuery({ ...draftQuery(), enabled: isDraftEnabled() && !signedIn });
-  const question = data ? <DraftConsent checked={consented} onChange={setConsented} /> : null;
+  const question = data ? (
+    <DraftConsent answers={data.answers} checked={consented} onChange={setConsented} />
+  ) : null;
   return { consented: consented && data !== undefined, question };
 }
 

@@ -1,3 +1,4 @@
+import { isUnbornEnabled } from '../../shared/config/runtime';
 import { asksSubscriptionDetails, hasSido, type ProfileValues } from './answers';
 
 interface QuestionBase {
@@ -14,6 +15,7 @@ export type Question = QuestionBase &
     | { kind: 'date'; name: DateName; label: string }
     | { kind: 'choice'; name: ChoiceName; options: [value: string, label: string][] }
     | { kind: 'amount'; name: 'recognizedAmount' }
+    | { kind: 'unborn'; name: 'unbornChildCount' }
   );
 
 const questions: Question[] = [
@@ -63,6 +65,12 @@ const questions: Question[] = [
     ],
   },
   {
+    kind: 'unborn',
+    name: 'unbornChildCount',
+    title: '뱃속의 아이가 있나요?',
+    tip: '답하지 않아도 돼요. 로그인하기 전 분석에는 쓰지 않습니다. 계정으로 옮긴 뒤 가구 정보를 채우면 분석에 써요.',
+  },
+  {
     kind: 'choice',
     name: 'accountType',
     title: '어떤 청약통장을 가지고 계신가요?',
@@ -98,6 +106,7 @@ export function visibleQuestions({
 }: Pick<ProfileValues, 'sidoCode' | 'accountType'>): Question[] {
   return questions.filter(({ name }) => {
     if (name === 'sidoSince') return hasSido(sidoCode);
+    if (name === 'unbornChildCount') return isUnbornEnabled();
     if (name === 'qualifyingJoinedOn' || name === 'recognizedAmount') {
       return asksSubscriptionDetails(accountType);
     }

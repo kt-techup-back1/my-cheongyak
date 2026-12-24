@@ -4,9 +4,11 @@ import { request } from '../../shared/api/client';
 import { ApiError, errorMessage } from '../../shared/api/errors';
 import { profileQuery } from '../../shared/api/queries';
 import type { Profile } from '../../shared/api/types';
+import { isUnbornEnabled } from '../../shared/config/runtime';
 import { useAction } from '../../shared/lib/use-action';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { ErrorFeedback, LoadingRows } from '../../shared/ui/Feedback';
+import { UnbornChildField } from '../../shared/ui/UnbornChildField';
 import { NumberInput } from './inputs';
 import {
   awaitsDisposal,
@@ -140,6 +142,20 @@ function Editor({ base: loaded, section, question, onSaved, onReload }: EditorPr
     });
   }
 
+  /** 저장 버튼을 기다리지 않고 저장된 태아 수만 지웁니다. 고치던 다른 답은 보내지 않고 화면에 남깁니다. */
+  async function withdrawUnborn() {
+    let result: string | undefined;
+    setConflict(false);
+    await run(async () => {
+      const body = toRequest(base, { ...base, unbornChildCount: null });
+      const saved = await request('replaceProfile', { body });
+      setBase(saved);
+      setDraft((current) => ({ ...current, unbornChildCount: null }));
+      result = '동의를 철회하고 저장된 태아 수를 지웠습니다.';
+    });
+    return result;
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     const problem =
@@ -159,6 +175,24 @@ function Editor({ base: loaded, section, question, onSaved, onReload }: EditorPr
   return (
     <form ref={form} aria-busy={busy || undefined} onSubmit={submit}>
       <Fields profile={draft} onChange={setDraft} />
+      {section === 'household' && isUnbornEnabled() && (
+        <>
+          <h2>태아 수</h2>
+          <UnbornChildField
+            value={draft.unbornChildCount}
+            stored={base.unbornChildCount != null}
+            disabled={busy}
+            retention="직접 지우거나 탈퇴할 때까지 계정에 보관합니다."
+            onChange={(unbornChildCount) => setDraft({ ...draft, unbornChildCount })}
+            onWithdraw={withdrawUnborn}
+          />
+        </>
+      )}
+      {section === 'household' && !isUnbornEnabled() && base.unbornChildCount != null && (
+        <p className="note">
+          지금은 태아 수를 받지 않습니다. 저장하면 전에 저장한 태아 수는 지워집니다.
+        </p>
+      )}
       {group && (
         <div className="confirm-answers" data-question="confirmation">
           <label>

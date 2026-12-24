@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { request } from '../../shared/api/client';
 import { ApiError, errorMessage, isMissingDraft } from '../../shared/api/errors';
 import { draftQuery } from '../../shared/api/queries';
-import type { DraftImport, Profile } from '../../shared/api/types';
+import type { DraftImport, GuestAnswers, Profile } from '../../shared/api/types';
+import { isUnbornEnabled } from '../../shared/config/runtime';
 import { useAction } from '../../shared/lib/use-action';
 import { DraftConsent } from '../../shared/ui/DraftConsent';
 import { ErrorFeedback, LoadingRows } from '../../shared/ui/Feedback';
@@ -19,6 +20,14 @@ const importError = (error: unknown) =>
     '답변을 옮기지 못했습니다. 두 정보 모두 그대로 있으니 잠시 뒤 다시 시도해 주세요.',
   );
 
+/** 태아 수를 받지 않는 서버는 그 값이 든 답변의 이관을 거절하므로 빼고 옮깁니다. */
+function importable(answers: GuestAnswers): GuestAnswers {
+  if (isUnbornEnabled() || answers.unbornChildCount == null) return answers;
+  const rest = { ...answers };
+  delete rest.unbornChildCount;
+  return rest;
+}
+
 interface Props {
   /** 로그인·가입 화면에서 이미 저장에 동의했습니다. */
   consented: boolean;
@@ -33,7 +42,9 @@ export function ImportDraft({ consented, onImported }: Props) {
   const { busy, error, run } = useAction(importError);
   // 결과를 모르는 채 다시 보내도 한 번만 처리되도록, 같은 본문에는 같은 키를 씁니다.
   const attempt = useRef<{ body: string; key: string }>(undefined);
-  const answers = draft.data?.answers;
+  const saved = draft.data?.answers;
+  const answers = useMemo(() => saved && importable(saved), [saved]);
+  const prepared = useRef(false);
 
   const send = useCallback(
     (overwrite: Pick<DraftImport, 'overwriteExisting' | 'revision'>) =>
@@ -44,6 +55,11 @@ export function ImportDraft({ consented, onImported }: Props) {
           attempt.current = { body: text, key: crypto.randomUUID() };
         }
         try {
+          // 이관은 서버에 저장된 답변을 그대로 옮기므로 먼저 저장된 답변에서 뺍니다.
+          if (answers !== saved && !prepared.current) {
+            await request('replace', { body: answers });
+            prepared.current = true;
+          }
           const imported = await request('importDraft', {
             body,
             idempotencyKey: attempt.current.key,
@@ -60,7 +76,7 @@ export function ImportDraft({ consented, onImported }: Props) {
           return;
         }
       }),
-    [run, answers, onImported],
+    [run, answers, saved, onImported],
   );
 
   const started = useRef(false);
@@ -130,7 +146,7 @@ export function ImportDraft({ consented, onImported }: Props) {
   return (
     <section className="form-panel">
       <p>생년월일, 사는 곳, 청약통장처럼 로그인하기 전에 답한 내용을 옮깁니다.</p>
-      <DraftConsent checked={consent} onChange={setConsent} />
+      <DraftConsent answers={saved} checked={consent} onChange={setConsent} />
       {error && <ErrorFeedback message={error} />}
       <div className="form-actions">
         <button

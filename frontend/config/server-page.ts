@@ -15,6 +15,7 @@ export interface ServerPageOptions {
   inspection: boolean;
   draft: boolean;
   email: boolean;
+  unborn: boolean;
   mapClientId: string;
 }
 
@@ -22,7 +23,13 @@ export interface ServerPageOptions {
  * 개발·미리보기 서버에서 Spring Boot의 FrontendController가 하는 일(실행 환경 속성 치환, 화면 주소의
  * index.html 전달, 보안 헤더)을 재현합니다. 빌드 결과물에는 영향을 주지 않습니다.
  */
-export function serverPage({ inspection, draft, email, mapClientId }: ServerPageOptions): Plugin {
+export function serverPage({
+  inspection,
+  draft,
+  email,
+  unborn,
+  mapClientId,
+}: ServerPageOptions): Plugin {
   if (mapClientId && !/^[A-Za-z0-9_-]{1,100}$/.test(mapClientId)) {
     throw new Error('NAVER_MAPS_WEB_CLIENT_ID 형식을 확인하세요.');
   }
@@ -31,6 +38,7 @@ export function serverPage({ inspection, draft, email, mapClientId }: ServerPage
       .replace('data-inspection="off"', `data-inspection="${inspection ? 'on' : 'off'}"`)
       .replace('data-draft="on"', `data-draft="${draft ? 'on' : 'off'}"`)
       .replace('data-email="off"', `data-email="${email ? 'on' : 'off'}"`)
+      .replace('data-unborn="off"', `data-unborn="${unborn ? 'on' : 'off'}"`)
       .replace('data-naver-map-client-id=""', `data-naver-map-client-id="${mapClientId}"`);
 
   return {

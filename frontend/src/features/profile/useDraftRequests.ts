@@ -45,8 +45,9 @@ export function useDraftRequests(options: Options) {
   const [message, setMessage] = useState<DraftMessage>({ text: '' });
   const [busy, setBusy] = useState(false);
   const running = useRef<AbortController>(null);
-  /** 저장된 답변이 있다고 확인하면 다음 저장은 수정(PUT)으로 보냅니다. */
-  const stored = useRef(false);
+  /** 저장된 답변입니다. 있다고 확인하면 다음 저장은 수정(PUT)으로 보냅니다. */
+  const stored = useRef<GuestAnswers>(undefined);
+  const [unbornStored, setUnbornStored] = useState(false);
   const latest = useRef(options);
   useEffect(() => {
     latest.current = options;
@@ -58,6 +59,11 @@ export function useDraftRequests(options: Options) {
     },
     [],
   );
+
+  const remember = useCallback((answers: GuestAnswers | undefined) => {
+    stored.current = answers;
+    setUnbornStored(answers?.unbornChildCount != null);
+  }, []);
 
   const run = useCallback(
     async (action: Action, { body, quiet }: { body?: GuestAnswers; quiet?: boolean } = {}) => {
@@ -71,7 +77,7 @@ export function useDraftRequests(options: Options) {
         if (action === 'remove') {
           await request('remove', { signal });
           if (signal.aborted) return;
-          stored.current = false;
+          remember(undefined);
           latest.current.onRemoved();
           setMessage({ text: '저장한 답변을 삭제했습니다.', tone: 'success' });
           inspection.result('remove', '저장한 답변과 브라우저 쿠키를 삭제했습니다.');
@@ -83,7 +89,7 @@ export function useDraftRequests(options: Options) {
             : await request(action, { body, signal });
         if (signal.aborted) return;
         assertDraft(draft);
-        stored.current = true;
+        remember(draft.answers);
         const restored = action === 'draft';
         if (restored) latest.current.onRestored(draft);
         const summary = restored
@@ -103,7 +109,7 @@ export function useDraftRequests(options: Options) {
           setMessage({ text: '' });
           return;
         }
-        if (action === 'replace' && missing) stored.current = false;
+        if (action === 'replace' && missing) remember(undefined);
         const text = failureMessage(action, error);
         setMessage({ text, tone: 'error' });
         inspection.result(action, text);
@@ -114,8 +120,40 @@ export function useDraftRequests(options: Options) {
         }
       }
     },
-    [],
+    [remember],
   );
+
+  /** 저장된 답변에서 태아 수만 바로 지웁니다. 고치던 다른 답은 보내지 않습니다. */
+  const withdrawUnborn = useCallback(async () => {
+    if (running.current || !stored.current) return undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+    running.current = controller;
+    setBusy(true);
+    setMessage({ text: '' });
+    const body = { ...stored.current };
+    delete body.unbornChildCount;
+    try {
+      const draft = await request('replace', { body, signal });
+      if (signal.aborted) return undefined;
+      assertDraft(draft);
+      remember(draft.answers);
+      return '동의를 철회하고 저장된 태아 수를 지웠습니다.';
+    } catch (error) {
+      if (signal.aborted) return undefined;
+      if (statusOf(error) === 404) {
+        remember(undefined);
+        return '저장된 답변이 이미 지워졌습니다.';
+      }
+      setMessage({ text: failureMessage('replace', error), tone: 'error' });
+      return undefined;
+    } finally {
+      if (running.current === controller) {
+        running.current = null;
+        setBusy(false);
+      }
+    }
+  }, [remember]);
 
   const restore = useCallback((quiet = false) => run('draft', { quiet }), [run]);
   const store = useCallback(
@@ -123,5 +161,5 @@ export function useDraftRequests(options: Options) {
     [run],
   );
   const remove = useCallback(() => run('remove'), [run]);
-  return { message, setMessage, busy, restore, store, remove };
+  return { message, setMessage, busy, unbornStored, restore, store, remove, withdrawUnborn };
 }

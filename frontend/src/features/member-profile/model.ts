@@ -4,6 +4,7 @@ import type {
   Profile,
   SubscriptionAnswer,
 } from '../../shared/api/types';
+import { isUnbornEnabled } from '../../shared/config/runtime';
 
 export type Spouse = NonNullable<Profile['spouse']>;
 type Marital = Profile['maritalStatus'];
@@ -106,6 +107,8 @@ export function toRequest(base: Profile, draft: Profile): Profile {
   });
   if (base.revision == null) delete request.revision;
   else request.revision = base.revision;
+  // 태아 수를 받지 않는 서버는 이 값이 있으면 저장 전체를 거절합니다.
+  if (!isUnbornEnabled()) delete request.unbornChildCount;
 
   if (request.spouse) {
     request.spouse = withoutHiddenAnswers(request.spouse);
