@@ -1617,6 +1617,10 @@ public class AnnouncementImportService {
         Optional<Announcement> found = announcements.findBySourceAndHouseManageNoAndNoticeNo(
                 source, cancellation.key().houseManageNo(), cancellation.key().noticeNo());
         if (found.isEmpty()) {
+            // 식별자 통일(#162) 이전 원천값으로 저장된 행도 같은 공고로 취소를 적용합니다.
+            found = findByAliasSource(source, cancellation.key());
+        }
+        if (found.isEmpty()) {
             return false;
         }
 

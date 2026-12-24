@@ -236,6 +236,22 @@ class AnnouncementSyncTest {
         assertThat(jdbc.queryForObject(
                 "select source from announcement where id = ?", String.class, existingId))
                 .isEqualTo("청약홈");
+
+        // 이전 원천값("청약홈") 행에 CHEONGYAKHOME 수집 경로로 전체 취소 근거를 전달해도 기존 ID가 유지되며 CANCELED_CONFIRMED가 됩니다(#162).
+        Cancellation cancellation = new Cancellation(
+                new SourceKey("2026000560", "2026000560"),
+                "https://www.applyhome.co.kr/cancel-notice",
+                LocalDate.of(2026, 12, 8),
+                Instant.parse("2026-12-08T02:00:00Z"),
+                true);
+        job.sync(defaultScope(), List.of(cancellation));
+
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement where house_manage_no = '2026000560'", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, existingId))
+                .isEqualTo("CANCELED_CONFIRMED");
     }
 
     /** 실호출 표본(무순위·불법행위 재공급·임의공급)을 저장·재수집하고 일정 유형별 저장과 본청약 분리를 확인합니다(#209). */
