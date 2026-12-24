@@ -75,7 +75,7 @@ class FrontendController {
         boolean emailOpen = "true".equalsIgnoreCase(environment.getProperty("my-cheongyak.auth.email-enabled"));
         String email = emailOpen ? "on" : "off";
         // ProfileCollectionPolicy가 태아 수를 받는 설정과 같은 값입니다. 꺼져 있으면 화면이 동의와 입력란을 숨깁니다.
-        String unborn = environment.getProperty("mycheongyak.privacy.sensitive-profile-collection-enabled",
+        String unborn = environment.getProperty("my-cheongyak.privacy.sensitive-profile-collection-enabled",
                 Boolean.class, false) ? "on" : "off";
         return html.replace("data-inspection=\"off\"", "data-inspection=\"" + inspection + "\"")
                 .replace("data-draft=\"on\"", "data-draft=\"" + draft + "\"")

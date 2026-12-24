@@ -94,7 +94,7 @@ API 요청·응답과 오류 코드는 [전체 MVP OpenAPI](../../산출물/02_�
 - 해시 주소는 `/`, `/prototype-layout`, `/first-integration`에서, 위 표의 이름만 바꿉니다. 메일 링크(`/#reset-password/{token}`, `/#verify-email/{token}`)는 토큰이 서버 기록에 남지 않도록 주소를 그대로 두고 화면이 해시를 직접 읽습니다. 초기 비교 화면(`/first-integration`)은 탐색 화면과 겹쳐 따로 옮기지 않았습니다.
 - 서버의 401은 로그인한 요청에서만 토큰을 한 번 재발급하고 원래 요청을 한 번 다시 보냅니다. 토큰은 메모리에만 둡니다. 브라우저에는 로그인한 적이 있다는 표시만 남겨 새로고침 때 재발급을 요청합니다.
 - 429는 `Retry-After`의 초를 안내하고 자동으로 다시 보내지 않습니다. 501은 미구현으로, 응답을 받지 못하면 연결 문제로 안내합니다. 화면을 그리다 실패하면 메뉴를 남기고 새로고침을 안내합니다. 전환 전 화면과 달리 공고 목록의 501도 예시 공고로 바꾸지 않습니다.
-- `index.html`의 `data-inspection`, `data-draft`, `data-email`, `data-unborn`, `data-naver-map-client-id`는 서버가 문자열로 바꾸는 속성입니다. 빌드 뒤에도 남아 있는지 `run build`가 확인합니다. `data-email="on"`(`my-cheongyak.auth.email-enabled=true`)일 때만 확인·재설정 메일을 요청하는 버튼과 링크를 보여 줍니다. 메일 링크를 여는 화면은 설정과 관계없이 남습니다. `data-unborn="on"`(`mycheongyak.privacy.sensitive-profile-collection-enabled=true`)일 때만 태아 수의 별도 동의와 입력란을 보여 줍니다. 꺼져 있으면 화면은 태아 수를 보내지 않습니다.
+- `index.html`의 `data-inspection`, `data-draft`, `data-email`, `data-unborn`, `data-naver-map-client-id`는 서버가 문자열로 바꾸는 속성입니다. 빌드 뒤에도 남아 있는지 `run build`가 확인합니다. `data-email="on"`(`my-cheongyak.auth.email-enabled=true`)일 때만 확인·재설정 메일을 요청하는 버튼과 링크를 보여 줍니다. 메일 링크를 여는 화면은 설정과 관계없이 남습니다. `data-unborn="on"`(`my-cheongyak.privacy.sensitive-profile-collection-enabled=true`)일 때만 태아 수의 별도 동의와 입력란을 보여 줍니다. 꺼져 있으면 화면은 태아 수를 보내지 않습니다.
 
 ## 검증 결과
 

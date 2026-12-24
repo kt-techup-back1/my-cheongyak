@@ -53,7 +53,7 @@ class FrontendControllerTest {
     @CsvSource({"true, on", "false, off"})
     void asksUnbornChildCountOnlyWhenCollectionIsEnabled(String value, String expected) throws IOException {
         var environment = new MockEnvironment()
-                .withProperty("mycheongyak.privacy.sensitive-profile-collection-enabled", value);
+                .withProperty("my-cheongyak.privacy.sensitive-profile-collection-enabled", value);
 
         assertThat(new FrontendController(environment, PAGE).page().getBody())
                 .contains("data-unborn=\"" + expected + "\"");
