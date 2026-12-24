@@ -31,7 +31,7 @@ flowchart LR
 | 재시작 | 멈추면 자동 재시작(`unless-stopped`). 실행 중이지만 상태 확인만 실패하면 Docker가 재시작하지 않으므로 직접 확인합니다 |
 | 터널 | 선택 프로필(`tunnel`). 토큰 파일이 있고 직접 켤 때만 실행합니다 |
 | 설정·기록·백업 | `~/.config/mc-deploy/` (저장소 밖) |
-| 앱 기본값 | [deploy/app-defaults.env](../deploy/app-defaults.env): demo 프로필, 도보 경로 DB 캐시 끔, 가족 정보 수집 켬(태아 수 수집은 꺼짐), 만료 데이터 파기 켬, 전용 터널의 방문자 IP 사용. `app.env`에 같은 이름을 적으면 그 값이 이깁니다 |
+| 앱 기본값 | [deploy/app-defaults.env](../deploy/app-defaults.env): demo 프로필, 가입·로그인 끔, 도보 경로 DB 캐시 끔, 가족 정보 수집 켬(태아 수 수집은 꺼짐), 만료 데이터 파기 켬, 전용 터널의 방문자 IP 사용. `app.env`에 같은 이름을 적으면 그 값이 이깁니다 |
 
 ## 처음 준비
 
@@ -121,6 +121,27 @@ mc-deploy status
 
 상태 확인은 `GET /actuator/health`의 응답이 `"status":"UP"`인지 봅니다. 이 주소가 없는 #373 이전 커밋은 배포할 수 없습니다.
 
+## 가입·로그인 켜기
+
+공개 배포는 회원 탈퇴를 열 때까지 가입·로그인을 끕니다(2026-12-25 결정). 가입한 사람이 탈퇴할 수 없는 상태를 만들지 않기 위해서입니다. demo 프로필의 기본값은 켜짐이라 `app-defaults.env`에 `SIGN_IN_ENABLED=false`를 적었습니다.
+
+꺼져 있는 동안 가입·로그인·재발급·로그아웃 API는 403입니다. 화면의 로그인·회원가입 버튼은 그대로 보이고, 제출하면 이 환경에서 쓸 수 없다고 안내합니다. 비회원 기능은 그대로 쓸 수 있습니다.
+
+켜는 순서:
+
+1. #352의 결론을 확인합니다. 접속 기록을 보존해야 한다면 분리 보관이 먼저 구현돼야 합니다.
+2. 회원 탈퇴 API(`DELETE /api/v1/members/me`)를 demo에서 엽니다. **지금은 개발 프로필에서만 열리고 여는 환경 변수가 없으므로 코드 변경이 필요합니다**(`ApiSecurity`).
+3. 그 변경이 든 이미지를 배포하고, `mc-deploy status`로 실행 중인 커밋을 확인합니다.
+4. `~/.config/mc-deploy/app.env`에 아래 줄을 넣습니다. `ACCESS_JWT_*` 셋도 채워져 있어야 재시작 뒤 로그인이 유지됩니다.
+
+   ```properties
+   SIGN_IN_ENABLED=true
+   ```
+
+5. `mc-deploy deploy <현재 40자리 커밋 SHA>`로 같은 커밋을 다시 배포하고, 시험 계정으로 가입부터 탈퇴까지 확인합니다.
+
+`app.env`는 이미지를 되돌려도 그대로입니다. 탈퇴를 열기 전 커밋으로 롤백하거나 복원할 때는 먼저 이 줄을 지웁니다. 자동 롤백으로 그런 이미지가 실행됐다면 바로 지우고 그 커밋을 다시 배포합니다.
+
 ## 가족 정보 수집 끄기
 
 공개 배포는 가족 정보 수집을 켭니다(2026-12-25 결정). 문제가 생기면 `~/.config/mc-deploy/app.env`에 아래 줄을 넣고, 지금 커밋을 다시 배포합니다.
@@ -200,9 +221,9 @@ mc-deploy restore ~/.config/mc-deploy/backups/<파일> --confirm --previous-imag
 
 **전체 공개합니다(2026-12-25 결정).** Cloudflare 로그인으로 막지 않습니다. 켜는 순간 누구나 접속하므로 토큰 파일을 만들고 직접 켤 때만 실행됩니다.
 
-1. Cloudflare에서 **이 서비스 전용 터널**을 만들고 하위 도메인의 대상을 `http://app:8080`으로 정합니다. 이미 실행 중인 `cloudflared`와 그 설정은 건드리지 않습니다.
+1. Cloudflare에서 **이 서비스 전용 터널**을 만들고 하위 도메인 `mycheongyak`의 대상을 `http://app:8080`으로 정합니다. 이미 실행 중인 `cloudflared`와 그 설정은 건드리지 않습니다.
 2. 같은 화면에서 `/actuator` 경로를 404로 막습니다. 상태 확인은 맥미니 안에서만 씁니다.
-3. `app.env`의 `SERVICE_ORIGIN`을 `https://<하위 도메인>`으로 채우고 다시 배포합니다.
+3. `app.env`의 `SERVICE_ORIGIN`을 실제 주소(`https://mycheongyak.example.com` 형태)로 바꾸고 다시 배포합니다. 실제 도메인 이름은 저장소·이슈·PR에 적지 않습니다.
 4. 토큰을 `~/.config/mc-deploy/tunnel.token`에 저장하고 `chmod 600` 합니다.
 5. `mc-deploy tunnel up`으로 켜고 `mc-deploy tunnel down`으로 끕니다. 연결되지 않으면 스스로 멈춥니다.
 

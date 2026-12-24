@@ -31,6 +31,7 @@ class DeployDefaultsTest {
         assertThat(deployed.getProperty("mycheongyak.privacy.sensitive-profile-collection-enabled", Boolean.class, false)).isFalse();
         assertThat(deployed.getProperty("my-cheongyak.purge.enabled", Boolean.class)).isTrue();
         assertThat(deployed.getProperty("server.forward-headers-strategy")).isEqualTo("native");
+        assertThat(deployed.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class)).isFalse();
     }
 
     /** 위 값이 파일 없이도 같다면 검증이 의미가 없으므로, demo 프로필만으로는 반대임을 확인합니다. */
@@ -41,6 +42,7 @@ class DeployDefaultsTest {
         assertThat(demo.getProperty("my-cheongyak.walking.cache-enabled", Boolean.class)).isTrue();
         assertThat(demo.getProperty("my-cheongyak.purge.enabled", Boolean.class)).isFalse();
         assertThat(demo.getProperty("server.forward-headers-strategy")).isEqualTo("none");
+        assertThat(demo.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class)).isTrue();
     }
 
     /** 문제가 생겼을 때 app.env에 적는 이름으로 가족 정보 수집이 실제로 꺼지는지 확인합니다(docs/DEPLOYMENT.md). */
@@ -51,6 +53,15 @@ class DeployDefaultsTest {
         values.put("MYCHEONGYAK_PRIVACY_FAMILYPROFILECOLLECTIONENABLED", "false");
 
         assertThat(environment(values).getProperty("mycheongyak.privacy.family-profile-collection-enabled", Boolean.class)).isFalse();
+    }
+
+    /** 회원 탈퇴를 연 뒤 app.env에 적는 이름으로 가입·로그인이 실제로 열리는지 확인합니다(docs/DEPLOYMENT.md). */
+    @Test
+    void signInCanBeTurnedOnAfterWithdrawalOpens() throws IOException {
+        var values = defaults();
+        values.put("SIGN_IN_ENABLED", "true");
+
+        assertThat(environment(values).getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class)).isTrue();
     }
 
     /** 태아 수는 별도 동의 화면(#376)보다 먼저 받으면 안 되므로 예시 값은 꺼짐이고, 같은 이름으로 켤 수 있어야 합니다. */
