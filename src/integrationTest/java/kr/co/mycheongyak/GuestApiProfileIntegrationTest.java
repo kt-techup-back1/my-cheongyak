@@ -270,6 +270,11 @@ class GuestApiProfileIntegrationTest {
             for (String path : List.of(FACILITIES, FACILITIES + "/1/walking-route")) {
                 assertThat(send(client, app, "GET", path, null, null).statusCode()).as(path).isEqualTo(403);
             }
+            if (profiles.equals("demo")) {
+                var docs = HttpRequest.newBuilder(uri(app, "/").resolve("/dev/openapi")).build();
+                assertThat(client.send(docs, HttpResponse.BodyHandlers.ofString()).body())
+                        .contains("getAnnouncement").doesNotContain(GUEST_ANALYSIS);
+            }
             assertThat(page(client, app)).contains("data-draft=\"off\"");
         }
     }
