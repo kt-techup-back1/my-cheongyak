@@ -11,6 +11,13 @@ export function ExternalLink({ url, children }: { url?: string | null; children:
   ) : null;
 }
 
+/** 입력하던 내용은 화면 메모리에만 있으므로, 잃지 않도록 처리방침은 항상 새 창으로 엽니다. */
+export const PrivacyLink = () => (
+  <Link to="/privacy" target="_blank" rel="noopener">
+    개인정보 처리방침(새 창)
+  </Link>
+);
+
 export function BackLink({ to, children }: { to: string; children: string }) {
   return (
     <Link className="back" to={to}>

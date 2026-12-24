@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { isInspectionEnabled } from '../../shared/config/runtime';
 import { inspection, useInspectionContext } from '../../shared/inspection/port';
 import { animatePage } from '../../shared/lib/motion';
+import { PrivacyLink } from '../../shared/ui/Links';
 import { PageHeading } from '../../shared/ui/PageHeading';
 import {
   demoProfile,
@@ -204,6 +205,9 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
             </button>
           </div>
         </form>
+        <p>
+          답변은 청약 자격을 분석하는 데 쓰고 7일 뒤 만료됩니다. <PrivacyLink />
+        </p>
         <p id="draft-status" role="status" data-tone={message.tone}>
           {message.text}
         </p>

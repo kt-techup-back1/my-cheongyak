@@ -36,6 +36,7 @@ export const endpoints = {
     auth: 'optional',
     private: true,
   },
+  recommendations: { method: 'POST', path: '/recommendations', auth: 'optional', private: true },
   signUp: { method: 'POST', path: '/auth/signup', auth: 'none', private: true },
   login: { method: 'POST', path: '/auth/login', auth: 'none', private: true },
   logout: { method: 'POST', path: '/auth/logout', auth: 'none', private: true },

@@ -70,7 +70,8 @@ class ScaffoldingProfileIntegrationTest {
                 var paths = new JsonMapper().readTree(contract.body()).path("paths");
                 assertThat(paths.propertyNames()).containsExactlyInAnyOrder("/announcements",
                         "/announcements/{announcementId}", "/guest/draft",
-                        "/announcements/{announcementId}/supplies/{supplyId}/eligibility");
+                        "/announcements/{announcementId}/supplies/{supplyId}/eligibility",
+                        "/auth/signup", "/auth/login", "/auth/reissue", "/auth/logout");
                 assertThat(get(client, port, "/swagger-ui/index.html").statusCode()).isEqualTo(200);
             }
         }
@@ -89,7 +90,7 @@ class ScaffoldingProfileIntegrationTest {
                 .contains(inspection ? "data-inspection=\"on\"" : "data-inspection=\"off\"");
         for (String path : List.of("/prototype-layout", "/first-integration", "/explore", "/calendar", "/notice/1024",
                 "/example/1", "/analysis", "/analysis/1024/2050/3101", "/profile", "/profile/restore", "/guide",
-                "/dashboard", "/account", "/account/password", "/signup", "/signup/kakao", "/saved", "/saved/list",
+                "/privacy", "/dashboard", "/account", "/account/password", "/signup", "/signup/kakao", "/saved", "/saved/list",
                 "/not-found")) {
             var screen = get(client, port, path);
             assertThat(screen.statusCode()).as(path).isEqualTo(200);
@@ -124,6 +125,7 @@ class ScaffoldingProfileIntegrationTest {
      * 시연(demo)에서 Swagger에 보이는 API와 실제로 호출되는 API가 같은지 확인합니다(#107).
      * <p>Given demo 프로필 → When 계약의 모든 operation을 호출하고 /dev/openapi를 읽으면 →
      * Then 문서의 operation = 승인 목록({@code x-scaffolding-contract.demo.operationIds}) = 403이 아닌 operation.
+     * demo에서 기본으로 켜진 가입·로그인 네 개는 첫 통합 계약에 없으므로 따로 더해 함께 비교합니다(#373).
      * 문서에만 추가하거나 {@code ApiSecurity}만 바꾸면 실패합니다.
      * 경로 ID는 0으로 보내 열린 경로는 400에서 끝나게 하고, 쓰기 요청에는 허용된 Origin을 붙입니다.
      */
@@ -144,6 +146,9 @@ class ScaffoldingProfileIntegrationTest {
             }
         }));
         assertThat(approvedIds).as("계약의 승인 목록이 비어 있지 않아야 이 검사가 의미 있습니다").isNotEmpty();
+        var signIn = List.of("POST /auth/signup", "POST /auth/login", "POST /auth/reissue", "POST /auth/logout");
+        all.addAll(signIn);
+        approved.addAll(signIn);
 
         try (var app = new SpringApplicationBuilder(MyCheongyakApplication.class).run(
                 "--spring.profiles.active=" + profiles, "--server.port=0",

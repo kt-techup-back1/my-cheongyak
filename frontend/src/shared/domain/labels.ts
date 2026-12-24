@@ -2,6 +2,7 @@ import type {
   AnnouncementDetail,
   EligibilityResult,
   FacilityCategory,
+  MatchItem,
   Schedule,
   SupplyType,
 } from '../api/types';
@@ -33,6 +34,16 @@ const supplyNames: Record<SupplyType, string> = {
 };
 export const supplyName = lookup<SupplyType>(supplyNames);
 export const supplyLabels = Object.values(supplyNames);
+export const supplyTypeOf = (label: string | undefined) =>
+  (Object.keys(supplyNames) as SupplyType[]).find((type) => supplyNames[type] === label);
+
+export const deferralCauseName = lookup<NonNullable<MatchItem['deferralCauses']>[number]>({
+  USER_INPUT_MISSING: '내 청약 정보에 답하지 않은 항목이 있습니다.',
+  NOTICE_DATA_MISSING: '공고에서 확인하지 못한 정보가 있습니다.',
+  RULE_UNVERIFIED: '아직 검증하지 않은 규칙이 있습니다.',
+  UNSUPPORTED_SUPPLY: '분석을 지원하지 않는 공급 유형입니다.',
+  FUTURE_REFERENCE_DATE: '모집공고일이 아직 오지 않았습니다.',
+});
 
 export const scheduleName = lookup<Schedule['type']>({
   RECEIPT: '접수',

@@ -10,6 +10,7 @@ import { DashboardPage } from '../pages/DashboardPage';
 import { GuidePage } from '../pages/GuidePage';
 import { MissingPage } from '../pages/MissingPage';
 import { NoticePage } from '../pages/NoticePage';
+import { PrivacyPage } from '../pages/PrivacyPage';
 import { ProfileEditRoute, ProfileImportRoute, ProfilePage } from '../pages/ProfilePage';
 import { SavedPage } from '../pages/SavedPage';
 import type { RouteHandle } from './Layout';
@@ -29,6 +30,7 @@ const pages: RouteObject[] = [
   { path: 'profile/import', element: <ProfileImportRoute />, handle: profile },
   { path: 'analysis/:noticeId?/:supplyId?/:modelId?', element: <AnalysisPage />, handle: analysis },
   { path: 'guide', element: <GuidePage /> },
+  { path: 'privacy', element: <PrivacyPage /> },
   { path: 'dashboard', element: <DashboardPage /> },
   { path: 'account', element: <AccountPage /> },
   { path: 'account/password', element: <PasswordResetRequestPage /> },
