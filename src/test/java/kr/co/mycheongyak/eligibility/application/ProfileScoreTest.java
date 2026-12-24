@@ -11,6 +11,7 @@ import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog.DependentRules;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RecruitmentType;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.AccountType;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Applicant;
@@ -655,7 +656,25 @@ class ProfileScoreTest {
         assertThat(result.improvementHints()).extracting(hint -> hint.conditionCode()).contains("RULE_NOT_VERIFIED");
     }
 
+    @ParameterizedTest(name = "미등록 법령의 공고 URL {0}, 모집 유형 {1}")
+    @CsvSource({", MAIN", "https://example.com/notice, UNKNOWN"})
+    void reportsUnregisteredLawAlongsideMissingNoticeEvidence(String url, RecruitmentType type) {
+        var service = serviceWithAdultChild(LocalDate.of(2026, 12, 19), LocalDate.of(2026, 6, 14), url, type);
+
+        var result = service.score(new AnalysisIdentity.Member(1L), 1, 2);
+
+        assertThat(result.status()).isEqualTo(ScoreResultStatus.NEEDS_REVIEW);
+        assertThat(result.totalPoints()).isNull();
+        assertThat(result.improvementHints()).extracting(hint -> hint.conditionCode())
+                .containsOnlyOnce("MISSING_NOTICE_EVIDENCE", "RULE_NOT_VERIFIED");
+    }
+
     private static MemberEligibilityService serviceWithAdultChild(LocalDate today, LocalDate referenceDate) {
+        return serviceWithAdultChild(today, referenceDate, "https://example.com/notice", RecruitmentType.MAIN);
+    }
+
+    private static MemberEligibilityService serviceWithAdultChild(LocalDate today, LocalDate referenceDate,
+                                                                 String url, RecruitmentType type) {
         // 2년 등재된 미혼 자녀는 종전 기준만 충족한다.
         var profile = familyWithMember(referenceDate, new HouseholdFacts(Relationship.LINEAL_DESCENDANT,
                 referenceDate.minusYears(31), false, referenceDate.minusYears(2), false, null,
@@ -663,9 +682,9 @@ class ProfileScoreTest {
         var answers = mock(ProfileAnswerReader.class);
         when(answers.findMemberAnswers(1L)).thenReturn(Optional.of(profile));
         var announcements = mock(AnnouncementQueryService.class);
-        var source = new EligibilitySource(1, 1, "test:score", referenceDate, "https://example.com/notice",
+        var source = new EligibilitySource(1, 1, "test:score", referenceDate, url,
                 "SEOUL", "ACTIVE", "PRIVATE", List.of("11"), 2, "GENERAL", null, List.of(),
-                new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null), HousingType.PRIVATE_APT);
+                new EligibilitySource.Recruitment(type, null), HousingType.PRIVATE_APT);
         when(announcements.requireEligibilitySource(1, 2, null)).thenReturn(source);
         var clock = Clock.fixed(today.atStartOfDay().toInstant(ZoneOffset.ofHours(9)), ZoneOffset.UTC);
         var rules = new RuleSetCatalog();
