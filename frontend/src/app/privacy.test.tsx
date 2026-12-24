@@ -60,6 +60,17 @@ it('태아 수는 비회원에게도 동의를 받고 묻는다고 알리고, �
   expect(text('10. 이용자의 권리')).toContain('태아 수 동의');
 });
 
+it('지운 정보가 복구용 백업에 남는 기간과 쓰임을 태아 수와 비회원 답변까지 포함해 알린다', async () => {
+  openScreen('/privacy');
+  const destroy = await screen.findByRole('region', { name: '6. 지우는 방법' });
+  expect(destroy).toHaveTextContent('복구용 백업에는 최대 30일 동안 남을 수 있습니다');
+  expect(destroy).toHaveTextContent('백업은 복구에만 씁니다');
+  expect(destroy).toHaveTextContent('비회원 답변과 따로 동의받은 태아 수도 같습니다');
+  expect(screen.getByRole('region', { name: '5. 보관 기간' })).toHaveTextContent(
+    '복구용 백업에 남는 기간은 6번에서',
+  );
+});
+
 it('문의 이메일이 없으면 준비 중이라고 알리고, 정하면 메일 링크와 시행일을 보여 준다', async () => {
   openScreen('/privacy');
   expect(await screen.findByText('문의 이메일을 준비하고 있습니다.')).toBeVisible();
