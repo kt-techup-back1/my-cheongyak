@@ -203,6 +203,18 @@ export type ConfirmationGroup = keyof typeof confirmationGroups;
 
 type Requirement = [label: string, answer: unknown];
 
+/**
+ * 비회원 답변의 인정 납입 금액(recognizedAmountWon)은 옮겨지지만, 회원 분석은 예치금(depositWon)만 읽습니다.
+ * 회원 화면에는 인정 납입 금액의 이 값을 입력하는 곳이 없어, 값이 있으면 옮겨 온 답변입니다.
+ */
+export function needsDepositAgain(account: Profile['subscriptionAccount']): boolean {
+  if (!account || account.hasAccount === false || account.type === 'NONE') return false;
+  return account.recognizedAmountWon != null && account.depositWon == null;
+}
+
+export const depositAgainReason =
+  '로그인 전에 답한 ‘청약통장에 인정된 납입 금액’은 예치금으로 옮기지 않았습니다. 두 금액은 다를 수 있으니, 예치금 조건을 확인하려면 예치금을 입력해 주세요.';
+
 function subscriptionRequirements(profile: Profile): Requirement[] {
   const { subscriptionAccount: account, residence } = profile;
   const required: Requirement[] = [

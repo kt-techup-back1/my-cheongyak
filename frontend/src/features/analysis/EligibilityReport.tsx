@@ -57,6 +57,29 @@ const scopeNames: Record<ConditionCheck['scope'], string> = {
 };
 const scopes = Object.entries(scopeNames) as [ConditionCheck['scope'], string][];
 
+/** 서버가 1순위를 정할 때 보는 청약통장 조건입니다. */
+const rankAccountConditions = ['SUBSCRIPTION_ACCOUNT_PERIOD', 'SUBSCRIPTION_ACCOUNT_AMOUNT'];
+
+/**
+ * 필수 조건은 충족했는데 순위가 UNKNOWN일 때의 안내입니다. 순위 묶음의 조건이 없으면 순위가 없는 공급입니다.
+ * 통장 조건에 답이 없다고 서버가 알려 준 때만 통장 답변 탓으로 안내합니다.
+ */
+function unknownRankNote(result: EligibilityResult, modelSelected: boolean): string | undefined {
+  const { status, rankGroup, checks } = result;
+  if (status !== 'MET' || rankGroup !== 'UNKNOWN') return undefined;
+  if (!checks.some(({ scope }) => scope === 'RANK')) return undefined;
+  const unanswered =
+    modelSelected &&
+    checks.some(
+      (check) =>
+        rankAccountConditions.includes(check.conditionCode) &&
+        (check.status === 'NOT_ANSWERED' || check.unknownCause === 'USER_UNSURE'),
+    );
+  return unanswered
+    ? '청약통장 답변이 부족해 1·2순위는 확인하지 못했습니다.'
+    : '1·2순위는 확인하지 못했습니다. 아래 조건별 판정 이유를 확인해 주세요.';
+}
+
 interface ConditionProps {
   check: ConditionCheck;
   target: ReturnType<typeof questionFor>;
@@ -97,6 +120,7 @@ export function EligibilityReport({ result, modelSelected, profile }: Props) {
   const accountSkipped =
     !modelSelected && result.checks.some(({ scope }) => scope === 'SUBSCRIPTION_ACCOUNT');
   const causes = result.deferralCauses ?? [];
+  const rankNote = unknownRankNote(result, modelSelected);
   return (
     <>
       <h2>분석 결과</h2>
@@ -134,6 +158,7 @@ export function EligibilityReport({ result, modelSelected, profile }: Props) {
         <dt>지역 우선 그룹</dt>
         <dd>{priorityName(result.priorityGroup)}</dd>
       </dl>
+      {rankNote && <p className="note">{rankNote}</p>}
       {accountSkipped && (
         <p className="note">주택형을 선택하지 않아 청약통장 조건을 확인하지 않았습니다.</p>
       )}

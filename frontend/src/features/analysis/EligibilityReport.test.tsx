@@ -14,7 +14,7 @@ const check = (value: Partial<ConditionCheck>): ConditionCheck => ({
   unknownCause: null,
   ...value,
 });
-function show(value: Partial<EligibilityResult>) {
+function show(value: Partial<EligibilityResult>, modelSelected = true) {
   const result: EligibilityResult = {
     announcementId: '1024',
     supplyId: '2050',
@@ -35,7 +35,7 @@ function show(value: Partial<EligibilityResult>) {
   };
   render(
     <MemoryRouter>
-      <EligibilityReport result={result} profile={undefined} modelSelected />
+      <EligibilityReport result={result} profile={undefined} modelSelected={modelSelected} />
     </MemoryRouter>,
   );
 }
@@ -95,4 +95,49 @@ it('판단하지 못한 이유를 알린다', () => {
 it('배우자 명의 결과를 구분한다', () => {
   show({ applicant: 'SPOUSE' });
   expect(screen.getByText('배우자 명의')).toBeVisible();
+});
+
+const rankCheck = check({ scope: 'RANK' });
+const amount = (value: Partial<ConditionCheck>) =>
+  check({
+    conditionCode: 'SUBSCRIPTION_ACCOUNT_AMOUNT',
+    label: '청약통장 예치금',
+    scope: 'SUBSCRIPTION_ACCOUNT',
+    ...value,
+  });
+const noAccountAnswer = '청약통장 답변이 부족해 1·2순위는 확인하지 못했습니다.';
+const rankUnknown = /1·2순위는 확인하지 못했습니다/;
+
+it('필수 조건은 충족했지만 통장 답변이 없어 순위를 모르면 이유를 알린다', () => {
+  show({ status: 'MET', checks: [rankCheck, amount({ status: 'NOT_ANSWERED' })] });
+  expect(screen.getByText(noAccountAnswer)).toBeVisible();
+});
+
+it('통장 답변이 모르겠음이어도 답변 부족으로 알린다', () => {
+  show({
+    status: 'MET',
+    checks: [rankCheck, amount({ status: 'UNKNOWN', unknownCause: 'USER_UNSURE' })],
+  });
+  expect(screen.getByText(noAccountAnswer)).toBeVisible();
+});
+
+it('통장 답변이 원인이 아니면 통장 탓으로 안내하지 않는다', () => {
+  show({ status: 'MET', checks: [check({ scope: 'RANK', status: 'NOT_ANSWERED' }), amount({})] });
+  expect(screen.getByText(rankUnknown)).toHaveTextContent('조건별 판정 이유');
+  expect(screen.queryByText(noAccountAnswer)).toBeNull();
+});
+
+it('주택형을 고르지 않아 순위를 모르면 통장 답변 탓으로 안내하지 않는다', () => {
+  show({ status: 'MET', checks: [rankCheck, amount({ status: 'NOT_ANSWERED' })] }, false);
+  expect(screen.getByText(rankUnknown)).toBeVisible();
+  expect(screen.queryByText(noAccountAnswer)).toBeNull();
+});
+
+it.each([
+  ['순위를 확인한 결과', { status: 'MET', rankGroup: 'FIRST', checks: [rankCheck] }],
+  ['필수 조건을 다 확인하지 못한 결과', { status: 'NEEDS_REVIEW', checks: [rankCheck] }],
+  ['순위가 없는 공급', { status: 'MET', checks: [amount({ status: 'NOT_ANSWERED' })] }],
+] as const)('%s에는 순위 안내를 붙이지 않는다', (_, value) => {
+  show({ ...value, checks: [...value.checks] });
+  expect(screen.queryByText(rankUnknown)).toBeNull();
 });

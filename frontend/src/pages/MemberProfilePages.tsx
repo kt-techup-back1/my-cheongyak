@@ -1,10 +1,13 @@
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { depositAgainReason, needsDepositAgain } from '../features/member-profile/model';
 import { ImportDraft } from '../features/member-profile/ImportDraft';
 import { PreferencesForm } from '../features/member-profile/PreferencesForm';
 import { ProfileOverview } from '../features/member-profile/ProfileOverview';
 import { SectionForm } from '../features/member-profile/SectionForm';
 import { isProfileSection, profileSections } from '../features/member-profile/sections';
+import { profileQuery } from '../shared/api/queries';
 import { MemberOnly } from '../shared/auth/MemberOnly';
 import { useInspectionContext } from '../shared/inspection/port';
 import { BackLink, type ReturnState } from '../shared/ui/Links';
@@ -79,6 +82,12 @@ export function ProfileEditPage() {
   );
 }
 
+function ImportedDepositNote() {
+  const { data } = useQuery(profileQuery());
+  if (!needsDepositAgain(data?.subscriptionAccount)) return null;
+  return <p className="note">{depositAgainReason}</p>;
+}
+
 export function ProfileImportPage() {
   const { returnTo, consented = false } = useProfileState();
   const [imported, setImported] = useState(false);
@@ -88,6 +97,7 @@ export function ProfileImportPage() {
     return (
       <>
         <PageHeading title={title} description="저장한 답변을 계정으로 옮겼습니다." />
+        <ImportedDepositNote />
         <p className="links">
           {returnTo && (
             <Link className="button" to={returnTo}>

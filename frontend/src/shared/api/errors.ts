@@ -38,6 +38,10 @@ export function commonErrorMessage(error: unknown): string | undefined {
       : '요청이 많습니다. 잠시 뒤 다시 시도해 주세요.';
   }
   if (isNotImplemented(error)) return '아직 구현되지 않은 기능입니다.';
+  // 닫힌 경로의 403입니다. 접속 주소가 다른 403(REQUEST_ORIGIN_REJECTED)은 화면별 안내를 그대로 씁니다.
+  if (error.status === 403 && (error.code === 'ACCESS_DENIED' || error.code === 'FORBIDDEN')) {
+    return '이 환경에서는 사용할 수 없는 기능입니다.';
+  }
   return undefined;
 }
 
