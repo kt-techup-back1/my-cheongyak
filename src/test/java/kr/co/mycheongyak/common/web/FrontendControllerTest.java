@@ -24,7 +24,8 @@ class FrontendControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).contains("data-inspection=\"off\"", "data-draft=\"off\"",
-                "data-naver-map-client-id=\"\"", "data-email=\"off\"", "data-unborn=\"off\"");
+                "data-naver-map-client-id=\"\"", "data-email=\"off\"", "data-unborn=\"off\"",
+                "data-family=\"off\"");
         assertThat(response.getHeaders().getFirst("Content-Security-Policy")).doesNotContain("naver");
         assertThat(response.getHeaders().getFirst("Referrer-Policy")).isEqualTo("no-referrer");
     }
@@ -57,6 +58,17 @@ class FrontendControllerTest {
 
         assertThat(new FrontendController(environment, PAGE).page().getBody())
                 .contains("data-unborn=\"" + expected + "\"");
+    }
+
+    /** 비회원 화면은 서버가 가족 정보를 받는 환경에서만 가구·배우자·주택을 묻습니다(#384). */
+    @ParameterizedTest
+    @CsvSource({"true, on", "false, off"})
+    void asksGuestFamilyAnswersOnlyWhenCollectionIsEnabled(String value, String expected) throws IOException {
+        var environment = new MockEnvironment()
+                .withProperty("mycheongyak.privacy.family-profile-collection-enabled", value);
+
+        assertThat(new FrontendController(environment, PAGE).page().getBody())
+                .contains("data-family=\"" + expected + "\"");
     }
 
     @Test

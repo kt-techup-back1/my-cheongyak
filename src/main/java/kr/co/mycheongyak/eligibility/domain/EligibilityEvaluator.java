@@ -1,7 +1,6 @@
 package kr.co.mycheongyak.eligibility.domain;
 
 import kr.co.mycheongyak.housing.application.EligibilitySource;
-import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import tools.jackson.databind.node.JsonNodeFactory;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -19,13 +18,9 @@ public class EligibilityEvaluator {
         this.catalog = catalog;
     }
 
-    public Evaluation evaluate(EligibilitySource source, GuestAnswers answers, RuleSetCatalog.Selection rules) {
-        return evaluate(source, answers.json(), rules, false);
-    }
-
-    /** 회원 답변에서 기존 평가기가 읽는 항목만 추출한다. 미입력 필드는 키를 만들지 않는다. */
-    public Evaluation evaluateMember(EligibilitySource source, ApplicantRole.Personal answers,
-                                     RuleSetCatalog.Selection rules) {
+    /** 회원·비회원 공통 답변에서 평가기가 읽는 항목만 추출한다. 미입력 필드는 키를 만들지 않는다. */
+    public Evaluation evaluate(EligibilitySource source, ApplicantRole.Personal answers,
+                               RuleSetCatalog.Selection rules) {
         var input = JsonNodeFactory.instance.objectNode();
         if (answers.birthDate() != null) {
             input.put("birthDate", answers.birthDate().toString());
@@ -58,12 +53,11 @@ public class EligibilityEvaluator {
                 node.put("recognizedAmountWon", account.accountDepositWon().longValue());
             }
         }
-        return evaluate(source, input, rules, true);
+        return evaluateInput(source, input, rules);
     }
 
-    private Evaluation evaluate(EligibilitySource source, JsonNode input, RuleSetCatalog.Selection rules,
-                                boolean member) {
-        var family = member ? FamilySupply.from(source.supplyType()) : null;
+    private Evaluation evaluateInput(EligibilitySource source, JsonNode input, RuleSetCatalog.Selection rules) {
+        var family = FamilySupply.from(source.supplyType());
         if (family == null && !RuleSetCatalog.supports(source)) {
             return held("UNSUPPORTED_SUPPLY");
         }
@@ -85,7 +79,7 @@ public class EligibilityEvaluator {
             age = onOrBefore(birthDate, date.minusYears(law.adultAge())) ? Outcome.MET : Outcome.UNVERIFIED;
         }
         checks.add(check("MINIMUM_ADULT_AGE", "성년", "APPLICATION", age, url));
-        var notice = member ? catalog.memberNotice(source, rules) : catalog.noticeRules(source, rules);
+        var notice = catalog.verifiedNotice(source, rules);
         if (notice == null) {
             return family == null ? new Evaluation(checks, reason(missingModelArea, checks), "UNKNOWN")
                     : held("RULE_NOT_VERIFIED");
@@ -93,7 +87,7 @@ public class EligibilityEvaluator {
 
         JsonNode residence = input.path("residence");
         JsonNode sido = residence.path("current").path("sidoCode");
-        Outcome application = residenceAtNotice(residence, sido, date, member, notice.residence());
+        Outcome application = residenceAtNotice(residence, sido, date, notice.residence());
         Outcome priority = application;
         String priorityGroup = "UNKNOWN";
         if (application == Outcome.MET && notice.isLocalSido(sido.asString())) {
@@ -106,7 +100,7 @@ public class EligibilityEvaluator {
         }
 
         AccountEvaluation account = evaluateAccount(source.model(), notice, input.path("subscriptionAccount"),
-                application, sido, date, family, member);
+                application, sido, date, family);
 
         checks.add(check("APPLICATION_RESIDENCE", "신청 대상 지역", "APPLICATION", application, url));
         if (family == null) {
@@ -130,7 +124,7 @@ public class EligibilityEvaluator {
         return new Evaluation(List.of(), reason, "UNKNOWN");
     }
 
-    private static Outcome residenceAtNotice(JsonNode residence, JsonNode sido, LocalDate date, boolean member,
+    private static Outcome residenceAtNotice(JsonNode residence, JsonNode sido, LocalDate date,
                                              RuleSetCatalog.ResidenceRules regions) {
         Outcome missing = unanswered(residence);
         if (missing != null) {
@@ -153,7 +147,7 @@ public class EligibilityEvaluator {
         if (!"NO".equals(overseas.asString())) {
             return Outcome.UNVERIFIED;
         }
-        if (!regions.supports(sido.asString(), member)) {
+        if (!regions.supports(sido.asString())) {
             return Outcome.OUTSIDE_SCOPE;
         }
         missing = unanswered(residence.path("continuousSince"));
@@ -181,7 +175,7 @@ public class EligibilityEvaluator {
 
     private static AccountEvaluation evaluateAccount(EligibilitySource.Model model, RuleSetCatalog.NoticeRules notice,
                                                      JsonNode account, Outcome residence, JsonNode sido, LocalDate date,
-                                                     FamilySupply family, boolean member) {
+                                                     FamilySupply family) {
         if (model == null) {
             return new AccountEvaluation(Outcome.NOT_ANSWERED, Outcome.NOT_ANSWERED, Outcome.NOT_ANSWERED);
         }
@@ -199,11 +193,11 @@ public class EligibilityEvaluator {
             period = accountType == Outcome.MET ? Outcome.from(onOrBefore(joined, latest)) : accountType;
         }
         return new AccountEvaluation(accountType, period,
-                deposit(model, notice.deposit(), account, residence, sido, accountType, member));
+                deposit(model, notice.deposit(), account, residence, sido, accountType));
     }
 
     private static Outcome deposit(EligibilitySource.Model model, RuleSetCatalog.DepositRule rule,
-                                   JsonNode account, Outcome residence, JsonNode sido, Outcome accountType, boolean member) {
+                                   JsonNode account, Outcome residence, JsonNode sido, Outcome accountType) {
         if (model.exclusiveAreaM2() == null) {
             return Outcome.SOURCE_MISSING;
         }
@@ -218,8 +212,8 @@ public class EligibilityEvaluator {
         if (residence != Outcome.MET) {
             return residence;
         }
-        // 문래 공고 별표 2. 회원은 신청 명의자의 공고일 거주지별 예치금을 적용한다.
-        Long minimum = rule.minimumFor(sido.asString(), model.exclusiveAreaM2(), member);
+        // 문래 공고 별표 2. 신청 명의자의 공고일 거주지별 예치금을 적용한다.
+        Long minimum = rule.minimumFor(sido.asString(), model.exclusiveAreaM2());
         return minimum == null ? Outcome.UNVERIFIED : Outcome.from(amount.longValue() >= minimum);
     }
 
@@ -231,10 +225,7 @@ public class EligibilityEvaluator {
     }
 
     private static Outcome unanswered(JsonNode field) {
-        if (field.isMissingNode()) {
-            return Outcome.NOT_ANSWERED;
-        }
-        return field.isNull() ? Outcome.USER_UNSURE : null;
+        return field.isMissingNode() ? Outcome.NOT_ANSWERED : null;
     }
 
     private static boolean onOrBefore(JsonNode input, LocalDate boundary) {
@@ -242,7 +233,7 @@ public class EligibilityEvaluator {
     }
 
     private static boolean needsInput(ConditionCheck check) {
-        return "NOT_ANSWERED".equals(check.status()) || "USER_UNSURE".equals(check.unknownCause());
+        return "NOT_ANSWERED".equals(check.status());
     }
 
     private static ConditionCheck check(String code, String label, String scope, Outcome outcome, String evidenceUrl) {
@@ -253,7 +244,6 @@ public class EligibilityEvaluator {
         MET("MET", "검증된 조건을 충족합니다.", null),
         NOT_MET("NOT_MET", "검증된 조건을 충족하지 않습니다.", null),
         NOT_ANSWERED("NOT_ANSWERED", "판정에 필요한 답변이 없습니다.", null),
-        USER_UNSURE("UNKNOWN", "답변에서 확인할 수 없습니다.", "USER_UNSURE"),
         SOURCE_MISSING("UNKNOWN", "공고 근거가 부족합니다.", "SOURCE_MISSING"),
         UNVERIFIED("UNKNOWN", "적용할 기준이나 예외가 검증되지 않았습니다.", "RULE_NOT_VERIFIED"),
         OUTSIDE_SCOPE("UNKNOWN", "지원하는 입력 범위에서 확인할 수 없습니다.", "OUT_OF_INPUT_SCOPE");

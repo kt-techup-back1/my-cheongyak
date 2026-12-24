@@ -77,10 +77,14 @@ class FrontendController {
         // ProfileCollectionPolicy가 태아 수를 받는 설정과 같은 값입니다. 꺼져 있으면 화면이 동의와 입력란을 숨깁니다.
         String unborn = environment.getProperty("mycheongyak.privacy.sensitive-profile-collection-enabled",
                 Boolean.class, false) ? "on" : "off";
+        // 같은 정책의 가족 정보 설정입니다. 꺼져 있으면 비회원 화면이 가족 질문을 숨기고 저장할 때 뺍니다.
+        String family = environment.getProperty("mycheongyak.privacy.family-profile-collection-enabled",
+                Boolean.class, false) ? "on" : "off";
         return html.replace("data-inspection=\"off\"", "data-inspection=\"" + inspection + "\"")
                 .replace("data-draft=\"on\"", "data-draft=\"" + draft + "\"")
                 .replace("data-email=\"off\"", "data-email=\"" + email + "\"")
                 .replace("data-unborn=\"off\"", "data-unborn=\"" + unborn + "\"")
+                .replace("data-family=\"off\"", "data-family=\"" + family + "\"")
                 .replace("data-naver-map-client-id=\"\"", "data-naver-map-client-id=\"" + clientId + "\"");
     }
 

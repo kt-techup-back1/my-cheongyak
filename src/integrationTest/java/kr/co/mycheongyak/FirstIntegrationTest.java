@@ -550,10 +550,10 @@ class FirstIntegrationTest {
         assertPersonal(response);
         var draft = request("POST", GUEST, ORIGIN, "{}");
         var cookie = draft.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
-        verifyError(supplyEligibility(ELIGIBILITY + "?applicant=SPOUSE", null, cookie, ORIGIN), 400, "INVALID_REQUEST");
-        var guest = supplyEligibility(ELIGIBILITY, null, cookie, ORIGIN);
+        verifyError(supplyEligibility(ELIGIBILITY + "?applicant=FIANCE", null, cookie, ORIGIN), 400, "INVALID_REQUEST");
+        var guest = supplyEligibility(ELIGIBILITY + "?applicant=SPOUSE", null, cookie, ORIGIN);
         assertThat(guest.statusCode()).isEqualTo(200);
-        assertThat(JSON.readTree(guest.body()).has("applicant")).isFalse();
+        assertThat(JSON.readTree(guest.body()).path("applicant").asString()).isEqualTo("SPOUSE");
     }
 
     private HttpResponse<String> supplyEligibility(String path, String token, String cookie, String origin) throws Exception {
