@@ -73,7 +73,7 @@ public class KakaoLoginService {
     }
 
     /** 알림 수신 선택은 가입(SIGNUP)에서만 받습니다. state와 결속 값은 해시로만 저장합니다. */
-    public Start start(Mode mode, Boolean notifyInApp, Boolean notifyEmail) {
+    public Start start(KakaoMode mode, Boolean notifyInApp, Boolean notifyEmail) {
         requireConfigured();
         String state = auth.newToken();
         String binding = auth.newToken();
@@ -207,7 +207,7 @@ public class KakaoLoginService {
         return normalized.length() <= MAX_EMAIL_LENGTH && normalized.matches("[^\\s@]+@[^\\s@]+") ? normalized : null;
     }
 
-    public enum Mode {
+    public enum KakaoMode {
         LOGIN, SIGNUP
     }
 

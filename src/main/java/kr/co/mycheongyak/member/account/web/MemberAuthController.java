@@ -8,7 +8,7 @@ import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import kr.co.mycheongyak.common.web.SecureCookie;
 import kr.co.mycheongyak.common.ApiInput;
 import kr.co.mycheongyak.member.account.application.KakaoLoginService;
-import kr.co.mycheongyak.member.account.application.KakaoLoginService.Mode;
+import kr.co.mycheongyak.member.account.application.KakaoLoginService.KakaoMode;
 import kr.co.mycheongyak.member.account.application.MemberAuthService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -54,11 +54,11 @@ class MemberAuthController {
     }
 
     @GetMapping("/auth/kakao")
-    ResponseEntity<Void> startKakaoLogin(@RequestParam(defaultValue = "LOGIN") Mode mode,
+    ResponseEntity<Void> startKakaoLogin(@RequestParam(defaultValue = "LOGIN") KakaoMode mode,
                                          @RequestParam(required = false) String notifyInApp,
                                          @RequestParam(required = false) String notifyEmail) {
-        if ((mode == Mode.SIGNUP && (notifyInApp == null || notifyEmail == null))
-                || (mode == Mode.LOGIN && (notifyInApp != null || notifyEmail != null))) {
+        if ((mode == KakaoMode.SIGNUP && (notifyInApp == null || notifyEmail == null))
+                || (mode == KakaoMode.LOGIN && (notifyInApp != null || notifyEmail != null))) {
             throw ApiException.invalidRequest();
         }
         var started = kakao.start(mode,

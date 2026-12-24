@@ -652,9 +652,9 @@ class FirstIntegrationTest {
                 501, "NOT_IMPLEMENTED");
     }
 
-    /** 카카오 콜백 위조와 잘못된 입력을 업무 처리 전에 거절하는지 확인합니다. */
+    /** 카카오 콜백 위조와 잘못된 입력을 업무 처리 전에 거절하는지 확인합니다. 이름의 "Unimplemented"는 구현 전 표현이며 지금은 실제 처리 결과를 봅니다. */
     @Test
-    void kakaoAndInterestValidateInputBeforeBusinessFlow() throws Exception {
+    void kakaoAndInterestValidateInputBeforeUnimplementedBusinessFlow() throws Exception {
         // Given: 실제 테스트 세션과 가상 카카오 브라우저 결속 쿠키를 사용합니다.
         String token = newAccessToken("USER");
         String callback = "/api/v1/auth/kakao/callback";

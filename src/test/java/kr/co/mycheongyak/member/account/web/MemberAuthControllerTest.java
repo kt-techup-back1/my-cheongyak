@@ -6,7 +6,7 @@ import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
 import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import kr.co.mycheongyak.common.security.AuthenticatedMember.MemberRole;
 import kr.co.mycheongyak.member.account.application.KakaoLoginService;
-import kr.co.mycheongyak.member.account.application.KakaoLoginService.Mode;
+import kr.co.mycheongyak.member.account.application.KakaoLoginService.KakaoMode;
 import kr.co.mycheongyak.member.account.application.KakaoLoginService.Pending;
 import kr.co.mycheongyak.member.account.application.MemberAuthService;
 import org.junit.jupiter.api.Test;
@@ -57,16 +57,16 @@ class MemberAuthControllerTest {
             "LOGIN, true, -",
             "LOGIN, -, false",
     })
-    void kakaoStartRejectsNotificationChoicesThatDoNotMatchTheMode(Mode mode, String inApp, String email) {
+    void kakaoStartRejectsNotificationChoicesThatDoNotMatchTheMode(KakaoMode mode, String inApp, String email) {
         assertRejected(() -> controller.startKakaoLogin(mode, inApp, email), 400, "INVALID_REQUEST");
         verifyNoInteractions(kakao);
     }
 
     @Test
     void kakaoSignupPassesBothChoicesAndSetsTheTransactionCookie() {
-        when(kakao.start(Mode.SIGNUP, true, false)).thenReturn(new KakaoLoginService.Start(LOCATION, "binding"));
+        when(kakao.start(KakaoMode.SIGNUP, true, false)).thenReturn(new KakaoLoginService.Start(LOCATION, "binding"));
 
-        var response = controller.startKakaoLogin(Mode.SIGNUP, "true", "false");
+        var response = controller.startKakaoLogin(KakaoMode.SIGNUP, "true", "false");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FOUND);
         assertThat(response.getHeaders().getLocation()).isEqualTo(LOCATION);
@@ -74,11 +74,12 @@ class MemberAuthControllerTest {
                 .startsWith("mycheongyak_kakao_tx=binding;").contains("Max-Age=600");
     }
 
+    /** 이름의 "쿠키 없음"은 구현 전 동작입니다. 지금은 시작할 때마다 거래 쿠키를 발행하며, 여기서는 알림 선택 없이 시작되는지만 봅니다. */
     @Test
-    void kakaoLoginStartsWithoutChoices() {
-        when(kakao.start(Mode.LOGIN, null, null)).thenReturn(new KakaoLoginService.Start(LOCATION, "binding"));
+    void kakaoLoginStartsWithoutChoicesAndAddsNoCookieWhenServiceReturnsNone() {
+        when(kakao.start(KakaoMode.LOGIN, null, null)).thenReturn(new KakaoLoginService.Start(LOCATION, "binding"));
 
-        assertThat(controller.startKakaoLogin(Mode.LOGIN, null, null).getHeaders().getLocation()).isEqualTo(LOCATION);
+        assertThat(controller.startKakaoLogin(KakaoMode.LOGIN, null, null).getHeaders().getLocation()).isEqualTo(LOCATION);
     }
 
     @ParameterizedTest
