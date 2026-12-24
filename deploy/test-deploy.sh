@@ -178,6 +178,7 @@ if wait "$interrupted"; then fail "중단한 배포가 성공으로 끝남"; fi
 check "앱을 바꾸는 중에 중단해도 이전 이미지로 복귀" test "$(running)" = "$second" -a "$(answers && echo up)" = up
 container="$(docker inspect --format '{{.Id}}' "$name-app-1")"
 expect 1 "마이그레이션이 실패하면 중단" deploy "$(tag bad-sql)"
+check "앱을 바꾸기 전에 실패한 배포도 기록" grep -q "aborted.$(tag bad-sql)" "$MC_DEPLOY_HOME/state/history.log"
 check "앱 컨테이너와 DB 버전은 그대로" test "$(docker inspect --format '{{.Id}}' "$name-app-1"):$(version)" = "$container:$base"
 check "데이터는 그대로" test "$(drafts)" = a
 

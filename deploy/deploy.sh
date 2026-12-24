@@ -28,6 +28,7 @@ MAX_ATTEMPTS=3
 switching=0
 locked=0
 auto_digest=''
+releasing=0
 
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
 warn() { printf '%s 주의: %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
@@ -132,6 +133,8 @@ lock() {
 on_exit() {
     local code=$?
     trap - EXIT INT TERM HUP
+    # 앱을 바꾸기 전에 멈췄거나 도중에 중단된 배포도 기록에 남깁니다.
+    if [ "$releasing" = 1 ]; then record_event aborted "$RELEASE_IMAGE"; fi
     if [ "$switching" = 1 ]; then
         warn "앱을 바꾸는 중에 중단됐습니다."
         recover || code=2
@@ -360,6 +363,7 @@ switch_app() {
         return 0
     fi
     warn "상태 확인에 실패했습니다: ${1#*@}"
+    releasing=0
     record_event failed "$1"
     # 같은 이미지를 자동 배포가 다시 올리지 않게 합니다. 고친 뒤에는 새 커밋이나 수동 배포로 올립니다.
     [ "$1" = "$(record_image current)" ] || skip_digest "${1#*@}" failed
@@ -379,6 +383,7 @@ cmd_deploy() {
 # RELEASE_IMAGE를 배포합니다.
 release() {
     local before after
+    releasing=1
     start_db
     prepare_roles
     before="$(schema_version)" || die "DB 버전을 읽지 못했습니다."
@@ -397,6 +402,7 @@ release() {
 
     switch_app "$RELEASE_IMAGE"
     unskip_digest "${RELEASE_IMAGE#*@}"
+    releasing=0
     record_event deployed "$RELEASE_IMAGE"
     log "배포 완료: http://127.0.0.1:$APP_PORT"
 }
