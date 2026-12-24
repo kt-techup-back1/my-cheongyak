@@ -4,10 +4,13 @@ import { inspection, useInspectionContext } from '../../shared/inspection/port';
 import { countText } from '../../shared/lib/format';
 import { LoadingRows } from '../../shared/ui/Feedback';
 import { SingleDropdown } from '../../shared/ui/SingleDropdown';
-import { filterNotices, isClassified, serverRegion } from './filter-notices';
+import { filterNotices, serverRegion } from './filter-notices';
+import { MatchResults } from './MatchResults';
 import { NoticeFilterPanel } from './NoticeFilterPanel';
 import { NoticeMap } from './NoticeMap';
 import { NoticeResults } from './NoticeResults';
+import { keywordRegion } from './recommendation-filter';
+import { RetryButton } from './RetryButton';
 import {
   useNoticeSearch,
   type NoticeFilters,
@@ -15,34 +18,47 @@ import {
   type NoticeOrder,
   type NoticeView,
 } from './search';
+import { useExploreSource, type PublicReason } from './useExploreSource';
 import { useHighlight } from './useHighlight';
-import { useNoticeEligibility } from './useNoticeEligibility';
 import { useNoticeList } from './useNoticeList';
+import { useRecommendations } from './useRecommendations';
 
+/** 서비스 기획서 6-2절의 분류입니다. 전체를 뺀 탭은 맞춤 추천에서만 보입니다. */
 const groups: [NoticeGroup, string][] = [
   ['all', '전체'],
   ['candidate', '후보'],
   ['excluded', '제외'],
+  ['closed', '마감'],
 ];
 const views: [NoticeView, string][] = [
   ['list', '목록'],
   ['map', '지도'],
 ];
 
-const sourceNotes = {
+const publicNotes = {
   loading: '공고 목록을 불러오고 있습니다.',
   unimplemented: '공고 목록은 아직 구현되지 않은 기능입니다.',
   error: '공고 목록을 불러오지 못했습니다.',
   restricted: '이 환경에서는 공고 목록을 열 수 없습니다.',
+  backend:
+    '실제 공고 · 시·도를 하나만 고르면 전체 공고에서 찾고, 공고명과 공급 방식은 지금 보는 페이지에서 골라 보여줍니다.',
 };
-const backendNotes = {
-  idle: '실제 공고 · 시·도를 하나만 고르면 전체 공고에서 찾고, 공고명과 공급 방식은 지금 보는 페이지에서 골라 보여줍니다.',
-  none: '실제 공고 · 시·도를 하나만 고르면 전체 공고에서 찾고, 공고명과 공급 방식은 지금 보는 페이지에서 골라 보여줍니다.',
-  loading: '내 청약 정보를 적용해 공고별 자격을 분석하고 있습니다...',
-  ready:
-    '내 청약 정보 적용 중 · 후보·제외 탭은 일반공급 기준입니다. 일반공급이 없는 공고는 첫 번째 공급 유형 기준입니다.',
+const personalNotes = {
+  loading: '내 청약 정보로 전체 공고를 분석하고 있습니다.',
+  unimplemented: '맞춤 추천은 아직 구현되지 않은 기능입니다.',
+  error: '맞춤 공고를 불러오지 못했습니다.',
+  restricted: '이 환경에서는 맞춤 추천을 사용할 수 없습니다.',
+  backend:
+    '내 청약 정보 적용 중 · 전체 공고에서 찾습니다. 확인이 더 필요한 공고는 후보에 두고, 모든 신청 방법이 미충족인 공고만 제외에 둡니다.',
+};
+const reasonNotes: Partial<Record<PublicReason, string>> = {
   'cookie-blocked':
     '방금 저장했지만 현재 접속 주소(HTTP)에서는 보안 쿠키가 유지되지 않아 자격을 자동 적용하지 못했습니다.',
+  expired: '저장한 답변이 없거나 만료되어 전체 공고를 보여줍니다.',
+  'signed-out': '로그인이 끝나 전체 공고를 보여줍니다. 다시 로그인하면 맞춤 결과를 볼 수 있습니다.',
+  unchecked: '저장한 답변을 확인하지 못해 전체 공고를 보여줍니다. 잠시 뒤 새로고침해 주세요.',
+  restricted: '이 환경에서는 맞춤 추천을 사용할 수 없어 전체 공고를 보여줍니다.',
+  unimplemented: '맞춤 추천은 아직 구현되지 않은 기능이라 전체 공고를 보여줍니다.',
 };
 
 function NoticeLookup() {
@@ -65,16 +81,29 @@ function NoticeLookup() {
 
 export function NoticeExplorer() {
   const { search, update, resetFilters } = useNoticeSearch();
-  const { list, page, region: requestedRegion, load } = useNoticeList(serverRegion(search.region));
-  const notices = list.source === 'backend' ? list.notices : undefined;
-  const eligibility = useNoticeEligibility(notices);
+  const { status, source } = useExploreSource();
+  const personal = source === 'personal';
+  const checking = source === 'checking';
+  // 비회원은 답변이 있는지 확인하는 동안 공개 목록도 함께 요청해 기다리는 시간을 줄입니다.
+  const open = useNoticeList(
+    serverRegion(search.region),
+    !personal && (!checking || status === 'signedOut'),
+  );
+  const matches = useRecommendations(search, status, personal);
   const viewSwitch = useRef<HTMLDivElement>(null);
 
-  useInspectionContext(['detail', 'list', 'map'], {
-    list: () => load(page, serverRegion(search.region)),
-  });
+  const reload = personal
+    ? matches.reload
+    : () => open.load(open.page, serverRegion(search.region));
+  useInspectionContext(
+    ['detail', personal ? 'recommendations' : 'list', 'map'],
+    personal ? { recommendations: reload } : { list: reload },
+  );
 
-  const settled = list.source !== 'loading';
+  const list = personal ? matches.list : open.list;
+  const listSource = checking ? 'loading' : list.source;
+  const notices = !checking && list.source === 'backend' ? list.notices : undefined;
+  const settled = listSource !== 'loading';
   // 서버 목록에는 지도에 표시할 좌표가 없어, 한쪽만 보이는 좁은 화면에서는 목록을 먼저 보여줍니다.
   useEffect(() => {
     if (settled && viewSwitch.current && getComputedStyle(viewSwitch.current).display !== 'none') {
@@ -82,33 +111,41 @@ export function NoticeExplorer() {
     }
   }, [settled, notices, update]);
 
-  const visibleNotices = useMemo(
-    () => (notices ? filterNotices(notices.items, search, eligibility.byId) : []),
-    [notices, search, eligibility.byId],
+  const openPage = open.list.source === 'backend' ? open.list.notices : undefined;
+  const openNotices = useMemo(
+    () => (openPage ? filterNotices(openPage.items, search) : []),
+    [openPage, search],
   );
+  const visibleNotices = personal ? notices?.items : openNotices;
   const { highlighted, handlers } = useHighlight(visibleNotices);
 
+  /** 검색어만 바꾸면 입력을 멈춘 뒤에, 나머지 조건을 바꾸면 쓰던 검색어와 함께 바로 찾습니다. */
   function applyFilters(change: Partial<NoticeFilters>) {
     update(change);
-    reloadForRegion(change.region ?? search.region);
+    if (Object.keys(change).some((key) => key !== 'query')) {
+      matches.searchNow(change.query ?? search.query);
+    }
+    if (!personal) reloadForRegion(change.region ?? search.region);
   }
   function reloadForRegion(labels: string[]) {
     const region = serverRegion(labels);
-    const reloadable = list.source === 'backend' || list.source === 'loading';
-    if (reloadable && region !== requestedRegion) load(0, region);
+    const reloadable = open.list.source === 'backend' || open.list.source === 'loading';
+    if (reloadable && region !== open.region) open.load(0, region);
   }
+  const page = personal ? matches.page : open.page;
+  const goTo = (next: number) =>
+    personal ? matches.goTo(next) : open.load(next, serverRegion(search.region));
 
   function renderResults() {
+    if (checking) return <LoadingRows />;
     switch (list.source) {
       case 'loading':
         return <LoadingRows />;
       case 'error':
         return (
           <div className="feedback" data-tone="error">
-            <p>{list.message ?? '잠시 뒤 다시 시도해 주세요.'}</p>
-            <button type="button" onClick={() => load(page, serverRegion(search.region))}>
-              목록 다시 조회
-            </button>
+            <p>{list.message}</p>
+            <RetryButton error={list.error} onRetry={reload} />
           </div>
         );
       case 'unimplemented':
@@ -119,23 +156,33 @@ export function NoticeExplorer() {
           </div>
         );
       case 'backend':
-        return (
-          <NoticeResults
-            items={visibleNotices}
-            highlighted={highlighted}
-            eligibility={eligibility.byId}
-            classifying={eligibility.state === 'loading' && isClassified(search.group)}
-          />
+        return personal && matches.list.source === 'backend' ? (
+          <MatchResults page={matches.list.notices} highlighted={highlighted} />
+        ) : (
+          <NoticeResults items={openNotices} highlighted={highlighted} />
         );
     }
   }
 
-  const count =
-    list.source === 'backend'
-      ? `조회된 공고 ${countText(list.notices.totalElements)}건 · 이 페이지 ${visibleNotices.length}건 표시`
+  function sourceNote() {
+    if (checking) return publicNotes.loading;
+    if (!personal) {
+      return (listSource === 'backend' && reasonNotes[source]) || publicNotes[listSource];
+    }
+    const region = keywordRegion(search, matches.keyword);
+    return listSource === 'backend' && region
+      ? `${personalNotes.backend} '${matches.keyword.trim()}'은 지역으로 찾았습니다.`
+      : personalNotes[listSource];
+  }
+
+  const typing = personal && matches.typing;
+  const count = typing
+    ? '입력을 마치면 찾습니다.'
+    : notices
+      ? `조회된 공고 ${countText(notices.totalElements)}건 · 이 페이지 ${visibleNotices?.length ?? 0}건 표시`
       : '';
   const pageCount = notices ? Math.ceil(notices.totalElements / notices.size) : 0;
-  const isGroupHidden = (group: NoticeGroup) => isClassified(group) && !eligibility.byId;
+  const group = personal ? search.group : 'all';
 
   return (
     <section className="workspace" aria-labelledby="explore-title">
@@ -146,19 +193,24 @@ export function NoticeExplorer() {
         <NoticeLookup />
       </div>
       <p id="notice-source" className="notice-source" role="status">
-        {list.source === 'backend' ? backendNotes[eligibility.state] : sourceNotes[list.source]}
+        {sourceNote()}
       </p>
-      <NoticeFilterPanel search={search} onChange={applyFilters} />
+      <NoticeFilterPanel
+        search={search}
+        onChange={applyFilters}
+        personal={personal}
+        onSearch={matches.searchNow}
+      />
       <div className="variant-controls">
         <div className="variant-tabs" role="group" aria-label="공고 분류">
-          {groups.map(([group, label]) => (
+          {groups.map(([value, label]) => (
             <button
-              key={group}
+              key={value}
               type="button"
-              data-group={group}
-              hidden={isGroupHidden(group)}
-              aria-pressed={group === search.group}
-              onClick={() => update({ group })}
+              data-group={value}
+              hidden={!personal && value !== 'all'}
+              aria-pressed={value === group}
+              onClick={() => applyFilters({ group: value })}
             >
               {label}
             </button>
@@ -169,7 +221,8 @@ export function NoticeExplorer() {
           id="reset"
           onClick={() => {
             resetFilters();
-            reloadForRegion([]);
+            matches.searchNow('');
+            if (!personal) reloadForRegion([]);
           }}
         >
           조건 초기화
@@ -207,17 +260,18 @@ export function NoticeExplorer() {
             <SingleDropdown
               id="sort-order"
               title="정렬"
-              value={search.order}
+              value={personal ? 'server' : search.order}
               options={[
-                { value: 'server', label: '서버 기본 순서' },
+                { value: 'server', label: personal ? '맞춤 추천 순서' : '서버 기본 순서' },
                 // 서버 목록에 접수 마감일이 없어 아직 고를 수 없습니다.
                 { value: 'deadline', label: '접수 마감일순', disabled: true },
-                { value: 'name', label: '이름순' },
+                // 추천은 전체 공고를 서버가 정렬하며, 계약에 다른 순서가 없습니다.
+                { value: 'name', label: '이름순', disabled: personal },
               ]}
               onChange={(order) => update({ order: order as NoticeOrder })}
             />
           </div>
-          <div id="results" aria-busy={list.source === 'loading'}>
+          <div id="results" aria-busy={listSource === 'loading' || typing}>
             {renderResults()}
           </div>
           <nav
@@ -226,21 +280,13 @@ export function NoticeExplorer() {
             aria-label="공고 결과 페이지"
             hidden={pageCount < 2}
           >
-            <button
-              type="button"
-              disabled={page === 0}
-              onClick={() => load(page - 1, serverRegion(search.region))}
-            >
+            <button type="button" disabled={page === 0} onClick={() => goTo(page - 1)}>
               이전
             </button>
             <span>
               {page + 1} / {pageCount}
             </span>
-            <button
-              type="button"
-              disabled={page + 1 >= pageCount}
-              onClick={() => load(page + 1, serverRegion(search.region))}
-            >
+            <button type="button" disabled={page + 1 >= pageCount} onClick={() => goTo(page + 1)}>
               다음
             </button>
           </nav>

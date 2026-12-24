@@ -252,8 +252,8 @@ class ApiSecurity {
                         }
                         authorize.requestMatchers(method, "/", "/prototype-layout", "/first-integration",
                                 "/explore", "/calendar", "/notice/**", "/example/**", "/analysis/**",
-                                "/profile/**", "/guide", "/dashboard", "/account/**", "/signup/**",
-                                "/saved/**", "/not-found").permitAll();
+                                "/profile/**", "/guide", "/privacy", "/dashboard", "/account/**",
+                                "/signup/**", "/saved/**", "/not-found").permitAll();
                         authorize.requestMatchers(method, "/assets/**", "/manifest.webmanifest", "/sw.js",
                                 "/icons/**").permitAll();
                     }
