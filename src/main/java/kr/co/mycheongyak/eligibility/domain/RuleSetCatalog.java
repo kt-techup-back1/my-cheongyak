@@ -17,13 +17,16 @@ import java.util.Set;
 /** 공고 기준일과 검증 범위에 맞는 규칙을 선택합니다. */
 @Component
 public class RuleSetCatalog {
+    private static final DependentRules ORIGINAL_DEPENDENT_RULES = new DependentRules(1, false);
+
     // 등록된 시행 기간 밖에서는 직전 법령을 연장 적용하지 않습니다.
     private static final LawRules MOLIT_1592 = new LawRules("LAW:HSR:MOLIT-1592",
-            LocalDate.of(2026, 6, 15), LocalDate.of(2026, 11, 23), 19);
-    // TODO(박상민, #269): 제1635호를 기본 시행분과 유예 시행분(2027-11-25 이후) 두 버전으로 나눕니다.
-    private static final LawRules MOLIT_1635 = new LawRules("LAW:HSR:MOLIT-1635",
-            LocalDate.of(2026, 11, 24), LocalDate.MAX, 19);
-    private static final List<LawRules> LAWS = validatedLaws(MOLIT_1592, MOLIT_1635);
+            LocalDate.of(2026, 6, 15), LocalDate.of(2026, 11, 23), 19, ORIGINAL_DEPENDENT_RULES);
+    private static final LawRules MOLIT_1635_BASIC = new LawRules("LAW:HSR:MOLIT-1635",
+            LocalDate.of(2026, 11, 24), LocalDate.of(2027, 11, 24), 19, ORIGINAL_DEPENDENT_RULES);
+    private static final LawRules MOLIT_1635_DEFERRED = new LawRules("LAW:HSR:MOLIT-1635-DEFERRED",
+            LocalDate.of(2027, 11, 25), LocalDate.MAX, 19, new DependentRules(3, true));
+    private static final List<LawRules> LAWS = validatedLaws(MOLIT_1592, MOLIT_1635_BASIC, MOLIT_1635_DEFERRED);
     private final NoticeRules notice;
 
     public RuleSetCatalog() {
@@ -96,7 +99,17 @@ public class RuleSetCatalog {
         if (!hasNoticeEvidence(source)) {
             return null;
         }
-        return LAWS.stream().filter(law -> law.matches(source.noticeDate())).findFirst().orElse(null);
+        return lawOn(source.noticeDate());
+    }
+
+    private static LawRules lawOn(LocalDate date) {
+        return date == null ? null : LAWS.stream().filter(law -> law.matches(date)).findFirst().orElse(null);
+    }
+
+    /** 공고 검증 여부와 별개로 가점표의 기준일에 해당하는 부양가족 규칙만 조회한다. */
+    public static DependentRules dependentRulesOn(LocalDate date) {
+        var law = lawOn(date);
+        return law == null ? null : law.dependentRules();
     }
 
     LawRules lawRules(EligibilitySource source, Selection selection) {
@@ -192,8 +205,20 @@ public class RuleSetCatalog {
                         Integer.parseInt(fields.getProperty("assetYear")), Long.parseLong(fields.getProperty("realEstateLimitWon"))));
     }
 
-    record LawRules(String key, LocalDate effectiveFrom, LocalDate effectiveThrough, int adultAge) {
+    public record DependentRules(int adultChildRegistrationYears, boolean overseasStayRestriction) {
+        public DependentRules {
+            if (adultChildRegistrationYears < 1) {
+                throw new IllegalArgumentException("직계비속 계속 등재 기간은 1년 이상이어야 합니다.");
+            }
+        }
+    }
+
+    record LawRules(String key, LocalDate effectiveFrom, LocalDate effectiveThrough, int adultAge,
+                    DependentRules dependentRules) {
         LawRules {
+            if (dependentRules == null) {
+                throw new IllegalArgumentException("부양가족 규칙이 필요합니다: " + key);
+            }
             if (effectiveFrom.isAfter(effectiveThrough)) {
                 throw new IllegalArgumentException("법령 시행일이 종료일보다 늦습니다: " + key);
             }

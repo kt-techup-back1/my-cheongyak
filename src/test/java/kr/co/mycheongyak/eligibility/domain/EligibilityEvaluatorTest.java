@@ -251,7 +251,11 @@ class EligibilityEvaluatorTest {
             "2026-06-15, LAW:HSR:MOLIT-1592:PRIVATE_GENERAL",
             "2026-11-23, LAW:HSR:MOLIT-1592:PRIVATE_GENERAL",
             "2026-11-24, LAW:HSR:MOLIT-1635:PRIVATE_GENERAL",
-            "2026-11-25, LAW:HSR:MOLIT-1635:PRIVATE_GENERAL"
+            "2026-11-25, LAW:HSR:MOLIT-1635:PRIVATE_GENERAL",
+            "2027-11-23, LAW:HSR:MOLIT-1635:PRIVATE_GENERAL",
+            "2027-11-24, LAW:HSR:MOLIT-1635:PRIVATE_GENERAL",
+            "2027-11-25, LAW:HSR:MOLIT-1635-DEFERRED:PRIVATE_GENERAL",
+            "2027-11-26, LAW:HSR:MOLIT-1635-DEFERRED:PRIVATE_GENERAL"
     })
     void selectsOnlyApplicableLawOutsideMunraeDate(LocalDate date, String expectedKey) {
         var dated = withNoticeDate(date);
@@ -273,7 +277,12 @@ class EligibilityEvaluatorTest {
     @CsvSource({
             "2026-06-14,",
             "2026-11-23, LAW:HSR:MOLIT-1592:ELDERLY_PARENT_SUPPORT",
-            "2026-11-24, LAW:HSR:MOLIT-1635:ELDERLY_PARENT_SUPPORT"
+            "2026-11-24, LAW:HSR:MOLIT-1635:ELDERLY_PARENT_SUPPORT",
+            "2026-11-25, LAW:HSR:MOLIT-1635:ELDERLY_PARENT_SUPPORT",
+            "2027-11-23, LAW:HSR:MOLIT-1635:ELDERLY_PARENT_SUPPORT",
+            "2027-11-24, LAW:HSR:MOLIT-1635:ELDERLY_PARENT_SUPPORT",
+            "2027-11-25, LAW:HSR:MOLIT-1635-DEFERRED:ELDERLY_PARENT_SUPPORT",
+            "2027-11-26, LAW:HSR:MOLIT-1635-DEFERRED:ELDERLY_PARENT_SUPPORT"
     })
     void selectsFamilyLawOnlyWithMatchingNotice(LocalDate date, String expectedKey) {
         var original = catalog.noticeRules(munrae, catalog.select(munrae));
@@ -286,6 +295,10 @@ class EligibilityEvaluatorTest {
                 "ELDERLY_PARENT_SUPPORT", model, List.of());
 
         var selected = registered.selectMember(source);
+        var general = withNoticeDate(date);
+        var generalSelection = catalog.select(general);
+        assertThat(catalog.selectMember(general)).isEqualTo(generalSelection);
+        assertThat(registered.lawRules(source, selected)).isEqualTo(catalog.lawRules(general, generalSelection));
         assertThat(selected.lawRuleSetKey()).isEqualTo(expectedKey);
         assertThat(selected.noticeRuleSetKey()).isEqualTo(expectedKey == null ? null : "test:family:ELDERLY_PARENT_SUPPORT@v1");
         assertThat(catalog.selectMember(source)).isEqualTo(new RuleSetCatalog.Selection(null, null));
