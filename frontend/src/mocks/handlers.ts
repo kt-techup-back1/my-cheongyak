@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw/http';
 import type {
   AnnouncementDetail,
   AnnouncementPage,
+  DiscoveryQuery,
   EligibilityResult,
   GuestAnswers,
   GuestDraft,
@@ -10,6 +11,7 @@ import eligibility from './data/eligibility-1024.json';
 import notice from './data/notice-1024.json';
 import { guestDraft } from './guest-draft';
 import { failure, isSignedIn, memberHandlers } from './member-handlers';
+import { recommend } from './recommendations';
 
 /** 로컬 서버의 표본 공고(1024) 응답을 저장한 값입니다. 자격은 다시 계산하지 않고 항상 같은 결과를 줍니다. */
 const detail = notice as AnnouncementDetail;
@@ -47,6 +49,11 @@ export const handlers = [
   ),
   http.post('/api/v1/announcements/:id/supplies/:supplyId/eligibility', () =>
     guestDraft.current || isSignedIn() ? HttpResponse.json(result) : missingDraft(),
+  ),
+  http.post('/api/v1/recommendations', async ({ request }) =>
+    guestDraft.current || isSignedIn()
+      ? HttpResponse.json(recommend((await request.json()) as DiscoveryQuery))
+      : failure(401, 'AUTHENTICATION_REQUIRED', '로그인이 필요합니다.'),
   ),
   http.get('/api/v1/guest/draft', () =>
     guestDraft.current ? HttpResponse.json(guestDraft.current) : missingDraft(),

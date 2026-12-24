@@ -1,10 +1,13 @@
 import { queryOptions } from '@tanstack/react-query';
 import { request } from './client';
-import type { AnnouncementPage, Interest } from './types';
+import type { AnnouncementPage, DiscoveryPage, DiscoveryQuery, Interest } from './types';
 
 export type Region = 'SEOUL' | 'GYEONGGI';
 
-function isNoticePage(data: AnnouncementPage | null, page: number): data is AnnouncementPage {
+function isNoticePage<T extends AnnouncementPage | DiscoveryPage>(
+  data: T | null | undefined,
+  page: number,
+): data is T {
   return (
     Array.isArray(data?.items) &&
     data.page === page &&
@@ -21,6 +24,21 @@ function isNoticePage(data: AnnouncementPage | null, page: number): data is Anno
         Array.isArray(item.supplyTypes),
     )
   );
+}
+
+/** 조회지만 조건을 본문에 담아 보냅니다. 요청 한도가 작으므로 조건이 확정된 뒤에만 부르세요. */
+export async function fetchRecommendations(
+  query: DiscoveryQuery & { page: number },
+  signal: AbortSignal,
+): Promise<DiscoveryPage> {
+  const data = await request('recommendations', { body: query, signal });
+  if (
+    !isNoticePage(data, query.page) ||
+    !data.items.every(({ confirmationItems }) => Array.isArray(confirmationItems))
+  ) {
+    throw new Error('맞춤 추천 응답 형식이 다릅니다.');
+  }
+  return data;
 }
 
 /** attempt는 같은 조건을 다시 조회할 때 올립니다. */

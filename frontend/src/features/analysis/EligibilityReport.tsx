@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import type { ConditionCheck, EligibilityResult, Profile } from '../../shared/api/types';
-import { priorityName } from '../../shared/domain/labels';
+import { deferralCauseName, priorityName } from '../../shared/domain/labels';
 import { UNKNOWN } from '../../shared/lib/format';
 import { ExternalLink, ProfileLink, ProfileQuestionLink } from '../../shared/ui/Links';
 import { questionFor } from './profile-question';
@@ -21,14 +21,6 @@ const resultNames: Record<EligibilityResult['status'], string> = {
   MET: '신청 자격 충족',
   NOT_MET: '신청 자격 미충족',
   NEEDS_REVIEW: '추가 확인 필요',
-};
-
-const causeNames: Record<NonNullable<EligibilityResult['deferralCauses']>[number], string> = {
-  USER_INPUT_MISSING: '내 청약 정보에 답하지 않은 항목이 있습니다.',
-  NOTICE_DATA_MISSING: '공고에서 확인하지 못한 정보가 있습니다.',
-  RULE_UNVERIFIED: '아직 검증하지 않은 규칙이 있습니다.',
-  UNSUPPORTED_SUPPLY: '분석을 지원하지 않는 공급 유형입니다.',
-  FUTURE_REFERENCE_DATE: '모집공고일이 아직 오지 않았습니다.',
 };
 
 const unknownNames: Record<NonNullable<ConditionCheck['unknownCause']>, string> = {
@@ -136,7 +128,7 @@ export function EligibilityReport({ result, modelSelected, profile }: Props) {
       {causes.length > 1 && (
         <ul aria-label="확인이 더 필요한 이유">
           {causes.map((cause) => (
-            <li key={cause}>{causeNames[cause] ?? cause}</li>
+            <li key={cause}>{deferralCauseName(cause)}</li>
           ))}
         </ul>
       )}
