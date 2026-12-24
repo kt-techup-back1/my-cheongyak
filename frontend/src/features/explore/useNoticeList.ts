@@ -1,29 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { commonErrorMessage, isNotImplemented, statusOf } from '../../shared/api/errors';
 import { noticeListQuery, type Region } from '../../shared/api/queries';
-import type { AnnouncementPage } from '../../shared/api/types';
 import { inspection } from '../../shared/inspection/port';
+import { listState } from './list-state';
 
-export type NoticeList =
-  | { source: 'loading' | 'unimplemented' | 'restricted' }
-  | { source: 'error'; message?: string }
-  | { source: 'backend'; notices: AnnouncementPage };
-
-/** 서버 목록의 상태입니다. 미구현(501)이나 장애를 예시 공고로 대신하지 않습니다. */
-export function useNoticeList(region: Region | undefined) {
+/** 로그인도 답변도 없는 방문자가 보는 공개 목록입니다. */
+export function useNoticeList(region: Region | undefined, enabled: boolean) {
   const [target, setTarget] = useState({ region, page: 0, attempt: 0 });
-  const { data, error } = useQuery(noticeListQuery(target));
-
-  const list: NoticeList = data
-    ? { source: 'backend', notices: data }
-    : !error
-      ? { source: 'loading' }
-      : isNotImplemented(error)
-        ? { source: 'unimplemented' }
-        : statusOf(error) === 403
-          ? { source: 'restricted' }
-          : { source: 'error', message: commonErrorMessage(error) };
+  // 맞춤 결과를 보는 동안 바꾼 지역을 공개 목록으로 돌아왔을 때 이어 씁니다.
+  if (!enabled && target.region !== region) setTarget({ region, page: 0, attempt: 0 });
+  const { data, error } = useQuery({ ...noticeListQuery(target), enabled });
+  const list = listState(data, error);
 
   const { source } = list;
   useEffect(() => {

@@ -85,6 +85,14 @@ export const catalog: Record<InspectionKey, Item> = {
     action: '공급 유형·주택형 선택 후 분석',
     outputs: [['checks', '조건별 판정', 'eligibility-result']],
   }),
+  recommendations: live('recommendations', {
+    title: '맞춤 추천',
+    action: '회원이거나 답변을 저장한 뒤 공고 탐색',
+    outputs: [
+      ['items', '공고 목록', 'results'],
+      ['totalElements', '서버 조회 건수', 'count'],
+    ],
+  }),
   signUp: live('signUp', {
     title: '이메일 가입',
     action: '회원가입 화면에서 가입',

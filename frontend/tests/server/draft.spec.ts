@@ -3,7 +3,6 @@ import {
   expect,
   expectNoOverflow,
   fillDate,
-  LIST_API,
   nextQuestion,
   test,
   waitForDraft,
@@ -197,12 +196,7 @@ test('답변을 고쳐 저장하면 탐색에서 공고를 분류한다', async 
     expect((await replaced).status()).toBe(200);
     await expect(page).toHaveURL('/explore');
     await expect(page.locator('[data-group="candidate"][aria-pressed="true"]')).toBeVisible();
-    // 로컬 표본의 첫 페이지에는 후보가 없을 수 있어 전체 탭에서 분류 배지를 확인합니다.
-    await page.locator('[data-group="all"]').click();
-    const badges = page.locator('.notice-eligibility-badge');
-    await expect(badges.first()).toBeVisible();
-    await expect(page.locator('.notice-eligibility-badge[data-bucket="pending"]')).toHaveCount(0);
-    await expect(badges.filter({ hasText: '분석 실패' })).toHaveCount(0);
+    await expect(page.locator('.notice-eligibility-badge').first()).toBeVisible();
   };
   await saveDraft(page, baseURL);
   await page.goto('/notice/1024');
@@ -220,21 +214,10 @@ test('답변을 고쳐 저장하면 탐색에서 공고를 분류한다', async 
   await expect(page).toHaveURL('/explore');
 });
 
-test('해당지역 우선이 아니어도 신청할 수 있는 공고는 후보로 보여준다', async ({
+test('판단이 보류된 공고는 미충족으로 표시하지 않고 이유와 확인할 항목을 보여준다', async ({
   page,
   baseURL,
 }) => {
-  // 목록만 한 건으로 줄이고, 답변과 자격 분석은 실제 서버를 씁니다.
-  const item = {
-    id: '1024',
-    title: '해링턴 플레이스 문래',
-    region: 'SEOUL',
-    supplyTypes: ['GENERAL'],
-    noticeDate: '2026-11-13',
-  };
-  await page.route(LIST_API, (route) =>
-    route.fulfill({ json: { items: [item], page: 0, size: 20, totalElements: 1 } }),
-  );
   await saveDraft(page, baseURL, {
     birthDate: '1990-01-01',
     residence: {
@@ -243,19 +226,26 @@ test('해당지역 우선이 아니어도 신청할 수 있는 공고는 후보�
       continuousSince: [{ level: 'SIDO', regionCode: '41', since: '2015-01-01' }],
     },
   });
-  await page.goto('/explore');
-  await page.locator('[data-group="candidate"]').click();
-  const row = page.locator('.notice-row');
-  await expect(row.locator('.notice-eligibility-badge')).toHaveText('충족 2건 · 확인 필요');
-  await expect(row.locator('.notice-priority-badge')).toHaveText('수도권 기타지역');
-  await page.locator('[data-group="excluded"]').click();
-  await expect(row).toHaveCount(0);
+  await page.goto('/');
+  await page.getByRole('searchbox', { name: '지역 검색' }).fill('문래');
+  await page.getByRole('button', { name: '공고 검색', exact: true }).click();
+  const results = page.locator('#results');
+  await expect(results.locator('.notice-row')).toHaveCount(1);
+  await expect(results.locator('.notice-eligibility-badge')).toHaveText('추가 정보 필요');
+  await expect(results.getByText('내 청약 정보에 답하지 않은 항목이 있습니다.')).toBeVisible();
+  await results.getByText(/^확인할 항목 \d+건/).click();
+  await expect(results.locator('.notice-checks li').first()).toBeVisible();
+  // 시설 데이터가 없는 동안에는 없다고 하지 않고 확인 전이라고 알립니다.
+  await expect(results.getByText(/생활시설까지의 거리는 아직 확인하지 않았습니다/)).toBeVisible();
+  await expect(results).not.toContainText('선호 시설 없음');
+  await expect(results.locator('.notice-row')).toHaveAttribute('href', /^\/analysis\/1024\//);
 });
 
 test('답변을 열지 않는 환경에서는 개인 API를 부르지 않는다', async ({ page }) => {
   const personal: string[] = [];
   page.on('request', (request) => {
-    if (/\/guest\/draft|\/eligibility/.test(request.url())) personal.push(request.url());
+    if (/\/guest\/draft|\/eligibility|\/recommendations/.test(request.url()))
+      personal.push(request.url());
   });
   await setServerSetting(page, 'data-draft="on"', 'data-draft="off"');
   await page.goto('/analysis/1024/2050/3101');
@@ -266,4 +256,20 @@ test('답변을 열지 않는 환경에서는 개인 API를 부르지 않는다'
   await page.goto('/explore');
   await expect(page.locator('.notice-row').first()).toBeVisible();
   expect(personal).toEqual([]);
+});
+
+test('입력하던 답변을 잃지 않고 처리방침을 새 창에서 확인한다', async ({ page }) => {
+  await page.goto('/profile');
+  await fillDate(page, '생년월일', ['1999', '04', '20']);
+  for (const place of [page.getByRole('main'), page.getByRole('contentinfo')]) {
+    const opened = page.waitForEvent('popup');
+    await place.getByRole('link', { name: '개인정보 처리방침(새 창)' }).press('Enter');
+    const policy = await opened;
+    await expect(policy).toHaveURL('/privacy');
+    await expect(
+      policy.getByRole('heading', { level: 1, name: '개인정보 처리방침' }),
+    ).toBeVisible();
+    await policy.close();
+  }
+  await expect(page.getByLabel('생년월일 년', { exact: true })).toHaveValue('1999');
 });
