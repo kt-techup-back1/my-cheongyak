@@ -17,6 +17,7 @@ import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Applyi
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.MaritalStatus;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Spouse;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
+import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -35,9 +36,67 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class EligibilitySummaryTest {
+    @Test
+    void keepsUnconfirmedQuantitiesForBothGuestApplicantsAndEmptyNotices() {
+        var announcements = mock(AnnouncementQueryService.class);
+        var profiles = mock(ProfileAnswerReader.class);
+        var answers = mock(GuestAnswers.class);
+        var profile = mock(ProfileAnswersSnapshot.class);
+        when(profiles.fromGuestAnswers(answers)).thenReturn(profile);
+        when(profile.spouse()).thenReturn(mock(Spouse.class));
+        when(profile.applyingWith()).thenReturn(ApplyingWith.SPOUSE);
+        var source = mock(EligibilitySource.class);
+        when(source.supplyId()).thenReturn(2050L);
+        when(source.noticeDate()).thenReturn(LocalDate.of(2026, 11, 13));
+        var notice = spy(notice(1024, HousingType.PRIVATE_APT, RecruitmentType.MAIN));
+        doReturn(List.of(source)).when(notice).eligibilitySources();
+        var empty = notice(1025, HousingType.PRIVATE_APT, RecruitmentType.MAIN);
+        var clock = Clock.fixed(source.noticeDate().minusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC);
+        var rules = new RuleSetCatalog();
+        var service = new MemberEligibilityService(announcements, profiles, rules, new EligibilityEvaluator(rules), clock);
+
+        var results = service.analyzeNotices(new AnalysisIdentity.Guest(answers), List.of(notice, empty, notice));
+
+        verifyNoInteractions(announcements);
+        verify(profiles).fromGuestAnswers(answers);
+        verify(notice).eligibilitySources();
+        assertThat(results).containsOnlyKeys(1024L, 1025L);
+        assertThat(results.get(1025L)).isEmpty();
+        assertThat(results.get(1024L)).extracting(SupplyEligibilityResult::applicant)
+                .containsExactly(SupplyEligibilityResult.Applicant.SELF, SupplyEligibilityResult.Applicant.SPOUSE);
+        assertThat(results.get(1024L)).allSatisfy(result -> {
+            assertThat(result.supplyId()).isEqualTo(2050L);
+            assertThat(result.housingModelId()).isNull();
+            assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+            assertThat(result.reason()).isEqualTo("SUPPLY_QUANTITY_UNCONFIRMED");
+            assertThat(result.evaluationBasis()).isEqualTo(EvaluationBasis.PROJECTED_FUTURE);
+            assertThat(result.deferralCauses()).containsExactly(EligibilityResult.DeferralCause.NOTICE_DATA_MISSING);
+            assertThat(result.assumedCurrentStateGroups()).isEmpty();
+            assertThat(result.checks()).isEmpty();
+        });
+    }
+
+    @Test
+    void readsMemberOnceForLargeBatchesWithoutQueryingAnnouncements() {
+        var announcements = mock(AnnouncementQueryService.class);
+        var profiles = mock(ProfileAnswerReader.class);
+        var rules = new RuleSetCatalog();
+        var service = new MemberEligibilityService(announcements, profiles, rules,
+                new EligibilityEvaluator(rules), Clock.systemUTC());
+        var candidates = LongStream.rangeClosed(1, 2000)
+                .mapToObj(id -> notice(id, HousingType.PRIVATE_APT, RecruitmentType.MAIN)).toList();
+        var member = new AnalysisIdentity.Member(42);
+
+        assertThat(service.analyzeNotices(member, List.of())).isEmpty();
+        assertThat(service.analyzeNotices(member, candidates)).hasSize(2000);
+        verify(profiles).findMemberAnswers(42);
+        verifyNoInteractions(announcements);
+    }
+
     @ParameterizedTest
     @CsvSource({
             "NOT_MET, NOT_MET, NOT_MET",

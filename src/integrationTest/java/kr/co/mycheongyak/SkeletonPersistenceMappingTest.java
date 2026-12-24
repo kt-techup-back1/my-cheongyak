@@ -67,6 +67,7 @@ import kr.co.mycheongyak.member.profile.persistence.MemberProfileSpouseRepositor
 import kr.co.mycheongyak.member.profile.persistence.ProfileResidence;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -111,6 +112,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 @ActiveProfiles("test")
 @Testcontainers
+@ExtendWith(AwaitStartupRecovery.class)
 class SkeletonPersistenceMappingTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");

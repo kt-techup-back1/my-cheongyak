@@ -24,6 +24,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -342,11 +343,62 @@ public class MemberEligibilityService {
         }
     }
 
-    private EligibilitySummary.Outcome summarizeNotice(CandidateNotice notice, ProfileAnswersSnapshot profile,
-                                                       LocalDate today) {
-        var roles = profile != null && profile.spouse() != null
+    /** 호출자가 조회한 공고 버전을 사용하며 첫 충족 이후에도 모든 조합을 반환한다. */
+    public Map<Long, List<SupplyEligibilityResult>> analyzeNotices(AnalysisIdentity identity,
+                                                                   List<CandidateNotice> notices) {
+        requireIdentity(identity);
+        if (notices.isEmpty()) {
+            return Map.of();
+        }
+        var profile = readProfile(identity);
+        var roles = applicantRoles(profile);
+        var today = today();
+        var results = new LinkedHashMap<Long, List<SupplyEligibilityResult>>();
+        for (var notice : notices) {
+            if (results.containsKey(notice.announcementId())) {
+                continue;
+            }
+            var supplies = new ArrayList<SupplyEligibilityResult>();
+            for (var source : notice.eligibilitySources()) {
+                for (var role : roles) {
+                    supplies.add(analyzeCandidate(source, profile, role, today));
+                }
+            }
+            results.put(notice.announcementId(), List.copyOf(supplies));
+        }
+        return results;
+    }
+
+    private SupplyEligibilityResult analyzeCandidate(EligibilitySource source, ProfileAnswersSnapshot profile,
+                                                      ApplicantRole role, LocalDate today) {
+        var applicant = SupplyEligibilityResult.Applicant.valueOf(role.name());
+        Long modelId = source.model() == null ? null : source.model().id();
+        if (!confirmedQuantity(source)) {
+            var date = source.noticeDate();
+            var basis = date == null ? null : date.isAfter(today)
+                    ? EligibilityResult.EvaluationBasis.PROJECTED_FUTURE : EligibilityResult.EvaluationBasis.CONFIRMED;
+            return new SupplyEligibilityResult(source.supplyId(), modelId, applicant, "NEEDS_REVIEW",
+                    "SUPPLY_QUANTITY_UNCONFIRMED", date, basis,
+                    List.of(EligibilityResult.DeferralCause.NOTICE_DATA_MISSING), List.of(), List.of());
+        }
+        var result = evaluate(source, profile, role, today);
+        var checks = result.checks().stream().map(check -> new SupplyEligibilityResult.Check(
+                check.conditionCode(), check.label(), check.scope(), check.status(), check.reason(),
+                check.unknownCause(), check.assumedCurrentState())).toList();
+        return new SupplyEligibilityResult(source.supplyId(), modelId, applicant, result.status(), result.reason(),
+                result.referenceDate(), result.evaluationBasis(), result.deferralCauses(),
+                result.assumedCurrentStateGroups(), checks);
+    }
+
+    private static List<ApplicantRole> applicantRoles(ProfileAnswersSnapshot profile) {
+        return profile != null && profile.spouse() != null
                 && profile.applyingWith() != ProfileAnswersSnapshot.ApplyingWith.ALONE
                 ? List.of(ApplicantRole.SELF, ApplicantRole.SPOUSE) : List.of(ApplicantRole.SELF);
+    }
+
+    private EligibilitySummary.Outcome summarizeNotice(CandidateNotice notice, ProfileAnswersSnapshot profile,
+                                                       LocalDate today) {
+        var roles = applicantRoles(profile);
         var sources = notice.eligibilitySources();
         if (sources.isEmpty()) {
             return EligibilitySummary.Outcome.NEEDS_REVIEW;

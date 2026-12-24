@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer;
 import kr.co.mycheongyak.member.account.application.MemberAuthService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -53,6 +54,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @Testcontainers
+@ExtendWith(AwaitStartupRecovery.class)
 class MemberAuthIntegrationTest {
     private static final String ORIGIN = "http://localhost:8080";
     private static final String PASSWORD = "fixture-password";

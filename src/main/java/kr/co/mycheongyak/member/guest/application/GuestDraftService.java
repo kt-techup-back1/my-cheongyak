@@ -196,6 +196,16 @@ public class GuestDraftService {
         }
     }
 
+    /**
+     * 저장된 만료 시각이 지난 초안을 지웁니다. 이관 등으로 잠긴 행은 기다리지 않고 다음 실행에 맡깁니다.
+     *
+     * @return 지운 초안 수
+     */
+    @Transactional
+    public int purgeExpired() {
+        return repository.deleteExpired();
+    }
+
     /** 저장된 초안의 답변과 만료 시각. */
     public record Draft(GuestAnswers answers, OffsetDateTime expiresAt) { }
 

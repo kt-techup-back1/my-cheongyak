@@ -5,6 +5,7 @@ import { join } from 'node:path';
 const serverAttributes = [
   'data-inspection="off"',
   'data-draft="on"',
+  'data-email="off"',
   'data-naver-map-client-id=""',
 ];
 /** Mock 화면 문구와 MSW 워커 이름입니다. 하나라도 있으면 Mock이 섞인 것입니다. */

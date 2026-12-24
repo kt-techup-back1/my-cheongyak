@@ -10,7 +10,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
-// TODO(김한욱, #295): 정정 공고 추적의 실패·경계 분기 테스트를 보강합니다.
 @Service
 public class AnnouncementLineageService {
     private final AnnouncementLineageRepository lineage;
