@@ -53,6 +53,10 @@ public class MemberNotification {
         return type;
     }
 
+    public String eventKey() {
+        return eventKey;
+    }
+
     public boolean inAppVisible() {
         return inAppVisible;
     }

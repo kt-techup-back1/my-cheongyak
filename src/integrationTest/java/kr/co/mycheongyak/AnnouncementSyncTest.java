@@ -1848,6 +1848,49 @@ class AnnouncementSyncTest {
                 .isEqualTo(revision);
     }
 
+    /** 누락 처리 뒤에 도착한 중간 시각(누락 처리보다 과거)의 관측이 공고를 되살리지 않는지 확인합니다(#249). */
+    @Test
+    void lateBatchBeforeMissingDoesNotResurrectAnnouncement() {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T00:00:00Z")));
+        Long announcementId = announcementId();
+
+        SyncResult missingResult = importService.apply(emptyAnnouncementsBatch(
+                defaultScope(),
+                Instant.parse("2026-12-08T05:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
+                        List.of(new PageEvidence(1, 0, true)))));
+        assertThat(missingResult).isEqualTo(new SyncResult(0, 0, 0, 1, 0));
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("MISSING_UNCONFIRMED");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(2L);
+
+        // T1(00:00) < T2(03:00) < T3(05:00): T2 배치가 늦게 도착해도 누락 상태를 되돌리지 않습니다.
+        SyncResult late = importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T03:00:00Z")));
+        assertThat(late.unchanged()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("MISSING_UNCONFIRMED");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(2L);
+        assertThat(jdbc.queryForObject(
+                "select updated_at from announcement where id = ?", OffsetDateTime.class, announcementId))
+                .isEqualTo(OffsetDateTime.parse("2026-12-08T05:00:00Z"));
+        assertThat(jdbc.queryForObject(
+                "select last_seen_at from announcement where id = ?", OffsetDateTime.class, announcementId))
+                .isEqualTo(OffsetDateTime.parse("2026-12-08T00:00:00Z"));
+
+        // 누락 처리보다 늦은 관측은 기존대로 ACTIVE로 재등장합니다.
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T05:10:00Z")));
+        assertThat(jdbc.queryForObject(
+                "select source_status from announcement where id = ?", String.class, announcementId))
+                .isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
+                .isEqualTo(3L);
+    }
+
     /** 공급에 연결되지 않은 일반공급 일정이 일부 수집에서 빠져도 revision이 오르지 않는지 확인합니다. */
     @Test
     void keepsRevisionWhenPartialOmitsUnlinkedGeneralSchedule() {

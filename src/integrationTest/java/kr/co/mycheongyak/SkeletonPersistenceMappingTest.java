@@ -856,6 +856,7 @@ class SkeletonPersistenceMappingTest {
         var before = notifications.findByMemberIdOrderByCreatedAtDescIdDesc(member, PageRequest.of(0, 10)).getContent().getFirst();
         assertThat(before.announcementId()).isEqualTo(notice);
         assertThat(before.type()).isEqualTo(MemberNotification.Type.CANCELED);
+        assertThat(before.eventKey()).isEqualTo("canceled");
         assertThat(before.scheduleChanged()).isTrue();
         assertThat(before.changeCategories()).containsExactly("SCHEDULE");
         assertThat(before.changeSummary()).isEqualTo("일정 변경");
