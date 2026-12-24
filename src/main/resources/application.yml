@@ -47,6 +47,27 @@ server:
   error:
     include-message: never
     include-stacktrace: never
+  # 방문자 IP를 전달 헤더로 구분할지 정합니다. 기본(none)은 헤더를 믿지 않고 실제 접속 IP만 씁니다.
+  # 앱이 cloudflared 같은 신뢰하는 프록시 뒤에만 있을 때 FORWARD_HEADERS_STRATEGY=native로 켭니다(Tomcat RemoteIpValve).
+  # 사설·루프백 주소에서 온 요청만 X-Forwarded-For를 읽고, 오른쪽(Cloudflare가 붙인 실제 방문자)부터 고릅니다.
+  # framework는 누가 보냈는지 확인하지 않고 맨 왼쪽 값을 믿어 요청 제한을 피할 수 있으므로 쓰지 않습니다.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+  tomcat:
+    remoteip:
+      # Cloudflare가 덮어쓰지 않는 헤더라 방문자가 꾸밀 수 있어 읽지 않습니다.
+      host-header: ""
+      port-header: ""
+  # 2KB(기본값) 이상인 JSON·HTML·JS·CSS 응답을 압축합니다.
+  compression:
+    enabled: true
+# 상태 확인(GET /actuator/health)은 상태만 답합니다. 구성 요소·상세·하위 그룹 이름을 응답에 넣지 않습니다.
+management:
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: false
 logging:
   level:
     # 아래 두 로그는 예외 메시지를 그대로 실어서 SQL 문장 전체(Tomcat)와 DB 오류 메시지(Hibernate)가 서버 로그에 남으므로 끕니다(#104).
@@ -115,6 +136,9 @@ my-cheongyak:
   # 실제 사용자 데이터를 받는 배포 환경은 서버 환경변수 EXPIRED_DATA_PURGE_ENABLED=true로 반드시 켭니다.
   purge:
     enabled: ${EXPIRED_DATA_PURGE_ENABLED:false}
+  # 새 demo DB에 문래 표본 공고 1건을 넣습니다(DemoSampleDataLoader). demo 프로필에서 true일 때만 동작합니다.
+  demo-sample-data:
+    enabled: ${DEMO_SAMPLE_DATA_ENABLED:false}
   # 환경별 Access 발급·검증 설정. 셋 다 비우면 개발 프로필은 임의 키를 만들고, demo는 가입·로그인이 켜져 있을 때만
   # 임의 키를 만들며(꺼져 있으면 토큰을 쓰지 않음), 그 밖(프로필 없음 = 운영)은 시작에 실패합니다(AccessTokenSettings).
   jwt:
