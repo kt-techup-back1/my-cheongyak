@@ -4,6 +4,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.MissingFi
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentMetadata;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RegulatedArea;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.RemainingSupplyKind;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.ScheduleSlot;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
@@ -125,7 +126,11 @@ public class CheongyakHomeMapper {
             mappedModels,
             schedules,
             missingFields,
-            recruitment
+            recruitment,
+            null,
+            // APT 상세에만 있는 필드입니다. 잔여세대·임의공급은 키가 없어 값 없음으로 남습니다(#330).
+            new RegulatedArea(textOrNull(announcement, "SPECLT_RDN_EARTH_AT"),
+                textOrNull(announcement, "MDAT_TRGET_AREA_SECD"))
         );
     }
 

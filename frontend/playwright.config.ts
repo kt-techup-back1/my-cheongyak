@@ -1,13 +1,15 @@
 import { defineConfig } from '@playwright/test';
 
-const serverOrigin = 'http://localhost:24173';
-const mockOrigin = 'http://localhost:24175';
+const serverPort = process.env.E2E_SERVER_PORT ?? '24173';
+const mockPort = process.env.E2E_MOCK_PORT ?? '24175';
+const serverOrigin = `http://localhost:${serverPort}`;
+const mockOrigin = `http://localhost:${mockPort}`;
 /** 지정하면 미리보기 서버 대신 화면을 담은 JAR(Spring Boot)을 직접 검사합니다. CI가 사용합니다. */
 const jarOrigin = process.env.E2E_JAR_ORIGIN;
 
 /**
  * server: 빌드한 화면 + 실제 Spring Boot(로컬 표본 DB). mock: Mock 개발 서버. 결과를 섞어 보고하지 않습니다.
- * server는 백엔드를 먼저 켜야 하고, SERVICE_ORIGIN이 http://localhost:24173이어야 답변을 저장할 수 있습니다.
+ * server는 백엔드를 먼저 켜야 하고, SERVICE_ORIGIN이 이 화면 주소(기본 http://localhost:24173)여야 답변을 저장할 수 있습니다.
  */
 export default defineConfig({
   testDir: 'tests',
@@ -34,7 +36,7 @@ export default defineConfig({
         : {
             command: 'npm run preview',
             url: serverOrigin,
-            env: { FRONTEND_PORT: '24173' },
+            env: { FRONTEND_PORT: serverPort },
             reuseExistingServer: false,
           },
     },
@@ -45,7 +47,7 @@ export default defineConfig({
       webServer: {
         command: 'npm run dev:mock',
         url: mockOrigin,
-        env: { FRONTEND_PORT: '24175' },
+        env: { FRONTEND_PORT: mockPort },
         reuseExistingServer: false,
       },
     },

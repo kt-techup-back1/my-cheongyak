@@ -1284,4 +1284,25 @@ class CheongyakHomeFlowTest {
         assertEquals(1, captor.getValue().announcements().size());
         assertEquals("SEOUL", captor.getValue().announcements().getFirst().region());
     }
+
+    /** 규제지역 두 필드는 원문을 그대로 옮기고, 값이 없으면 "규제 아님"으로 채우지 않고 null로 두는지 확인합니다. */
+    @Test
+    void mapsRegulatedAreaSourceValuesWithoutGuessing() {
+        assertRegulatedArea("\"SPECLT_RDN_EARTH_AT\": \"Y\", \"MDAT_TRGET_AREA_SECD\": \"N\"", "Y", "N");
+        assertRegulatedArea("\"SPECLT_RDN_EARTH_AT\": \" N \", \"MDAT_TRGET_AREA_SECD\": \"Y\"", "N", "Y");
+        // 잔여세대·임의공급처럼 필드가 없거나, 비어 있거나, 문자열이 아닌 응답
+        assertRegulatedArea("\"HOUSE_NM\": \"필드 없음\"", null, null);
+        assertRegulatedArea("\"SPECLT_RDN_EARTH_AT\": null, \"MDAT_TRGET_AREA_SECD\": \" \"", null, null);
+        assertRegulatedArea("\"SPECLT_RDN_EARTH_AT\": {}, \"MDAT_TRGET_AREA_SECD\": []", null, null);
+        // 명세에 없는 코드는 추정하지 않고 원문을 남깁니다.
+        assertRegulatedArea("\"SPECLT_RDN_EARTH_AT\": \"Y\", \"MDAT_TRGET_AREA_SECD\": \"S\"", "Y", "S");
+    }
+
+    private static void assertRegulatedArea(String fields, String speculativeOverheated, String adjustmentArea) {
+        Notice notice = new CheongyakHomeMapper().toNotice(new ObjectMapper().readTree("{" + fields + "}"), List.of());
+
+        assertEquals(speculativeOverheated, notice.regulatedArea().speculativeOverheated());
+        assertEquals(adjustmentArea, notice.regulatedArea().adjustmentArea());
+        assertTrue(notice.missingFields().isEmpty());
+    }
 }

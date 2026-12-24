@@ -153,3 +153,12 @@ test('청약 일정에서 날짜를 골라 공고로 이동한다', async ({ pag
   await page.getByRole('link', { name: '창동 리버뷰 아파트' }).click();
   await expect(page).toHaveURL('/example/1');
 });
+
+test('단지 좌표가 없는 공고는 시설이 없다고 하지 않고 위치 미확인으로 안내한다', async ({
+  page,
+}) => {
+  await page.goto('/notice/1024');
+  await expect(
+    page.getByText('단지 위치를 확인하지 못해 주변 시설을 찾을 수 없습니다.'),
+  ).toBeVisible();
+});

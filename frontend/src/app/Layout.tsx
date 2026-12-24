@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, Outlet, useLocation, useMatches, useNavigationType } from 'react-router';
 import markUrl from '../shared/assets/mark.svg';
+import { useAuth } from '../shared/auth/AuthProvider';
 import { isDraftEnabled } from '../shared/config/runtime';
 import { isKeptView } from '../shared/lib/keep-view';
 import { animatePage } from '../shared/lib/motion';
-import { MissingPage } from '../pages/MissingPage';
+import { AccountLink } from '../shared/ui/Links';
+import { MailLinkPage } from '../pages/MailLinkPage';
 import { fromLegacyAddress, isMailLink } from './legacy-address';
 
 export interface RouteHandle {
@@ -38,6 +40,7 @@ interface Props {
 }
 
 export function Layout({ tools, aside, notice }: Props) {
+  const { status } = useAuth();
   const location = useLocation();
   const view = useViewNumber();
   const main = useRef<HTMLElement>(null);
@@ -87,12 +90,19 @@ export function Layout({ tools, aside, notice }: Props) {
               </Link>
             ))}
           </nav>
+          <AccountLink className="header-account">
+            {status === 'signedOut' ? '로그인' : '내 계정'}
+          </AccountLink>
         </div>
       </header>
       <div className="service-workspace">
         <div className="service-content">
           <main ref={main} id="main" tabIndex={-1} className={mainClass}>
-            {mailLink ? <MissingPage /> : <Outlet key={view} />}
+            {mailLink ? (
+              <MailLinkPage key={location.hash} hash={location.hash} />
+            ) : (
+              <Outlet key={view} />
+            )}
           </main>
         </div>
         {aside}

@@ -605,7 +605,7 @@ Skeleton(스켈레톤)은 데이터를 불러오는 동안 실제 콘텐츠가 �
 
 ### 기술 선택
 
-2026-12-15 결정에 따라 #197에서 화면을 React·TypeScript·Vite로 옮겼습니다. #198에서 빌드를 연결할 때까지는 전환 전 HTML, CSS, JavaScript 모듈이 Gradle을 거쳐 Spring Boot JAR에 담겨 제공됩니다. 화면 전체 회귀와 디자인 개선 범위가 넓어져 컴포넌트와 타입 경계가 필요해졌기 때문입니다.
+2026-12-15 결정에 따라 #197에서 화면을 React·TypeScript·Vite로 옮겼습니다. #198부터 Gradle이 이 화면을 빌드해 Spring Boot JAR에 담아 제공합니다. 화면 전체 회귀와 디자인 개선 범위가 넓어져 컴포넌트와 타입 경계가 필요해졌기 때문입니다.
 
 - 유지: Jade CSS 토큰·컴포넌트 기준, 브랜드, 라이트 테마. Radix UI·shadcn/ui의 선택·오버레이 패턴은 참고만 합니다.
 - 도입: React Router, TanStack Query, React Hook Form, openapi-typescript, MSW, Storybook, CSS + Motion, PWA 도구. 상세와 버전 기준은 [아키텍처 4절](../../산출물/02_설계문서/05_시스템아키텍처_기술스택.md#프론트엔드-기술-스택-2026-12-15-추가-결정)입니다.

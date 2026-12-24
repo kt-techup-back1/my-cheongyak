@@ -11,11 +11,16 @@
 | 임시 답변 삭제 | `DELETE /api/v1/guest/draft` · 저장한 답변과 브라우저 쿠키 삭제 | 204(이미 없어도 204). 폼 초기화 및 삭제 안내 표시 |
 | 공고 목록 | `GET /api/v1/announcements?region=&page=0&size=20` · `items`, `page`, `size`, `totalElements` | 200. 시·도(`SEOUL`/`GYEONGGI`)는 서버 쿼리로 조회하고, 빈 목록과 실패는 별도 상태로 처리 |
 | 자격 분석 | `POST /api/v1/announcements/{id}/supplies/{supplyId}/eligibility?housingModelId=` · `status`, `reason`, `referenceDate`, `priorityGroup`, `checks`, `officialUrl` | 200. 답변 없음·만료와 공급·주택형 없음은 404. 개발 프로필에서만 제공 |
-| 지도·시설 | 공고 상세의 `noticeAddress` → 네이버 Geocoder 좌표 → 공고 핀 | 상세의 주소 핀 연동. 백엔드 공고 좌표·시설 API와 도보 경로 미연동 |
+| 지도 | 공고 상세의 `noticeAddress` → 네이버 Geocoder 좌표 → 공고 핀 | 상세의 주소 핀 연동. 백엔드 지도 핀 API(#193)는 미연동 |
+| 주변 시설 | `GET /announcements/{id}/complexes/{complexId}/facilities` · `status`, `items`; `GET …/facilities/{facilityId}/walking-route` · `evaluationState` | 표본에는 단지 좌표와 시설이 없어 위치 미확인(`NEEDS_REVIEW`)만 자동 확인. 목록은 가상 시설로 수동 확인. 도보 시간은 누른 시설만 조회하며, 카카오 키가 없는 환경의 `ROUTE_FAILED`까지 확인. 지도 위 시설 핀은 미연동 |
 | 일정 | `GET /api/v1/announcements/calendar` | 가상 달력, 날짜 선택 및 일정 종류 필터. 후보·즐겨찾기 범위 미연동 |
 | 필요 자금 | `POST /api/v1/announcements/{id}/housing-models/{modelId}/finance` | 예시 가격·보증금·월 임대료 표시. 대출과 자금 계산 미연동 |
-| 회원·개인 화면 | `/auth/*`, `/members/me/*`, `/dashboard`, `/interests`, `/notifications` | 준비 상태 안내. 인증·개인화·상태 변경 미연동 |
-| 청약 신청 안내 | 정적 기본 절차, 공고 상세의 `officialUrl` | 기본 안내 제공. 공통 안내는 화면 정적 콘텐츠로 확정되어 별도 안내 API는 없음(2026-12-15 제거) |
+| 가입·로그인 | `POST /auth/signup`, `/auth/login`, `/auth/logout`, `/auth/reissue` | 가입·로그인·로그아웃과 새로고침 뒤 복원 확인. 카카오(#180)·탈퇴(#182)는 미연동 |
+| 메일 링크 | `/#verify-email/{token}`, `/#reset-password/{token}` → 이메일 확인·비밀번호 재설정 API | 요청과 쓸 수 없는 토큰 안내를 확인. 정상 토큰은 Fake 발송기에서 꺼낼 수 없어 Mock으로만 확인 |
+| 프로필·선호 | `GET·PUT /members/me/profile`, `POST /members/me/profile/import-draft`, `GET·PUT /members/me/preferences` | 항목별 수정, 가족, 비회원 답변 이관, 분석의 질문 연결 확인. 저장은 읽은 `revision`으로 전체를 교체 |
+| 관심 공고 | `GET /interests`, `PUT·DELETE /interests/{announcementId}` | 상세의 즐겨찾기·신청 기록과 `/saved` 목록 확인. 목록 응답에 공고명이 없어 공고마다 상세를 조회 |
+| 대시보드·알림 | `/dashboard`, `/notifications` | 준비 상태 안내(#194·#187) |
+| 청약 신청 안내 | 정적 콘텐츠(신청 순서, 공식 접수처, LH 서류 예시, 용어), 공고 상세의 `officialUrl` | 기본 안내 제공. 별도 안내 API는 없음(2026-12-15 제거). 서류는 공고문이 기준이라고 표시 |
 
 검증 패널의 진행률 분모는 코드에 등록한 화면별 작업입니다. 전체 OpenAPI 엔드포인트 수를 뜻하지 않습니다. 운영에서 검증 모듈이 노출되지 않는지 별도 포트에서 확인했습니다.
 
@@ -23,7 +28,7 @@
 
 ## 아직 필요한 작업
 
-공고 목록은 시·도(`SEOUL`/`GYEONGGI`)를 서버에서 조회해 페이지 단위로 표시하고, 각 페이지에서 공고명·공급 방식으로 필터링합니다. 일정, 시설 지도, 자금 계산, 후보·제외 분류, 인증·관심 공고·알림은 기능별 API 연결이 필요합니다.
+공고 목록은 시·도(`SEOUL`/`GYEONGGI`)를 서버에서 조회해 페이지 단위로 표시하고, 각 페이지에서 공고명·공급 방식으로 필터링합니다. 일정, 지도 핀, 자금 계산, 가점, 맞춤 추천, 카카오 로그인, 탈퇴, 대시보드, 알림은 백엔드 구현 뒤 연결합니다.
 
 ## 전체 MVP 화면 연동 계획
 
@@ -73,11 +78,14 @@ API 요청·응답과 오류 코드는 [전체 MVP OpenAPI](../../산출물/02_�
 | `/example/{예시}` | `#example/{예시}` | 예시 공고 상세 |
 | `/analysis/{공고}/{공급}/{주택형}` | `#analysis/…` | 자격 분석. 뒤쪽 값은 생략 가능 |
 | `/profile`, `/profile/restore` | `#profile`, `#profile/restore` | 비회원 답변 입력, 이어보기 |
-| `/guide`, `/dashboard`, `/account`, `/signup`, `/saved` | 같은 이름의 해시 | 안내와 준비 중 화면 |
+| `/profile/edit/{항목}`, `/profile/import` | 없음 | 회원의 항목별 수정, 비회원 답변 가져오기. `?question=`은 해당 질문으로 이동 |
+| `/account`, `/account/password`, `/signup` | `#account`, `#signup` | 로그인·내 계정, 재설정 메일 요청, 가입 |
+| `/saved` | `#saved` | 관심 공고. `?view=applications`는 신청 기록, `?page=`는 쪽 번호 |
+| `/guide`, `/dashboard` | 같은 이름의 해시 | 신청 안내, 내 청약 준비 |
 
-- 해시 주소는 `/`, `/prototype-layout`, `/first-integration`에서, 위 표의 이름만 바꿉니다. 메일 링크(`/#reset-password/{token}`, `/#verify-email/{token}`)는 토큰이 서버 기록에 남지 않도록 주소를 그대로 두고, 화면이 생기기 전까지 "찾을 수 없음"을 보여줍니다. #199에서 해시를 직접 읽어 처리합니다. 초기 비교 화면(`/first-integration`)은 탐색 화면과 겹쳐 따로 옮기지 않았습니다.
-- 서버의 401은 로그인한 요청에서만 토큰을 한 번 재발급하고 원래 요청을 한 번 다시 보냅니다. 토큰은 메모리에만 둡니다. 로그인 화면은 #199에서 연결합니다.
-- 429는 `Retry-After`의 초를 안내하고 자동으로 다시 보내지 않습니다. 501은 미구현으로 안내합니다. 전환 전 화면과 달리 공고 목록의 501도 예시 공고로 바꾸지 않습니다.
+- 해시 주소는 `/`, `/prototype-layout`, `/first-integration`에서, 위 표의 이름만 바꿉니다. 메일 링크(`/#reset-password/{token}`, `/#verify-email/{token}`)는 토큰이 서버 기록에 남지 않도록 주소를 그대로 두고 화면이 해시를 직접 읽습니다. 초기 비교 화면(`/first-integration`)은 탐색 화면과 겹쳐 따로 옮기지 않았습니다.
+- 서버의 401은 로그인한 요청에서만 토큰을 한 번 재발급하고 원래 요청을 한 번 다시 보냅니다. 토큰은 메모리에만 둡니다. 브라우저에는 로그인한 적이 있다는 표시만 남겨 새로고침 때 재발급을 요청합니다.
+- 429는 `Retry-After`의 초를 안내하고 자동으로 다시 보내지 않습니다. 501은 미구현으로, 응답을 받지 못하면 연결 문제로 안내합니다. 화면을 그리다 실패하면 메뉴를 남기고 새로고침을 안내합니다. 전환 전 화면과 달리 공고 목록의 501도 예시 공고로 바꾸지 않습니다.
 - `index.html`의 `data-inspection`, `data-draft`, `data-naver-map-client-id`는 서버가 문자열로 바꾸는 속성입니다. 빌드 뒤에도 남아 있는지 `run build`가 확인합니다.
 
 ## 검증 결과

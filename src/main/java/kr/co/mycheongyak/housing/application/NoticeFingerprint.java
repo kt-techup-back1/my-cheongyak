@@ -19,6 +19,7 @@ import java.util.Map;
  * <p>청약홈 API 응답에는 수정 여부나 수정일 필드가 없어, 새로 수집한 공고의 내용 지문과
  * DB에 저장된 기존 지문을 비교해 정정 여부를 판별함.
  * {@link AnnouncementImportService}에서 호출하며, 수집 시각·상태 값은 포함하지 않음.
+ * 규제지역 값도 제외함. 넣으면 기존 공고에 값이 처음 채워질 때 전체 revision이 오르므로 수집 서비스가 따로 비교함(#330).
  */
 final class NoticeFingerprint {
     private NoticeFingerprint() {

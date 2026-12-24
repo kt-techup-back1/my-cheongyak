@@ -13,15 +13,20 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.PageEvidence;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentMetadata;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentType;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RegulatedArea;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.RemainingSupplyKind;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.ScheduleSlot;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
+import kr.co.mycheongyak.housing.application.EligibilitySource;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -2896,6 +2901,176 @@ class AnnouncementSyncTest {
         assertThat(jdbc.queryForObject(
                 "select cancellation_evidence from announcement where id = ?", String.class, announcementId))
                 .isNull();
+    }
+
+    /** 청약홈 응답의 규제지역 값이 저장되어 단건·후보 자격 분석 입력까지 전달되고, 재수집해도 그대로인지 확인합니다(#330). */
+    @Test
+    void deliversRegulatedAreaFromSourceJsonToEligibilitySource() {
+        clearAnnouncementTables();
+        JsonMapper json = JsonMapper.builder().build();
+        JsonNode row = json.readTree("""
+                {
+                  "HOUSE_MANAGE_NO": "2026000560",
+                  "PBLANC_NO": "2026000560",
+                  "HOUSE_NM": "규제지역 확인용 공고",
+                  "SUBSCRPT_AREA_CODE_NM": "서울",
+                  "RCRIT_PBLANC_DE": "2026-11-13",
+                  "HOUSE_DTL_SECD": "01",
+                  "SPECLT_RDN_EARTH_AT": "Y",
+                  "MDAT_TRGET_AREA_SECD": "N"
+                }
+                """);
+        JsonNode model = json.readTree("""
+                {"MODEL_NO": "01", "HOUSE_TY": "084.9409A", "LTTOT_TOP_AMOUNT": "182700", "SUPLY_HSHLDCO": 51}
+                """);
+        Notice mapped = cheongyakHomeMapper.toNotice(row, List.of(model));
+
+        importService.apply(completeBatch(mapped, Instant.parse("2026-12-08T00:00:00Z")));
+        SyncResult repeated = importService.apply(completeBatch(mapped, Instant.parse("2026-12-08T01:00:00Z")));
+
+        assertThat(repeated).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+        assertStoredRegulation("Y", "N", 1L);
+        assertDeliveredRegulation(RegulationStatus.REGULATED, RegulationStatus.NOT_REGULATED);
+    }
+
+    /** 이미 저장된 공고에 규제 값이 처음 채워질 때는 값만 저장하고 revision·수정 시각을 올리지 않는지 확인합니다(#330). */
+    @Test
+    void firstRegulatedAreaFillKeepsRevision() {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T00:00:00Z")));
+        assertStoredRegulation(null, null, 1L);
+        assertDeliveredRegulation(RegulationStatus.UNKNOWN, RegulationStatus.UNKNOWN);
+
+        SyncResult filled = importService.apply(completeBatch(regulated("Y", "Y"), Instant.parse("2026-12-08T01:00:00Z")));
+
+        assertThat(filled).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+        assertStoredRegulation("Y", "Y", 1L);
+        assertThat(jdbc.queryForObject("select updated_at from announcement where id = ?",
+                OffsetDateTime.class, announcementId())).isEqualTo(OffsetDateTime.parse("2026-12-08T00:00:00Z"));
+        assertDeliveredRegulation(RegulationStatus.REGULATED, RegulationStatus.REGULATED);
+    }
+
+    /** 저장된 규제 값이 다른 값으로 바뀌면 지문은 그대로 두고 revision과 수정 시각을 한 번만 올리는지 확인합니다(#330). */
+    @Test
+    void changedRegulatedAreaRevisesOnce() {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(regulated("Y", "Y"), Instant.parse("2026-12-08T00:00:00Z")));
+        String fingerprint = jdbc.queryForObject("select notice_fingerprint from announcement", String.class);
+
+        SyncResult changed = importService.apply(completeBatch(regulated("N", "Y"), Instant.parse("2026-12-08T01:00:00Z")));
+        SyncResult repeated = importService.apply(completeBatch(regulated("N", "Y"), Instant.parse("2026-12-08T02:00:00Z")));
+
+        assertThat(changed).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        assertThat(repeated).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+        assertStoredRegulation("N", "Y", 2L);
+        assertThat(jdbc.queryForObject("select updated_at from announcement", OffsetDateTime.class))
+                .isEqualTo(OffsetDateTime.parse("2026-12-08T01:00:00Z"));
+        assertThat(jdbc.queryForObject("select notice_fingerprint from announcement", String.class))
+                .isEqualTo(fingerprint);
+        assertDeliveredRegulation(RegulationStatus.NOT_REGULATED, RegulationStatus.REGULATED);
+    }
+
+    /** 명세에 없는 코드로 바뀌면 옛 판단을 유지하거나 "규제 아님"으로 바꾸지 않고 UNKNOWN으로 전달하는지 확인합니다(#330). */
+    @Test
+    void unknownRegulatedAreaCodeIsDeliveredAsUnknown() {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(regulated("Y", "Y"), Instant.parse("2026-12-08T00:00:00Z")));
+
+        importService.apply(completeBatch(regulated("Y", "S"), Instant.parse("2026-12-08T01:00:00Z")));
+
+        assertStoredRegulation("Y", "S", 2L);
+        assertDeliveredRegulation(RegulationStatus.REGULATED, RegulationStatus.UNKNOWN);
+    }
+
+    /** 규제 값이 빠진 응답은 수집 결과와 관계없이 저장된 값을 지우지 않고, 온 값만 반영하는지 확인합니다(#330). */
+    @ParameterizedTest
+    @EnumSource(Outcome.class)
+    void missingRegulatedAreaKeepsStoredValues(Outcome outcome) {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(regulated("Y", "Y"), Instant.parse("2026-12-08T00:00:00Z")));
+
+        SyncResult allMissing = importService.apply(batchWithNotices(
+                List.of(munraeNotice()), Instant.parse("2026-12-08T01:00:00Z"), outcome));
+        assertThat(allMissing.unchanged()).isEqualTo(1);
+        assertStoredRegulation("Y", "Y", 1L);
+
+        importService.apply(batchWithNotices(
+                List.of(regulated(null, "N")), Instant.parse("2026-12-08T02:00:00Z"), outcome));
+        assertStoredRegulation("Y", "N", 2L);
+    }
+
+    /** 지역명 정규화·특별공급 보류 사유 추가로 공고를 다시 만드는 경로에서도 규제 값이 사라지지 않는지 확인합니다(#330). */
+    @ParameterizedTest
+    @EnumSource(Outcome.class)
+    void regulatedAreaSurvivesNoticeRebuild(Outcome outcome) {
+        clearAnnouncementTables();
+        Notice base = munraeNotice(LocalDate.of(2026, 11, 24), munraeSourceCounts(), 60, List.of());
+        Notice notice = new Notice(base.key(), base.title(), "서울", base.noticeDate(), base.officialUrl(),
+                base.sourceAddress(), base.housingClassification(), base.housingAreaCodes(), base.models(),
+                base.schedules(), base.missingFields(), base.recruitment(), base.complexes(), new RegulatedArea("Y", "N"));
+
+        importService.apply(completeBatch(base, Instant.parse("2026-12-08T00:00:00Z")));
+        SyncResult filled = importService.apply(batchWithNotices(
+                List.of(notice), Instant.parse("2026-12-08T01:00:00Z"), outcome));
+
+        assertThat(filled.unchanged()).isEqualTo(1);
+        assertStoredRegulation("Y", "N", 1L);
+    }
+
+    /** 다른 내용 정정과 규제 값 변경이 함께 와도 revision은 한 번만 오르는지 확인합니다(#330). */
+    @Test
+    void contentAndRegulatedAreaChangeTogetherReviseOnce() {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(regulated("Y", "Y"), Instant.parse("2026-12-08T00:00:00Z")));
+
+        importService.apply(completeBatch(withRegulatedArea(munraeNotice(LocalDate.of(2026, 11, 26)), "N", "N"),
+                Instant.parse("2026-12-08T01:00:00Z")));
+
+        assertStoredRegulation("N", "N", 2L);
+    }
+
+    /** 늦게 도착한 과거 배치가 규제 값을 덮거나 채우지 않는지, 누락 처리 뒤에도 같은지 확인합니다(#249, #330). */
+    @Test
+    void staleBatchDoesNotTouchRegulatedArea() {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(regulated("Y", null), Instant.parse("2026-12-08T02:00:00Z")));
+
+        importService.apply(completeBatch(regulated("N", "N"), Instant.parse("2026-12-08T01:00:00Z")));
+        assertStoredRegulation("Y", null, 1L);
+
+        importService.apply(emptyAnnouncementsBatch(defaultScope(), Instant.parse("2026-12-08T05:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount", List.of(new PageEvidence(1, 0, true)))));
+        importService.apply(completeBatch(regulated("N", "N"), Instant.parse("2026-12-08T03:00:00Z")));
+        assertStoredRegulation("Y", null, 2L);
+    }
+
+    private static Notice regulated(String speculativeOverheated, String adjustmentArea) {
+        return withRegulatedArea(munraeNotice(), speculativeOverheated, adjustmentArea);
+    }
+
+    private static Notice withRegulatedArea(Notice notice, String speculativeOverheated, String adjustmentArea) {
+        return new Notice(notice.key(), notice.title(), notice.region(), notice.noticeDate(), notice.officialUrl(),
+                notice.sourceAddress(), notice.housingClassification(), notice.housingAreaCodes(), notice.models(),
+                notice.schedules(), notice.missingFields(), notice.recruitment(), notice.complexes(),
+                new RegulatedArea(speculativeOverheated, adjustmentArea));
+    }
+
+    private void assertStoredRegulation(String speculativeOverheated, String adjustmentArea, long revision) {
+        Map<String, Object> row = jdbc.queryForMap(
+                "select speculative_overheated, adjustment_area, revision from announcement where id = ?", announcementId());
+        assertThat(row).containsEntry("speculative_overheated", speculativeOverheated)
+                .containsEntry("adjustment_area", adjustmentArea).containsEntry("revision", revision);
+    }
+
+    /** 단건 조회와 후보 일괄 조회가 같은 규제 정보를 넘기는지 함께 확인합니다. */
+    private void assertDeliveredRegulation(RegulationStatus speculativeOverheated, RegulationStatus adjustmentArea) {
+        Long id = announcementId();
+        var expected = new EligibilitySource.RegulatedArea(speculativeOverheated, adjustmentArea);
+        assertThat(queryService.requireEligibilitySource(id, supplyId(id, "GENERAL"), null).regulatedArea())
+                .isEqualTo(expected);
+        assertThat(queryService.findActiveCandidates(id - 1, 1)).singleElement().satisfies(candidate ->
+                assertThat(candidate.eligibilitySources()).isNotEmpty()
+                        .allSatisfy(source -> assertThat(source.regulatedArea()).isEqualTo(expected)));
     }
 
     /** 문래 표본(fixtures/munrae.sql) 공고 1건. 주택형 01과 1순위 해당지역 일정만 넣어, 재수집해도 ID가 유지되는지 볼 때 씁니다. */

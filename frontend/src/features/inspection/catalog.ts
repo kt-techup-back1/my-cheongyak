@@ -85,6 +85,91 @@ export const catalog: Record<InspectionKey, Item> = {
     action: '공급 유형·주택형 선택 후 분석',
     outputs: [['checks', '조건별 판정', 'eligibility-result']],
   }),
+  signUp: live('signUp', {
+    title: '이메일 가입',
+    action: '회원가입 화면에서 가입',
+    fields: 'HTTP 201 → 바로 로그인',
+  }),
+  login: live('login', {
+    title: '이메일 로그인',
+    action: '로그인 화면에서 로그인',
+    fields: 'accessToken → 메모리의 로그인 상태(화면에 표시하지 않음)',
+  }),
+  logout: live('logout', {
+    title: '로그아웃',
+    action: '내 계정에서 로그아웃',
+    fields: 'HTTP 204 → 로그인 화면',
+  }),
+  requestPasswordReset: live('requestPasswordReset', {
+    title: '비밀번호 재설정 메일',
+    action: '비밀번호 재설정 화면에서 메일 받기',
+    fields: 'HTTP 202 → 가입 여부와 무관한 접수 안내',
+  }),
+  confirmPasswordReset: live('confirmPasswordReset', {
+    title: '비밀번호 재설정',
+    action: '메일 링크에서 새 비밀번호 저장',
+    fields: 'HTTP 204 → 로그인 화면',
+  }),
+  requestEmailVerification: live('requestEmailVerification', {
+    title: '이메일 확인 메일',
+    action: '내 계정에서 확인 메일 받기',
+    fields: 'HTTP 202 → 접수 안내',
+  }),
+  confirmEmailVerification: live('confirmEmailVerification', {
+    title: '이메일 확인',
+    action: '메일 링크에서 확인',
+    fields: 'HTTP 204 → 확인 완료 안내',
+  }),
+  profile: live('profile', {
+    title: '회원 청약 정보',
+    action: '내 청약 정보 열기',
+    fields: '저장한 답변 → 항목별 요약(값은 패널에 표시하지 않음)',
+  }),
+  replaceProfile: live('replaceProfile', {
+    title: '회원 청약 정보 저장',
+    action: '항목을 고치고 저장',
+    fields: 'revision → 다음 저장의 버전 확인',
+  }),
+  importDraft: live('importDraft', {
+    title: '비회원 답변 가져오기',
+    action: '저장에 동의하고 가져오기',
+    fields: 'HTTP 200 → 회원 청약 정보, 409 → 교체 확인',
+  }),
+  preferences: live('preferences', {
+    title: '선호 조회',
+    action: '내 청약 정보 열기',
+    fields: '희망 지역·주택 유형·생활시설 → 선호 요약',
+  }),
+  replacePreferences: live('replacePreferences', {
+    title: '선호 저장',
+    action: '선호를 고르고 저장',
+    fields: '저장한 선호 → 선호 요약',
+  }),
+  interests: live('interests', {
+    title: '관심 공고',
+    action: '관심 공고 열기',
+    fields: '공고 번호·신청 기록 → 관심 목록',
+  }),
+  saveInterest: live('saveInterest', {
+    title: '관심 공고 저장',
+    action: '공고 상세에서 즐겨찾기나 신청 기록 변경',
+    fields: '저장한 상태 → 즐겨찾기 버튼과 신청 기록',
+  }),
+  removeInterest: live('removeInterest', {
+    title: '즐겨찾기 해제',
+    action: '즐겨찾기 해제(신청 기록은 유지)',
+    fields: 'HTTP 204 → 즐겨찾기 버튼',
+  }),
+  facilities: live('facilities', {
+    title: '주변 시설',
+    action: '공고 상세 열기',
+    fields: 'items → 종류별 시설(직선거리 1km까지)',
+  }),
+  walkingRoute: live('walkingRoute', {
+    title: '도보 시간',
+    action: '시설의 도보 시간 확인',
+    fields: 'evaluationState → 10분 이내·초과·확인 불가 안내',
+  }),
   map: planned('GET', '/announcements/map', '지도', '공고 좌표 → 지도 표시'),
   calendar: planned('GET', '/announcements/calendar', '청약 일정', '날짜별 집계 → 일정 목록'),
   finance: planned(
@@ -94,7 +179,5 @@ export const catalog: Record<InspectionKey, Item> = {
     '계산 결과 → 자금 요약',
   ),
   dashboard: planned('GET', '/dashboard', '내 청약 준비', '대시보드 응답 → 개인 요약', true),
-  interests: planned('GET', '/interests', '관심 공고', '관심 공고 → 관심 목록', true),
   notifications: planned('GET', '/notifications', '맞춤형 알림', '알림 → 알림 목록', true),
-  account: planned('POST', '/auth/login', '회원 로그인', '인증 결과 → 회원 상태', true),
 };

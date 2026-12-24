@@ -27,7 +27,7 @@ interface Address {
 
 /**
  * 서버가 메일로 보내는 링크(/#reset-password/{token}, /#verify-email/{token})입니다. 토큰을 경로로 옮기면
- * 서버 접속 기록에 남고 지우면 쓸 수 없으므로, 주소를 바꾸지 않습니다. #199가 해시를 읽어 처리합니다.
+ * 서버 접속 기록에 남고 지우면 쓸 수 없으므로, 주소를 바꾸지 않고 MailLinkPage가 해시를 직접 읽습니다.
  */
 export const isMailLink = ({ pathname, hash }: Address) =>
   pathname === '/' && /^#(reset-password|verify-email)\//.test(hash);

@@ -1,6 +1,6 @@
 # 마이청약 프론트엔드
 
-마이청약 홈에서 지역 검색, 이번 주 일정, 내 청약 준비로 이동합니다. 공고 상세 조회, 비회원 답변 저장·복원·수정, 공급 유형·주택형별 자격 분석은 Spring Boot API를 사용합니다. 발표 시연 순서는 [로컬 실행 가이드의 시연 절](../docs/LOCAL_SETUP.md#7-자격-분석-화면-시연)에 있습니다. 공고 탐색은 목록 API의 응답을 사용하고, 명시적으로 미구현 응답을 보내는 개발 환경에서는 예시 공고를 표시합니다.
+마이청약 홈에서 지역 검색, 이번 주 일정, 내 청약 준비로 이동합니다. 공고 목록·상세·주변 시설, 가입·로그인, 프로필·선호, 관심 공고, 비회원 답변, 자격 분석은 Spring Boot API를 사용합니다. 발표 시연 순서는 [로컬 실행 가이드의 시연 절](../docs/LOCAL_SETUP.md#7-자격-분석-화면-시연)에 있습니다.
 
 > **화면 제공 방식(#198)** · 화면은 React·TypeScript·Vite(`src/`)이고, Gradle이 `bootRun`과 `bootJar`에서 자동으로 빌드해 Spring Boot가 제공합니다. 팀원은 Node.js·npm 없이 서버만 실행하면 화면을 볼 수 있습니다. 전환 전 화면(`public/`)은 더 이상 JAR에 들어가지 않으며 비교용으로만 남아 있습니다.
 
@@ -87,7 +87,12 @@ src/mocks     Mock 개발 모드 전용. 운영 빌드에 들어가지 않음
 
 `config/gates.test.ts`는 인증·API 계약·Mock·의존 방향 규칙을 일부러 어긴 코드가 실제로 걸리는지 확인합니다. 규칙을 바꾸면 이 테스트도 함께 고칩니다.
 
-`--project=server`는 먼저 `run build`를 실행하고, 표본 1024가 있는 로컬 DB와 `SERVICE_ORIGIN=http://localhost:24173`인 백엔드를 켠 뒤 실행합니다. 답변을 실제로 저장하므로 공용 DB에서는 실행하지 않습니다. 설치된 Chrome을 사용합니다. `E2E_JAR_ORIGIN`에 실행 중인 서버 주소를 지정하면 미리보기 서버 대신 화면을 담은 JAR을 직접 검사합니다. 이때 백엔드의 `SERVICE_ORIGIN`도 같은 주소여야 하며 CI가 이 방식을 씁니다.
+`--project=server`는 먼저 `run build`를 실행하고, 표본 1024가 있는 로컬 DB와 `SERVICE_ORIGIN=http://localhost:24173`인 백엔드를 켠 뒤 실행합니다. 답변을 저장하고 가상 회원을 가입시키므로 공용 DB에서는 실행하지 않습니다. 설치된 Chrome을 사용합니다. `E2E_JAR_ORIGIN`에 실행 중인 서버 주소를 지정하면 미리보기 서버 대신 화면을 담은 JAR을 직접 검사합니다. 이때 백엔드의 `SERVICE_ORIGIN`도 같은 주소여야 하며 CI가 이 방식을 씁니다.
+
+- 포트를 바꾸려면 `E2E_SERVER_PORT`(기본 24173), `E2E_MOCK_PORT`(기본 24175), `BACKEND_ORIGIN`을 지정하고 백엔드의 `SERVICE_ORIGIN`도 맞춥니다.
+- 시나리오마다 새 회원을 가입시키므로, 로컬 백엔드의 `mycheongyak.rate-limit.policies.*.requests`를 높여야 429 없이 끝납니다.
+- 가족 정보 시나리오는 백엔드에 `mycheongyak.privacy.family-profile-collection-enabled=true`가 필요합니다. 로컬 기본값은 꺼짐입니다.
+- 회원 분석 시나리오는 표본 1024의 `housing_type`이 `PRIVATE_APT`여야 합니다. 표본(`fixtures/munrae.sql`)에 들어 있지만, 1024가 이미 있으면 다시 넣지 않으므로 그 전에 만든 로컬 DB는 새로 만듭니다.
 
 가상 공고(`shared/samples`)는 아직 연결하지 않은 일정 화면과 그 상세(`/example/…`)에만 쓰고 항상 예시라고 표시합니다. 공고 목록은 `501 NOT_IMPLEMENTED`에도 예시로 바꾸지 않고 미구현이라고 안내합니다. 빈 목록과 요청 실패도 각 상태를 그대로 보여줍니다.
 

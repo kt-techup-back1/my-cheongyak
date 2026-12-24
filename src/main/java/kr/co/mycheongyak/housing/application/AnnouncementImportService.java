@@ -504,6 +504,7 @@ public class AnnouncementImportService {
         if (existing.isEmpty()) {
             Announcement created = new Announcement(source, key.houseManageNo(), key.noticeNo());
             applyContent(created, notice, fingerprint);
+            recordRegulatedArea(created, notice.regulatedArea());
             created.applyState("ACTIVE", null, 1L, seenAt);
             created.markSeen(seenAt);
             Announcement saved = announcements.save(created);
@@ -516,6 +517,8 @@ public class AnnouncementImportService {
         boolean contentChanged = !fingerprint.equals(announcement.noticeFingerprint());
         // MISSING_UNCONFIRMED → ACTIVE 재등장만 상태 전이로 봄. 취소 확정 공고는 단순 재등장으로 ACTIVE가 되지 않음(#65).
         boolean reappearedFromMissing = "MISSING_UNCONFIRMED".equals(announcement.sourceStatus());
+
+        boolean regulatedAreaChanged = recordRegulatedArea(announcement, notice.regulatedArea());
 
         // 판정 지문이 같아도(재등장 포함) COMPLETE면 관계(빈 단지·0 수량·보존 일정 공급 연결)를 다시 맞추고,
         // 그 밖의 결과는 명시 단지만 반영함. 지문 밖 공개 단지·좌표 변경은 조회 revision만 올림(G4-CHATGPT-01·FINAL-01B).
@@ -540,13 +543,13 @@ public class AnnouncementImportService {
             publicComplexChanged = changes.changed;
         }
 
-        if (!contentChanged && !reappearedFromMissing && !publicComplexChanged) {
+        if (!contentChanged && !reappearedFromMissing && !publicComplexChanged && !regulatedAreaChanged) {
             announcement.markSeen(seenAt);
             announcements.save(announcement);
             return recordedNotice(key, announcement, Change.UNCHANGED);
         }
 
-        // 내용·상태·공개 단지 정보 중 하나라도 바뀌면 revision과 updated_at을 함께 올림.
+        // 내용·상태·공개 단지 정보·규제지역 값 중 하나라도 바뀌면 revision과 updated_at을 함께 올림.
         // 단순 좌표 보강은 정정 사건이 아니며, 정정 Outbox는 확정 근거가 있을 때 AnnouncementLineageService만 기록함.
         String nextStatus = reappearedFromMissing ? "ACTIVE" : announcement.sourceStatus();
         announcement.applyState(nextStatus, announcement.cancellationEvidence(),
@@ -646,7 +649,7 @@ public class AnnouncementImportService {
             notice.housingAreaCodes(),
             notice.models(),
             notice.schedules(),
-            missing, notice.recruitment(), notice.complexes());
+            missing, notice.recruitment(), notice.complexes(), notice.regulatedArea());
     }
 
     /**
@@ -697,6 +700,23 @@ public class AnnouncementImportService {
                     metadata.remainingSupplyKind() == null ? null : metadata.remainingSupplyKind().name());
             target.recordSourceLineage(metadata.beforeSourceNoticeNo(), metadata.lhPanId());
         }
+    }
+
+    /**
+     * 규제지역 원문을 저장하고, 이미 있던 값이 다른 값으로 바뀌었으면 true를 돌려줍니다(#330).
+     * 빠진 값은 저장된 값을 지우지 않습니다. 처음 채우는 것은 공고 정정이 아니라 수집 보강이므로 변경으로 보지 않습니다.
+     */
+    private static boolean recordRegulatedArea(Announcement target, RegulatedArea incoming) {
+        String speculativeOverheated = prefer(incoming.speculativeOverheated(), target.speculativeOverheated());
+        String adjustmentArea = prefer(incoming.adjustmentArea(), target.adjustmentArea());
+        boolean changed = replacesKnown(target.speculativeOverheated(), speculativeOverheated)
+                || replacesKnown(target.adjustmentArea(), adjustmentArea);
+        target.recordRegulatedArea(speculativeOverheated, adjustmentArea);
+        return changed;
+    }
+
+    private static boolean replacesKnown(String previous, String next) {
+        return previous != null && !previous.equals(next);
     }
 
     private Announcement.Content toAnnouncementContent(Notice notice, String fingerprint) {
@@ -1269,7 +1289,7 @@ public class AnnouncementImportService {
             notice.housingAreaCodes(),
             alignedModels,
             alignedSchedules,
-            notice.missingFields(), notice.recruitment(), notice.complexes());
+            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea());
     }
 
     private Notice preserveKnownModelFacts(Notice notice, long announcementId) {
@@ -1297,7 +1317,7 @@ public class AnnouncementImportService {
         }).toList();
         return new Notice(notice.key(), notice.title(), notice.region(), notice.noticeDate(), notice.officialUrl(),
                 notice.sourceAddress(), notice.housingClassification(), notice.housingAreaCodes(), merged,
-                notice.schedules(), notice.missingFields(), notice.recruitment(), notice.complexes());
+                notice.schedules(), notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea());
     }
 
     private Map<Long, String> complexKeys(long id, Notice notice) {
@@ -1432,7 +1452,7 @@ public class AnnouncementImportService {
             notice.housingAreaCodes(),
             notice.models(),
             schedules,
-            notice.missingFields(), notice.recruitment(), notice.complexes());
+            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea());
     }
 
     private static boolean regionEquals(String left, String right) {
@@ -1684,7 +1704,16 @@ public class AnnouncementImportService {
     public record Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
                          String sourceAddress, String housingClassification, List<String> housingAreaCodes,
                          List<Model> models, List<ScheduleSlot> schedules, List<MissingField> missingFields,
-                         RecruitmentMetadata recruitment, List<ComplexInput> complexes) {
+                         RecruitmentMetadata recruitment, List<ComplexInput> complexes, RegulatedArea regulatedArea) {
+        /** 규제지역 정보를 주지 않는 원천(LH·잔여세대·임의공급 등)용. "규제 아님"이 아니라 값 없음으로 둡니다. */
+        public Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
+                      String sourceAddress, String housingClassification, List<String> housingAreaCodes,
+                      List<Model> models, List<ScheduleSlot> schedules, List<MissingField> missingFields,
+                      RecruitmentMetadata recruitment, List<ComplexInput> complexes) {
+            this(key, title, region, noticeDate, officialUrl, sourceAddress, housingClassification, housingAreaCodes,
+                    models, schedules, missingFields, recruitment, complexes, null);
+        }
+
         public Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
                       String sourceAddress, String housingClassification, List<String> housingAreaCodes,
                       List<Model> models, List<ScheduleSlot> schedules, List<MissingField> missingFields,
@@ -1713,6 +1742,19 @@ public class AnnouncementImportService {
             }
             schedules = List.copyOf(schedules);
             missingFields = List.copyOf(missingFields);
+            regulatedArea = regulatedArea == null ? new RegulatedArea(null, null) : regulatedArea;
+        }
+    }
+
+    /**
+     * 청약홈 APT 상세의 규제지역 원문(투기과열지구 SPECLT_RDN_EARTH_AT, 조정대상지역 MDAT_TRGET_AREA_SECD).
+     * 원천에 값이 없으면 null이며 "규제 아님"과 다릅니다. 모르는 코드도 원문 그대로 두고 해석은
+     * {@link EligibilitySource.RegulationStatus#fromSource}에서만 합니다.
+     */
+    public record RegulatedArea(String speculativeOverheated, String adjustmentArea) {
+        public RegulatedArea {
+            speculativeOverheated = isBlank(speculativeOverheated) ? null : speculativeOverheated.strip();
+            adjustmentArea = isBlank(adjustmentArea) ? null : adjustmentArea.strip();
         }
     }
 
