@@ -100,6 +100,8 @@ class DatabaseGrantScriptTest {
                 values (repeat('a', 64), '{}', now(), now() + interval '168 hours');
                 update guest_draft set answers = '{"k":1}';
                 delete from guest_draft;
+                delete from member_one_time_token;
+                delete from kakao_login_transaction;
                 select count(*) from announcement;
                 """));
         for (String denied : List.of("delete from announcement", "truncate guest_draft",
