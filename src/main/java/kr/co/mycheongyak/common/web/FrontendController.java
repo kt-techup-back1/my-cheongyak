@@ -70,7 +70,7 @@ class FrontendController {
 
     private static String render(String html, Environment environment, String clientId) {
         String inspection = environment.matchesProfiles(ScaffoldingProfiles.DOCUMENTATION) ? "on" : "off";
-        String draft = environment.matchesProfiles(ScaffoldingProfiles.DEVELOPMENT) ? "on" : "off";
+        String draft = environment.getProperty("my-cheongyak.guest.api-enabled", Boolean.class, false) ? "on" : "off";
         return html.replace("data-inspection=\"off\"", "data-inspection=\"" + inspection + "\"")
                 .replace("data-draft=\"on\"", "data-draft=\"" + draft + "\"")
                 .replace("data-naver-map-client-id=\"\"", "data-naver-map-client-id=\"" + clientId + "\"");

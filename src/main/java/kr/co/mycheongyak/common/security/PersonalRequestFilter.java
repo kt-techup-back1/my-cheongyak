@@ -30,7 +30,7 @@ import java.util.Set;
  * <ol>
  *   <li>모든 응답에 {@code Cache-Control: no-store}를 붙입니다. 공용 PC의 브라우저 캐시나 중간 서버에
  *       개인 답변이 저장되지 않게 하기 위해서이며, 이후 오류 응답에도 그대로 유지됩니다.</li>
- *   <li>개발 환경에서 지원하지 않는 HTTP 메서드(예: PATCH)는 405와 허용 메서드 목록({@code Allow})으로 응답합니다.</li>
+ *   <li>이 경로를 연 환경에서 지원하지 않는 HTTP 메서드(예: PATCH)는 405와 허용 메서드 목록({@code Allow})으로 응답합니다.</li>
  *   <li>쓰기 메서드면 Origin을 검사하고, 다르면 {@code 403 REQUEST_ORIGIN_REJECTED}로 즉시 끝냅니다.</li>
  *   <li>Origin이 정확히 맞은 요청만 Spring Security 기본 CSRF 토큰 검사를 건너뛰게 표시합니다.</li>
  *   <li>다음 필터로 넘깁니다. 이후 {@code ApiSecurity}의 경로 허용 규칙(환경별 허용)이 적용됩니다.</li>
@@ -51,22 +51,22 @@ final class PersonalRequestFilter extends OncePerRequestFilter {
     private static final Set<String> ELIGIBILITY_METHODS = Set.of(ELIGIBILITY_ALLOW.split(", "));
     private final RequestMatcher personal;
     private final RequestMatcher guest;
-    private final boolean development;
+    private final boolean open;
     private final String origin;
     private final ApiErrorResponse errors;
 
     /**
      * @param personal 이 필터를 적용할 개인 경로 묶음(임시 답변 + 자격 분석)
      * @param guest 임시 답변 경로(허용 메서드 목록이 자격 분석과 다르므로 따로 받음)
-     * @param development 개발 프로필 여부. 405 안내는 개발 환경에서만 합니다
+     * @param open 이 환경에서 개인 경로를 열었는지 여부. 405 안내는 연 환경에서만 합니다
      * @param origin 허용할 정확한 서비스 출처(예: {@code http://localhost:8080})
      * @param errors JSON 오류 응답 작성기
      */
-    PersonalRequestFilter(RequestMatcher personal, RequestMatcher guest, boolean development,
+    PersonalRequestFilter(RequestMatcher personal, RequestMatcher guest, boolean open,
                           String origin, ApiErrorResponse errors) {
         this.personal = personal;
         this.guest = guest;
-        this.development = development;
+        this.open = open;
         this.origin = origin;
         this.errors = errors;
     }
@@ -84,8 +84,8 @@ final class PersonalRequestFilter extends OncePerRequestFilter {
         response.setHeader("Cache-Control", "no-store");
         boolean guestPath = guest.matches(request);
         Set<String> methods = guestPath ? GUEST_METHODS : ELIGIBILITY_METHODS;
-        // 2. 개발 환경에서는 잘못된 메서드를 405로 친절하게 알려 줍니다. (그 밖의 환경은 뒤의 인가 규칙에서 403)
-        if (development && !methods.contains(request.getMethod())) {
+        // 2. 경로를 연 환경에서는 잘못된 메서드를 405로 친절하게 알려 줍니다. (닫은 환경은 뒤의 인가 규칙에서 403)
+        if (open && !methods.contains(request.getMethod())) {
             response.setHeader("Allow", guestPath ? GUEST_ALLOW : ELIGIBILITY_ALLOW);
             response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED);
             return;

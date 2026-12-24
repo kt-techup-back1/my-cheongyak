@@ -28,8 +28,8 @@ class FrontendControllerTest {
     }
 
     @Test
-    void opensDraftAndInspectionInDevelopment() throws IOException {
-        var environment = new MockEnvironment();
+    void opensInspectionByProfileAndDraftByGuestSetting() throws IOException {
+        var environment = new MockEnvironment().withProperty("my-cheongyak.guest.api-enabled", "true");
         environment.setActiveProfiles("local");
 
         assertThat(new FrontendController(environment, PAGE).page().getBody())
