@@ -79,6 +79,8 @@ mycheongyak:
       email-target: {requests: 3, period: 1h}
       token: {requests: 10, period: 10m}
       compute: {requests: 60, period: 1m}
+      # 추천 검색은 공고 전체를 판정합니다. 3,000건 실측에서 서버 한 대가 초당 약 2.4건이라 한 명이 약 14%까지만 쓰게 합니다(#195).
+      recommendation: {requests: 20, period: 1m}
       external: {requests: 20, period: 1m}
       walking-service: {requests: 1000, period: 1d}
       kakao-service: {requests: 120, period: 1m}
