@@ -927,7 +927,7 @@
   margin-block: 0.25rem;
 }
 .notice-eligibility-badge,
-.notice-priority-badge {
+.notice-basis-badge {
   display: inline-flex;
   align-items: center;
   padding: 0.15rem 0.5rem;
@@ -946,16 +946,38 @@
   color: #b91c1c;
   border: 1px solid color-mix(in srgb, #dc2626 35%, transparent);
 }
-.notice-eligibility-badge[data-bucket='review'],
-.notice-eligibility-badge[data-bucket='pending'] {
+.notice-eligibility-badge[data-bucket='review'] {
   background: var(--panel-muted);
   color: var(--muted);
   border: 1px solid var(--line);
 }
-.notice-priority-badge {
+.notice-basis-badge {
   background: var(--panel-muted);
   color: var(--ink);
   border: 1px solid var(--line);
+}
+li:has(> .notice-checks) .notice-row {
+  border-bottom: 0;
+  padding-bottom: 0.4rem;
+}
+.notice-checks {
+  padding: 0 0.95rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.notice-checks summary {
+  width: fit-content;
+  padding-block: 0.3rem;
+  color: var(--primary);
+  font-weight: 650;
+  cursor: pointer;
+}
+.notice-checks ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
 }
 .profile-date-parts {
   display: flex;
