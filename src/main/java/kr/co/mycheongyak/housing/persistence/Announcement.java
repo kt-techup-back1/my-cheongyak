@@ -31,7 +31,7 @@ import org.hibernate.type.SqlTypes;
  *       상태를 바꿀지는 {@code AnnouncementImportService}가 정합니다. 연관 목록은 {@code insertable = false, updatable = false}라
  *       읽기 전용이며, 하위 행은 각자의 Repository로 저장합니다.</li>
  *   <li><b>{@code protected} 기본 생성자</b>: JPA가 DB 값을 채울 빈 객체를 만들 때 사용합니다. 외부 코드가 반쯤 빈 공고를 만들지 못하게 protected로 둡니다.</li>
- *   <li><b>일부 열만 매핑</b>: 규제·택지 원천값 열(speculative_overheated 등)은 아직 쓰는 기능이 없어 매핑하지 않았습니다.
+ *   <li><b>일부 열만 매핑</b>: 택지 원천값 열(large_scale_site 등)은 아직 쓰는 기능이 없어 매핑하지 않았습니다.
  *       {@code application.yml}의 {@code ddl-auto: validate}는 "매핑한 열이 실제 DB에 있는지"만 검사합니다.
  *       필드 이름 {@code noticeDate}는 Spring의 기본 이름 규칙으로 열 {@code notice_date}에 자동 연결됩니다.</li>
  *   <li><b>JSON 열</b>: {@code @JdbcTypeCode(SqlTypes.JSON)}으로 PostgreSQL jsonb 열을 Map·List로 읽습니다.</li>
@@ -89,6 +89,9 @@ public class Announcement {
     /** 검증된 주택건설지역 코드. 근거가 없으면 null이며 빈 목록과 구별합니다. */
     @JdbcTypeCode(SqlTypes.ARRAY)
     private List<String> housingAreaCodes;
+    /** 투기과열지구·조정대상지역 원문. null은 "값 없음"이며 "규제 아님"(N)과 다릅니다. 지문에는 넣지 않습니다. */
+    private String speculativeOverheated;
+    private String adjustmentArea;
     /** 공식 취소 근거(JSON). V2 제약상 CANCELED_CONFIRMED이면 원천 키·공식 URL·공고일·확인 시각·entireNotice=true가 필수입니다. */
     @JdbcTypeCode(SqlTypes.JSON)
     private Map<String, Object> cancellationEvidence;
@@ -154,6 +157,20 @@ public class Announcement {
     public void recordSourceLineage(String beforeSourceNoticeNo, String lhPanId) {
         this.beforeSourceNoticeNo = beforeSourceNoticeNo;
         this.lhPanId = lhPanId;
+    }
+
+    /** 규제지역 원문을 옮깁니다. 빠진 값의 보존과 revision 갱신은 호출자가 판단합니다. */
+    public void recordRegulatedArea(String speculativeOverheated, String adjustmentArea) {
+        this.speculativeOverheated = speculativeOverheated;
+        this.adjustmentArea = adjustmentArea;
+    }
+
+    public String speculativeOverheated() {
+        return speculativeOverheated;
+    }
+
+    public String adjustmentArea() {
+        return adjustmentArea;
     }
 
     public String housingType() {
