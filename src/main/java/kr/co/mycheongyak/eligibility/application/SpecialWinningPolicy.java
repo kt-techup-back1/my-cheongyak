@@ -221,7 +221,8 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
     }
 
     private Decision childbirth(ProfileAnswersSnapshot profile) {
-        var unborn = profile.applicant().unbornChildCount();
+        var applicant = profile.applicant();
+        var unborn = applicant == null ? null : applicant.unbornChildCount();
         var result = unborn == null ? Decision.MISSING : unborn > 0 ? Decision.REVIEW : Decision.FAIL;
         int children = 0;
         for (var member : profile.household()) {
@@ -246,7 +247,7 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
                 return Decision.EXTRA;
             }
         }
-        var count = profile.applicant().childCount();
+        var count = applicant == null ? null : applicant.childCount();
         return count == null || count != children ? Decision.MISSING : result;
     }
 
