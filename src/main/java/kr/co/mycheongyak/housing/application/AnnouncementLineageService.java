@@ -112,7 +112,6 @@ public class AnnouncementLineageService {
 
     public enum ChangeCategory { SCHEDULE, PRICE, SUPPLY_VOLUME, ELIGIBILITY, OTHER }
 
-    // TODO(강영훈, #162): 청약홈 원천 식별자를 하나로 정한 뒤 "청약홈"·"CHEONGYAKHOME" 별칭 방어를 정리합니다.
     public enum PrimarySource {
         APPLYHOME("청약홈"), CHEONGYAKHOME("CHEONGYAKHOME"), MYHOME("MYHOME");
 
