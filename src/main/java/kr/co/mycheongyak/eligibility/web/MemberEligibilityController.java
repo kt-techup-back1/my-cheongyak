@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** 회원 또는 유효한 초안으로 자격 집계와 가점 분석을 요청합니다. */
 @RestController
 @RequestMapping("/api/v1")
-@Profile(ScaffoldingProfiles.DEVELOPMENT)
+@Profile(ScaffoldingProfiles.GUEST_ANALYSIS)
 class MemberEligibilityController {
     private final AnalysisIdentityResolver identity;
     private final MemberEligibilityService service;

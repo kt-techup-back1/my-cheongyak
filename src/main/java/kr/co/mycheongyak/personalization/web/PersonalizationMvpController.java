@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** 맞춤 추천 요청의 조회 범위와 인증 요구를 확인한 뒤 조합 서비스로 전달합니다. */
 @RestController
 @RequestMapping("/api/v1")
-@Profile(ScaffoldingProfiles.DEVELOPMENT)
+@Profile(ScaffoldingProfiles.GUEST_ANALYSIS)
 class PersonalizationMvpController {
     private final PersonalizationMvpService service;
     private final AnalysisIdentityResolver identity;

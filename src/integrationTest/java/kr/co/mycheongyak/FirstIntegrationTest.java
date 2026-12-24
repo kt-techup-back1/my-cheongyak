@@ -121,7 +121,7 @@ class FirstIntegrationTest {
         properties.add("spring.datasource.password", database::getPassword);
         properties.add("spring.flyway.enabled", () -> true);
         properties.add("my-cheongyak.origin", () -> ORIGIN);
-        properties.add("mycheongyak.privacy.family-profile-collection-enabled", () -> familyEnabled);
+        properties.add("my-cheongyak.privacy.family-profile-collection-enabled", () -> familyEnabled);
         properties.add("my-cheongyak.jwt.issuer", () -> JWT_ISSUER);
         properties.add("my-cheongyak.jwt.audience", () -> JWT_AUDIENCE);
         properties.add("my-cheongyak.jwt.secret-base64", () -> Base64.getEncoder().encodeToString(ACCESS_TEST_KEY));

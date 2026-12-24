@@ -1,0 +1,138 @@
+# 맥미니 배포 전용 구성. 직접 실행하지 말고 deploy/deploy.sh를 씁니다(순서·백업·롤백 포함). 설명: docs/DEPLOYMENT.md
+# 개발용 compose.yaml(name: my-cheongyak)과 프로젝트 이름이 달라 컨테이너·네트워크·볼륨을 공유하지 않습니다.
+# ${...} 값은 deploy.sh가 저장소 밖 deploy.env에서 읽어 넣습니다.
+name: mc-deploy
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mycheongyak
+      # 서버 관리자. 스크립트가 컨테이너 안에서만 쓰며 앱과 Flyway에는 주지 않습니다.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?}
+    # ports를 두지 않습니다. 접속은 docker compose exec로만 합니다.
+    networks: [data]
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h로 TCP를 확인합니다. 최초 초기화 중의 임시 서버(TCP 닫힘)를 "준비 완료"로 오판하지 않습니다.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d mycheongyak"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+    mem_limit: 512m
+    shm_size: 128m
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  # 배포할 때만 한 번 실행합니다. 버전은 앱이 쓰는 Flyway와 같아야 합니다(deploy/verify-image.sh가 확인).
+  migrate:
+    image: flyway/flyway:12.4.0-alpine@sha256:b43c3d9b7227687682a9124451ac3dbc9b0003eca65290ad1dcda760345bc680
+    profiles: [release]
+    command: migrate
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db:5432/mycheongyak
+      FLYWAY_USER: my_cheongyak_owner
+      FLYWAY_PASSWORD: ${DB_OWNER_PASSWORD:?}
+      FLYWAY_LOCATIONS: filesystem:/release/migration
+      FLYWAY_CONNECT_RETRIES: "10"
+      FLYWAY_CLEAN_DISABLED: "true"
+    networks: [data]
+    volumes:
+      # 배포할 앱 이미지에 든 마이그레이션을 읽기 전용으로 붙입니다.
+      - type: image
+        source: ${APP_IMAGE:?}
+        target: /release
+        read_only: true
+        image:
+          subpath: app/db
+    mem_limit: 512m
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  app:
+    image: ${APP_IMAGE:?}
+    # 이미지는 deploy.sh가 digest로 미리 받습니다.
+    pull_policy: never
+    restart: unless-stopped
+    env_file:
+      # raw: 비밀값의 $와 따옴표를 바꾸지 않습니다.
+      # 뒤의 파일이 이깁니다. 앞은 저장소가 관리하는 공개 배포 기본값, 뒤는 맥미니의 비밀값입니다.
+      - path: ./app-defaults.env
+        format: raw
+      - path: ${APP_ENV_FILE:?}
+        format: raw
+    environment:
+      # app.env보다 우선합니다. 앱에는 앱 계정만 주고, 마이그레이션은 앱이 실행하지 않습니다.
+      DATABASE_URL: jdbc:postgresql://db:5432/mycheongyak
+      DATABASE_USERNAME: my_cheongyak_app
+      DATABASE_PASSWORD: ${DB_APP_PASSWORD:?}
+      SPRING_FLYWAY_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError
+    networks: [data, edge]
+    ports:
+      - "127.0.0.1:${APP_PORT:?}:8080"
+    healthcheck:
+      # 본문까지 봅니다. 상태 코드만 보면 다른 화면으로 돌려보내는 응답도 정상으로 읽힙니다.
+      # DB가 멈추면 503까지 5초쯤 걸리지만 어차피 실패이므로 3초(-T 3)만 기다립니다.
+      test: ["CMD-SHELL", "wget -q -T 3 -O - http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+      start_interval: 2s
+    mem_limit: 1g
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  # 이 서비스 전용 Cloudflare Tunnel. deploy.sh tunnel up 으로만 켜며 토큰 파일이 없으면 켜지지 않습니다.
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate run
+    restart: unless-stopped
+    environment:
+      TUNNEL_TOKEN_FILE: /run/secrets/tunnel_token
+      TUNNEL_METRICS: 127.0.0.1:2000
+    secrets: [tunnel_token]
+    # data에는 연결하지 않아 DB에 닿을 수 없습니다.
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    mem_limit: 128m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+networks:
+  # DB 전용. internal이라 외부로 나가는 길도 없습니다.
+  data:
+    internal: true
+  # 앱의 외부 API 호출과 127.0.0.1 포트, 터널용. 앱과 터널만 있습니다.
+  edge:
+
+secrets:
+  # 컨테이너 안 파일로만 전달해 docker inspect의 환경 변수에 남지 않게 합니다.
+  tunnel_token:
+    environment: TUNNEL_TOKEN
+
+volumes:
+  db-data:

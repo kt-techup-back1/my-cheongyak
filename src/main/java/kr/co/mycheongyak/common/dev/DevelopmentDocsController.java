@@ -58,9 +58,15 @@ class DevelopmentDocsController {
         boolean demo = environment.matchesProfiles("demo");
         var document = read(demo ? "contracts/openapi-first-integration.yaml" : "contracts/openapi.yaml");
         contract = scaffold(document, demo);
-        // ApiSecurity가 네 API를 여는 조건과 같은 설정을 봅니다. 문서와 실제 접근 범위를 맞추기 위해서입니다.
-        if (demo && environment.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class, false)) {
-            addSignInOperations(document, read("contracts/openapi.yaml"));
+        // ApiSecurity가 API를 여는 조건과 같은 설정을 봅니다. 문서와 실제 접근 범위를 맞추기 위해서입니다.
+        if (demo) {
+            var full = read("contracts/openapi.yaml");
+            if (environment.getProperty("my-cheongyak.guest.api-enabled", Boolean.class, false)) {
+                addApprovedOperations(document, full);
+            }
+            if (environment.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class, false)) {
+                addSignInOperations(document, full);
+            }
         }
     }
 
@@ -145,16 +151,28 @@ class DevelopmentDocsController {
         return approved;
     }
 
+    /** 전체 계약의 승인 목록 중 첫 통합 계약에 없는 API(추천·분석·시설)를 시연 문서에 더합니다(#378). */
+    static void addApprovedOperations(ObjectNode document, ObjectNode full) {
+        var ids = approvedForDemo(full, operationIds(full.path("x-scaffolding-contract").path("notImplemented")));
+        document.path("paths").forEach(path -> path.forEach(operation ->
+                ids.remove(operation.path("operationId").asString(""))));
+        addOperations(document, full, ids);
+    }
+
     /**
      * 가입·로그인 API는 전체 계약에만 있으므로, 시연 문서에 해당 operation과 그것이 참조하는 정의를 옮깁니다.
      * 전체 계약에서 미구현(501)으로 표시된 API는 넣지 않습니다.
      */
     static void addSignInOperations(ObjectNode document, ObjectNode full) {
-        var hidden = operationIds(full.path("x-scaffolding-contract").path("notImplemented"));
+        var ids = new HashSet<>(SIGN_IN);
+        ids.removeAll(operationIds(full.path("x-scaffolding-contract").path("notImplemented")));
+        addOperations(document, full, ids);
+    }
+
+    private static void addOperations(ObjectNode document, ObjectNode full, Set<String> ids) {
         full.path("paths").properties().forEach(path -> METHODS.forEach(method -> {
             JsonNode operation = path.getValue().path(method);
-            String id = operation.path("operationId").asString("");
-            if (SIGN_IN.contains(id) && !hidden.contains(id)) {
+            if (ids.contains(operation.path("operationId").asString(""))) {
                 document.withObject("/paths").withObjectProperty(path.getKey()).set(method, operation);
                 copyReferences(operation, document, full);
             }
@@ -162,12 +180,15 @@ class DevelopmentDocsController {
         document.withObject("/components").set("securitySchemes", full.at("/components/securitySchemes"));
     }
 
-    /** {@code $ref}가 가리키는 정의를 따라가며, 시연 문서에 아직 없는 것만 옮깁니다. */
+    /**
+     * {@code $ref}가 가리키는 정의를 따라가며 옮깁니다. 이름이 같고 내용이 다르면 전체 계약의 정의를 씁니다.
+     * 첫 통합 계약의 {@code SupplyType}에는 추천이 돌려주는 {@code RENTAL}이 없기 때문입니다.
+     */
     private static void copyReferences(JsonNode node, ObjectNode document, ObjectNode full) {
         for (String reference : node.findValuesAsString("$ref")) {
             var target = JsonPointer.compile(reference.substring(1));
-            if (document.at(target).isMissingNode()) {
-                JsonNode definition = full.at(target);
+            JsonNode definition = full.at(target);
+            if (!definition.equals(document.at(target))) {
                 document.withObject(target.head()).set(target.last().getMatchingProperty(), definition);
                 copyReferences(definition, document, full);
             }

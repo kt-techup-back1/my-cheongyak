@@ -42,7 +42,7 @@ import static org.mockito.Mockito.doReturn;
  * 실패하면 신청할 수 있는 공고가 추천에서 사라지거나, 확인되지 않은 결과가 충족으로 보일 수 있습니다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "mycheongyak.rate-limit.policies.recommendation.period=1h")
+        properties = "my-cheongyak.rate-limit.policies.recommendation.period=1h")
 @ActiveProfiles("test")
 @Testcontainers
 class RecommendationApiTest {

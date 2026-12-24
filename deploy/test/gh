@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# 시험용 gh 대역. GitHub에 접속하지 않고 두 명령에만 답합니다.
+#   api: $FAKE_GH/develop의 커밋 목록 · attestation verify: 필요한 조건이 모두 있고 $FAKE_GH/unattested에 없으면 통과
+set -euo pipefail
+case "$1 $2" in
+    "api repos/kt-techup-back1/my-cheongyak/commits?sha=develop&per_page=50") cat "$FAKE_GH/develop" ;;
+    "attestation verify")
+        for wanted in "--repo kt-techup-back1/my-cheongyak" "--source-ref refs/heads/develop" "--deny-self-hosted-runners" \
+            "--signer-workflow kt-techup-back1/my-cheongyak/.github/workflows/repository-checks.yml"; do
+            [[ " $* " == *" $wanted "* ]] || { echo "빠진 조건: $wanted"; exit 1; }
+        done
+        ! grep -qxF "${3#*@}" "$FAKE_GH/unattested" || { echo "HTTP 404: Not Found"; exit 1; }
+        ;;
+    *) exit 1 ;;
+esac

@@ -20,8 +20,8 @@ public class ProfileCollectionPolicy {
     private final boolean familyEnabled;
 
     public ProfileCollectionPolicy(
-            @Value("${mycheongyak.privacy.sensitive-profile-collection-enabled:false}") boolean sensitiveEnabled,
-            @Value("${mycheongyak.privacy.family-profile-collection-enabled:false}") boolean familyEnabled) {
+            @Value("${my-cheongyak.privacy.sensitive-profile-collection-enabled:false}") boolean sensitiveEnabled,
+            @Value("${my-cheongyak.privacy.family-profile-collection-enabled:false}") boolean familyEnabled) {
         this.sensitiveEnabled = sensitiveEnabled;
         this.familyEnabled = familyEnabled;
     }
