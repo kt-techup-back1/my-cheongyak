@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { AnalysisForm } from '../features/analysis/AnalysisForm';
 import { AnalysisLookup } from '../features/analysis/AnalysisLookup';
-import { noticeDetailQuery, profileQuery } from '../shared/api/queries';
+import { guestSource, memberSource } from '../features/member-profile/source';
+import { noticeDetailQuery } from '../shared/api/queries';
 import { useAuth } from '../shared/auth/AuthProvider';
 import { isDraftEnabled } from '../shared/config/runtime';
 import { useInspectionContext } from '../shared/inspection/port';
@@ -18,13 +19,13 @@ function NoticeAnalysis({ id }: { id: string }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { status } = useAuth();
-  const member = status === 'signedIn';
+  const source = status === 'signedIn' ? memberSource : guestSource;
   // 명의 선택과 질문 링크에 씁니다. 조회하지 못해도 본인 명의 분석은 할 수 있습니다.
-  const profile = useQuery({ ...profileQuery(), enabled: member });
+  const profile = useQuery({ ...source.query(), enabled: status !== 'restoring' });
   const comparesPartner = (profile.data?.applyingWith ?? 'ALONE') !== 'ALONE';
   const { data: notice, error, isFetching, refetch } = useQuery(noticeDetailQuery(id));
 
-  if (isFetching || status === 'restoring' || (member && profile.isPending)) {
+  if (isFetching || status === 'restoring' || profile.isPending) {
     return (
       <>
         <p role="status">공고를 불러오고 있습니다.</p>
@@ -53,7 +54,8 @@ function NoticeAnalysis({ id }: { id: string }) {
       supplyId={supplyId}
       modelId={modelId}
       applicant={comparesPartner && params.get('applicant') === 'SPOUSE' ? 'SPOUSE' : 'SELF'}
-      profile={member ? (profile.data ?? {}) : undefined}
+      profile={profile.data ?? {}}
+      sections={source.sections()}
       comparesPartner={comparesPartner}
       onSelect={(selection) => {
         const path = ['/analysis', id, selection.supplyId, selection.modelId].filter(Boolean);

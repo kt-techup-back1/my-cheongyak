@@ -22,6 +22,8 @@ import type { ProfileSection } from './sections';
 
 interface SectionProps {
   profile: Profile;
+  /** 가족 정보를 보관하는 기간의 안내입니다. */
+  retention: string;
   onChange: (next: Profile) => void;
 }
 
@@ -50,7 +52,7 @@ function BasicFields({ profile, onChange }: SectionProps) {
 }
 
 /** 가족의 동의 없이 대신 입력하므로 목적·항목·기간을 먼저 알립니다(보안 요구사항 6절). */
-function FamilyNotice({ items }: { items: string }) {
+function FamilyNotice({ items, retention }: { items: string; retention: string }) {
   return (
     <div className="note">
       <p>
@@ -58,8 +60,8 @@ function FamilyNotice({ items }: { items: string }) {
         연락처는 받지 않습니다.
       </p>
       <p>
-        지우거나 계정을 삭제할 때까지 보관하며, 이 화면에서 언제든 고치거나 지울 수 있습니다.
-        가족에게 입력 사실을 알려 주세요. <PrivacyLink />
+        {retention} 이 화면에서 언제든 고치거나 지울 수 있습니다. 가족에게 입력 사실을 알려 주세요.{' '}
+        <PrivacyLink />
       </p>
     </div>
   );
@@ -109,7 +111,7 @@ function MemberFields({
   );
 }
 
-function HouseholdFields({ profile, onChange }: SectionProps) {
+function HouseholdFields({ profile, retention, onChange }: SectionProps) {
   const field = bind(profile, onChange);
   const members = profile.household ?? [];
   const setMembers = (household: HouseholdMember[]) => onChange({ ...profile, household });
@@ -141,7 +143,10 @@ function HouseholdFields({ profile, onChange }: SectionProps) {
       <YesNoInput {...field('isSingleParentHousehold')} label="한부모가족인가요?" />
       <h2>함께 등본에 있는 가족</h2>
       <p>배우자는 빼고 적어 주세요. 배우자는 배우자 정보에서 따로 묻습니다.</p>
-      <FamilyNotice items="관계, 생년월일, 전입일, 함께 사는지, 주택 소유 여부만 저장합니다." />
+      <FamilyNotice
+        retention={retention}
+        items="관계, 생년월일, 전입일, 함께 사는지, 주택 소유 여부만 저장합니다."
+      />
       {members.map((member, index) => (
         <fieldset key={member.memberKey ?? `new-${index}`} className="answer-item">
           <legend>가족 {index + 1}</legend>
@@ -171,7 +176,7 @@ function HouseholdFields({ profile, onChange }: SectionProps) {
   );
 }
 
-function SpouseFields({ profile, onChange }: SectionProps) {
+function SpouseFields({ profile, retention, onChange }: SectionProps) {
   if (!asksPartner(profile)) {
     return (
       <p className="note">
@@ -185,7 +190,10 @@ function SpouseFields({ profile, onChange }: SectionProps) {
   const shared = { value: spouse, onChange: setSpouse, prefix: 'spouse.' };
   return (
     <>
-      <FamilyNotice items="혼인신고일, 주택 소유와 당첨 이력, 소득, 청약통장만 저장하고, 배우자 이름으로도 비교할 때는 생년월일과 사는 곳을 더 묻습니다." />
+      <FamilyNotice
+        retention={retention}
+        items="혼인신고일, 주택 소유와 당첨 이력, 소득, 청약통장만 저장하고, 배우자 이름으로도 비교할 때는 생년월일과 사는 곳을 더 묻습니다."
+      />
       {profile.maritalStatus === 'MARRIED' && (
         <DateInput {...field('marriedOn')} label="혼인신고일" />
       )}

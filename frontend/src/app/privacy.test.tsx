@@ -32,6 +32,12 @@ it('로그인하지 않아도 가족 정보의 근거, 보관 기간, 권리와 
   expect(section('3. 가족 정보').getByText(/제15조 제1항 제6호/)).toBeVisible();
   expect(section('4. 따로 동의받는 민감정보').getByText(/동의한 경우에만 받아/)).toBeVisible();
   expect(section('5. 보관 기간').getByText(/처음 저장한 때부터 7일/)).toBeVisible();
+  // 비회원도 가족 정보와 태아 수를 답할 수 있어 회원만 묻는다고 적지 않습니다.
+  expect(section('3. 가족 정보').getByText(/로그인하지 않아도 입력할 수 있고/)).toBeVisible();
+  expect(
+    section('5. 보관 기간').getByText(/로그인하지 않고 입력한 가족 정보와 태아 수/),
+  ).toBeVisible();
+  expect(screen.queryByText(/회원에게만 묻습니다/)).toBeNull();
   expect(section('10. 이용자의 권리').getByText(/계정 삭제는 아직 화면에서/)).toBeVisible();
   expect(section('11. 문의 창구').getByText(/가족 정보의 출처 확인/)).toBeVisible();
 });

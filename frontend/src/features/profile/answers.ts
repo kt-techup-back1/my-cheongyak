@@ -1,5 +1,6 @@
 import type { GuestAnswers } from '../../shared/api/types';
 import { isUnbornEnabled } from '../../shared/config/runtime';
+import { guestRequest } from '../../shared/domain/guest-answers';
 import { pad2 } from '../../shared/lib/format';
 
 export interface DateParts {
@@ -19,7 +20,7 @@ export interface ProfileValues {
   accountType: string;
   qualifyingJoinedOn: DateParts;
   /** 만 원 단위 입력값 */
-  recognizedAmount: string;
+  deposit: string;
 }
 
 export const emptyDate: DateParts = { year: '', month: '', day: '' };
@@ -31,7 +32,7 @@ export const emptyProfile: ProfileValues = {
   unbornChildCount: '',
   accountType: '',
   qualifyingJoinedOn: emptyDate,
-  recognizedAmount: '',
+  deposit: '',
 };
 
 const WON_PER_MAN = 10_000;
@@ -87,8 +88,8 @@ export function toAnswers(values: ProfileValues): GuestAnswers | null {
   if (asksSubscriptionDetails(values.accountType)) {
     const joinedOn = toIsoDate(values.qualifyingJoinedOn);
     if (joinedOn) account.qualifyingJoinedOn = joinedOn;
-    if (values.recognizedAmount !== '') {
-      account.recognizedAmountWon = Math.round(Number(values.recognizedAmount) * WON_PER_MAN);
+    if (values.deposit !== '') {
+      account.depositWon = Math.round(Number(values.deposit) * WON_PER_MAN);
     }
   }
   if (Object.keys(account).length) answers.subscriptionAccount = account;
@@ -107,17 +108,75 @@ export function fromAnswers({
   const since = residence?.continuousSince?.find(
     ({ level, regionCode }) => level === 'SIDO' && regionCode === sidoCode,
   )?.since;
-  const amount = subscriptionAccount?.recognizedAmountWon;
+  const amount = subscriptionAccount?.depositWon;
   return {
     birthDate: toDateParts(birthDate),
     sidoCode: choice(sidoCode),
     sidoSince: toDateParts(since),
     overseasStayExceeded: choice(residence?.overseasStayExceeded),
     unbornChildCount: unbornChildCount == null ? '' : String(unbornChildCount),
-    accountType: choice(subscriptionAccount?.type),
+    accountType:
+      subscriptionAccount?.hasAccount === false ? 'NONE' : choice(subscriptionAccount?.type),
     qualifyingJoinedOn: toDateParts(subscriptionAccount?.qualifyingJoinedOn),
-    recognizedAmount: amount == null ? '' : String(Math.round(amount / WON_PER_MAN)),
+    deposit: amount == null ? '' : String(Math.round(amount / WON_PER_MAN)),
   };
+}
+
+const withoutEmpty = <T extends object>(answers: T): T =>
+  Object.fromEntries(Object.entries(answers).filter(([, value]) => value !== undefined)) as T;
+
+function mergeResidence(stored: ResidenceAnswer, next: ResidenceAnswer): ResidenceAnswer {
+  const sidoCode = next.current?.sidoCode;
+  const moved = stored.current?.sidoCode !== sidoCode;
+  const kept = moved
+    ? []
+    : (stored.continuousSince ?? []).filter(
+        ({ level }) => !hasSido(sidoCode ?? '') || level !== 'SIDO',
+      );
+  const periods = [...(next.continuousSince ?? []), ...kept];
+  return withoutEmpty({
+    ...stored,
+    current: moved ? next.current : stored.current,
+    continuousSince: periods.length ? periods : undefined,
+    overseasStayExceeded: next.overseasStayExceeded,
+    ...(next.overseasStayExceeded !== 'YES' && {
+      overseasStayBusinessExempt: undefined,
+      currentlyInKorea: undefined,
+    }),
+  });
+}
+
+function mergeAccount(stored: Account, next: Account, depositKept: boolean): Account {
+  if (next.type === 'NONE') return next;
+  return withoutEmpty({
+    ...stored,
+    ...(stored.type !== next.type && { hasAccount: undefined }),
+    type: next.type,
+    qualifyingJoinedOn: next.qualifyingJoinedOn,
+    // 화면은 만 원 단위로 반올림해 보여 주므로, 고치지 않은 금액은 저장된 값을 지킵니다.
+    depositWon: depositKept ? stored.depositWon : next.depositWon,
+  });
+}
+
+/** 이 화면이 묻는 답만 바꾸고, 추가 정보에서 답한 가구·주택·소득 같은 나머지 답변은 지킵니다. */
+export function mergeAnswers(stored: GuestAnswers, values: ProfileValues): GuestAnswers {
+  const next = toAnswers(values) ?? {};
+  const residence = mergeResidence(stored.residence ?? {}, next.residence ?? {});
+  const account = mergeAccount(
+    stored.subscriptionAccount ?? {},
+    next.subscriptionAccount ?? {},
+    values.deposit === fromAnswers(stored).deposit,
+  );
+  return guestRequest(
+    stored,
+    withoutEmpty({
+      ...stored,
+      birthDate: next.birthDate,
+      unbornChildCount: next.unbornChildCount,
+      residence: Object.keys(residence).length ? residence : undefined,
+      subscriptionAccount: Object.keys(account).length ? account : undefined,
+    }),
+  );
 }
 
 export const demoProfile: ProfileValues = {
@@ -128,5 +187,5 @@ export const demoProfile: ProfileValues = {
   unbornChildCount: '',
   accountType: 'HOUSING_SUBSCRIPTION_SAVINGS',
   qualifyingJoinedOn: toDateParts('2019-03-15'),
-  recognizedAmount: '300',
+  deposit: '300',
 };

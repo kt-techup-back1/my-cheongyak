@@ -181,7 +181,7 @@ async function finishGuest(user: ReturnType<typeof openScreen>['user']) {
 
 it('비회원도 동의한 뒤에만 답하고, 쓰임과 바뀌는 보유 기간을 안내받는다', async () => {
   const { user } = await openGuestQuestion();
-  expect(screen.getByText(/로그인하기 전 분석에는 쓰지 않습니다/)).toBeVisible();
+  expect(screen.getByText(/추가 정보에서 가구 정보도 답해야/)).toBeVisible();
   expect(screen.getByText(/계정으로 옮기면/)).toBeVisible();
   expect(screen.getByLabelText(CONSENT)).not.toBeChecked();
   await user.click(screen.getByLabelText(CONSENT));

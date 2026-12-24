@@ -23,6 +23,12 @@ const screens = {
     expect(page.getByText('저장한 답변이 없거나 만료됐습니다.')).toBeVisible(),
   ),
   '답변 입력': open('/profile'),
+  '비회원 추가 정보': open('/profile/details', (page) =>
+    expect(page.getByRole('region', { name: '기본 정보' })).toBeVisible(),
+  ),
+  '비회원 가구 정보': open('/profile/edit/household', (page) =>
+    page.getByRole('button', { name: '가족 추가' }).click(),
+  ),
   '신청 안내': open('/guide'),
   '개인정보 처리방침': open('/privacy'),
   '내 청약 준비': open('/dashboard'),
