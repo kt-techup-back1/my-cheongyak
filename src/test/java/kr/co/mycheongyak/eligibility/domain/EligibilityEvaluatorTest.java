@@ -11,6 +11,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -108,6 +109,15 @@ class EligibilityEvaluatorTest {
         assertConditionBoundary("depositAreaAboveLimit");
     }
 
+    @ParameterizedTest
+    @CsvSource({"84.9999, 2000000", "85, 2000000", "85.0001,"})
+    void appliesGyeonggiMemberDepositThroughVerifiedArea(BigDecimal area, Long expectedMinimum) {
+        var selected = new EligibilitySource.Model(3, area, 1, "CONFIRMED");
+        var source = source("PRIVATE", selected, OFFICIAL_URL);
+
+        assertThat(catalog.memberDepositMinimum(source, "41")).isEqualTo(expectedMinimum);
+    }
+
     /** 경기 거주자를 서울 공고의 "수도권 기타"로 분류하는지 확인합니다. */
     @Test
     void classifiesVerifiedGyeonggiResidenceAsMetropolitanOther() {
@@ -115,6 +125,7 @@ class EligibilityEvaluatorTest {
         assertThat(gyeonggi.path("priorityGroup").asString()).as("gyeonggiAtNotice 지역 그룹 기대값")
                 .isEqualTo("METROPOLITAN_OTHER");
         assertConditionBoundary(gyeonggi);
+        assertThat(check(evaluate(gyeonggi), ACCOUNT_AMOUNT).unknownCause()).isEqualTo("RULE_NOT_VERIFIED");
     }
 
     /** 규칙에서 확인하지 않은 통장 종류는 충족·미충족을 단정하지 않는지 확인합니다. */
@@ -239,7 +250,8 @@ class EligibilityEvaluatorTest {
             "2026-06-14,",
             "2026-06-15, LAW:HSR:MOLIT-1592:PRIVATE_GENERAL",
             "2026-11-23, LAW:HSR:MOLIT-1592:PRIVATE_GENERAL",
-            "2026-11-24,"
+            "2026-11-24, LAW:HSR:MOLIT-1635:PRIVATE_GENERAL",
+            "2026-11-25, LAW:HSR:MOLIT-1635:PRIVATE_GENERAL"
     })
     void selectsOnlyApplicableLawOutsideMunraeDate(LocalDate date, String expectedKey) {
         var dated = withNoticeDate(date);
@@ -257,13 +269,36 @@ class EligibilityEvaluatorTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "2026-06-14,",
+            "2026-11-23, LAW:HSR:MOLIT-1592:ELDERLY_PARENT_SUPPORT",
+            "2026-11-24, LAW:HSR:MOLIT-1635:ELDERLY_PARENT_SUPPORT"
+    })
+    void selectsFamilyLawOnlyWithMatchingNotice(LocalDate date, String expectedKey) {
+        var original = catalog.noticeRules(munrae, catalog.select(munrae));
+        var registered = new RuleSetCatalog(new RuleSetCatalog.NoticeRules(date, "test:notice",
+                "test:fingerprint", original.region(), original.localYears(), original.residence(),
+                original.deposit(),
+                original.accountPeriod(), null, "test:family:", null));
+        var source = new EligibilitySource(munrae.announcementId(), 2, "test:fingerprint", date,
+                OFFICIAL_URL, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(),
+                "ELDERLY_PARENT_SUPPORT", model, List.of());
+
+        var selected = registered.selectMember(source);
+        assertThat(selected.lawRuleSetKey()).isEqualTo(expectedKey);
+        assertThat(selected.noticeRuleSetKey()).isEqualTo(expectedKey == null ? null : "test:family:ELDERLY_PARENT_SUPPORT@v1");
+        assertThat(catalog.selectMember(source)).isEqualTo(new RuleSetCatalog.Selection(null, null));
+        assertThat(registered.select(source)).isEqualTo(new RuleSetCatalog.Selection(null, null));
+    }
+
     @Test
     void evaluatesAnotherDateOnlyWithMatchingNoticeEvidence() {
         // 날짜에 따른 선택만 검증하기 위해 S03 조건을 테스트 전용 공고에 복사합니다.
         var original = catalog.noticeRules(munrae, catalog.select(munrae));
         var date = LocalDate.of(2026, 11, 23);
         var registered = new RuleSetCatalog(new RuleSetCatalog.NoticeRules(date, "test:notice",
-                "test:fingerprint", original.region(), original.localYears(),
+                "test:fingerprint", original.region(), original.localYears(), original.residence(),
                 original.deposit(), original.accountPeriod(), null, null, null));
         var dated = new EligibilitySource(munrae.announcementId(), 2, "test:fingerprint", date,
                 OFFICIAL_URL, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());

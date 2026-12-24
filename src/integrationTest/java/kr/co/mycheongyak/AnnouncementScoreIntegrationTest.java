@@ -54,7 +54,6 @@ class AnnouncementScoreIntegrationTest {
     @BeforeAll
     static void seed(@Autowired DataSource dataSource) {
         FirstIntegrationTest.setupFixture(dataSource);
-        new JdbcTemplate(dataSource).update("update announcement set housing_type = 'PRIVATE_APT' where id = 1024");
     }
 
     @LocalServerPort int port;

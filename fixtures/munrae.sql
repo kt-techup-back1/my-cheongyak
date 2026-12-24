@@ -10,9 +10,9 @@ BEGIN
     END IF;
     INSERT INTO announcement (id, source, house_manage_no, notice_no, title, region, notice_date,
         official_url, source_address, source_status, revision, notice_fingerprint, updated_at, last_seen_at,
-        housing_classification)
+        housing_classification, housing_type)
     VALUES
-        (1024, 'CHEONGYAKHOME', '2026000560', '2026000560', '해링턴 플레이스 문래', 'SEOUL', '2026-11-13', 'https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1', '서울특별시 영등포구 문래동3가 27-1번지 일원', 'ACTIVE', 1, 'fixture:2026000560', '2026-12-08T00:00:00+09:00', '2026-12-08T00:00:00+09:00', 'PRIVATE');
+        (1024, 'CHEONGYAKHOME', '2026000560', '2026000560', '해링턴 플레이스 문래', 'SEOUL', '2026-11-13', 'https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1', '서울특별시 영등포구 문래동3가 27-1번지 일원', 'ACTIVE', 1, 'fixture:2026000560', '2026-12-08T00:00:00+09:00', '2026-12-08T00:00:00+09:00', 'PRIVATE', 'PRIVATE_APT');
     INSERT INTO notice_complex (id, announcement_id, complex_key, association_status, name, address)
     VALUES
         (1101, 1024, '2026000560', 'VERIFIED', '해링턴 플레이스 문래', '서울특별시 영등포구 문래동3가 27-1번지 일원');

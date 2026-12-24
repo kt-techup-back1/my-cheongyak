@@ -71,22 +71,20 @@ public class EligibilityEvaluator {
             return held("MISSING_NOTICE_EVIDENCE");
         }
         boolean missingModelArea = source.model() != null && source.model().exclusiveAreaM2() == null;
-        RuleSetCatalog.LawRules law = RuleSetCatalog.lawRules(source, rules);
-        if (family == null && law == null) {
-            return held(missingModelArea ? "MISSING_NOTICE_EVIDENCE" : "RULE_NOT_VERIFIED");
+        RuleSetCatalog.LawRules law = catalog.lawRules(source, rules);
+        if (law == null) {
+            return held(family == null && missingModelArea ? "MISSING_NOTICE_EVIDENCE" : "RULE_NOT_VERIFIED");
         }
 
         LocalDate date = source.noticeDate();
         String url = source.officialUrl();
         var checks = new java.util.ArrayList<ConditionCheck>();
-        if (family == null || catalog.memberNotice(source, rules) != null) {
-            JsonNode birthDate = input.path("birthDate");
-            Outcome age = unanswered(birthDate);
-            if (age == null) {
-                age = onOrBefore(birthDate, date.minusYears(family == null ? law.adultAge() : catalog.familyAdultAge())) ? Outcome.MET : Outcome.UNVERIFIED;
-            }
-            checks.add(check("MINIMUM_ADULT_AGE", "성년", "APPLICATION", age, url));
+        JsonNode birthDate = input.path("birthDate");
+        Outcome age = unanswered(birthDate);
+        if (age == null) {
+            age = onOrBefore(birthDate, date.minusYears(law.adultAge())) ? Outcome.MET : Outcome.UNVERIFIED;
         }
+        checks.add(check("MINIMUM_ADULT_AGE", "성년", "APPLICATION", age, url));
         var notice = member ? catalog.memberNotice(source, rules) : catalog.noticeRules(source, rules);
         if (notice == null) {
             return family == null ? new Evaluation(checks, reason(missingModelArea, checks), "UNKNOWN")
@@ -95,10 +93,10 @@ public class EligibilityEvaluator {
 
         JsonNode residence = input.path("residence");
         JsonNode sido = residence.path("current").path("sidoCode");
-        Outcome application = residenceAtNotice(residence, sido, date, member);
+        Outcome application = residenceAtNotice(residence, sido, date, member, notice.residence());
         Outcome priority = application;
         String priorityGroup = "UNKNOWN";
-        if (application == Outcome.MET && "11".equals(sido.asString())) {
+        if (application == Outcome.MET && notice.isLocalSido(sido.asString())) {
             boolean local = onOrBefore(sidoStart(residence, sido), date.minusYears(notice.localYears()));
             priority = Outcome.from(local);
             priorityGroup = local ? "LOCAL" : "METROPOLITAN_OTHER";
@@ -132,7 +130,8 @@ public class EligibilityEvaluator {
         return new Evaluation(List.of(), reason, "UNKNOWN");
     }
 
-    private static Outcome residenceAtNotice(JsonNode residence, JsonNode sido, LocalDate date, boolean member) {
+    private static Outcome residenceAtNotice(JsonNode residence, JsonNode sido, LocalDate date, boolean member,
+                                             RuleSetCatalog.ResidenceRules regions) {
         Outcome missing = unanswered(residence);
         if (missing != null) {
             return missing;
@@ -154,7 +153,7 @@ public class EligibilityEvaluator {
         if (!"NO".equals(overseas.asString())) {
             return Outcome.UNVERIFIED;
         }
-        if (!List.of("11", "41").contains(sido.asString()) && !(member && "28".equals(sido.asString()))) {
+        if (!regions.supports(sido.asString(), member)) {
             return Outcome.OUTSIDE_SCOPE;
         }
         missing = unanswered(residence.path("continuousSince"));
@@ -220,18 +219,8 @@ public class EligibilityEvaluator {
             return residence;
         }
         // 문래 공고 별표 2. 회원은 신청 명의자의 공고일 거주지별 예치금을 적용한다.
-        if (member && model.exclusiveAreaM2().compareTo(rule.maxAreaInclusive()) <= 0) {
-            if ("41".equals(sido.asString())) {
-                return Outcome.from(amount.longValue() >= 2_000_000L);
-            }
-            if ("28".equals(sido.asString())) {
-                return Outcome.from(amount.longValue() >= 2_500_000L);
-            }
-        }
-        if (!rule.appliesTo(sido.asString(), model.exclusiveAreaM2())) {
-            return Outcome.UNVERIFIED;
-        }
-        return Outcome.from(rule.isSatisfiedBy(amount.longValue()));
+        Long minimum = rule.minimumFor(sido.asString(), model.exclusiveAreaM2(), member);
+        return minimum == null ? Outcome.UNVERIFIED : Outcome.from(amount.longValue() >= minimum);
     }
 
     private record AccountEvaluation(Outcome type, Outcome period, Outcome amount) { }

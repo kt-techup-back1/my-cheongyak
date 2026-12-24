@@ -107,14 +107,18 @@ class PublicReadConsumerIntegrationTest {
         assertThat(profiles.findMemberAnswers(member).orElseThrow().applicant().birthDate())
                 .isEqualTo(LocalDate.of(1990, 1, 1));
         assertThat(announcements.requireEligibilitySource(1024, 2050, 3101L).housingType())
-                .isEqualTo(AnnouncementImportService.HousingType.UNKNOWN);
+                .isEqualTo(AnnouncementImportService.HousingType.PRIVATE_APT);
         // 8개 유형 분석(#192)은 단건 분석 데이터에서 공고의 실제 주택 유형을 받습니다.
         jdbc.update("update announcement set housing_type = 'HAPPY_RENTAL' where id = 1024");
         try {
             assertThat(announcements.requireEligibilitySource(1024, 2050, 3101L).housingType())
                     .isEqualTo(AnnouncementImportService.HousingType.HAPPY_RENTAL);
-        } finally {
+            // 확인하지 못한 주택 유형은 다른 값으로 바꾸지 않고 UNKNOWN으로 전달합니다.
             jdbc.update("update announcement set housing_type = 'UNKNOWN' where id = 1024");
+            assertThat(announcements.requireEligibilitySource(1024, 2050, 3101L).housingType())
+                    .isEqualTo(AnnouncementImportService.HousingType.UNKNOWN);
+        } finally {
+            jdbc.update("update announcement set housing_type = 'PRIVATE_APT' where id = 1024");
         }
         assertThatThrownBy(() -> announcements.requireEligibilitySource(1024, 2050, 9999L))
                 .isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.status()).isEqualTo(404));
