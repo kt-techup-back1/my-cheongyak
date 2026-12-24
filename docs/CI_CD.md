@@ -11,7 +11,7 @@
 
 - PR 및 보호 브랜치 push: actionlint, Gitleaks(변경 커밋; 수동 실행 시 전체 도달 가능한 이력), PR Dependency Review(신규 High/Critical 취약 의존성).
 - GitHub Secret Scanning, Push Protection, Dependency Graph, Dependabot 보안 업데이트, CodeQL 기본 설정(Java 포함, 2026-12-09 확인).
-- Dependabot Actions 주간 업데이트, 최대 3개 PR, 자동 병합 없음.
+- Dependabot Actions·Gradle·npm(`frontend`) 주간 업데이트, 생태계별 최대 2~3개 PR, 자동 병합 없음.
 - 외부 Actions는 전체 커밋 SHA 고정, CLI 바이너리는 HTTPS 전용 다운로드·리디렉션과 SHA-256 검증, 토큰 최소 권한, PR에 운영 비밀정보 미주입.
 - 비밀정보 발견 시 공개 로그에 원문을 남기지 말고 키 폐기/교체. 테스트에는 가상 데이터만 사용한다.
 
@@ -20,7 +20,7 @@
 [저장소 보안 및 품질 검사](../.github/workflows/repository-checks.yml)가 PR과 보호 브랜치 push에서 변경 경로(`.github/scripts/ci-changes.py`, `--no-renames`)를 판별하고 [백엔드 워크플로](../.github/workflows/backend-ci.yml)를 호출한다.
 
 - **조건부 실행 원칙**: `README.md`, `SECURITY.md`, `docs/**/*.md`, `산출물/**/*.md`만 변경한 경우에만 `backend` 작업을 생략한다. 코드·빌드 설정·lockfile·테스트·마이그레이션·OpenAPI·워크플로·신규/미지 경로·빈 diff·비교 실패 시에는 백엔드 전체 검사를 실행한다.
-- **요약 게이트(`Repository CI summary`)**: `.github/scripts/ci-summary.py`가 `changes`, `workflow-lint`, `secret-scan`, `dependency-review`, `openapi-lint`, `backend`, `gradle-dependency-submission` 결과를 전수 검증한다. 실패·취소·누락·비정상 생략을 모두 실패로 처리하며, 문서 전용 변경의 정당한 `backend` 생략만 통과로 인정한다.
+- **요약 게이트(`Repository CI summary`)**: `.github/scripts/ci-summary.py`가 `changes`, `workflow-lint`, `secret-scan`, `dependency-review`, `openapi-lint`, `backend`, `frontend`, `gradle-dependency-submission` 결과를 전수 검증한다. 실패·취소·누락·비정상 생략을 모두 실패로 처리하며, 변경 분류에 맞는 `backend`·`frontend` 생략만 통과로 인정한다.
 - **빌드·캐시·잠금**: Java 21, 저장소의 Gradle Wrapper(버전은 `gradle/wrapper/gradle-wrapper.properties`가 기준), Checkstyle, `dependencyLocking` (`lockAllConfigurations()`, `LockMode.STRICT`, `gradle.lockfile`, CODEOWNERS 보호)을 적용한다. 의존성을 변경한 경우 `./gradlew dependencies --write-locks`로 lockfile을 갱신해 리뷰를 받는다. `gradle/actions/setup-gradle`의 `cache-provider: basic`을 사용하며 PR에서는 `cache-read-only: true`로 캐시 오염을 차단하고 기본 브랜치 push에서만 캐시를 기록한다. 빌드 명령은 `--no-build-cache clean check assemble`로 매번 전체 테스트와 커버리지를 새로 계산한다.
 - **테스트·아키텍처·커버리지**: 단위 테스트(`test`, JUnit5/Mockito + ArchUnit 계층 규칙)와 DB 통합 테스트(`integrationTest`, Testcontainers `postgres:17.12-alpine` + 적용된 Flyway 마이그레이션 전체)를 실행한다. 운영/공용 Supabase 연결 금지, 컨테이너 기동 실패·테스트 0건·전부 skip·JaCoCo 실행 파일 누락 시 실패한다. 두 테스트 실행 데이터를 합산해 전체 프로덕션 LINE 70% 이상을 강제하며(`jacocoTestReport`, `jacocoTestCoverageVerification`) `.github/scripts/verify-backend-reports.py`가 JUnit XML과 합산 JaCoCo XML을 독립 재검증한다. 합산 리포트와 별도로 단위(`jacocoUnitTestReport`)·통합(`jacocoIntegrationTestReport`) 리포트를 `build/reports/jacoco/{unit,integration}/`에 생성하며 합격 판정에는 쓰지 않는다.
 - **비활성 테스트 표시 (2026-12-15 결정, #178에서 구현 예정)**: 스켈레톤 단계의 `@Disabled` 테스트는 미구현 기능에만 쓰고 사유와 이슈 번호를 적는다. CI 요약은 통과 수와 별도로 비활성 테스트 개수와 목록(클래스·메서드·사유)을 표시하고, 비활성 테스트를 통과 실적으로 세지 않는다. 기존에 활성이던 테스트가 비활성으로 바뀌면 실패로 처리한다. 상세 기준은 [코드 안전장치 개선 계획 8절](POST_MIDTERM_CODE_SAFETY.md#8-전체-mvp-스켈레톤의-안전장치와-테스트-2026-12-15-결정-같은-날-추가-결정-반영)을 따른다.
@@ -37,7 +37,7 @@
 
 ## CD
 
-백엔드 CI에서 Node.js 24로 프론트엔드 단위 테스트를 실행하고, Gradle 검증 후 단일 서비스 Docker 이미지를 빌드한다. 이미지에는 정적 프론트엔드 자산을 담은 Spring Boot JAR과 Java 런타임이 들어간다. [실행 방법](../frontend/README.md#빌드와-배포)을 참고한다. React 전환 뒤에는 Gradle이 화면 빌드까지 맡고 Docker는 그 Gradle 빌드를 그대로 실행한다([아키텍처 4절 "화면 빌드·실행 통합"](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md#화면-빌드실행-통합-2026-12-15-추가-결정-설계안)).
+백엔드 CI가 Gradle 검증 후 단일 서비스 Docker 이미지를 빌드한다. 이미지에는 화면을 담은 Spring Boot JAR과 Java 런타임이 들어간다. 화면 빌드는 `bootJar`에 연결된 Gradle 작업(`gradle/frontend.gradle`)이 맡고 Docker는 같은 `bootJar`를 실행한다. [실행 방법](../frontend/README.md#빌드와-배포)과 [아키텍처 4절 "화면 빌드·실행 통합"](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md#화면-빌드실행-통합-2026-12-15-추가-결정-설계안)을 참고한다.
 
 GHCR 게시, 환경별 승인, 배포 후 Health Check와 롤백은 서버 및 레지스트리 선정 후 연결한다. PR에서 실제 배포하지 않는다.
 
@@ -92,16 +92,17 @@ GHCR 게시, 환경별 승인, 배포 후 Health Check와 롤백은 서버 및 �
 - #178 이후 계약 검증은 [코드 안전장치 8절](POST_MIDTERM_CODE_SAFETY.md#8-전체-mvp-스켈레톤의-안전장치와-테스트-2026-12-15-결정-같은-날-추가-결정-반영)의 기능별 활성 테스트 및 대표 위반 검출 기준을 따른다. 명세 lint 자체는 Spring 매핑·응답 또는 업무 조건을 실행하지 않는다.
 - CI 요약은 GitHub Actions Job Summary에서 확인한다. 주요 백엔드 JUnit XML, JaCoCo 및 Checkstyle 결과는 60일 보존한다. Scorecard 보존 기간은 기존 14일을 유지한다.
 
-## 프론트엔드 검사 (2026-12-15 추가 결정, 설계안)
+## 프론트엔드 검사 (2026-12-15 추가 결정, 2026-12-23 #198에서 구현)
 
-React 전환과 빌드 통합 PR에서 아래를 구현하고, 실제 실행 시간을 전후로 측정해 이 절을 확정한다. 기준은 [코드 안전장치 계획 9절](POST_MIDTERM_CODE_SAFETY.md#9-프론트엔드-안전장치와-감사-2026-12-15-추가-결정)이다.
+[화면 워크플로](../.github/workflows/frontend-ci.yml)를 `repository-checks.yml`이 호출한다. 기준은 [코드 안전장치 계획 9절](POST_MIDTERM_CODE_SAFETY.md#9-프론트엔드-안전장치와-감사-2026-12-15-추가-결정)이다.
 
-- **변경 분류** · `ci-changes.py`에 `frontend` 분류를 추가한다. 백엔드 코드만 바뀌면 화면 검사를 생략하고, `frontend/**`가 바뀌면 타입 검사·ESLint·Vitest·React Testing Library·프로덕션 빌드·Playwright·axe-core를, `openapi.yaml`·인증·보안·`FrontendController`·빌드 설정이 바뀌면 타입 재생성·타입 검사와 실제 Spring Boot 연동 시나리오를 실행한다. 분류가 불명확하면 전체를 실행한다.
-- **필수 체크** · 경로 필터로 체크 자체가 사라지면 병합 조건이 멈추므로, 새 화면 작업은 기존 `Repository CI summary`가 결과를 모아 판정한다. 필수 체크 이름과 기준은 낮추지 않는다.
-- **백엔드 CI 영향** · `assemble`의 `bootJar`가 화면 빌드를 포함하게 되어 백엔드 작업 시간이 늘 수 있다(미측정). Gradle 작업 캐시와 npm 잠금 파일 기준 캐시로 화면 소스가 그대로면 다시 빌드하지 않게 하고, 늘어난 시간을 측정해 기록한다. `test`·`integrationTest`에는 화면 빌드를 연결하지 않는다.
-- **중복 빌드** · CI의 Gradle 검사와 Docker 이미지 빌드가 각각 `bootJar`를 실행하는 현재 구조는 화면에도 그대로 적용된다. 별도 npm 단계는 두지 않으며, 중복 시간이 크면 Docker 빌드 캐시 활용을 검토한다.
-- **Lighthouse·시각 회귀** · 주요 화면 기준선을 저장하고 PR에서 비교한다. 측정 환경 차이로 흔들리는 수치는 기준과 허용 범위를 측정 후 정한다.
-- **의존성** · Node 버전과 `package-lock.json`을 고정하고 Dependabot npm 생태계를 추가한다. 화면 결과물과 생성 타입은 커밋하지 않는다.
+- **변경 분류** · `ci-changes.py`의 `frontend` 분류는 백엔드 코드만 바뀐 PR과 문서만 바뀐 PR에서 화면 검사를 생략한다. 백엔드 코드는 `src/test`, `src/integrationTest`, `src/main/resources/db`, `config/checkstyle`, 그리고 보안·인증(`security`, `member/account`, `common/ratelimit`)과 화면 제공(`common/web`, `common/dev`)을 뺀 `src/main/java`다. `frontend/**`, `openapi.yaml`, 빌드 설정, 워크플로, 분류하지 못한 경로는 화면 검사를 실행한다.
+- **검사 내용** · `checks` 작업은 `npm run check`(형식·타입 재생성과 검사·프로덕션 빌드·ESLint·의존 방향·Vitest)와 전환 전 화면의 단위 테스트를, `e2e` 작업은 화면을 담은 JAR을 일회용 DB로 띄워 Playwright 시나리오와 axe-core를 실행한다. Mock 모드는 따로 실행하며 API 연동 근거로 쓰지 않는다.
+- **필수 체크** · `Repository CI summary`가 화면 결과를 함께 판정한다. 실패·취소와 분류 결과에 맞지 않는 생략은 실패로 처리한다. 필수 체크 이름과 기준은 그대로다.
+- **백엔드 CI 영향** · `assemble`의 `bootJar`가 화면 빌드를 포함한다. `test`·`integrationTest`에는 연결하지 않는다. 개발 PC(Apple Silicon)에서는 패키지가 설치된 상태의 화면 빌드가 약 4초였다. 비교 기준인 연결 전 백엔드 작업은 8분 10초(PR #303, 2026-12-23)이며, Actions에서 늘어난 시간은 첫 실행 뒤 여기에 기록한다(미측정).
+- **중복 빌드** · Gradle 검사, Docker 이미지, `e2e`가 각각 `bootJar`를 실행한다. 별도 npm 단계는 두지 않으며, 측정한 시간이 크면 캐시를 검토한다.
+- **의존성** · Node 버전(`frontend/.node-version`)과 SHA-256(`gradle/frontend.gradle`), `package-lock.json`을 고정하고 Dependabot npm을 주간으로 확인한다. Node 버전을 올릴 때는 버전과 SHA-256을 함께 바꾼다. 화면 결과물과 생성 타입은 커밋하지 않는다.
+- **Lighthouse·시각 회귀 (미구현)** · 주요 화면 기준선을 저장하고 PR에서 비교한다. 측정 환경 차이로 흔들리는 수치는 기준과 허용 범위를 측정 후 정한다.
 
 ## KT 선택 과업 완료 기준
 

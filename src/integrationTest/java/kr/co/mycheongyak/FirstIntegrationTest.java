@@ -26,6 +26,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.SpringBootVersion;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -118,6 +121,15 @@ class FirstIntegrationTest {
         properties.add("my-cheongyak.jwt.issuer", () -> JWT_ISSUER);
         properties.add("my-cheongyak.jwt.audience", () -> JWT_AUDIENCE);
         properties.add("my-cheongyak.jwt.secret-base64", () -> Base64.getEncoder().encodeToString(ACCESS_TEST_KEY));
+    }
+
+    /** 실제 앱에서도 예약 스케줄러가 둘로 나뉘고, 기존 전용 실행기가 그대로 남는지 확인합니다. */
+    @Test
+    void schedulersAreSeparatedWithoutReplacingExistingExecutors(@Autowired ApplicationContext context) {
+        assertThat(context.getBeanNamesForType(ThreadPoolTaskScheduler.class))
+                .containsExactlyInAnyOrder("taskScheduler", "notificationScheduler");
+        assertThat(context.getBeanNamesForType(ThreadPoolTaskExecutor.class))
+                .containsExactlyInAnyOrder("accountMailExecutor", "announcementSyncExecutor");
     }
 
     @BeforeAll
@@ -470,6 +482,14 @@ class FirstIntegrationTest {
     @Test
     void directErrorEndpointRemainsForbidden() throws Exception {
         assertThat(request("GET", "/error", null, null).statusCode()).isEqualTo(403);
+    }
+
+    /** 개발 환경에서는 화면이 답변 입력과 검증 패널을 켠 채로 열리는지 확인합니다. */
+    @Test
+    void opensDraftAndInspectionOnDevelopmentScreens() throws Exception {
+        assertThat(request("GET", "/notice/1024", null, null).body())
+                .contains("data-draft=\"on\"", "data-inspection=\"on\"");
+        assertThat(request("GET", "/assets/inspection-fixture.js", null, null).statusCode()).isEqualTo(200);
     }
 
     /** test 프로필에서 Swagger 문서와 확인 페이지가 열리는지 확인합니다. */

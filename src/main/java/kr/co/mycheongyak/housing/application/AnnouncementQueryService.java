@@ -16,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Collection;
 import java.util.Optional;
@@ -144,7 +146,7 @@ public class AnnouncementQueryService {
                 .collect(java.util.stream.Collectors.groupingBy(NoticeQuantity::housingModelId));
         var schedules = repository.findSchedulesForNotices(ids).stream().collect(Collectors.groupingBy(NoticeSchedule::announcementId));
         var complexes = repository.findComplexesForNotices(ids).stream().collect(Collectors.groupingBy(NoticeComplex::announcementId));
-        return notices.stream().map(notice -> new CandidateNotice(notice.id(), notice.revision(), notice.region(),
+        return notices.stream().map(notice -> new CandidateNotice(notice.id(), notice.revision(), notice.noticeFingerprint(), notice.region(),
                 notice.noticeDate(), notice.title(), NoticeLinks.publicLink(notice.officialUrl()), notice.sourceStatus(),
                 notice.housingClassification(), notice.housingAreaCodes(), notice.remainingSupplyKind(), AnnouncementImportService.HousingType.valueOf(notice.housingType()),
                 AnnouncementImportService.RecruitmentType.valueOf(notice.recruitmentType()),
@@ -164,13 +166,61 @@ public class AnnouncementQueryService {
                         .toList())).toList();
     }
 
-    public record CandidateNotice(long announcementId, long revision, String region, LocalDate noticeDate,
+    public record CandidateNotice(long announcementId, long revision, String noticeFingerprint, String region, LocalDate noticeDate,
                                   String title, String officialUrl, String sourceStatus, String housingClassification,
                                   List<String> housingAreaCodes, String remainingSupplyKind,
                                   AnnouncementImportService.HousingType housingType,
                                   AnnouncementImportService.RecruitmentType recruitmentType,
                                   List<CandidateSupply> supplies, List<CandidateModel> models,
-                                  List<OfficialSchedule> schedules, List<CandidateComplex> complexes) { }
+                                  List<OfficialSchedule> schedules, List<CandidateComplex> complexes) {
+        public boolean receiptsClosed(LocalDate today) {
+            var receipts = schedules.stream().filter(s -> RECEIPT_TYPES.contains(s.eventType())).toList();
+            return !receipts.isEmpty() && receipts.stream()
+                    .allMatch(s -> s.endsOn() != null && s.endsOn().isBefore(today));
+        }
+
+        /** 같은 배치에서 읽은 공급·주택형·수량을 상세 분석과 동일한 공고 버전으로 조합한다. */
+        public List<EligibilitySource> eligibilitySources() {
+            var result = new ArrayList<EligibilitySource>();
+            var recruitment = new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.valueOf(recruitmentType.name()),
+                    remainingSupplyKind == null ? null : EligibilitySource.RemainingSupplyKind.valueOf(remainingSupplyKind));
+            var bySupply = new HashMap<Long, List<EligibilitySource.Model>>();
+            for (var model : models) {
+                for (var quantity : model.quantities()) {
+                    var linked = bySupply.computeIfAbsent(quantity.supplyId(), ignored -> new ArrayList<>());
+                    if ("CONFIRMED".equals(quantity.status()) && Integer.valueOf(0).equals(quantity.householdCount())) {
+                        continue;
+                    }
+                    linked.add(new EligibilitySource.Model(model.modelId(), model.exclusiveAreaM2(),
+                            quantity.householdCount(), quantity.status()));
+                }
+            }
+            for (var supply : supplies) {
+                var routes = schedules.stream()
+                        .filter(s -> Objects.equals(s.supplyId(), supply.supplyId()) && RECEIPT_TYPES.contains(s.eventType()))
+                        .map(s -> new EligibilitySource.Schedule(s.scheduleId(), s.eventType(), s.startsOn(), s.endsOn(), s.area()))
+                        .toList();
+                var linked = bySupply.get(supply.supplyId());
+                // 연결 누락은 확인 보류로 남기고 수량이 모두 0으로 확인된 공급은 제외한다.
+                if (linked == null) {
+                    result.add(source(supply, null, routes, recruitment));
+                    continue;
+                }
+                for (var model : linked) {
+                    var verified = "UNVERIFIED_MAPPING".equals(model.quantityStatus()) ? null : model;
+                    result.add(source(supply, verified, routes, recruitment));
+                }
+            }
+            return List.copyOf(result);
+        }
+
+        private EligibilitySource source(CandidateSupply supply, EligibilitySource.Model model,
+                                         List<EligibilitySource.Schedule> routes, EligibilitySource.Recruitment recruitment) {
+            return new EligibilitySource(announcementId, revision, noticeFingerprint, noticeDate, officialUrl, region,
+                    sourceStatus, housingClassification, housingAreaCodes, supply.supplyId(), supply.type(), model,
+                    routes, recruitment, housingType);
+        }
+    }
 
     public record CandidateComplex(long complexId, String name, String address,
                                    BigDecimal latitude, BigDecimal longitude) { }
