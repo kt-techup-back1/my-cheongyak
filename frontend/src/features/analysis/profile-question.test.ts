@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import type { ConditionCheck, Profile } from '../../shared/api/types';
 import { questionFor } from './profile-question';
 
@@ -6,6 +6,10 @@ const unanswered = (conditionCode: string, status: ConditionCheck['status'] = 'N
   ({ conditionCode, status, label: '조건' }) as ConditionCheck;
 const ask = (code: string, profile: Profile, applicant: 'SELF' | 'SPOUSE' = 'SELF') =>
   questionFor(unanswered(code), applicant, profile);
+
+afterEach(() => {
+  delete document.documentElement.dataset.unborn;
+});
 
 it('조건마다 비어 있는 첫 질문으로 보낸다', () => {
   expect(ask('APPLICATION_RESIDENCE', {})).toEqual({ section: 'basic', question: 'sidoCode' });
@@ -59,4 +63,20 @@ it('기혼이면 배우자의 이력도 묻고, 배우자 명의면 배우자 �
 it('답변 문제가 아니거나 모르는 조건이면 보내지 않는다', () => {
   expect(questionFor(unanswered('HOUSEHOLDER', 'UNKNOWN'), 'SELF', {})).toBeUndefined();
   expect(ask('SOMETHING_NEW', {})).toBeUndefined();
+});
+
+it('태아 수는 받는 환경에서, 다른 답을 모두 채운 뒤에만 묻는다', () => {
+  const profile: Profile = {
+    maritalStatus: 'MARRIED',
+    householdMembersComplete: true,
+    factConfirmationDates: { householdConfirmedOn: '2026-12-23' },
+  };
+  const unborn = { section: 'household', question: 'unbornChildCount' };
+  expect(ask('SP-NEW', profile)).not.toEqual(unborn);
+
+  document.documentElement.dataset.unborn = 'on';
+  expect(ask('SP-NEW', profile)).toEqual(unborn);
+  expect(ask('SP-NEW', { ...profile, factConfirmationDates: {} })?.question).toBe('confirmation');
+  expect(ask('SP-NEW', { ...profile, unbornChildCount: 0 })).not.toEqual(unborn);
+  expect(ask('SP-ELDER', profile)).not.toEqual(unborn);
 });

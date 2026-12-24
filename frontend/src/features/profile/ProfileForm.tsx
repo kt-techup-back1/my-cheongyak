@@ -31,11 +31,12 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
     defaultValues: emptyProfile,
   });
   const [sidoCode, accountType] = useWatch({ control, name: ['sidoCode', 'accountType'] });
-  const { message, setMessage, busy, restore, store, remove } = useDraftRequests({
-    onRestored: ({ answers }) => reset(fromAnswers(answers)),
-    onRemoved: () => reset(emptyProfile),
-    onStored,
-  });
+  const { message, setMessage, busy, unbornStored, restore, store, remove, withdrawUnborn } =
+    useDraftRequests({
+      onRestored: ({ answers }) => reset(fromAnswers(answers)),
+      onRemoved: () => reset(emptyProfile),
+      onStored,
+    });
   useInspectionContext(['draft', 'save', 'replace', 'remove'], { draft: () => void restore() });
   useEffect(() => {
     void restore(!restoreRequested);
@@ -99,6 +100,18 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
       '서비스 모드에서 저장 답변 삭제 버튼을 누르면 요청이 전송됩니다.',
     );
     if (!blocked) void remove();
+  }
+
+  async function withdraw() {
+    const blocked = blockedByInspection(
+      'save',
+      '동의 철회 기능은 서비스 모드에 있습니다. API 검증 패널에서는 조회를 다시 실행할 수 있습니다.',
+      '서비스 모드에서 동의 철회 버튼을 누르면 요청이 전송됩니다.',
+    );
+    if (blocked) return undefined;
+    const result = await withdrawUnborn();
+    if (result) setValue('unbornChildCount', '');
+    return result;
   }
 
   if (!question) return null;
@@ -177,6 +190,8 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
               control={control}
               disabled={busy}
               headingId={headingId}
+              unbornStored={unbornStored}
+              onWithdraw={withdraw}
               onChoose={(name) => {
                 // 거주 시작일은 선택한 시·도의 값이라, 시·도를 바꾸면 다시 입력받습니다.
                 if (name === 'sidoCode') setValue('sidoSince', emptyDate);

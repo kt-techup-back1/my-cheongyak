@@ -1,4 +1,5 @@
 import type { GuestAnswers } from '../../shared/api/types';
+import { isUnbornEnabled } from '../../shared/config/runtime';
 import { pad2 } from '../../shared/lib/format';
 
 export interface DateParts {
@@ -13,6 +14,8 @@ export interface ProfileValues {
   sidoCode: string;
   sidoSince: DateParts;
   overseasStayExceeded: string;
+  /** 따로 동의하고 고른 태아 수입니다. 빈 문자열은 0명이 아니라 답하지 않은 것입니다. */
+  unbornChildCount: string;
   accountType: string;
   qualifyingJoinedOn: DateParts;
   /** 만 원 단위 입력값 */
@@ -25,6 +28,7 @@ export const emptyProfile: ProfileValues = {
   sidoCode: '',
   sidoSince: emptyDate,
   overseasStayExceeded: '',
+  unbornChildCount: '',
   accountType: '',
   qualifyingJoinedOn: emptyDate,
   recognizedAmount: '',
@@ -72,6 +76,10 @@ export function toAnswers(values: ProfileValues): GuestAnswers | null {
   }
   if (Object.keys(residence).length) answers.residence = residence;
 
+  if (isUnbornEnabled() && values.unbornChildCount !== '') {
+    answers.unbornChildCount = Number(values.unbornChildCount);
+  }
+
   const account: Account = {};
   if (values.accountType) {
     account.type = known<NonNullable<Account['type']>>(values.accountType);
@@ -92,6 +100,7 @@ const choice = (value: string | null | undefined) => (value === null ? 'null' : 
 export function fromAnswers({
   birthDate,
   residence,
+  unbornChildCount,
   subscriptionAccount,
 }: GuestAnswers): ProfileValues {
   const sidoCode = residence?.current?.sidoCode;
@@ -104,6 +113,7 @@ export function fromAnswers({
     sidoCode: choice(sidoCode),
     sidoSince: toDateParts(since),
     overseasStayExceeded: choice(residence?.overseasStayExceeded),
+    unbornChildCount: unbornChildCount == null ? '' : String(unbornChildCount),
     accountType: choice(subscriptionAccount?.type),
     qualifyingJoinedOn: toDateParts(subscriptionAccount?.qualifyingJoinedOn),
     recognizedAmount: amount == null ? '' : String(Math.round(amount / WON_PER_MAN)),
@@ -115,6 +125,7 @@ export const demoProfile: ProfileValues = {
   sidoCode: '11',
   sidoSince: toDateParts('2020-01-01'),
   overseasStayExceeded: 'NO',
+  unbornChildCount: '',
   accountType: 'HOUSING_SUBSCRIPTION_SAVINGS',
   qualifyingJoinedOn: toDateParts('2019-03-15'),
   recognizedAmount: '300',
