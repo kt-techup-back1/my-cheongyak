@@ -2,7 +2,6 @@ package kr.co.mycheongyak.member.interest.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import kr.co.mycheongyak.common.ApiException;
-import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
 import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import kr.co.mycheongyak.common.ApiInput;
 import kr.co.mycheongyak.common.web.StrictJsonRequest;
@@ -12,7 +11,7 @@ import kr.co.mycheongyak.member.interest.application.MemberInterestService.Inter
 import kr.co.mycheongyak.member.interest.application.MemberInterestService.InterestUpdate;
 import kr.co.mycheongyak.member.interest.application.MemberInterestService.Status;
 import kr.co.mycheongyak.member.interest.application.MemberInterestService.View;
-import org.springframework.context.annotation.Profile;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -27,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** 인증된 회원의 즐겨찾기와 신청 기록을 검증해 관심 서비스로 전달합니다. */
 @RestController
 @RequestMapping("/api/v1/interests")
-@Profile(ScaffoldingProfiles.DEVELOPMENT)
+@ConditionalOnProperty(name = "my-cheongyak.alerts.api-enabled", havingValue = "true")
 class MemberInterestController {
     private final MemberInterestService interests;
     private final StrictJsonRequest json;
