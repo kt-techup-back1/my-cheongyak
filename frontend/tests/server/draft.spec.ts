@@ -257,3 +257,19 @@ test('답변을 열지 않는 환경에서는 개인 API를 부르지 않는다'
   await expect(page.locator('.notice-row').first()).toBeVisible();
   expect(personal).toEqual([]);
 });
+
+test('입력하던 답변을 잃지 않고 처리방침을 새 창에서 확인한다', async ({ page }) => {
+  await page.goto('/profile');
+  await fillDate(page, '생년월일', ['1999', '04', '20']);
+  for (const place of [page.getByRole('main'), page.getByRole('contentinfo')]) {
+    const opened = page.waitForEvent('popup');
+    await place.getByRole('link', { name: '개인정보 처리방침(새 창)' }).press('Enter');
+    const policy = await opened;
+    await expect(policy).toHaveURL('/privacy');
+    await expect(
+      policy.getByRole('heading', { level: 1, name: '개인정보 처리방침' }),
+    ).toBeVisible();
+    await policy.close();
+  }
+  await expect(page.getByLabel('생년월일 년', { exact: true })).toHaveValue('1999');
+});
