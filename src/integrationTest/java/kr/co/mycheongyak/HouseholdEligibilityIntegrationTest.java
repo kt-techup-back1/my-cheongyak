@@ -67,6 +67,19 @@ class HouseholdEligibilityIntegrationTest {
     int port;
 
     @Test
+    void incompleteApplicantProfileCanAnalyzeAllSpecialSupplies(@Autowired JdbcTemplate jdbc) throws Exception {
+        long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
+                Long.class);
+        String token = FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+        profileRequest(token, "{\"revision\":null,\"maritalStatus\":\"SINGLE\",\"applyingWith\":\"ALONE\"}", 200);
+
+        for (long supplyId = 2052; supplyId <= 2056; supplyId++) {
+            var result = analysisResponse(token, supplyId, "");
+            assertThat(result.path("status").asString()).isEqualTo("NEEDS_REVIEW");
+        }
+    }
+
+    @Test
     void familyOwnerBlocksConfirmedHomelessCondition(@Autowired JdbcTemplate jdbc) throws Exception {
         long id = jdbc.queryForObject("insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
                 Long.class);
