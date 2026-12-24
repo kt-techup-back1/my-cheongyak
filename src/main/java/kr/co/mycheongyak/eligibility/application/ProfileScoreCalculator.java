@@ -7,6 +7,7 @@ import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreRes
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultStatus;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.AssumedGroup;
 import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
+import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog.DependentRules;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.AccountType;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.HouseholdFacts;
@@ -28,20 +29,16 @@ final class ProfileScoreCalculator {
     private static final int MAX_ACCOUNT_POINTS = 17;
     private static final LocalDate MINOR_PERIOD_SPLIT = LocalDate.of(2024, 1, 1);
     private static final LocalDate MINOR_CAP_EFFECTIVE = LocalDate.of(2024, 7, 1);
-    private static final LocalDate DEPENDENT_RULES_EFFECTIVE = LocalDate.of(2027, 11, 25);
 
     private ProfileScoreCalculator() {
     }
 
-    static ProfileScore calculate(ProfileAnswersSnapshot profile, LocalDate date) {
-        return calculate(profile, date, false);
-    }
-
-    static ProfileScore calculate(ProfileAnswersSnapshot profile, LocalDate date, boolean elderlyParentSupply) {
+    static ProfileScore calculate(ProfileAnswersSnapshot profile, LocalDate date, boolean elderlyParentSupply,
+                                  DependentRules rules) {
         var checks = marriageChecks(profile, elderlyParentSupply);
         List<ScoreItem> items = List.of(
                 item("POINT-HOME", checks.home() ? home(profile, date) : null, "무주택 기간"),
-                item("POINT-DEP", checks.dependents() ? dependents(profile, date) : null, "부양가족 수"),
+                item("POINT-DEP", checks.dependents() ? dependents(profile, date, rules) : null, "부양가족 수"),
                 item("POINT-ACCOUNT", checks.account() ? account(profile, date, elderlyParentSupply) : null, "청약통장 가입기간"));
         var missing = items.stream().filter(item -> item.points() == null).map(ScoreItem::name).toList();
         int sum = items.stream().filter(item -> item.points() != null).mapToInt(ScoreItem::points).sum();
@@ -84,13 +81,14 @@ final class ProfileScoreCalculator {
         return new MarriageChecks(home, known, known || status != null && elderlyParentSupply);
     }
 
-    static List<String> missingInputs(ProfileAnswersSnapshot profile, LocalDate date, boolean elderlyParentSupply) {
+    static List<String> missingInputs(ProfileAnswersSnapshot profile, LocalDate date, boolean elderlyParentSupply,
+                                      DependentRules rules) {
         var checks = marriageChecks(profile, elderlyParentSupply);
         var missing = new ArrayList<String>();
         if (!checks.home() || missingHomeInputs(profile, date)) {
             missing.add("POINT-HOME");
         }
-        if (!checks.dependents() || dependents(profile, date) == null) {
+        if (!checks.dependents() || dependents(profile, date, rules) == null) {
             missing.add("POINT-DEP");
         }
         if (!checks.account() || missingAccountInputs(profile, date, elderlyParentSupply)) {
@@ -229,13 +227,13 @@ final class ProfileScoreCalculator {
         return date == null || member.disposedHomeOn().isBefore(date);
     }
 
-    private static Integer dependents(ProfileAnswersSnapshot profile, LocalDate date) {
+    private static Integer dependents(ProfileAnswersSnapshot profile, LocalDate date, DependentRules rules) {
         if (!Boolean.TRUE.equals(profile.applicant().householdMembersComplete())) {
             return null;
         }
         int count = marriedAt(profile, date) ? 1 : 0;
         for (var member : profile.household()) {
-            Boolean eligible = dependent(profile, member.facts(), date);
+            Boolean eligible = dependent(profile, member.facts(), date, rules);
             if (eligible == null) {
                 return null;
             }
@@ -247,7 +245,8 @@ final class ProfileScoreCalculator {
     }
 
     // 제외가 확인된 세대원과 사실관계가 부족한 세대원을 구분한다.
-    private static Boolean dependent(ProfileAnswersSnapshot profile, HouseholdFacts facts, LocalDate date) {
+    private static Boolean dependent(ProfileAnswersSnapshot profile, HouseholdFacts facts, LocalDate date,
+                                     DependentRules rules) {
         if (facts == null || facts.relationship() == null) {
             return null;
         }
@@ -269,9 +268,11 @@ final class ProfileScoreCalculator {
         if (facts.ownsHome()) {
             return false;
         }
-        // 제1635호 부칙 제2조: 해외체류 제한과 30세 이상 직계비속의 등재기간 변경은 같은 공고일부터 적용한다.
-        boolean revised = date != null && !date.isBefore(DEPENDENT_RULES_EFFECTIVE);
-        if (revised && facts.overseasStayExceeded() != OverseasStay.NO) {
+        // 공고일이 없으면 입력 누락만 확인하고, 기준일에 적용할 법령이 없으면 부양가족 판정을 보류한다.
+        if (date != null && rules == null) {
+            return null;
+        }
+        if (date != null && rules.overseasStayRestriction() && facts.overseasStayExceeded() != OverseasStay.NO) {
             // 30세 미만 직계비속은 공고일 국내 체류 예외를 확인하기 전까지 보류한다(#205).
             if (facts.overseasStayExceeded() == null || facts.relationship() == Relationship.LINEAL_DESCENDANT
                     && facts.birthDate().plusYears(30).isAfter(date)) {
@@ -283,10 +284,8 @@ final class ProfileScoreCalculator {
             if (!childRegisterConfirmed(profile, facts, date) || facts.isUnmarried() == null) {
                 return null;
             }
-            // 06-1 §4: 30세 이상 미혼 직계비속의 계속 등재 기간은 공고일 기준으로 변경된다.
-            int years = revised ? 3 : 1;
             return facts.isUnmarried() && (date == null || facts.birthDate().plusYears(30).isAfter(date)
-                    || !facts.joinedHouseholdOn().plusYears(years).isAfter(date));
+                    || !facts.joinedHouseholdOn().plusYears(rules.adultChildRegistrationYears()).isAfter(date));
         }
         if ((facts.relationship() == Relationship.SPOUSE_LINEAL_ASCENDANT && !marriedAt(profile, date))
                 || afterReference(facts.joinedHouseholdOn().plusYears(3), date)
