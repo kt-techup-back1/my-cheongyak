@@ -105,6 +105,33 @@ class DevelopmentDocsControllerTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("analyzeGuestEligibility");
     }
 
+    /** 가입·로그인을 더한 시연 문서에 네 API와 그 요청·응답 정의가 빠짐없이 들어가는지 확인합니다. */
+    @Test
+    void signInOperationsBringEveryReferencedComponent() throws IOException {
+        JsonNode demo = DevelopmentDocsController.scaffold(contract(), true);
+        var before = operationIds(demo);
+
+        DevelopmentDocsController.addSignInOperations((ObjectNode) demo, contract("openapi.yaml"));
+
+        before.addAll(Set.of("signUp", "login", "reissue", "logout"));
+        assertThat(operationIds(demo)).isEqualTo(before);
+        assertThat(demo.findValuesAsString("$ref")).isNotEmpty().allSatisfy(reference ->
+                assertThat(demo.at(reference.substring(1)).isMissingNode()).as(reference).isFalse());
+        assertThat(demo.at("/components/securitySchemes/refreshToken").isMissingNode()).isFalse();
+    }
+
+    /** 가입·로그인 중 미구현으로 표시된 API가 있으면 시연 문서에 넣지 않는지 확인합니다. */
+    @Test
+    void signInOperationsStayHiddenWhileNotImplemented() throws IOException {
+        JsonNode demo = DevelopmentDocsController.scaffold(contract(), true);
+        var full = contract("openapi.yaml");
+        ((ObjectNode) full.path("x-scaffolding-contract").path("notImplemented")).putArray("operationIds").add("reissue");
+
+        DevelopmentDocsController.addSignInOperations((ObjectNode) demo, full);
+
+        assertThat(operationIds(demo)).contains("signUp", "login", "logout").doesNotContain("reissue");
+    }
+
     /** 문서에 남은 모든 operationId를 모읍니다. */
     private static TreeSet<String> operationIds(JsonNode document) {
         var ids = new TreeSet<String>();
@@ -125,8 +152,11 @@ class DevelopmentDocsControllerTest {
     }
 
     private static ObjectNode contract() throws IOException {
-        try (var input = DevelopmentDocsControllerTest.class
-                .getResourceAsStream("/contracts/openapi-first-integration.yaml")) {
+        return contract("openapi-first-integration.yaml");
+    }
+
+    private static ObjectNode contract(String file) throws IOException {
+        try (var input = DevelopmentDocsControllerTest.class.getResourceAsStream("/contracts/" + file)) {
             return (ObjectNode) new YAMLMapper().readTree(input);
         }
     }

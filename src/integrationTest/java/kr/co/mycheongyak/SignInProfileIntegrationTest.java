@@ -1,6 +1,5 @@
 package kr.co.mycheongyak;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -11,6 +10,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -21,7 +21,6 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assertions.fail;
 
 /** 실행 환경별 JWT 설정 요구와 가입·로그인 노출 범위를 실제 앱으로 확인합니다(#81). */
 @Testcontainers
@@ -201,17 +200,37 @@ class SignInProfileIntegrationTest {
 
     /** 가입·로그인이 켜진 demo의 Swagger에는 두 API가 보이고, 꺼진 demo에서는 보이지 않는지 확인합니다. */
     @Test
-    @Disabled("미구현: #213 demo Swagger의 가입·로그인 표시")
-    void demoSwaggerListsSignInOnlyWhileItIsEnabled() {
-        // TODO(김한욱, #213): /dev/openapi 응답의 operation 목록을 설정별로 비교합니다.
-        //   - 호출 가능한 API와 문서의 API가 같은지 ScaffoldingProfileIntegrationTest의 demo 검사와 함께 확인합니다.
+    void demoSwaggerListsSignInOnlyWhileItIsEnabled() throws Exception {
+        var signIn = List.of("signUp", "login", "reissue", "logout");
+        for (boolean enabled : List.of(true, false)) {
+            // Given: demo 프로필을 SIGN_IN_ENABLED=true와 false로 각각 실행합니다.
+            try (var app = start("demo", "--SIGN_IN_ENABLED=" + enabled); var client = HttpClient.newHttpClient()) {
+                // When: /dev/openapi를 읽습니다.
+                var response = client.send(HttpRequest.newBuilder(uri(app, "/").resolve("/dev/openapi")).build(),
+                        HttpResponse.BodyHandlers.ofString());
+                var listed = new ArrayList<String>();
+                new JsonMapper().readTree(response.body()).path("paths").forEach(path -> path.forEach(operation ->
+                        listed.add(operation.path("operationId").asString())));
 
-        // Given: demo 프로필을 SIGN_IN_ENABLED=true와 false로 각각 실행합니다.
+                // Then: true면 이 설정으로 열리는 네 API가 있고, false면 없으며, 미구현(501) API는 어느 쪽에도 없습니다.
+                assertThat(listed).contains("getAnnouncement").doesNotContainAnyElementsOf(notImplemented());
+                if (enabled) {
+                    assertThat(listed).containsAll(signIn);
+                } else {
+                    assertThat(listed).doesNotContainAnyElementsOf(signIn);
+                }
+            }
+        }
+    }
 
-        // When: /dev/openapi를 읽습니다.
-
-        // Then: true면 signUp·login이 있고, false면 없으며, 미구현(501) API는 어느 쪽에도 없습니다.
-        fail("기능 구현 후 활성화합니다.");
+    private static List<String> notImplemented() throws Exception {
+        try (var input = SignInProfileIntegrationTest.class.getResourceAsStream("/contracts/openapi.yaml")) {
+            var ids = new ArrayList<String>();
+            new YAMLMapper().readTree(input).at("/x-scaffolding-contract/notImplemented/operationIds")
+                    .forEach(id -> ids.add(id.asString()));
+            assertThat(ids).isNotEmpty();
+            return ids;
+        }
     }
 
     private static ConfigurableApplicationContext start(String profiles, String... extra) {
