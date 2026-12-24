@@ -6,7 +6,7 @@ import java.time.Duration;
 import java.util.Map;
 
 /** 요청 수, 충전 주기와 API별 예외를 환경 설정에서 관리합니다. */
-@ConfigurationProperties("mycheongyak.rate-limit")
+@ConfigurationProperties("my-cheongyak.rate-limit")
 public record RateLimitSettings(long maximumBuckets, Duration bucketExpiry, Map<String, Limit> policies,
                                 Map<String, String> overrides) {
     public RateLimitSettings {

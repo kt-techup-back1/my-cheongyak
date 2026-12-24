@@ -20,8 +20,8 @@ import java.net.http.HttpResponse;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "mycheongyak.rate-limit.policies.compute.requests=2",
-        "mycheongyak.rate-limit.policies.compute.period=1h"
+        "my-cheongyak.rate-limit.policies.compute.requests=2",
+        "my-cheongyak.rate-limit.policies.compute.period=1h"
 })
 @ActiveProfiles("test")
 @Testcontainers

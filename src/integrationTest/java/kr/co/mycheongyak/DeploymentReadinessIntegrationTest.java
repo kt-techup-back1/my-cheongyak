@@ -32,8 +32,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DeploymentReadinessIntegrationTest {
     private static final String LIST = "/api/v1/announcements";
     private static final String TRUST_PROXY = "--FORWARD_HEADERS_STRATEGY=native";
-    private static final String[] ONE_READ = {"--mycheongyak.rate-limit.policies.read.requests=1",
-            "--mycheongyak.rate-limit.policies.read.period=10m"};
+    private static final String[] ONE_READ = {"--my-cheongyak.rate-limit.policies.read.requests=1",
+            "--my-cheongyak.rate-limit.policies.read.period=10m"};
 
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
@@ -42,8 +42,8 @@ class DeploymentReadinessIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "demo", "test"})
     void healthIsPublicWithoutDetailsInEveryProfile(String profiles) throws Exception {
-        try (var app = start(POSTGRES, profiles, "--mycheongyak.rate-limit.policies.global.requests=1",
-                "--mycheongyak.rate-limit.policies.global.period=10m"); var client = HttpClient.newHttpClient()) {
+        try (var app = start(POSTGRES, profiles, "--my-cheongyak.rate-limit.policies.global.requests=1",
+                "--my-cheongyak.rate-limit.policies.global.period=10m"); var client = HttpClient.newHttpClient()) {
             // 전역 제한이 1건이어도 반복되는 상태 확인은 429가 되지 않아야 합니다.
             for (int i = 0; i < 5; i++) {
                 var health = get(client, app, "/actuator/health");

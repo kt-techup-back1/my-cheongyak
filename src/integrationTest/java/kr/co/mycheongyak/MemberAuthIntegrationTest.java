@@ -109,7 +109,7 @@ class MemberAuthIntegrationTest {
         properties.add("my-cheongyak.jwt.audience", () -> "mycheongyak-integration");
         properties.add("my-cheongyak.jwt.secret-base64", () -> Base64.getEncoder().encodeToString(ACCESS_TEST_KEY));
         for (String policy : List.of("signup", "account", "auth", "reissue", "write", "global", "admin-service")) {
-            properties.add("mycheongyak.rate-limit.policies." + policy + ".requests", () -> 1000);
+            properties.add("my-cheongyak.rate-limit.policies." + policy + ".requests", () -> 1000);
         }
     }
 

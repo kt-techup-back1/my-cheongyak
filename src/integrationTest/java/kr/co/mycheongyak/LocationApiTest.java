@@ -44,8 +44,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "mycheongyak.rate-limit.policies.external.requests=1000",
-        "mycheongyak.rate-limit.policies.compute.requests=1000"})
+        "my-cheongyak.rate-limit.policies.external.requests=1000",
+        "my-cheongyak.rate-limit.policies.compute.requests=1000"})
 @ActiveProfiles("test")
 @Import(LocationApiTest.FakeRoutes.class)
 class LocationApiTest {
@@ -329,7 +329,7 @@ class LocationApiTest {
     }
 
     @Nested
-    @TestPropertySource(properties = "mycheongyak.rate-limit.policies.walking-service.requests=1")
+    @TestPropertySource(properties = "my-cheongyak.rate-limit.policies.walking-service.requests=1")
     class DailyProviderQuota {
         @Test
         void onlyProviderCallsUseTheDailyQuota() throws Exception {

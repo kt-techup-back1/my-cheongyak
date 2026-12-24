@@ -30,10 +30,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** DB를 비워도 IP별 버킷은 남으므로 테스트마다 컨텍스트를 닫아 한도를 격리합니다. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "mycheongyak.rate-limit.policies.write.requests=1",
-        "mycheongyak.rate-limit.policies.write.period=1h",
-        "mycheongyak.rate-limit.policies.compute.requests=2",
-        "mycheongyak.rate-limit.policies.compute.period=1h"
+        "my-cheongyak.rate-limit.policies.write.requests=1",
+        "my-cheongyak.rate-limit.policies.write.period=1h",
+        "my-cheongyak.rate-limit.policies.compute.requests=2",
+        "my-cheongyak.rate-limit.policies.compute.period=1h"
 })
 @ActiveProfiles("test")
 @Testcontainers

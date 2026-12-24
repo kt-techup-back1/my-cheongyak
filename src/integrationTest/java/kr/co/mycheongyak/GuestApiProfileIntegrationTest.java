@@ -138,7 +138,7 @@ class GuestApiProfileIntegrationTest {
             send(client, app, "DELETE", DRAFT,
                     created.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0], null);
         }
-        try (var app = start("demo", "--mycheongyak.privacy.family-profile-collection-enabled=false");
+        try (var app = start("demo", "--my-cheongyak.privacy.family-profile-collection-enabled=false");
                 var client = HttpClient.newHttpClient()) {
             assertThat(send(client, app, "POST", DRAFT, null, family).statusCode()).isEqualTo(400);
         }
