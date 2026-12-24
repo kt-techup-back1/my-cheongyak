@@ -372,3 +372,17 @@ describe('다른 탭에서 계정이 바뀐 뒤의 재발급', () => {
     expect(getSessionId()).toBe(before);
   });
 });
+
+it('닫힌 메일과 자격 분석 요청은 각각 서버가 보내는 거절 코드로 구분한다', async () => {
+  respond(fail(403, 'ACCESS_DENIED'), fail(403, 'FORBIDDEN'), fail(403, 'ACCESS_DENIED'));
+  const closed = '이 환경에서는 사용할 수 없는 기능입니다.';
+  expect(
+    await request('requestPasswordReset', { body: { email: 'member@example.com' } }).catch(
+      commonErrorMessage,
+    ),
+  ).toBe(closed);
+  expect(await eligibility().catch(commonErrorMessage)).toBe(closed);
+  expect(
+    await request('detail', { params: { announcementId: '1024' } }).catch(commonErrorMessage),
+  ).toBe('이 요청을 처리할 권한이 없습니다.');
+});

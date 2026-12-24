@@ -215,7 +215,7 @@ test('실제 목록 API의 공고를 보여주고 상세로 연결한다', async
   await page.goto('/explore');
   const body = (await (await list).json()) as { items: { id: string }[]; totalElements: number };
   expect(body.totalElements).toBeGreaterThan(0);
-  await expect(page.locator('#count')).toContainText(`서버 공고 ${body.totalElements}건`);
+  await expect(page.locator('#count')).toContainText(`조회된 공고 ${body.totalElements}건`);
   await expect(page.locator('.notice-row')).toHaveCount(body.items.length);
   await expect(page.locator('.notice-row').first()).toHaveAttribute(
     'href',

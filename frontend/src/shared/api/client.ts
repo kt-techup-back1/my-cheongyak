@@ -99,12 +99,13 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-function toError(response: Response, data: unknown) {
+function toError(response: Response, data: unknown, endpoint?: EndpointKey) {
   const code = (data as { code?: unknown } | null | undefined)?.code;
   return new ApiError(
     response.status,
     typeof code === 'string' ? code : undefined,
     parseRetryAfter(response.headers.get('Retry-After')),
+    endpoint,
   );
 }
 
@@ -222,7 +223,7 @@ export async function request<K extends EndpointKey>(
     );
     status = response.status;
     data = await readJson(response);
-    if (!response.ok) throw toError(response, data);
+    if (!response.ok) throw toError(response, data, key);
     settle('성공');
     return data as ResponseOf<K>;
   } catch (error) {

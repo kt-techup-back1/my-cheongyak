@@ -103,6 +103,12 @@ IntelliJ의 HTTP Client를 사용할 수 있다면 [로컬 요청 예제](../req
 
 - 접수 상태의 날짜는 **처음 넣은 날** 기준입니다. 시간이 지나 어긋나면 위 초기화 절차로 DB를 다시 만들 수 있습니다.
 - 표본 SQL을 고쳐도 이미 들어간 공고는 바뀌지 않습니다. 반영하려면 DB를 다시 만듭니다.
+- #337(문래 표본 주택 유형 추가) 반영 전에 표본을 넣은 DB는 문래 공고의 주택 유형이 비어 있어 회원 자격 분석이 모두 `UNSUPPORTED_SUPPLY`로 나옵니다(#324). DB를 다시 만들지 않고, DB 컨테이너가 켜진 상태에서 아래 명령을 한 번 실행하면 됩니다. `UPDATE 0`이면 바꿀 것이 없다는 뜻입니다.
+
+  ```bash
+  docker compose exec db psql -U mycheongyak -d mycheongyak -c "UPDATE announcement SET housing_type = 'PRIVATE_APT' WHERE id = 1024 AND notice_fingerprint = 'fixture:2026000560' AND housing_type = 'UNKNOWN';"
+  ```
+
 - 표본 없이 켜려면 `.\gradlew.bat bootRun --args='--my-cheongyak.sample-data.enabled=false'`를 씁니다. 이미 들어간 행은 지워지지 않습니다.
 - `shared-dev`·`demo`·`test`에서는 넣지 않습니다.
 - 가상 공고에는 자격 판정 근거가 없습니다. 자격 분석은 `1024`로 확인합니다.
@@ -130,7 +136,7 @@ curl -i -X POST http://localhost:8080/api/v1/auth/login -H 'Origin: http://local
 | `local`·`shared-dev`·`development`·`test`·`demo` | 실행마다 임의 키 생성 |
 | 프로필 없음(운영) 및 그 밖의 프로필 | **시작 실패** |
 
-운영에서는 `ACCESS_JWT_ISSUER`, `ACCESS_JWT_AUDIENCE`, `ACCESS_JWT_SECRET_BASE64`(32바이트 이상 난수의 Base64, 예: `openssl rand -base64 32`)를 배포 환경의 비밀값 관리로 주입합니다. 파일이나 Git에 남기지 않고 환경마다 다른 값을 씁니다. 세 값 중 일부만 있거나 형식이 틀리면 어느 환경에서도 시작하지 않습니다. 운영의 가입·로그인·재발급·로그아웃은 기본으로 닫혀 있습니다. `demo` 검증을 마친 뒤 `SIGN_IN_ENABLED=true`와 `SERVICE_ORIGIN`(서비스 주소)을 함께 지정합니다(하나라도 없으면 403).
+운영에서는 `ACCESS_JWT_ISSUER`, `ACCESS_JWT_AUDIENCE`, `ACCESS_JWT_SECRET_BASE64`(32바이트 이상 난수의 Base64, 예: `openssl rand -base64 32`)를 배포 환경의 비밀값 관리로 주입합니다. 파일이나 Git에 남기지 않고 환경마다 다른 값을 씁니다. 세 값 중 일부만 있거나 형식이 틀리면 어느 환경에서도 시작하지 않습니다. 운영의 가입·로그인·재발급·로그아웃은 기본으로 닫혀 있습니다. `demo` 검증을 마친 뒤 `SIGN_IN_ENABLED=true`와 `SERVICE_ORIGIN`(서비스 주소)을 함께 지정합니다(하나라도 없으면 403). 관심 공고 API도 운영에서는 기본으로 닫혀 있으며 `ALERT_API_ENABLED=true`로 엽니다.
 
 ## 3. IntelliJ에서 실행하기
 

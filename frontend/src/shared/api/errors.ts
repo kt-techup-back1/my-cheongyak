@@ -1,14 +1,18 @@
+import type { EndpointKey } from './endpoints';
+
 export class ApiError extends Error {
   override readonly name = 'ApiError';
   readonly status: number;
   readonly code: string | undefined;
   readonly retryAfterSeconds: number | undefined;
+  readonly endpoint: EndpointKey | undefined;
 
-  constructor(status: number, code?: string, retryAfterSeconds?: number) {
+  constructor(status: number, code?: string, retryAfterSeconds?: number, endpoint?: EndpointKey) {
     super('서버가 요청을 처리하지 못했습니다.');
     this.status = status;
     this.code = code;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.endpoint = endpoint;
   }
 }
 
@@ -25,6 +29,33 @@ export const isMissingDraft = (error: unknown) =>
 
 export const statusOf = (error: unknown) => (error instanceof ApiError ? error.status : undefined);
 
+// MvpRequestFilter와 ApiSecurity가 환경별로 닫는 경로만 구분합니다. 관리자 권한 거부도 ACCESS_DENIED입니다.
+const gatedEndpoints: Partial<Record<EndpointKey, string>> = {
+  signUp: 'ACCESS_DENIED',
+  login: 'ACCESS_DENIED',
+  logout: 'ACCESS_DENIED',
+  requestPasswordReset: 'ACCESS_DENIED',
+  confirmPasswordReset: 'ACCESS_DENIED',
+  requestEmailVerification: 'ACCESS_DENIED',
+  confirmEmailVerification: 'ACCESS_DENIED',
+  profile: 'ACCESS_DENIED',
+  replaceProfile: 'ACCESS_DENIED',
+  importDraft: 'ACCESS_DENIED',
+  preferences: 'ACCESS_DENIED',
+  replacePreferences: 'ACCESS_DENIED',
+  interests: 'ACCESS_DENIED',
+  saveInterest: 'ACCESS_DENIED',
+  removeInterest: 'ACCESS_DENIED',
+  facilities: 'ACCESS_DENIED',
+  walkingRoute: 'ACCESS_DENIED',
+  draft: 'FORBIDDEN',
+  save: 'FORBIDDEN',
+  replace: 'FORBIDDEN',
+  remove: 'FORBIDDEN',
+  eligibility: 'FORBIDDEN',
+  list: 'FORBIDDEN',
+};
+
 /** 어느 화면에서나 뜻이 같은 오류의 안내입니다. 화면별로 뜻이 다른 상태는 undefined를 돌려줍니다. */
 export function commonErrorMessage(error: unknown): string | undefined {
   // 응답을 받지 못하면 fetch가 TypeError로 실패합니다.
@@ -38,6 +69,11 @@ export function commonErrorMessage(error: unknown): string | undefined {
       : '요청이 많습니다. 잠시 뒤 다시 시도해 주세요.';
   }
   if (isNotImplemented(error)) return '아직 구현되지 않은 기능입니다.';
+  if (error.status === 403 && error.code !== 'REQUEST_ORIGIN_REJECTED') {
+    return error.endpoint && error.code && gatedEndpoints[error.endpoint] === error.code
+      ? '이 환경에서는 사용할 수 없는 기능입니다.'
+      : '이 요청을 처리할 권한이 없습니다.';
+  }
   return undefined;
 }
 

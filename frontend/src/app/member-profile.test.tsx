@@ -389,8 +389,76 @@ it('회원은 임시 답변이 없어도 저장한 정보로 공고를 분류한
   await api('/members/me/profile', 'PUT', { birthDate: '1980-01-01' });
   openScreen('/explore');
   await screen.findByText(/충족 \d+건/);
+  expect(screen.getByText(/후보·제외 탭은 일반공급 기준/)).toBeVisible();
   await waitFor(() =>
     expect(requests).toContain('POST /announcements/1024/supplies/2050/eligibility'),
   );
   expect(requests).not.toContain('GET /guest/draft');
+});
+
+const depositReason =
+  '청약통장에 인정된 납입 금액과 예치금은 다를 수 있습니다. 예치금 조건을 확인하려면 예치금을 입력해 주세요.';
+const saveDraftWithAmount = () =>
+  api('/guest/draft', 'POST', {
+    subscriptionAccount: {
+      type: 'HOUSING_SUBSCRIPTION_SAVINGS',
+      recognizedAmountWon: 3_000_000,
+    },
+  });
+
+it('답변을 옮긴 뒤 예치금이 비어 있으면 다시 입력해야 하는 이유를 알린다', async () => {
+  await saveDraftWithAmount();
+  const { user, router } = openScreen('/profile/import');
+  await user.click(await screen.findByLabelText(consentName));
+  await user.click(screen.getByRole('button', { name: '계정으로 가져오기' }));
+  expect(await screen.findByText(depositReason)).toBeVisible();
+
+  await router.navigate('/profile');
+  await screen.findByRole('region', { name: '기본 정보' });
+  expect(screen.getByText(depositReason)).toBeVisible();
+
+  await router.navigate('/profile/edit/basic');
+  const deposit = await screen.findByLabelText('예치금');
+  expect(screen.getByText(depositReason)).toBeVisible();
+  await user.type(deposit, '300');
+  await user.click(save());
+  await waitFor(() => expect(router.state.location.pathname).toBe('/profile'));
+  await screen.findByText('300만 원');
+  expect(screen.queryByText(depositReason)).toBeNull();
+});
+
+it('배우자 통장의 인정 금액을 로그인 전 답변으로 단정하지 않는다', async () => {
+  await api('/members/me/profile', 'PUT', {
+    maritalStatus: 'MARRIED',
+    spouse: { subscriptionAccount: { type: 'SUBSCRIPTION_DEPOSIT', recognizedAmountWon: 0 } },
+  });
+  openScreen('/profile/edit/spouse');
+  await screen.findByLabelText('예치금');
+  expect(screen.getByText(depositReason)).toBeVisible();
+  expect(screen.queryByText(/로그인 전에 답한/)).toBeNull();
+});
+
+it('이관 후 조회가 늦거나 실패해도 예치금 안내를 유지한다', async () => {
+  await saveDraftWithAmount();
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get('/api/v1/members/me/profile', async () => {
+      await pending;
+      return new HttpResponse(null, { status: 503 });
+    }),
+  );
+  const { user } = openScreen('/profile/import');
+  await user.click(await screen.findByLabelText(consentName));
+  await user.click(screen.getByRole('button', { name: '계정으로 가져오기' }));
+  try {
+    await screen.findByText('저장한 답변을 계정으로 옮겼습니다.');
+    expect(screen.getByText(depositReason)).toBeVisible();
+  } finally {
+    release();
+  }
+  await screen.findByText(/옮긴 정보를 다시 불러오지 못했습니다/);
+  expect(screen.getByText(depositReason)).toBeVisible();
 });

@@ -89,7 +89,7 @@ it('목록을 불러오는 중에 지역을 바꿔도 새 지역으로 다시 �
   const { user } = open('/explore');
   await waitFor(() => expect(regions).toEqual([null]));
   await user.selectOptions(screen.getByLabelText('지역'), '경기');
-  await screen.findByText(/서버 공고 7건/);
+  await screen.findByText(/조회된 공고 7건/);
   expect(regions).toEqual([null, 'GYEONGGI']);
 });
 
@@ -218,6 +218,6 @@ it('답변을 열지 않는 환경에서는 개인 API를 부르지 않는다', 
   await router.navigate('/profile');
   await screen.findByText(/저장하거나 복원할 수 없습니다/);
   await router.navigate('/explore');
-  await screen.findByText(/서버 공고/);
+  await screen.findByText(/조회된 공고/);
   expect(requests.filter((request) => /guest|eligibility/.test(request))).toEqual([]);
 });
