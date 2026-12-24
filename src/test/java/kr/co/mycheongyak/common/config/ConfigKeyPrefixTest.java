@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.common.config;
 
+import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.ratelimit.RateLimitSettings;
 import kr.co.mycheongyak.common.ratelimit.RateLimitSettings.Limit;
 import kr.co.mycheongyak.member.answer.application.ProfileCollectionPolicy;
@@ -11,6 +12,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.core.io.DefaultResourceLoader;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -23,6 +25,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 설정 키 접두사는 my-cheongyak입니다(#363). Spring Boot는 이름의 하이픈을 무시해 옛 접두사도 같은 키로 읽으므로,
@@ -62,7 +65,8 @@ class ConfigKeyPrefixTest {
             var policy = context.getBean(ProfileCollectionPolicy.class);
 
             assertThat(policy.familyEnabled()).isFalse();
-            assertThat(policy.sensitiveEnabled()).isFalse();
+            var unbornAnswers = JsonMapper.builder().build().readTree("{\"unbornChildCount\":1}");
+            assertThatThrownBy(() -> policy.requireAllowed(unbornAnswers)).isInstanceOf(ApiException.class);
         }
     }
 
