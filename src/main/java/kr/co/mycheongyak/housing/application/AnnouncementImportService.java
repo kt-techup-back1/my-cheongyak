@@ -480,12 +480,16 @@ public class AnnouncementImportService {
                 return recordedNotice(key, promoted.get(), Change.UNCHANGED);
             }
         }
-        // TODO(강영훈, #249): 누락 처리 뒤에 도착한 중간 시각의 과거 관측이 공고를 ACTIVE로 되살리는지 재현하고, 그렇다면 막습니다.
         // 더 최신 관측이 이미 있으면 오래된 배치가 내용을 덮지 않음(다중 인스턴스).
-        if (existing.isPresent()
-                && existing.get().lastSeenAt() != null
-                && seenAt.isBefore(existing.get().lastSeenAt())) {
-            return recordedNotice(key, existing.get(), Change.UNCHANGED);
+        // 누락 처리 때는 lastSeenAt이 갱신되지 않으므로, MISSING_UNCONFIRMED 상태에서는 updatedAt(누락 전이 시각)과도 비교합니다(#249).
+        if (existing.isPresent()) {
+            Announcement current = existing.get();
+            boolean staleByLastSeen = current.lastSeenAt() != null && seenAt.isBefore(current.lastSeenAt());
+            boolean staleByMissing = "MISSING_UNCONFIRMED".equals(current.sourceStatus())
+                    && current.updatedAt() != null && seenAt.isBefore(current.updatedAt());
+            if (staleByLastSeen || staleByMissing) {
+                return recordedNotice(key, current, Change.UNCHANGED);
+            }
         }
         if (!authoritativeFacts && existing.isPresent()) {
             notice = preserveKnownModelFacts(notice, existing.get().id());

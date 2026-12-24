@@ -6,6 +6,7 @@ import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 import kr.co.mycheongyak.eligibility.domain.EligibilityEvaluator;
 import kr.co.mycheongyak.eligibility.domain.FamilySupply;
+import kr.co.mycheongyak.eligibility.domain.GeneralNoticeFixture;
 import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -986,4 +988,42 @@ class SupplyTypeAcceptanceTest {
             };
         }
     }
+@ParameterizedTest(name = "1주택 세대의 일반공급 가점제 제외 여부, 규제지역={0}")
+    @ValueSource(booleans = {true, false})
+    void excludesOneHomeFromPointsOnlyForRegulatedNotice(boolean regulated) {
+        // Given: 06-2 §7 제28조제6항. 최근 가점제 당첨 이력이 없는 동일한 1주택 세대다.
+        ownHome(null);
+        var source = new EligibilitySource(1024, 1, "fixture:2026000560", DATE,
+                "https://example.com/notice", "SEOUL", "ACTIVE", "PRIVATE", List.of("11"), 2050,
+                "GENERAL", new EligibilitySource.Model(3101, new BigDecimal("84.9409"), 1, "CONFIRMED"),
+                List.of(), new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null),
+                HousingType.PRIVATE_APT);
+        var rules = regulated ? new RuleSetCatalog() : GeneralNoticeFixture.nonRegulated(source);
+        var selection = rules.selectMember(source);
+        assertThat(selection.noticeRuleSetKey()).isNotNull();
+        var announcements = mock(AnnouncementQueryService.class);
+        var profiles = mock(ProfileAnswerReader.class);
+        when(announcements.requireEligibilitySource(1024, 2050, null)).thenReturn(source);
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile()));
+        var clock = Clock.fixed(Instant.parse("2026-12-17T00:00:00Z"), ZoneOffset.UTC);
+        var service = new MemberEligibilityService(announcements, profiles, rules, new EligibilityEvaluator(rules), clock);
+
+        // When
+        var result = service.score(new AnalysisIdentity.Member(42), 1024, 2050);
+
+        // Then: 양쪽 모두 1순위이며 비규제 공고비율에서는 1주택만으로 가점제에서 제외하지 않는다.
+        assertThat(result.rank()).isEqualTo("FIRST");
+        assertThat(result.ruleVersion()).isEqualTo(selection.noticeRuleSetKey());
+        if (regulated) {
+            assertThat(result.status()).isEqualTo(EligibilityMvpContract.ScoreResultStatus.NOT_APPLICABLE);
+            assertThat(result.notApplicableReason()).contains("1주택");
+            assertThat(result.items()).isEmpty();
+        } else {
+            assertThat(result.status()).isNotEqualTo(EligibilityMvpContract.ScoreResultStatus.NOT_APPLICABLE);
+            assertThat(result.notApplicableReason()).isNull();
+            assertThat(result.items()).extracting(EligibilityMvpContract.ScoreItem::name)
+                    .containsExactlyInAnyOrder("POINT-HOME", "POINT-DEP", "POINT-ACCOUNT");
+        }
+    }
+
 }

@@ -61,7 +61,7 @@ public class NotificationEmailQueue {
         return deliveries.lockClaimable(now, cutoff, MAX_ATTEMPTS).map(row -> {
             var token = UUID.randomUUID();
             var expiresAt = row.claim(token, now, LEASE_DURATION, RETRY_WINDOW);
-            return new Claim(row.id(), row.notificationId(), token, expiresAt);
+            return new Claim(row.id(), row.notificationId(), token, expiresAt, row.attemptCount());
         });
     }
 
@@ -189,7 +189,11 @@ public class NotificationEmailQueue {
         }
     }
 
-    public record Claim(long deliveryId, long notificationId, UUID token, OffsetDateTime expiresAt) {
+    /**
+     * 발송 실행권입니다. {@code attempt}는 이번 실행권을 포함한 시도 횟수로, 첫 발송은 1, 1차 재시도는 2, 2차 재시도는 3입니다.
+     * 결과를 남기지 못하고 임대가 만료된 실행권도 한 번으로 셉니다.
+     */
+    public record Claim(long deliveryId, long notificationId, UUID token, OffsetDateTime expiresAt, int attempt) {
         @Override
         public String toString() {
             return "Claim[deliveryId=" + deliveryId + "]";

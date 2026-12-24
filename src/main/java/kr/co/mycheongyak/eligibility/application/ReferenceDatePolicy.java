@@ -72,6 +72,15 @@ record ReferenceDatePolicy(LocalDate date, ConfirmationDates dates) {
         return confirmedOn != null ? confirmedOn : legacyConfirmationDate();
     }
 
+    boolean assumesCurrentState(AssumedGroup group) {
+        var confirmedOn = switch (group) {
+            case HOUSEHOLD -> dates.householdConfirmedOn();
+            case HOUSING -> dates.housingConfirmedOn();
+            case SUBSCRIPTION -> dates.subscriptionConfirmedOn();
+        };
+        return snapshot(group, true, confirmedOn).assumedCurrentState();
+    }
+
     private Check snapshot(AssumedGroup group, Boolean met, LocalDate confirmedOn) {
         LocalDate effective = effectiveConfirmationDate(confirmedOn);
         if (met == null || effective == null) {
