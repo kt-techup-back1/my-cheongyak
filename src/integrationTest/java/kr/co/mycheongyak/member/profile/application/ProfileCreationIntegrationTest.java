@@ -74,8 +74,8 @@ class ProfileCreationIntegrationTest {
         properties.add("spring.datasource.username", POSTGRES::getUsername);
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("spring.flyway.enabled", () -> true);
-        properties.add("mycheongyak.privacy.family-profile-collection-enabled", () -> true);
-        properties.add("mycheongyak.privacy.sensitive-profile-collection-enabled", () -> false);
+        properties.add("my-cheongyak.privacy.family-profile-collection-enabled", () -> true);
+        properties.add("my-cheongyak.privacy.sensitive-profile-collection-enabled", () -> false);
     }
 
     private static final String FAMILY = """

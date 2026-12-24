@@ -72,7 +72,7 @@ class MemberWithdrawalIntegrationTest {
         properties.add("spring.flyway.enabled", () -> true);
         properties.add("my-cheongyak.origin", () -> ORIGIN);
         for (String policy : List.of("signup", "account", "auth", "reissue", "write", "global")) {
-            properties.add("mycheongyak.rate-limit.policies." + policy + ".requests", () -> 1000);
+            properties.add("my-cheongyak.rate-limit.policies." + policy + ".requests", () -> 1000);
         }
     }
 

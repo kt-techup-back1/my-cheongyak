@@ -68,7 +68,7 @@ public class MemberAuthService {
                       MemberOneTimeTokenRepository oneTimeTokens, AccountMailer mailer,
                       InitialNotificationSettings initialSettings, AccessTokenIssuer accessTokens,
                       PlatformTransactionManager transactionManager, Clock clock,
-                      @Value("${mycheongyak.security.refresh-reuse-grace-seconds:10}") long reuseGraceSeconds) {
+                      @Value("${my-cheongyak.security.refresh-reuse-grace-seconds:10}") long reuseGraceSeconds) {
         this.sessions = sessions;
         this.accounts = accounts;
         this.oneTimeTokens = oneTimeTokens;

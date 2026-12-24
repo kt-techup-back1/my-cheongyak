@@ -63,7 +63,7 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
-mycheongyak:
+my-cheongyak:
   rate-limit:
     maximum-buckets: 10000
     bucket-expiry: 2h
@@ -86,8 +86,6 @@ mycheongyak:
     overrides:
       # 재발급은 로그인보다 자주 호출되므로 보안 요구사항의 별도 IP 한도를 적용합니다.
       "[reissue]": reissue
-
-my-cheongyak:
   # 프로필 미지정 시에만 실제 발송하며, 두 설정 중 하나라도 비면 발송을 거절합니다.
   resend:
     api-key: ${RESEND_API_KEY:}
@@ -102,7 +100,7 @@ my-cheongyak:
     email-enabled: ${EMAIL_AUTH_ENABLED:false}
   # 비회원 임시 답변·자격 분석 API 공개 여부. 개인정보를 받으므로 문제가 생기면 GUEST_API_ENABLED=false로 바로 닫습니다.
   # 운영은 demo 검증을 마친 뒤 GUEST_API_ENABLED=true로 켭니다. 개발·demo는 아래 문서에서 켭니다.
-  # 가족·태아 정보 수집은 이 값과 별개로 mycheongyak.privacy.*가 정합니다.
+  # 가족·태아 정보 수집은 이 값과 별개로 my-cheongyak.privacy.*가 정합니다.
   guest:
     api-enabled: ${GUEST_API_ENABLED:false}
   # 관심 공고·알림 API 공개 여부. 지금은 관심 공고 3개에만 적용합니다(알림 4개는 #187 병합 후).
@@ -213,7 +211,7 @@ spring:
   config:
     activate:
       on-profile: (test | demo) & !shared-dev
-mycheongyak:
+my-cheongyak:
   privacy:
     family-profile-collection-enabled: true
 

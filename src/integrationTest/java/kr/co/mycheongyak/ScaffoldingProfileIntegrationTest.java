@@ -191,12 +191,12 @@ class ScaffoldingProfileIntegrationTest {
                 "--spring.datasource.username=" + POSTGRES.getUsername(),
                 "--spring.datasource.password=" + POSTGRES.getPassword(),
                 "--spring.flyway.enabled=true", "--my-cheongyak.origin=http://localhost:8080",
-                "--mycheongyak.rate-limit.policies.write.requests=2",
-                "--mycheongyak.rate-limit.policies.write.period=10m",
-                "--mycheongyak.rate-limit.policies.read.requests=1",
-                "--mycheongyak.rate-limit.policies.read.period=10m",
-                "--mycheongyak.rate-limit.policies.compute.requests=1",
-                "--mycheongyak.rate-limit.policies.compute.period=10m");
+                "--my-cheongyak.rate-limit.policies.write.requests=2",
+                "--my-cheongyak.rate-limit.policies.write.period=10m",
+                "--my-cheongyak.rate-limit.policies.read.requests=1",
+                "--my-cheongyak.rate-limit.policies.read.period=10m",
+                "--my-cheongyak.rate-limit.policies.compute.requests=1",
+                "--my-cheongyak.rate-limit.policies.compute.period=10m");
              var client = HttpClient.newHttpClient()) {
             int port = ((WebServerApplicationContext) app).getWebServer().getPort();
             var url = URI.create("http://localhost:" + port + "/api/v1/guest/draft");
