@@ -4,6 +4,8 @@ import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.housing.application.HousingMvpContract.FinanceAssumptions;
 import kr.co.mycheongyak.housing.application.HousingMvpContract.FinanceResult;
 import kr.co.mycheongyak.housing.application.HousingMvpContract.MapPins;
+import kr.co.mycheongyak.housing.application.HousingMvpContract.MapPin;
+import kr.co.mycheongyak.housing.application.HousingMvpContract.Point;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -18,13 +20,47 @@ public class HousingMvpService {
     }
 
     public MapPins listMapPins(MapQuery query) {
-        // TODO(김동윤, #193): 지도에 표시할 공고 단지 핀을 돌려줍니다.
+        final int maxPins = 200;
+
+        // 확장 검색 필터 연동
+        if (query.keyword() != null
+            || query.districtCode() != null
+            || query.housingType() != null
+            || query.recruitmentType() != null
+            || query.supplyType() != null
+            || query.minExclusiveAreaM2() != null
+            || query.maxExclusiveAreaM2() != null
+            || query.receiptStatus() != null) {
+        )
         //   - 공고 목록과 같은 공개 조건에 지도 범위(서·남·동·북) 조건을 더합니다. 경계 위 좌표는 포함합니다.
         //   - 검증된 좌표만 씁니다. 좌표가 없거나 미검증인 단지, 정정으로 대체된 공고는 뺍니다.
         //   - 단지마다 핀 하나이며, 정렬 후 최대 개수를 넘으면 truncated=true입니다.
         //   - 뒤집힌 범위나 좌표 범위를 벗어난 값은 400입니다.
         throw ApiException.notImplemented();
     }
+        var locations = announcements.findVerifiedComplexLocations(
+            query.west(),
+            query.south(),
+            query.east(),
+            query.north(),
+            query.region()
+        );
+
+        boolean truncated = locations.size() > maxPins;
+
+        var items = locations.stream()
+            .limit(maxPins)
+            .map(location -> new MapPin(
+                Long.toString(location.announcementId()),
+                Long.toString(location.complexId()),
+                new Point(
+                    location.longitude(),
+                    location.latitude()
+                )
+            ))
+            .toList();
+
+        return new MapPins(items, truncated);
 
     public FinanceResult estimateFinances(long announcementId, long modelId, FinanceAssumptions assumptions) {
         announcements.requireModelPrice(announcementId, modelId);

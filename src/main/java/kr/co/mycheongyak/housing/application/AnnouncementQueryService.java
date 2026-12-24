@@ -425,3 +425,39 @@ public class AnnouncementQueryService {
                 quantity.status());
     }
 }
+
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+public List<ComplexLocation> findVerifiedComplexLocations(
+    BigDecimal west,
+    BigDecimal south,
+    BigDecimal east,
+    BigDecimal north,
+    String region) {
+
+    var locations = findVerifiedComplexLocations(
+        west, south, east, north
+    );
+
+    if (region == null || locations.isEmpty()) {
+        return locations;
+    }
+
+    var ids = locations.stream()
+        .map(ComplexLocation::announcementId)
+        .distinct()
+        .toList();
+
+    var matchedIds = repository
+        .findByIdInAndSourceStatusAndSupersededByAnnouncementIdIsNullOrderById(
+            ids, "ACTIVE"
+        )
+        .stream()
+        .filter(notice -> region.equals(notice.region()))
+        .map(Announcement::id)
+        .collect(Collectors.toSet());
+
+    return locations.stream()
+        .filter(location ->
+            matchedIds.contains(location.announcementId()))
+        .toList();
+}
