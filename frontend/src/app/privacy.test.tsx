@@ -28,6 +28,7 @@ it('로그인하지 않아도 가족 정보의 근거, 보관 기간, 권리와 
   openScreen('/privacy');
   await screen.findByRole('heading', { level: 1, name: '개인정보 처리방침' });
   const section = (name: string) => within(screen.getByRole('region', { name }));
+  expect(screen.getByText(/가입·로그인을 열지 않은 동안에는/)).toBeVisible();
   expect(section('3. 가족 정보').getByText(/제15조 제1항 제6호/)).toBeVisible();
   expect(section('4. 따로 동의받는 민감정보').getByText(/동의한 경우에만 받아/)).toBeVisible();
   expect(section('5. 보관 기간').getByText(/처음 저장한 때부터 7일/)).toBeVisible();
