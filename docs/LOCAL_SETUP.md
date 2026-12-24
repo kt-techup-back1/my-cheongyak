@@ -110,7 +110,7 @@ IntelliJ의 HTTP Client를 사용할 수 있다면 [로컬 요청 예제](../req
   ```
 
 - 표본 없이 켜려면 `.\gradlew.bat bootRun --args='--my-cheongyak.sample-data.enabled=false'`를 씁니다. 이미 들어간 행은 지워지지 않습니다.
-- `shared-dev`·`demo`·`test`에서는 넣지 않습니다.
+- `shared-dev`·`test`와 운영에서는 넣지 않습니다. `demo`는 `DEMO_SAMPLE_DATA_ENABLED=true`일 때만 문래 공고 1건을 넣으며(가상 공고 제외), 배포 계정은 시퀀스를 바꿀 수 없어 공고 ID가 `1024`가 아닌 자동 번호입니다. 목록 API에서 ID를 확인합니다.
 - 가상 공고에는 자격 판정 근거가 없습니다. 자격 분석은 `1024`로 확인합니다.
 
 처음 실행한 뒤 새 터미널에서 `curl.exe http://localhost:8080/api/v1/announcements/1024`와 `curl.exe http://localhost:8080/api/v1/announcements/9001`을 각각 호출하세요. 1024는 문래 공고, 9001은 제목이 `[샘플]`로 시작하는 가상 공고가 반환됩니다. macOS·Linux는 `curl`을 사용합니다. 404가 나오면 `local` 프로필과 표본 데이터 활성화 여부, 앱 로그의 표본 적재 메시지를 확인하세요. 이미 존재하던 데이터는 자동으로 덮어쓰지 않습니다.

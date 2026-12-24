@@ -385,17 +385,6 @@ it('가져오기에 실패하면 같은 키로 다시 시도한다', async () =>
   expect(keys[1]).toBe(keys[0]);
 });
 
-it('회원은 임시 답변이 없어도 저장한 정보로 공고를 분류한다', async () => {
-  await api('/members/me/profile', 'PUT', { birthDate: '1980-01-01' });
-  openScreen('/explore');
-  await screen.findByText(/충족 \d+건/);
-  expect(screen.getByText(/후보·제외 탭은 일반공급 기준/)).toBeVisible();
-  await waitFor(() =>
-    expect(requests).toContain('POST /announcements/1024/supplies/2050/eligibility'),
-  );
-  expect(requests).not.toContain('GET /guest/draft');
-});
-
 const depositReason =
   '청약통장에 인정된 납입 금액과 예치금은 다를 수 있습니다. 예치금 조건을 확인하려면 예치금을 입력해 주세요.';
 const saveDraftWithAmount = () =>

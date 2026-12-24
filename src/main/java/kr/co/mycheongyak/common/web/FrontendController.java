@@ -62,8 +62,8 @@ class FrontendController {
 
     /** 주소를 추가하면 {@code ApiSecurity}의 허용 목록과 {@code ScaffoldingProfileIntegrationTest}도 함께 고칩니다. */
     @GetMapping(value = {"/", "/prototype-layout", "/first-integration", "/explore", "/calendar", "/notice/**",
-            "/example/**", "/analysis/**", "/profile/**", "/guide", "/dashboard", "/account/**", "/signup/**",
-            "/saved/**", "/not-found"}, produces = MediaType.TEXT_HTML_VALUE)
+            "/example/**", "/analysis/**", "/profile/**", "/guide", "/privacy", "/dashboard", "/account/**",
+            "/signup/**", "/saved/**", "/not-found"}, produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> page() {
         return page;
     }
