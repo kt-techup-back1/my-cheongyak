@@ -353,6 +353,26 @@ class LocationApiTest {
         }
     }
 
+    /** 공개 배포는 약관 때문에 캐시를 끕니다. 같은 시설을 다시 물어도 매번 하루 상한을 써야 합니다(#378). */
+    @Nested
+    @TestPropertySource(properties = {"my-cheongyak.walking.cache-enabled=false",
+            "mycheongyak.rate-limit.policies.walking-service.requests=2"})
+    class DailyProviderQuotaWithoutCache {
+        @Test
+        void repeatedRequestsStopAtTheDailyQuota() throws Exception {
+            long id = facility("PARK", LAT + 0.001);
+
+            assertThat(get(routePath(id)).path("evaluationState").asString()).isEqualTo("MET");
+            assertThat(get(routePath(id)).path("evaluationState").asString()).isEqualTo("MET");
+            var exhausted = get(routePath(id));
+
+            assertThat(exhausted.path("evaluationState").asString()).isEqualTo("QUOTA_PARTIAL");
+            assertUnconfirmed(exhausted);
+            assertThat(routes.calls).hasSize(2);
+            assertThat(cacheRows()).isZero();
+        }
+    }
+
     private static void assertUnconfirmed(JsonNode route) {
         assertThat(route.path("status").asString()).isEqualTo("NEEDS_REVIEW");
         assertThat(route.path("distanceMeters").isNull()).isTrue();

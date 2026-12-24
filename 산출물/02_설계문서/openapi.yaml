@@ -31,6 +31,11 @@ x-scaffolding-contract:
     - replaceGuestDraft
     - deleteGuestDraft
     - analyzeGuestEligibility
+    - searchRecommendations
+    - summarizeEligibility
+    - analyzeScore
+    - listNearbyFacilities
+    - getWalkingRoute
 tags:
 - {name: 공고}
 - {name: 비회원 입력}

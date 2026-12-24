@@ -51,6 +51,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  *   <tr><td>GET 공고 상세</td><td>허용</td><td>허용</td><td>허용</td></tr>
  *   <tr><td>공고 목록</td><td>허용</td><td>허용</td><td>허용</td></tr>
  *   <tr><td>비회원 임시 답변, 자격 분석({@code GUEST_API_ENABLED})</td><td>기본 허용</td><td>기본 허용</td><td>기본 403</td></tr>
+ *   <tr><td>맞춤 추천, 자격 요약, 가점, 주변 시설, 도보 경로({@code GUEST_API_ENABLED})</td><td>기본 허용</td><td>기본 허용</td><td>403(설정과 무관)</td></tr>
  *   <tr><td>관심 공고({@code ALERT_API_ENABLED})</td><td>기본 허용</td><td>기본 허용</td><td>기본 403</td></tr>
  *   <tr><td>Swagger, 검증 화면</td><td>허용</td><td>허용</td><td>403</td></tr>
  *   <tr><td>화면 주소와 빌드 자산({@code /assets/**} 등)</td><td>허용</td><td>허용</td><td>허용(API 검증 패널은 404)</td></tr>
@@ -164,15 +165,19 @@ class ApiSecurity {
                 paths.matcher(HttpMethod.POST, "/api/v1/eligibility/summary"),
                 paths.matcher(HttpMethod.POST, "/api/v1/announcements/{announcementId}/supplies/{supplyId}/score"),
                 paths.matcher(HttpMethod.POST, "/api/v1/recommendations"));
-        RequestMatcher publicMvp = new OrRequestMatcher(finance, analysisWrites,
-                paths.matcher(HttpMethod.GET, "/api/v1/announcements/map"),
-                paths.matcher(HttpMethod.GET, "/api/v1/announcements/calendar"),
-                paths.matcher(HttpMethod.GET, "/api/v1/announcements/calendar/{date}"),
-                paths.matcher(HttpMethod.GET, "/api/v1/dashboard"),
+        // guestAnalysis: 구현이 끝나 비회원이 쓰는 추천·분석·시설 API. 비회원 답변과 같은 설정으로 열고 닫으며,
+        // 프로필 없는 운영에서는 설정을 켜도 열지 않습니다(#378). 미구현 API를 여기에 넣지 않습니다.
+        RequestMatcher guestAnalysis = new OrRequestMatcher(analysisWrites,
                 paths.matcher(HttpMethod.GET, "/api/v1/announcements/{announcementId}/complexes/{complexId}/facilities"),
                 paths.matcher(HttpMethod.GET,
                         "/api/v1/announcements/{announcementId}/complexes/{complexId}/facilities/{facilityId}/walking-route"));
-        RequestMatcher mvpApi = new OrRequestMatcher(memberApi, authApi, adminApi, publicMvp);
+        boolean guestAnalysisOpen = guestOpen && environment.matchesProfiles(ScaffoldingProfiles.GUEST_ANALYSIS);
+        RequestMatcher publicMvp = new OrRequestMatcher(finance,
+                paths.matcher(HttpMethod.GET, "/api/v1/announcements/map"),
+                paths.matcher(HttpMethod.GET, "/api/v1/announcements/calendar"),
+                paths.matcher(HttpMethod.GET, "/api/v1/announcements/calendar/{date}"),
+                paths.matcher(HttpMethod.GET, "/api/v1/dashboard"));
+        RequestMatcher mvpApi = new OrRequestMatcher(memberApi, authApi, adminApi, publicMvp, guestAnalysis);
         RequestMatcher originRequired = new OrRequestMatcher(authWrites, analysisWrites,
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/kakao/link"),
                 paths.matcher(HttpMethod.POST, "/api/v1/members/me/profile/import-draft"));
@@ -216,7 +221,8 @@ class ApiSecurity {
                 .addFilterBefore(new PersonalRequestFilter(personal, guest, guestOpen, origin, errors),
                         CsrfFilter.class)
                 .addFilterBefore(new MvpRequestFilter(mvpApi,
-                                request -> development && !interestApi.matches(request)
+                                request -> development && !interestApi.matches(request) && !guestAnalysis.matches(request)
+                                        || guestAnalysisOpen && guestAnalysis.matches(request)
                                         || alertOpen && interestApi.matches(request)
                                         || signInOpen && signIn.matches(request)
                                         || emailOpen && emailAuth.matches(request),
@@ -255,6 +261,9 @@ class ApiSecurity {
                         authorize.requestMatchers(adminApi).hasRole("ADMIN");
                         authorize.requestMatchers(memberApi).authenticated();
                         authorize.requestMatchers(authApi, publicMvp).permitAll();
+                    }
+                    if (guestAnalysisOpen) {
+                        authorize.requestMatchers(guestAnalysis).permitAll();
                     }
                     if (signInOpen) {
                         authorize.requestMatchers(signIn).permitAll();

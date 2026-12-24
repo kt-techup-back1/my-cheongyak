@@ -100,6 +100,30 @@ class DeploymentReadinessIntegrationTest {
         }
     }
 
+    /** demo에서 연 추천·분석·시설 API도 방문자마다 따로 제한하는지 확인합니다(#378). 없는 ID라 외부 호출은 없습니다. */
+    @Test
+    void guestAnalysisLimitsEachVisitorSeparately() throws Exception {
+        var calls = List.of("POST /recommendations", "POST /eligibility/summary",
+                "POST /announcements/1/supplies/1/score", "GET /announcements/1/complexes/1/facilities",
+                "GET /announcements/1/complexes/1/facilities/1/walking-route");
+        var limits = new ArrayList<String>();
+        for (String policy : List.of("recommendation", "compute", "external")) {
+            limits.add("--mycheongyak.rate-limit.policies." + policy + ".requests=1");
+            limits.add("--mycheongyak.rate-limit.policies." + policy + ".period=10m");
+        }
+        try (var app = start(POSTGRES, "demo", with(limits.toArray(String[]::new), TRUST_PROXY));
+                var client = HttpClient.newHttpClient()) {
+            for (int i = 0; i < calls.size(); i++) {
+                String call = calls.get(i);
+                String visitor = "203.0.113." + (10 + i);
+                assertThat(visit(client, app, call, visitor)).as(call).isIn(401, 404);
+                assertThat(visit(client, app, call, visitor)).as(call).isEqualTo(429);
+                assertThat(visit(client, app, call, "198.51.100.9, " + visitor)).as("가짜 주소 %s", call).isEqualTo(429);
+                assertThat(visit(client, app, call, "203.0.113." + (110 + i))).as("다른 방문자 %s", call).isIn(401, 404);
+            }
+        }
+    }
+
     /** 설정하지 않으면 전달 헤더를 믿지 않아, 헤더를 바꿔도 같은 접속 IP로 제한하는지 확인합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"", "demo"})
@@ -173,6 +197,17 @@ class DeploymentReadinessIntegrationTest {
             throws Exception {
         return client.send(HttpRequest.newBuilder(uri(app, path)).timeout(Duration.ofSeconds(20)).build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static int visit(HttpClient client, ConfigurableApplicationContext app, String call, String forwardedFor)
+            throws Exception {
+        String[] parts = call.split(" ");
+        var body = parts[0].equals("GET") ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString("{\"scope\":\"ALL\"}");
+        var request = HttpRequest.newBuilder(uri(app, "/api/v1" + parts[1])).header("Origin", "http://localhost:8080")
+                .header("Content-Type", "application/json").header("X-Forwarded-For", forwardedFor)
+                .method(parts[0], body).build();
+        return client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
     }
 
     private static int list(HttpClient client, ConfigurableApplicationContext app, String... forwardedFor)
