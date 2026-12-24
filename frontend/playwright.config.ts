@@ -2,6 +2,8 @@ import { defineConfig } from '@playwright/test';
 
 const serverOrigin = 'http://localhost:24173';
 const mockOrigin = 'http://localhost:24175';
+/** 지정하면 미리보기 서버 대신 화면을 담은 JAR(Spring Boot)을 직접 검사합니다. CI가 사용합니다. */
+const jarOrigin = process.env.E2E_JAR_ORIGIN;
 
 /**
  * server: 빌드한 화면 + 실제 Spring Boot(로컬 표본 DB). mock: Mock 개발 서버. 결과를 섞어 보고하지 않습니다.
@@ -26,13 +28,15 @@ export default defineConfig({
     {
       name: 'server',
       testDir: 'tests/server',
-      use: { baseURL: serverOrigin },
-      webServer: {
-        command: 'npm run preview',
-        url: serverOrigin,
-        env: { FRONTEND_PORT: '24173' },
-        reuseExistingServer: false,
-      },
+      use: { baseURL: jarOrigin ?? serverOrigin },
+      webServer: jarOrigin
+        ? undefined
+        : {
+            command: 'npm run preview',
+            url: serverOrigin,
+            env: { FRONTEND_PORT: '24173' },
+            reuseExistingServer: false,
+          },
     },
     {
       name: 'mock',

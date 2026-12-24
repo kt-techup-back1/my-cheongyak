@@ -10,8 +10,14 @@
 !src/main/
 !src/main/**
 !frontend/
-!frontend/public/
-!frontend/public/**
+!frontend/**
+frontend/node_modules
+frontend/dist
+frontend/public
+frontend/docs
+frontend/test-results
+frontend/playwright-report
+frontend/src/shared/api/generated
 !산출물/
 !산출물/02_설계문서/
 !산출물/02_설계문서/openapi-first-integration.yaml
