@@ -73,7 +73,7 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 
 ### 스켈레톤 완료 · 구현 중/예정 (13개 API, `501`)
 
-[#178](https://github.com/kt-techup-back1/my-cheongyak/issues/178)에서 전체 34개 테이블(현재 Flyway V1~V7)과 API 창구·입력 검증·보안 규칙·DB 연동 코드를 먼저 만들었고 각 기능의 핵심 로직을 순서대로 채우고 있습니다.
+[#178](https://github.com/kt-techup-back1/my-cheongyak/issues/178)에서 전체 34개 테이블(현재 Flyway V1~V8)과 API 창구·입력 검증·보안 규칙·DB 연동 코드를 먼저 만들었고 각 기능의 핵심 로직을 순서대로 채우고 있습니다.
 
 | 영역 | 포함 API 수 | 현재 상태 | 주요 담당 이슈 |
 | --- | :---: | --- | --- |
@@ -124,7 +124,7 @@ flowchart LR
 | --- | --- | --- |
 | 언어·프레임워크 | Java 21, Spring Boot 4.1.4, [Gradle Wrapper](gradle/wrapper/gradle-wrapper.properties) | 팀 확정 버전. Toolchain과 CI를 같은 Java 21로 고정 |
 | 데이터 | PostgreSQL 17.12, Spring Data JPA | 팀 공용 Supabase, 로컬 Compose, 테스트 컨테이너의 DB 버전을 일치 |
-| 스키마 | Flyway(V1~V7, 34개 테이블) + Hibernate `validate` | 변경 이력을 파일로 남기고 앱은 테이블을 만들지 않고 검증만 수행 |
+| 스키마 | Flyway(V1~V8, 34개 테이블) + Hibernate `validate` | 변경 이력을 파일로 남기고 앱은 테이블을 만들지 않고 검증만 수행 |
 | 보안·제한 | Spring Security, JWT(가입·로그인·재발급·로그아웃 동작), Bucket4j·Caffeine | 등록하지 않은 경로는 모두 거부하고 IP별 과다 요청을 차단 |
 | API 문서 | OpenAPI YAML, springdoc 3.1.1 | 승인한 계약 파일 하나를 Swagger와 테스트가 함께 사용 |
 | 테스트 | JUnit 5, Mockito, Testcontainers, ArchUnit | DB 동작은 실제 PostgreSQL로, 계층 규칙은 코드로 검증 |
