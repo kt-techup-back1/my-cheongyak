@@ -31,7 +31,7 @@ flowchart LR
 | 재시작 | 멈추면 자동 재시작(`unless-stopped`). 실행 중이지만 상태 확인만 실패하면 Docker가 재시작하지 않으므로 직접 확인합니다 |
 | 터널 | 선택 프로필(`tunnel`). 토큰 파일이 있고 직접 켤 때만 실행합니다 |
 | 설정·기록·백업 | `~/.config/mc-deploy/` (저장소 밖) |
-| 앱 기본값 | [deploy/app-defaults.env](../deploy/app-defaults.env): demo 프로필, 가입·로그인 끔, 도보 경로 DB 캐시 끔, 가족 정보 수집 켬(태아 수 수집은 꺼짐), 만료 데이터 파기 켬, 문래 표본 공고 1건, 전용 터널의 방문자 IP 사용. `app.env`에 같은 이름을 적으면 그 값이 이깁니다 |
+| 앱 기본값 | [deploy/app-defaults.env](../deploy/app-defaults.env): demo 프로필, 가입·로그인 끔, 도보 경로 DB 캐시 끔, 가족 정보 수집 켬, 만료 데이터 파기 켬, 문래 표본 공고 1건, 전용 터널의 방문자 IP 사용. `app.env`에 같은 이름을 적으면 그 값이 이깁니다. 태아 수 수집은 `app.env`에서 켭니다 |
 
 ## 처음 준비
 
@@ -158,20 +158,24 @@ mc-deploy deploy <현재 40자리 커밋 SHA>   # 새 값으로 앱을 다시 �
 
 새로 받는 것만 막습니다. 이미 저장된 가족 정보는 지우지 않습니다. 다시 켤 때는 그 줄을 지우고 같은 방법으로 배포합니다. 태아 수는 아래의 별도 설정으로 켜고 끕니다.
 
-## 태아 수(민감정보) 수집 켜기
+## 태아 수(민감정보) 수집
 
-공개 배포에서 태아 수도 받기로 했습니다(2026-12-25 결정). 별도 동의 화면(#376)보다 먼저 켜지면 안 되므로 `app.env.example`의 값은 `false`입니다. 병합만으로는 부족하고, 그 화면이 든 이미지가 실행 중이어야 합니다.
+첫 공개 배포부터 태아 수도 받습니다(2026-12-25 결정). 앱의 기본값은 꺼짐이고 `app.env.example`의 값이 `true`입니다.
 
-1. #376이 병합된 뒤 `mc-deploy status`로 실행 중인 커밋에 #376이 들어 있는지 확인합니다.
-2. `~/.config/mc-deploy/app.env`의 값을 바꿉니다.
+```properties
+MYCHEONGYAK_PRIVACY_SENSITIVEPROFILECOLLECTIONENABLED=true
+```
 
-   ```properties
-   MYCHEONGYAK_PRIVACY_SENSITIVEPROFILECOLLECTIONENABLED=true
-   ```
+**별도 동의 화면(#376, PR #383)과 처리방침 문구가 모두 든 이미지여야 합니다.** 스크립트는 이 조건을 검사하지 않으므로, 외부에 공개하기 전에 직접 확인합니다.
 
-3. `mc-deploy deploy <현재 40자리 커밋 SHA>`로 같은 커밋을 다시 배포합니다.
+```bash
+curl -s http://127.0.0.1:24180/ | grep -o 'data-unborn="[a-z]*"'   # data-unborn="on"이어야 함
+```
 
-`app.env`는 이미지를 되돌려도 그대로입니다. #376 이전 커밋으로 롤백하거나 복원할 때는 먼저 `false`로 바꿉니다. 자동 롤백으로 #376 이전 이미지가 실행됐다면 바로 `false`로 바꾸고 그 커밋을 다시 배포합니다. 끄면 새로 받는 것만 막고 이미 저장된 태아 수는 지우지 않습니다.
+- 아무것도 나오지 않으면 동의 화면이 없는 이미지입니다. 공개하지 말고 `false`로 바꿔 다시 배포합니다.
+- `/privacy`의 민감정보 항목이 태아 수를 실제로 묻는 대상(회원·비회원)과 쓰는 목적에 맞는지 읽어 봅니다.
+
+`app.env`는 이미지를 되돌려도 그대로입니다. 동의 화면이 없는 커밋으로 롤백하거나 복원할 때는 먼저 `false`로 바꿉니다. 자동 롤백으로 그런 이미지가 실행됐다면 바로 `false`로 바꾸고 그 커밋을 다시 배포합니다. 끄면 새로 받는 것만 막고 이미 저장된 태아 수는 지우지 않습니다.
 
 ## 롤백
 
@@ -226,7 +230,8 @@ mc-deploy restore ~/.config/mc-deploy/backups/<파일> --confirm --previous-imag
 2. 같은 화면에서 `/actuator` 경로를 404로 막습니다. 상태 확인은 맥미니 안에서만 씁니다.
 3. `app.env`의 `SERVICE_ORIGIN`을 실제 주소(`https://mycheongyak.example.com` 형태)로 바꾸고 다시 배포합니다. 실제 도메인 이름은 저장소·이슈·PR에 적지 않습니다.
 4. 토큰을 `~/.config/mc-deploy/tunnel.token`에 저장하고 `chmod 600` 합니다.
-5. `mc-deploy tunnel up`으로 켜고 `mc-deploy tunnel down`으로 끕니다. 연결되지 않으면 스스로 멈춥니다.
+5. 태아 수의 동의 화면과 처리방침을 확인합니다(위 "태아 수(민감정보) 수집").
+6. `mc-deploy tunnel up`으로 켜고 `mc-deploy tunnel down`으로 끕니다. 연결되지 않으면 스스로 멈춥니다.
 
 터널 컨테이너는 앱만 있는 `edge` 네트워크에 연결되고 DB가 있는 `data` 네트워크에는 연결되지 않습니다. 앱을 새로 배포해도 터널은 그대로 실행됩니다. compose의 터널 설정을 바꿨다면 `tunnel up`을 다시 실행합니다.
 

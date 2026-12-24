@@ -77,13 +77,13 @@ class DeployDefaultsTest {
         assertThat(environment(values).getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class)).isTrue();
     }
 
-    /** 태아 수는 별도 동의 화면(#376)보다 먼저 받으면 안 되므로 예시 값은 꺼짐이고, 같은 이름으로 켤 수 있어야 합니다. */
+    /** 태아 수는 기본으로 받지 않고, 예시 파일의 이름과 값으로만 켜집니다(동의 화면이 든 이미지 전용, #376). */
     @Test
-    void sensitiveCollectionStaysOffUntilTurnedOnByName() throws IOException {
+    void sensitiveCollectionIsOnlyTurnedOnByTheExample() throws IOException {
         var name = "MYCHEONGYAK_PRIVACY_SENSITIVEPROFILECOLLECTIONENABLED";
         var key = "mycheongyak.privacy.sensitive-profile-collection-enabled";
         assertThat(defaults()).doesNotContainKey(name);
-        assertThat(read("deploy/app.env.example")).containsEntry(name, "false");
+        assertThat(read("deploy/app.env.example")).containsEntry(name, "true");
 
         var values = defaults();
         values.put(name, "false");
