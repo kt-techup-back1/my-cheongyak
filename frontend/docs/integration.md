@@ -82,6 +82,7 @@ API 요청·응답과 오류 코드는 [전체 MVP OpenAPI](../../산출물/02_�
 | `/account`, `/account/password`, `/signup` | `#account`, `#signup` | 로그인·내 계정, 재설정 메일 요청, 가입 |
 | `/saved` | `#saved` | 관심 공고. `?view=applications`는 신청 기록, `?page=`는 쪽 번호 |
 | `/guide`, `/dashboard` | 같은 이름의 해시 | 신청 안내, 내 청약 준비 |
+| `/privacy` | 없음 | 개인정보 처리방침. 입력하던 답변을 잃지 않도록 링크는 새 창으로 엶. 문의 이메일과 시행일은 `shared/config/privacy.ts`에서 관리 |
 
 - 해시 주소는 `/`, `/prototype-layout`, `/first-integration`에서, 위 표의 이름만 바꿉니다. 메일 링크(`/#reset-password/{token}`, `/#verify-email/{token}`)는 토큰이 서버 기록에 남지 않도록 주소를 그대로 두고 화면이 해시를 직접 읽습니다. 초기 비교 화면(`/first-integration`)은 탐색 화면과 겹쳐 따로 옮기지 않았습니다.
 - 서버의 401은 로그인한 요청에서만 토큰을 한 번 재발급하고 원래 요청을 한 번 다시 보냅니다. 토큰은 메모리에만 둡니다. 브라우저에는 로그인한 적이 있다는 표시만 남겨 새로고침 때 재발급을 요청합니다.

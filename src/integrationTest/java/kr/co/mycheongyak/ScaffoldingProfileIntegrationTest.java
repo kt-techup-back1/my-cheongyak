@@ -89,7 +89,7 @@ class ScaffoldingProfileIntegrationTest {
                 .contains(inspection ? "data-inspection=\"on\"" : "data-inspection=\"off\"");
         for (String path : List.of("/prototype-layout", "/first-integration", "/explore", "/calendar", "/notice/1024",
                 "/example/1", "/analysis", "/analysis/1024/2050/3101", "/profile", "/profile/restore", "/guide",
-                "/dashboard", "/account", "/account/password", "/signup", "/signup/kakao", "/saved", "/saved/list",
+                "/privacy", "/dashboard", "/account", "/account/password", "/signup", "/signup/kakao", "/saved", "/saved/list",
                 "/not-found")) {
             var screen = get(client, port, path);
             assertThat(screen.statusCode()).as(path).isEqualTo(200);

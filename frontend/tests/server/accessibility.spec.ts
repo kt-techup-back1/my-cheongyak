@@ -24,6 +24,7 @@ const screens = {
   ),
   '답변 입력': open('/profile'),
   '신청 안내': open('/guide'),
+  '개인정보 처리방침': open('/privacy'),
   '내 청약 준비': open('/dashboard'),
   로그인: open('/account'),
   '로그인 입력 오류': open('/account?invalid', async (page) => {

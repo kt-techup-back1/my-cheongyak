@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { HouseholdMember, OwnedHome, Profile } from '../../shared/api/types';
+import { PrivacyLink } from '../../shared/ui/Links';
 import { bind, ChoiceInput, DateInput, NumberInput, SelectInput, YesNoInput } from './inputs';
 import { analyzesPartner, asksPartner, hasPartnerStatus, isAscendant, type Spouse } from './model';
 import {
@@ -57,8 +58,8 @@ function FamilyNotice({ items }: { items: string }) {
         연락처는 받지 않습니다.
       </p>
       <p>
-        계정에 저장하며 이 화면에서 언제든 고치거나 지울 수 있습니다. 가족에게 입력 사실을 알려
-        주세요.
+        지우거나 계정을 삭제할 때까지 보관하며, 이 화면에서 언제든 고치거나 지울 수 있습니다.
+        가족에게 입력 사실을 알려 주세요. <PrivacyLink />
       </p>
     </div>
   );
