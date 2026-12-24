@@ -47,22 +47,11 @@ export function UnbornChildField({
   return (
     <div className="unborn-consent" data-question="unbornChildCount">
       <div className="note" id={`${id}-notice`}>
+        <p>다자녀·신생아 특별공급 등의 분석에 쓸 태아 수를 받습니다. {retention}</p>
         <p>
-          <strong>태아 수는 건강에 관한 민감정보일 수 있어 따로 동의를 받습니다.</strong>
+          건강에 관한 민감정보일 수 있어 따로 동의받습니다. 동의하지 않아도 되며, 그때는 태아 수가
+          필요한 조건만 확인되지 않습니다.
         </p>
-        <dl>
-          <dt>목적</dt>
-          <dd>다자녀·신생아 특별공급처럼 태아를 자녀로 세는 조건의 분석</dd>
-          <dt>항목</dt>
-          <dd>태아 수. 임신확인서나 병원 정보는 받지 않습니다.</dd>
-          <dt>보유 기간</dt>
-          <dd>{retention}</dd>
-          <dt>거부할 권리</dt>
-          <dd>
-            동의하지 않아도 다른 답변 저장과 분석을 그대로 쓸 수 있습니다. 태아 수가 필요한 조건만
-            &quot;답변 없음&quot;으로 남습니다. 동의한 뒤에도 언제든 철회할 수 있습니다.
-          </dd>
-        </dl>
       </div>
       {stored ? (
         <div className="unborn-stored">
@@ -86,7 +75,7 @@ export function UnbornChildField({
                 if (!target.checked) onChange(null);
               }}
             />
-            태아 수 저장에 동의합니다 (선택)
+            태아 수를 저장하고 자격 분석에 쓰는 데 동의합니다 (선택)
           </label>
         </div>
       )}

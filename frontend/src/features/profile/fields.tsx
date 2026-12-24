@@ -112,7 +112,7 @@ function UnbornField({ question, control, disabled, unbornStored, onWithdraw }: 
       value={field.value === '' ? null : Number(field.value)}
       stored={unbornStored}
       disabled={disabled}
-      retention="이 브라우저의 임시 답변으로 7일 동안 보관합니다. 계정으로 옮기면 직접 지우거나 탈퇴할 때까지 보관합니다."
+      retention="처음 저장한 때부터 7일 동안, 계정으로 옮기면 직접 지우거나 탈퇴할 때까지 보관합니다."
       onChange={(count) => field.onChange(count === null ? '' : String(count))}
       onWithdraw={onWithdraw}
     />

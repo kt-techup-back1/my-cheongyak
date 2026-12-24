@@ -182,7 +182,7 @@ function Editor({ base: loaded, section, question, onSaved, onReload }: EditorPr
             value={draft.unbornChildCount}
             stored={base.unbornChildCount != null}
             disabled={busy}
-            retention="직접 지우거나 탈퇴할 때까지 계정에 보관합니다."
+            retention="직접 지우거나 탈퇴할 때까지 보관합니다."
             onChange={(unbornChildCount) => setDraft({ ...draft, unbornChildCount })}
             onWithdraw={withdrawUnborn}
           />
