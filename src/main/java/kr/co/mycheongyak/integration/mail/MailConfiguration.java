@@ -29,10 +29,27 @@ class MailConfiguration {
         if (profiles.length > 0 && FAKE_PROFILES.containsAll(Arrays.asList(profiles))) {
             return new FakeMailSender();
         }
+        if (active.length == 1 && "demo".equals(active[0])) {
+            return demoSender(environment.getProperty("my-cheongyak.notifications.mail.recipients", ""), resend(environment));
+        }
         if (active.length != 0 || profiles.length != 1 || !"default".equals(profiles[0])) {
             return (key, recipient, subject, message) -> TransactionalMailSender.Failure.PERMANENT_FAILURE;
         }
 
+        return resend(environment);
+    }
+
+    /** demo에서는 수신자 전체 문자열이 허용된 단일 주소와 일치할 때만 공급자를 호출한다. */
+    static TransactionalMailSender demoSender(String configured, TransactionalMailSender delegate) {
+        var allowed = Arrays.stream(configured.split(",")).map(String::strip)
+                .filter(address -> address.matches("[^\\s@,;<>\\p{Cntrl}]+@[^\\s@,;<>\\p{Cntrl}]+"))
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        return (key, recipient, subject, message) -> recipient != null && allowed.contains(recipient)
+                ? delegate.send(key, recipient, subject, message)
+                : TransactionalMailSender.Failure.PERMANENT_FAILURE;
+    }
+
+    TransactionalMailSender resend(Environment environment) {
         String key = environment.getProperty("my-cheongyak.resend.api-key", "");
         String from = environment.getProperty("my-cheongyak.resend.from", "");
         var missing = new ArrayList<String>();

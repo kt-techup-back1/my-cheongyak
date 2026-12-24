@@ -44,6 +44,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
@@ -239,9 +240,128 @@ class FirstIntegrationTest {
         var missing = interestRequest("PUT", "/api/v1/notifications/" + Long.MAX_VALUE + "/read", other, null);
         assertThat(missing.statusCode()).isEqualTo(forbidden.statusCode());
         assertThat(JSON.readTree(missing.body())).isEqualTo(JSON.readTree(forbidden.body()));
-        verifyError(interestRequest("PUT", endpoint, owner, null), 501, "NOT_IMPLEMENTED");
         assertThat(jdbc.queryForObject("select read_at is null from notification where id = ?", Boolean.class,
                 notification)).isTrue();
+        var first = notificationResponse(interestRequest("PUT", endpoint, owner, null));
+        assertThat(first.path("id").asString()).isEqualTo(Long.toString(notification));
+        assertThat(first.path("readAt").isString()).isTrue();
+        var repeated = notificationResponse(interestRequest("PUT", endpoint, owner, null));
+        assertThat(repeated.path("readAt")).isEqualTo(first.path("readAt"));
+        assertThat(jdbc.queryForObject("select read_at is not null from notification where id = ?", Boolean.class,
+                notification)).isTrue();
+        var unread = notificationResponse(interestRequest("GET", "/api/v1/notifications?unreadOnly=true", owner, null));
+        assertThat(unread.path("totalElements").asLong()).isZero();
+    }
+
+    private JsonNode notificationResponse(HttpResponse<String> response) {
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertPersonal(response);
+        return JSON.readTree(response.body());
+    }
+
+    @Test
+    void notificationFeedScopesVisibleRowsAndBreaksTimeTiesById() throws Exception {
+        String token = newAccessToken("USER");
+        long first = seedNotification(token);
+        seedNotification(newAccessToken("USER"));
+        long next = copyNotification(first, "second", true);
+        long hidden = copyNotification(first, "email-only", false);
+        String path = "/api/v1/notifications";
+        var page = notificationResponse(interestRequest("GET", path + "?size=1", token, null));
+        assertThat(page.path("totalElements").asLong()).isEqualTo(2);
+        assertThat(page.at("/items/0/id").asString()).isEqualTo(Long.toString(next));
+        assertThat(page.at("/items/0/announcementId").asString()).isEqualTo("1024");
+        assertThat(page.at("/items/0/readAt").isNull()).isTrue();
+        var second = notificationResponse(interestRequest("GET", path + "?page=1&size=1", token, null));
+        assertThat(second.at("/items/0/id").asString()).isEqualTo(Long.toString(first));
+        verifyError(interestRequest("PUT", path + "/" + hidden + "/read", token, null), 404, "RESOURCE_NOT_FOUND");
+        notificationResponse(interestRequest("PUT", path + "/" + first + "/read", token, null));
+        var unread = notificationResponse(interestRequest("GET", path + "?unreadOnly=true", token, null));
+        assertThat(unread.path("totalElements").asLong()).isOne();
+        assertThat(unread.at("/items/0/id").asString()).isEqualTo(Long.toString(next));
+    }
+
+    private long copyNotification(long source, String event, boolean visible) {
+        return jdbc.queryForObject("""
+                insert into notification (member_id, announcement_id, type, event_key, created_at, in_app_visible)
+                select member_id, announcement_id, type, ?, created_at, ? from notification where id = ? returning id
+                """, Long.class, event, visible, source);
+    }
+
+    @Test
+    void notificationEndpointsRequireAuthentication() throws Exception {
+        String path = "/api/v1/notifications";
+        for (String endpoint : List.of(path, path + "/settings")) {
+            verifyError(request("GET", endpoint, null, null), 401, "AUTHENTICATION_REQUIRED");
+        }
+        for (String endpoint : List.of(path + "/1/read", path + "/settings")) {
+            verifyError(interestRequest("PUT", endpoint, "invalid", null), 401, "AUTHENTICATION_REQUIRED");
+            verifyError(request("PUT", endpoint, ORIGIN, "{}"), 401, "AUTHENTICATION_REQUIRED");
+        }
+    }
+
+    private void seedNotificationSettings(long member) {
+        jdbc.update("""
+                insert into notification_setting (member_id, type, channel, enabled)
+                select ?, t, c, false from unnest(array['NEW_MATCH','RECEIPT_START','RECEIPT_DEADLINE',
+                    'WINNER','CORRECTED','CANCELED']) t cross join unnest(array['IN_APP','EMAIL']) c
+                """, member);
+    }
+
+    @Test
+    void notificationSettingsKeepOmittedChoicesAndIgnoreEmptyUpdates() throws Exception {
+        String token = newAccessToken("USER");
+        seedNotificationSettings(Long.parseLong(SignedJWT.parse(token).getJWTClaimsSet().getSubject()));
+        String path = "/api/v1/notifications/settings";
+        var before = notificationResponse(interestRequest("GET", path, token, null));
+        var partial = notificationResponse(memberJson(path, token, """
+                {"items":[{"type":"WINNER","channel":"IN_APP","enabled":true}]}
+                """));
+        var expected = before.deepCopy();
+        for (var item : expected.path("items")) {
+            if ("WINNER".equals(item.path("type").asString()) && "IN_APP".equals(item.path("channel").asString())) {
+                ((ObjectNode) item).put("enabled", true);
+            }
+        }
+        assertThat(partial).isEqualTo(expected);
+        assertThat(notificationResponse(memberJson(path, token, "{\"items\":[]}"))).isEqualTo(expected);
+        assertThat(notificationResponse(interestRequest("GET", path, token, null))).isEqualTo(expected);
+    }
+
+    @Test
+    void notificationSettingsRespectAddressOwnershipAndRejectInvalidWritesAtomically() throws Exception {
+        String token = newAccessToken("USER");
+        long member = Long.parseLong(SignedJWT.parse(token).getJWTClaimsSet().getSubject());
+        seedNotificationSettings(member);
+        String path = "/api/v1/notifications/settings";
+        var before = notificationResponse(interestRequest("GET", path, token, null));
+        assertThat(before.path("items").size()).isEqualTo(12);
+        assertThat(before.path("emailVerified").asBoolean()).isFalse();
+        assertThat(notificationResponse(memberJson(path, token, before.toString()))).isEqualTo(before);
+        String other = newAccessToken("USER");
+        var otherBefore = notificationResponse(interestRequest("GET", path, other, null));
+        var update = before.deepCopy();
+        for (var item : update.path("items")) {
+            ((ObjectNode) item).put("enabled", "EMAIL".equals(item.path("channel").asString()));
+        }
+        ((ObjectNode) update).put("emailVerified", true);
+        verifyError(memberJson(path, token, update.toString()), 409, "EMAIL_NOT_VERIFIED");
+        assertThat(notificationResponse(interestRequest("GET", path, token, null))).isEqualTo(before);
+
+        jdbc.update("update member set email = ? where id = ?", UUID.randomUUID() + "@example.invalid", member);
+        var saved = notificationResponse(memberJson(path, token, update.toString()));
+        assertThat(saved.path("emailVerified").asBoolean()).isFalse();
+        assertThat(saved.path("items")).isEqualTo(update.path("items"));
+        assertThat(notificationResponse(interestRequest("GET", path, other, null))).isEqualTo(otherBefore);
+        assertThat(notificationResponse(interestRequest("GET", path, token, null))).isEqualTo(saved);
+        jdbc.update("update member set email_verified_at = now() where id = ?", member);
+        var disabled = notificationResponse(memberJson(path, token, before.toString()));
+        assertThat(disabled.path("emailVerified").asBoolean()).isTrue();
+        assertThat(disabled.path("items")).isEqualTo(before.path("items"));
+        verifyError(memberJson(path, token, "{\"memberId\":1,\"items\":[]}"), 400, "INVALID_REQUEST");
+        verifyError(memberJson(path, token, """
+                {"items":[{"type":"WINNER","channel":"EMAIL","enabled":"true"}]}
+                """), 400, "INVALID_REQUEST");
     }
 
     /** 모르는 쿼리, 같은 쿼리 두 번, TRUE처럼 정해진 표기가 아닌 값, 너무 긴 기간을 400으로 거절하는지 확인합니다. */
@@ -673,7 +793,7 @@ class FirstIntegrationTest {
         verifyError(memberJson("/api/v1/notifications/settings", token, "{\"items\":[" + item + "," + item + "]}"),
                 400, "INVALID_REQUEST");
         verifyError(memberJson("/api/v1/notifications/settings", token, "{\"items\":[" + item + "]}"),
-                501, "NOT_IMPLEMENTED");
+                409, "EMAIL_NOT_VERIFIED");
     }
 
     private HttpResponse<String> kakaoRequest(String path, String cookie) throws IOException, InterruptedException {

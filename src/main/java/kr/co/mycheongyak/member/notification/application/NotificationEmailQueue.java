@@ -55,10 +55,22 @@ public class NotificationEmailQueue {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<Claim> claimNextDue() {
+        return claim(null);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Optional<Claim> claimDeadline() {
+        return claim(MemberNotification.Type.RECEIPT_DEADLINE);
+    }
+
+    private Optional<Claim> claim(MemberNotification.Type required) {
         var now = deliveries.databaseTime();
         var cutoff = now.minus(RETRY_WINDOW);
         deliveries.expireDue(now, cutoff, MAX_ATTEMPTS);
-        return deliveries.lockClaimable(now, cutoff, MAX_ATTEMPTS).map(row -> {
+        return deliveries.lockClaimable(now, cutoff, MAX_ATTEMPTS)
+                .filter(row -> required == null || notifications.findInternalById(row.notificationId())
+                        .orElseThrow().type() == required)
+                .map(row -> {
             var token = UUID.randomUUID();
             var expiresAt = row.claim(token, now, LEASE_DURATION, RETRY_WINDOW);
             return new Claim(row.id(), row.notificationId(), token, expiresAt, row.attemptCount());
@@ -147,7 +159,7 @@ public class NotificationEmailQueue {
         var categories = notice.changeCategories();
         return new Notice(notice.memberId(), notice.announcementId(), Type.valueOf(notice.type().name()),
                 notice.scheduleChanged(), categories == null ? null : categories.stream().map(ChangeCategory::valueOf).toList(),
-                notice.changeSummary());
+                notice.changeSummary(), notice.eventKey());
     }
 
     private static void markFailure(NotificationEmailDelivery row, Failure failure, OffsetDateTime next) {
@@ -222,7 +234,7 @@ public class NotificationEmailQueue {
     }
 
     public record Notice(long memberId, long announcementId, Type type, boolean scheduleChanged,
-                         List<ChangeCategory> categories, String changeSummary) {
+                         List<ChangeCategory> categories, String changeSummary, String eventKey) {
     }
 
     public record DeliveryDraft(Message message, Eligibility eligibility) {

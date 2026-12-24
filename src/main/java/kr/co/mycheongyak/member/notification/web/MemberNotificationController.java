@@ -29,7 +29,7 @@ import java.util.List;
 /** 인증된 회원의 알림 조회·읽음·설정 요청을 검증합니다. */
 @RestController
 @RequestMapping("/api/v1/notifications")
-@Profile(ScaffoldingProfiles.DEVELOPMENT)
+@Profile({ScaffoldingProfiles.DEVELOPMENT, "demo"})
 class MemberNotificationController {
     private final MemberNotificationService notifications;
     private final StrictJsonRequest json;

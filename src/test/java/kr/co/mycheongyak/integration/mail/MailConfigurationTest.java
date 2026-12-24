@@ -126,6 +126,36 @@ class MailConfigurationTest {
         assertTrue(output.getAll().contains("RESEND_API_KEY, RESEND_FROM"));
     }
 
+    @Test
+    void demoOnlyDelegatesExactAllowlistedRecipientAndFailsClosedWithoutAList() {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var config = new MailConfiguration() {
+            @Override
+            TransactionalMailSender resend(org.springframework.core.env.Environment environment) {
+                return (key, recipient, subject, message) -> {
+                    calls.incrementAndGet();
+                    return new TransactionalMailSender.Accepted("fixture");
+                };
+            }
+        };
+        var env = new MockEnvironment();
+        env.setActiveProfiles("demo");
+        String inbox = java.util.UUID.randomUUID() + "@example.invalid";
+        for (String empty : java.util.List.of("", "   ", ", ,")) {
+            env.setProperty("my-cheongyak.notifications.mail.recipients", empty);
+            assertEquals(TransactionalMailSender.Failure.PERMANENT_FAILURE,
+                    config.transactionalMailSender(env).send("key", inbox, "title", "content"));
+        }
+        env.setProperty("my-cheongyak.notifications.mail.recipients", "  " + inbox + " , " + inbox);
+        var guarded = config.transactionalMailSender(env);
+        for (String other : java.util.List.of("x" + inbox, inbox + ".invalid", inbox + "," + inbox, "")) {
+            assertEquals(TransactionalMailSender.Failure.PERMANENT_FAILURE, guarded.send("key", other, "title", "content"));
+        }
+        assertEquals(0, calls.get());
+        assertInstanceOf(TransactionalMailSender.Accepted.class, guarded.send("key", inbox, "title", "content"));
+        assertEquals(1, calls.get());
+    }
+
     private void assertBlocked(TransactionalMailSender sender) {
         assertEquals(TransactionalMailSender.Failure.PERMANENT_FAILURE,
                 sender.send("key", "target", "title", "content"));

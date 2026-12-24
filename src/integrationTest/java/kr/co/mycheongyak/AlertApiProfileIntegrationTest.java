@@ -28,7 +28,7 @@ class AlertApiProfileIntegrationTest {
     private static final String ORIGIN = "http://localhost:8080";
     private static final String STATUS = "{\"status\":\"INTERESTED\",\"bookmarked\":true}";
 
-    /** 이 설정과 무관하게 운영·demo에서 닫혀 있어야 하는 API입니다. 비회원 입력은 GuestApiProfileIntegrationTest가 검사합니다. */
+    /** 운영에서 계속 차단할 API. demo는 이 중 알림 API만 공개한다. */
     private static final List<Call> STILL_CLOSED = List.of(
             new Call("GET", "/notifications"),
             new Call("PUT", "/notifications/1/read"),
@@ -72,7 +72,7 @@ class AlertApiProfileIntegrationTest {
         }
     }
 
-    /** Given demo 기본 설정 · When 관심 API 호출 · Then 운영 공개 전에 검증할 수 있고 알림 API는 닫혀 있습니다. */
+    /** Given demo 기본 설정 · When 관심 API 호출 · Then 관심과 알림 API를 인증한 회원에게만 공개합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"demo", "development,demo"})
     void demoOpensInterestApisForVerificationBeforeProduction(String profiles) throws Exception {
@@ -80,7 +80,13 @@ class AlertApiProfileIntegrationTest {
             verifyInterestApisOpen(client, app);
             String token = signUpAndLogIn(client, app);
             for (Call call : STILL_CLOSED) {
-                assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(403);
+                if (call.path().startsWith("/notifications")) {
+                    assertThat(send(client, app, call, null).statusCode()).as("%s", call).isEqualTo(401);
+                    int expected = call.path().endsWith("/read") ? 404 : 200;
+                    assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(expected);
+                } else {
+                    assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(403);
+                }
             }
         }
     }
@@ -97,14 +103,17 @@ class AlertApiProfileIntegrationTest {
         }
     }
 
-    /** Given 개발 환경 · When 설정과 무관하게 알림 API 호출 · Then 기존처럼 열려 있고 미구현(501)입니다. */
+    /** Given 개발 환경 · When 설정과 무관하게 알림 API 호출 · Then 로그인 회원에게 수신 설정을 제공합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"true", "false"})
     void developmentNotificationApisIgnoreTheSwitch(String enabled) throws Exception {
         try (var app = start("test", "--ALERT_API_ENABLED=" + enabled); var client = HttpClient.newHttpClient()) {
             String token = signUpAndLogIn(client, app);
             var call = new Call("GET", "/notifications/settings");
-            assertThat(send(client, app, call, token).statusCode()).isEqualTo(501);
+            var response = send(client, app, call, token);
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+            assertThat(new JsonMapper().readTree(response.body()).path("items").size()).isEqualTo(12);
             assertThat(send(client, app, call, null).statusCode()).isEqualTo(401);
         }
     }
@@ -183,8 +192,12 @@ class AlertApiProfileIntegrationTest {
     private static HttpResponse<String> send(HttpClient client, ConfigurableApplicationContext app, Call call,
                                              String token) throws Exception {
         boolean body = call.method().equals("PUT") || call.method().equals("POST");
+        String payload = call.path().equals("/notifications/settings") ? "{\"items\":[]}" : STATUS;
+        if (call.path().endsWith("/read")) {
+            body = false;
+        }
         var request = HttpRequest.newBuilder(uri(app, call.path())).header("Content-Type", "application/json")
-                .method(call.method(), body ? HttpRequest.BodyPublishers.ofString(STATUS)
+                .method(call.method(), body ? HttpRequest.BodyPublishers.ofString(payload)
                         : HttpRequest.BodyPublishers.noBody());
         if (token != null) {
             request.header("Authorization", "Bearer " + token);
