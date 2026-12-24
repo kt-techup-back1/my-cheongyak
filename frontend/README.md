@@ -92,7 +92,7 @@ src/mocks     Mock 개발 모드 전용. 운영 빌드에 들어가지 않음
 - 포트를 바꾸려면 `E2E_SERVER_PORT`(기본 24173), `E2E_MOCK_PORT`(기본 24175), `BACKEND_ORIGIN`을 지정하고 백엔드의 `SERVICE_ORIGIN`도 맞춥니다.
 - 시나리오마다 새 회원을 가입시키므로, 로컬 백엔드의 `mycheongyak.rate-limit.policies.*.requests`를 높여야 429 없이 끝납니다.
 - 가족 정보 시나리오는 백엔드에 `mycheongyak.privacy.family-profile-collection-enabled=true`가 필요합니다. 로컬 기본값은 꺼짐입니다.
-- 회원 분석 시나리오는 표본 1024의 `housing_type`이 `PRIVATE_APT`여야 합니다. 표본 그대로(`UNKNOWN`)이면 이유를 남기고 건너뜁니다.
+- 회원 분석 시나리오는 표본 1024의 `housing_type`이 `PRIVATE_APT`여야 합니다. 표본(`fixtures/munrae.sql`)에 들어 있지만, 1024가 이미 있으면 다시 넣지 않으므로 그 전에 만든 로컬 DB는 새로 만듭니다.
 
 가상 공고(`shared/samples`)는 아직 연결하지 않은 일정 화면과 그 상세(`/example/…`)에만 쓰고 항상 예시라고 표시합니다. 공고 목록은 `501 NOT_IMPLEMENTED`에도 예시로 바꾸지 않고 미구현이라고 안내합니다. 빈 목록과 요청 실패도 각 상태를 그대로 보여줍니다.
 

@@ -36,11 +36,6 @@ test('답하지 않은 질문으로 갔다가 돌아오고, 가족을 고치면 
   const account = page.locator('[data-condition="SUBSCRIPTION_ACCOUNT_TYPE"]');
   const result = page.getByRole('region', { name: '분석 결과' });
   await expect(result.getByText('판단 기준일')).toBeVisible();
-  // 회원 판정은 공고의 주택 구분이 있어야 합니다. 로컬 표본(fixtures/munrae.sql)에는 아직 없습니다.
-  test.skip(
-    (await page.locator('[data-condition]').count()) === 0,
-    "표본 공고 1024의 housing_type이 'PRIVATE_APT'가 아니라 회원 판정이 보류됩니다.",
-  );
   await expectStatus(page, 'MINIMUM_ADULT_AGE', 'MET');
   await expectStatus(page, 'SUBSCRIPTION_ACCOUNT_TYPE', 'NOT_ANSWERED');
   await account.getByRole('link', { name: /답하기/ }).click();
