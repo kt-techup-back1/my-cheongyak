@@ -119,7 +119,7 @@ mc-deploy status
 
 종료 코드는 `0` 성공, `1` 실패(기존 또는 이전 앱 유지), `2` 실패했고 앱도 정상이 아님, `3` 이미지를 확인하거나 받지 못해 아무것도 하지 않음입니다. 실패한 앱의 로그는 `~/.config/mc-deploy/state/failed-*.log`에 남습니다. 배포 결과는 `state/history.log`에 시각·결과·커밋·digest로 쌓입니다. 결과는 `deployed`(성공), `failed`(상태 확인 실패), `rolled-back`(이전 이미지로 복귀), `aborted`(앱을 바꾸기 전 실패나 도중 중단) 등입니다.
 
-상태 확인은 `GET /actuator/health`의 응답이 `"status":"UP"`인지 봅니다. **이 주소는 #373에서 엽니다. 병합 전 커밋은 앱이 정상으로 켜져도 배포가 실패로 끝납니다.**
+상태 확인은 `GET /actuator/health`의 응답이 `"status":"UP"`인지 봅니다. 이 주소가 없는 #373 이전 커밋은 배포할 수 없습니다.
 
 ## 롤백
 
@@ -188,7 +188,7 @@ mc-deploy restore ~/.config/mc-deploy/backups/<파일> --confirm --previous-imag
 docker build -t mc-deploy-test:app .
 deploy/verify-image.sh mc-deploy-test:app
 deploy/test-deploy.sh mc-deploy-test:app
-deploy/test-deploy.sh mc-deploy-test:app --real-app   # #373 병합 뒤: 실제 앱의 상태 확인까지
+deploy/test-deploy.sh mc-deploy-test:app --real-app   # 실제 앱의 상태 확인까지
 ```
 
 기본 시험의 앱은 DB를 조회해 상태를 답하는 대역입니다. DB·Flyway·권한·백업·cloudflared는 실제 것을 씁니다. `gh`도 대역이라 GitHub의 실제 출처 증명은 확인하지 않습니다. launchd 등록도 시험하지 않습니다.

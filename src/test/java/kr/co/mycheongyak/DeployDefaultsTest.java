@@ -29,6 +29,7 @@ class DeployDefaultsTest {
         assertThat(deployed.getProperty("my-cheongyak.walking.cache-enabled", Boolean.class)).isFalse();
         assertThat(deployed.getProperty("mycheongyak.privacy.family-profile-collection-enabled", Boolean.class)).isFalse();
         assertThat(deployed.getProperty("my-cheongyak.purge.enabled", Boolean.class)).isTrue();
+        assertThat(deployed.getProperty("server.forward-headers-strategy")).isEqualTo("native");
     }
 
     /** 위 값이 파일 없이도 같다면 검증이 의미가 없으므로, demo 프로필만으로는 반대임을 확인합니다. */
@@ -39,6 +40,7 @@ class DeployDefaultsTest {
         assertThat(demo.getProperty("my-cheongyak.walking.cache-enabled", Boolean.class)).isTrue();
         assertThat(demo.getProperty("mycheongyak.privacy.family-profile-collection-enabled", Boolean.class)).isTrue();
         assertThat(demo.getProperty("my-cheongyak.purge.enabled", Boolean.class)).isFalse();
+        assertThat(demo.getProperty("server.forward-headers-strategy")).isEqualTo("none");
     }
 
     private static Map<String, Object> defaults() throws IOException {
