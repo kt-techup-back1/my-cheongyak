@@ -31,7 +31,7 @@ flowchart LR
 | 재시작 | 멈추면 자동 재시작(`unless-stopped`). 실행 중이지만 상태 확인만 실패하면 Docker가 재시작하지 않으므로 직접 확인합니다 |
 | 터널 | 선택 프로필(`tunnel`). 토큰 파일이 있고 직접 켤 때만 실행합니다 |
 | 설정·기록·백업 | `~/.config/mc-deploy/` (저장소 밖) |
-| 앱 기본값 | [deploy/app-defaults.env](../deploy/app-defaults.env): demo 프로필, 도보 경로 DB 캐시 끔, 가족 정보 수집 끔, 만료 데이터 파기 켬, 전용 터널의 방문자 IP 사용. `app.env`에 같은 이름을 적으면 그 값이 이깁니다 |
+| 앱 기본값 | [deploy/app-defaults.env](../deploy/app-defaults.env): demo 프로필, 도보 경로 DB 캐시 끔, 가족 정보 수집 켬(민감정보 수집은 꺼짐), 만료 데이터 파기 켬, 전용 터널의 방문자 IP 사용. `app.env`에 같은 이름을 적으면 그 값이 이깁니다 |
 
 ## 처음 준비
 
@@ -120,6 +120,21 @@ mc-deploy status
 종료 코드는 `0` 성공, `1` 실패(기존 또는 이전 앱 유지), `2` 실패했고 앱도 정상이 아님, `3` 이미지를 확인하거나 받지 못해 아무것도 하지 않음입니다. 실패한 앱의 로그는 `~/.config/mc-deploy/state/failed-*.log`에 남습니다. 배포 결과는 `state/history.log`에 시각·결과·커밋·digest로 쌓입니다. 결과는 `deployed`(성공), `failed`(상태 확인 실패), `rolled-back`(이전 이미지로 복귀), `aborted`(앱을 바꾸기 전 실패나 도중 중단) 등입니다.
 
 상태 확인은 `GET /actuator/health`의 응답이 `"status":"UP"`인지 봅니다. 이 주소가 없는 #373 이전 커밋은 배포할 수 없습니다.
+
+## 가족 정보 수집 끄기
+
+공개 배포는 가족 정보 수집을 켭니다(2026-12-25 결정). 문제가 생기면 `~/.config/mc-deploy/app.env`에 아래 줄을 넣고, 지금 커밋을 다시 배포합니다.
+
+```properties
+MYCHEONGYAK_PRIVACY_FAMILYPROFILECOLLECTIONENABLED=false
+```
+
+```bash
+mc-deploy status                          # 현재 커밋 확인
+mc-deploy deploy <현재 40자리 커밋 SHA>   # 새 값으로 앱을 다시 켬
+```
+
+새로 받는 것만 막습니다. 이미 저장된 가족 정보는 지우지 않습니다. 다시 켤 때는 그 줄을 지우고 같은 방법으로 배포합니다. 민감정보 수집은 별도 설정이며 기본값대로 꺼져 있습니다.
 
 ## 롤백
 

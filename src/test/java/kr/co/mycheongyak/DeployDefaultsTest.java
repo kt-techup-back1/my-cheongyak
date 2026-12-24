@@ -27,7 +27,8 @@ class DeployDefaultsTest {
 
         assertThat(deployed.getActiveProfiles()).containsExactly("demo");
         assertThat(deployed.getProperty("my-cheongyak.walking.cache-enabled", Boolean.class)).isFalse();
-        assertThat(deployed.getProperty("mycheongyak.privacy.family-profile-collection-enabled", Boolean.class)).isFalse();
+        assertThat(deployed.getProperty("mycheongyak.privacy.family-profile-collection-enabled", Boolean.class)).isTrue();
+        assertThat(deployed.getProperty("mycheongyak.privacy.sensitive-profile-collection-enabled", Boolean.class, false)).isFalse();
         assertThat(deployed.getProperty("my-cheongyak.purge.enabled", Boolean.class)).isTrue();
         assertThat(deployed.getProperty("server.forward-headers-strategy")).isEqualTo("native");
     }
@@ -38,9 +39,18 @@ class DeployDefaultsTest {
         var demo = environment(Map.of("SPRING_PROFILES_ACTIVE", "demo"));
 
         assertThat(demo.getProperty("my-cheongyak.walking.cache-enabled", Boolean.class)).isTrue();
-        assertThat(demo.getProperty("mycheongyak.privacy.family-profile-collection-enabled", Boolean.class)).isTrue();
         assertThat(demo.getProperty("my-cheongyak.purge.enabled", Boolean.class)).isFalse();
         assertThat(demo.getProperty("server.forward-headers-strategy")).isEqualTo("none");
+    }
+
+    /** 문제가 생겼을 때 app.env에 적는 이름으로 가족 정보 수집이 실제로 꺼지는지 확인합니다(docs/DEPLOYMENT.md). */
+    @Test
+    void familyCollectionCanBeTurnedOff() throws IOException {
+        var values = defaults();
+        assertThat(values).containsKey("MYCHEONGYAK_PRIVACY_FAMILYPROFILECOLLECTIONENABLED");
+        values.put("MYCHEONGYAK_PRIVACY_FAMILYPROFILECOLLECTIONENABLED", "false");
+
+        assertThat(environment(values).getProperty("mycheongyak.privacy.family-profile-collection-enabled", Boolean.class)).isFalse();
     }
 
     private static Map<String, Object> defaults() throws IOException {

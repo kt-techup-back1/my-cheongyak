@@ -212,6 +212,11 @@ expect 0 "수동 롤백" rollback
 check "롤백한 이미지로 바뀜" test "$(running)" = "$second"
 expect_idle "롤백한 이미지를 자동 배포가 다시 올리지 않음"
 expect 0 "수동으로는 다시 배포할 수 있음" deploy "$(tag third)"
+family() { docker exec "$name-app-1" printenv MYCHEONGYAK_PRIVACY_FAMILYPROFILECOLLECTIONENABLED; }
+check "가족 정보 수집은 기본으로 켜짐" test "$(family)" = true
+echo MYCHEONGYAK_PRIVACY_FAMILYPROFILECOLLECTIONENABLED=false >> "$MC_DEPLOY_HOME/app.env"
+expect 0 "app.env를 고치고 같은 커밋을 다시 배포" deploy "$(tag third)"
+check "app.env의 값으로 꺼짐" test "$(family)" = false
 expect 0 "백업 복원과 이전 이미지 실행을 함께" restore "$backup" --confirm --previous-image
 check "이전 이미지와 백업 데이터로 정상 응답" test "$(running):$(drafts):$(answers && echo up)" = "$second:a:up"
 check "백업은 정한 개수만 남고 소유자만 읽음" test "$(find "$MC_DEPLOY_HOME/backups" -name '*.dump' | wc -l | tr -d ' '):$(find "$MC_DEPLOY_HOME/backups" -type f ! -perm 600 | wc -l | tr -d ' ')" = 3:0
