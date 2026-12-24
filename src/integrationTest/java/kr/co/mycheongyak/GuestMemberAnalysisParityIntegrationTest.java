@@ -44,11 +44,11 @@ import static org.mockito.Mockito.doReturn;
  * 실패하면 로그인하기 전과 후에 같은 사람의 자격·가점·추천이 다르게 보일 수 있습니다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "mycheongyak.privacy.sensitive-profile-collection-enabled=true",
-        "mycheongyak.rate-limit.policies.global.requests=5000",
-        "mycheongyak.rate-limit.policies.write.requests=1000",
-        "mycheongyak.rate-limit.policies.compute.requests=2000",
-        "mycheongyak.rate-limit.policies.recommendation.requests=1000"
+        "my-cheongyak.privacy.sensitive-profile-collection-enabled=true",
+        "my-cheongyak.rate-limit.policies.global.requests=5000",
+        "my-cheongyak.rate-limit.policies.write.requests=1000",
+        "my-cheongyak.rate-limit.policies.compute.requests=2000",
+        "my-cheongyak.rate-limit.policies.recommendation.requests=1000"
 })
 @ActiveProfiles("test")
 @Testcontainers

@@ -78,7 +78,7 @@ class FrontendController {
         String unborn = environment.getProperty("mycheongyak.privacy.sensitive-profile-collection-enabled",
                 Boolean.class, false) ? "on" : "off";
         // 같은 정책의 가족 정보 설정입니다. 꺼져 있으면 비회원 화면이 가족 질문을 숨기고 저장할 때 뺍니다.
-        String family = environment.getProperty("mycheongyak.privacy.family-profile-collection-enabled",
+        String family = environment.getProperty("my-cheongyak.privacy.family-profile-collection-enabled",
                 Boolean.class, false) ? "on" : "off";
         return html.replace("data-inspection=\"off\"", "data-inspection=\"" + inspection + "\"")
                 .replace("data-draft=\"on\"", "data-draft=\"" + draft + "\"")

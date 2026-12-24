@@ -65,7 +65,7 @@ class FrontendControllerTest {
     @CsvSource({"true, on", "false, off"})
     void asksGuestFamilyAnswersOnlyWhenCollectionIsEnabled(String value, String expected) throws IOException {
         var environment = new MockEnvironment()
-                .withProperty("mycheongyak.privacy.family-profile-collection-enabled", value);
+                .withProperty("my-cheongyak.privacy.family-profile-collection-enabled", value);
 
         assertThat(new FrontendController(environment, PAGE).page().getBody())
                 .contains("data-family=\"" + expected + "\"");
