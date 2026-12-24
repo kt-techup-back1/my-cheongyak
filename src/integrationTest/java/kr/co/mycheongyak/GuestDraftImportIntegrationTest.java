@@ -9,13 +9,16 @@ import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.member.account.application.MemberAccountAccess;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswerValidator;
 import kr.co.mycheongyak.member.guest.application.GuestAnswers;
+import kr.co.mycheongyak.member.guest.application.GuestAnswersValidator;
 import kr.co.mycheongyak.member.guest.application.GuestDraftService;
 import kr.co.mycheongyak.member.profile.application.MemberProfileService.DraftImport;
 import kr.co.mycheongyak.member.profile.persistence.ProfileDraftImport;
 import kr.co.mycheongyak.member.profile.persistence.ProfileDraftImportRepository;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +37,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import javax.sql.DataSource;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -97,12 +101,19 @@ class GuestDraftImportIntegrationTest {
         properties.add("my-cheongyak.jwt.secret-base64", () -> TestJwtKey.BASE64);
     }
 
+    @BeforeAll
+    static void setupAnnouncement(@Autowired DataSource dataSource) {
+        FirstIntegrationTest.setupFixture(dataSource);
+    }
+
     @LocalServerPort
     int port;
     @Autowired
     JdbcTemplate jdbc;
     @Autowired
     ProfileAnswerValidator validator;
+    @Autowired
+    GuestAnswersValidator guestValidator;
     @MockitoSpyBean
     GuestDraftService drafts;
     @MockitoSpyBean
@@ -474,6 +485,125 @@ class GuestDraftImportIntegrationTest {
         assertThat(jdbc.queryForObject("select ownership_needs_reconfirmation from member_owned_home where member_id = ?",
                 Boolean.class, member.id())).isTrue();
         assertCookie(response, false);
+    }
+
+    /**
+     * 비회원 첫 통합 답변에는 통장 보유 여부가 없으므로 이관할 때 종류로 정합니다(#347).
+     * 교체할 때는 기존 프로필의 값을 반대로 두어, 이전 값이 남지 않는지도 확인합니다.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            {"type":"HOUSING_SUBSCRIPTION_SAVINGS"} | true
+            {"type":"SUBSCRIPTION_DEPOSIT"}         | true
+            {"type":"SUBSCRIPTION_INSTALLMENT"}     | true
+            {"type":"NONE"}                         | false
+            {"type":null}                           |
+            {"qualifyingJoinedOn":"2020-01-01"}     |
+            """)
+    void importDecidesAccountOwnershipFromType(String account, Boolean expected) throws Exception {
+        for (boolean existing : new boolean[] {false, true}) {
+            var member = member();
+            if (existing) {
+                seedProfile(member, 0);
+                jdbc.update("update member_profile set account_has_account = ? where member_id = ?",
+                        !Boolean.TRUE.equals(expected), member.id());
+            }
+            var answers = JSON.createObjectNode().set("subscriptionAccount", JSON.readTree(account));
+
+            var response = send(member, guestDraft(answers), existing ? OVERWRITE : CREATE);
+
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(accountOwnership(member)).as("기존 프로필: %s", existing).isEqualTo(expected);
+        }
+    }
+
+    /** 통장 질문 자체에 답하지 않으면 새 프로필은 미입력이고, 교체는 회원이 저장해 둔 값을 유지합니다. */
+    @Test
+    void importWithoutAccountAnswerDoesNotDecideOwnership() throws Exception {
+        var answers = JSON.readTree("""
+                {"birthDate":"1990-01-01"}
+                """);
+        var created = member();
+        assertThat(send(created, guestDraft(answers), CREATE).statusCode()).isEqualTo(200);
+        assertThat(accountOwnership(created)).isNull();
+
+        var replaced = member();
+        seedProfile(replaced, 0);
+        jdbc.update("update member_profile set account_has_account = true where member_id = ?", replaced.id());
+        assertThat(send(replaced, guestDraft(answers), OVERWRITE).statusCode()).isEqualTo(200);
+        assertThat(accountOwnership(replaced)).isTrue();
+    }
+
+    /** 답변에 보유 여부가 이미 있으면 종류와 달라도 바꾸지 않습니다. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void importKeepsSubmittedAccountOwnership(boolean existing) throws Exception {
+        var member = member();
+        if (existing) {
+            seedProfile(member, 0);
+        }
+        var answers = JSON.readTree("""
+                {"subscriptionAccount":{"hasAccount":false,"type":"HOUSING_SUBSCRIPTION_SAVINGS"}}
+                """);
+        var token = drafts.create(new GuestAnswers(answers), null).token();
+
+        assertThat(send(member, token, existing ? OVERWRITE : CREATE).statusCode()).isEqualTo(200);
+
+        assertThat(accountOwnership(member)).isFalse();
+    }
+
+    /** 이관한 통장 종류와 가입일을 회원 자격 분석이 실제로 읽는지 확인합니다(#347). */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void memberAnalysisReadsImportedAccount(boolean existing) throws Exception {
+        var member = member();
+        if (existing) {
+            seedProfile(member, 0);
+        }
+        var token = guestDraft(JSON.readTree("""
+                {"birthDate":"1990-01-01",
+                 "residence":{"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO",
+                    "continuousSince":[{"level":"SIDO","regionCode":"11","since":"2020-01-01"}]},
+                 "subscriptionAccount":{"type":"HOUSING_SUBSCRIPTION_SAVINGS","qualifyingJoinedOn":"2020-01-01",
+                    "recognizedAmountWon":3000000}}
+                """));
+        assertThat(send(member, token, existing ? OVERWRITE : CREATE).statusCode()).isEqualTo(200);
+
+        var analysis = analyze(member);
+
+        assertThat(status(analysis, "SUBSCRIPTION_ACCOUNT_TYPE")).isEqualTo("MET");
+        assertThat(status(analysis, "SUBSCRIPTION_ACCOUNT_PERIOD")).isEqualTo("MET");
+        // 당첨 사용 여부와 통장 확인일은 비회원에게 묻지 않으므로 추정하지 않고 미입력으로 둡니다.
+        assertThat(status(analysis, "SUBSCRIPTION_ACCOUNT_AVAILABLE")).isEqualTo("NOT_ANSWERED");
+        // 회원 분석은 예치금(depositWon)을 읽습니다. 계약에서 뜻이 다른 인정 금액을 예치금으로 옮기지 않습니다.
+        assertThat(status(analysis, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_ANSWERED");
+        assertThat(jdbc.queryForObject("select account_recognized_amount_won from member_profile where member_id = ?",
+                Long.class, member.id())).isEqualTo(3_000_000L);
+    }
+
+    private JsonNode analyze(Member member) throws Exception {
+        var response = HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                        + "/api/v1/announcements/1024/supplies/2050/eligibility?housingModelId=3101"))
+                .timeout(Duration.ofSeconds(20)).header("Origin", ORIGIN)
+                .header("Authorization", "Bearer " + member.jwt())
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        return JSON.readTree(response.body());
+    }
+
+    private static String status(JsonNode analysis, String code) {
+        return analysis.path("checks").valueStream().filter(check -> code.equals(check.path("conditionCode").asString()))
+                .findFirst().orElseThrow().path("status").asString();
+    }
+
+    /** 비회원 API와 같은 검증을 거친 초안을 만듭니다. */
+    private String guestDraft(JsonNode answers) {
+        return drafts.create(guestValidator.validate(answers), null).token();
+    }
+
+    private Boolean accountOwnership(Member member) {
+        return jdbc.queryForObject("select account_has_account from member_profile where member_id = ?",
+                Boolean.class, member.id());
     }
 
     private void seedProfile(Member member, long revision) {
