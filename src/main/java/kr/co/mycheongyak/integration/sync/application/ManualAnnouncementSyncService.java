@@ -6,7 +6,6 @@ import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.ManualImportRun.Stage;
 import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
 import kr.co.mycheongyak.integration.lh.LhAnnouncementSyncJob;
-import kr.co.mycheongyak.integration.lhpresubscription.LhPresubscriptionSyncJob;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,7 +58,7 @@ public class ManualAnnouncementSyncService {
     private final AnnouncementSyncQueue queue;
     private final AnnouncementSyncJob cheongyakHomeSyncJob;
     private final LhAnnouncementSyncJob lhSyncJob;
-    private final LhPresubscriptionSyncJob lhPresubscriptionSyncJob;
+    private final LhPresubscriptionCollector lhPresubscriptionCollector;
     private final Clock clock;
     private final Executor executor;
     private final OffsetDateTime startupAt;
@@ -82,7 +81,7 @@ public class ManualAnnouncementSyncService {
      * @param queue                수동 수집 요청 큐
      * @param cheongyakHomeSyncJob 청약홈 수집 Job
      * @param lhSyncJob            LH 일반 공고 수집 Job
-     * @param lhPresubscriptionSyncJob LH 사전청약 공고 수집 Job
+     * @param lhPresubscriptionCollector LH 사전청약 공고 수집기
      * @param clock                요청·종료 시각 기준 시계
      * @param executor             수집을 실행할 스레드 풀
      * @param remainingSyncEnabled 잔여세대·임의공급 단계 활성화 여부(#215 판정 가드 병합 전 기본 false)
@@ -91,7 +90,7 @@ public class ManualAnnouncementSyncService {
     public ManualAnnouncementSyncService(AnnouncementSyncQueue queue,
                                          AnnouncementSyncJob cheongyakHomeSyncJob,
                                          LhAnnouncementSyncJob lhSyncJob,
-                                         LhPresubscriptionSyncJob lhPresubscriptionSyncJob,
+                                         LhPresubscriptionCollector lhPresubscriptionCollector,
                                          Clock clock,
                                          @Qualifier("announcementSyncExecutor") Executor executor,
                                          @Value("${my-cheongyak.cheongyakhome.remaining-enabled:false}")
@@ -99,7 +98,7 @@ public class ManualAnnouncementSyncService {
         this.queue = queue;
         this.cheongyakHomeSyncJob = cheongyakHomeSyncJob;
         this.lhSyncJob = lhSyncJob;
-        this.lhPresubscriptionSyncJob = lhPresubscriptionSyncJob;
+        this.lhPresubscriptionCollector = lhPresubscriptionCollector;
         this.clock = clock;
         this.executor = executor;
         this.startupAt = OffsetDateTime.now(clock);
@@ -141,7 +140,7 @@ public class ManualAnnouncementSyncService {
         switch (source) {
             case APPLYHOME -> runApplyHome(run, scope);
             case MYHOME, LH -> lhSyncJob.syncWithEvidence(run, scope, List.of());
-            case LH_PRESUBSCRIPTION -> lhPresubscriptionSyncJob.syncWithEvidence(run, scope, List.of());
+            case LH_PRESUBSCRIPTION -> lhPresubscriptionCollector.syncWithEvidence(run, scope, List.of());
         }
     }
 
