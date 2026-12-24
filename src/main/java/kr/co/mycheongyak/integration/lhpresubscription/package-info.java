@@ -12,8 +12,8 @@
  *
  * <h2>MVP 범위와 합의 필요</h2>
  * 핵심 MVP(#189)에 승인된 LH 수집은 <strong>일반 3종</strong>입니다(07 §4, MVP_EXTERNAL_API_RESEARCH).
- * 사전청약의 {@code source} 값·수동 수집 트리거·마이홈 파이프라인 편입 여부는 승인 문서에 없으므로
- * 담당자와 합의 필요합니다. 이 패키지는 API 경계를 먼저 분리해 두는 뼈대입니다.
+ * 관리자 수동 수집은 {@code LH_PRESUBSCRIPTION} 원천으로 실행합니다(#258).
+ * 정기 수집 활성화와 마이홈 파이프라인 편입 여부는 승인 문서에 없으므로 담당자와 합의 필요합니다.
  *
  * <h2>흐름에서의 위치</h2>
  * {@code LhPresubscriptionClient} → {@code LhPresubscriptionMapper} → 공고 도메인 공개 계약.

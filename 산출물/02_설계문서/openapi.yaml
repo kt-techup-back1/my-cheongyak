@@ -2842,10 +2842,12 @@ components:
       properties:
         source:
           type: string
-          description: "수집 대상 원천. #258에서 LH 원천을 분리하기 전까지 MYHOME 요청은 임시로 LH 일반 공고(LH_NEW) 수집을 실행합니다."
+          description: "수집 대상 원천. LH는 LH 일반 공고, LH_PRESUBSCRIPTION은 LH 사전청약 공고를 수집합니다. MYHOME은 기존 요청 호환용이며 LH와 같은 수집을 실행하므로, 둘 중 하나가 진행 중이면 다른 하나도 409입니다."
           enum:
           - APPLYHOME
           - MYHOME
+          - LH
+          - LH_PRESUBSCRIPTION
       additionalProperties: false
     AnalysisCounts:
       type: object

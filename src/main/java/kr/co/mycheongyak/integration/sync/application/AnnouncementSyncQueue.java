@@ -47,14 +47,8 @@ public class AnnouncementSyncQueue {
         if (request.isEmpty()) {
             return Optional.empty();
         }
-        boolean applyHome = request.get().source() == AnnouncementSyncRequest.Source.APPLYHOME;
         Set<Stage> manifest = Set.copyOf(stages);
-        // 마이홈 본 수집이 보류 중인 동안 MYHOME 요청은 LH_NEW만으로 시작할 수 있습니다.
-        boolean mainStagePresent = applyHome
-                ? manifest.contains(Stage.APPLYHOME_MAIN)
-                : manifest.contains(Stage.MYHOME_MAIN) || manifest.contains(Stage.LH_NEW);
-        if (!mainStagePresent
-                || manifest.stream().anyMatch(stage -> stage.applyHome() != applyHome)) {
+        if (!accepts(request.get().source(), manifest)) {
             throw new IllegalArgumentException("요청 원천과 수집 범위가 일치해야 합니다.");
         }
         UUID token = UUID.randomUUID();
@@ -65,6 +59,22 @@ public class AnnouncementSyncQueue {
             requests.addStage(requestId, stage.name());
         }
         return Optional.of(new ManualImportRun(requestId, token));
+    }
+
+    /** 원천의 주 단계가 있고 다른 원천의 단계가 섞이지 않아야 합니다. */
+    private static boolean accepts(AnnouncementSyncRequest.Source source, Set<Stage> manifest) {
+        return switch (source) {
+            case APPLYHOME -> manifest.contains(Stage.APPLYHOME_MAIN)
+                    && Set.of(Stage.APPLYHOME_MAIN, Stage.APPLYHOME_REMAINING, Stage.APPLYHOME_OPTIONAL)
+                            .containsAll(manifest);
+            // 마이홈 본 수집이 보류 중인 동안 MYHOME 요청은 LH_NEW만으로 시작할 수 있습니다.
+            case MYHOME -> (manifest.contains(Stage.MYHOME_MAIN) || manifest.contains(Stage.LH_NEW))
+                    && Set.of(Stage.MYHOME_MAIN, Stage.LH_NEW, Stage.LH_DETAIL, Stage.LH_SUPPLY)
+                            .containsAll(manifest);
+            case LH -> manifest.contains(Stage.LH_NEW)
+                    && Set.of(Stage.LH_NEW, Stage.LH_DETAIL, Stage.LH_SUPPLY).containsAll(manifest);
+            case LH_PRESUBSCRIPTION -> manifest.equals(Set.of(Stage.LH_PRESUBSCRIPTION));
+        };
     }
 
     /** 호출자는 계획된 실행의 종료를 선언합니다. 실행 중 또는 보강의 증거 미확정이면 종료를 유보합니다. */

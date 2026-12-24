@@ -55,7 +55,8 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
         LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, lhJob, FIXED_CLOCK, DIRECT_EXECUTOR);
+            queue, applyHomeJob, lhJob, mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, DIRECT_EXECUTOR);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(10L, UUID.randomUUID());
@@ -83,7 +84,7 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
         LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, lhJob, FIXED_CLOCK, DIRECT_EXECUTOR, true);
+            queue, applyHomeJob, lhJob, mock(LhPresubscriptionCollector.class), FIXED_CLOCK, DIRECT_EXECUTOR, true);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(11L, UUID.randomUUID());
@@ -107,7 +108,8 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
         LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, lhJob, FIXED_CLOCK, DIRECT_EXECUTOR);
+            queue, applyHomeJob, lhJob, mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, DIRECT_EXECUTOR);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(20L, UUID.randomUUID());
@@ -122,11 +124,55 @@ class ManualAnnouncementSyncServiceTest {
     }
 
     @Test
+    void lhRunsOnlyLhJob() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
+        LhPresubscriptionCollector presubscriptionCollector = mock(LhPresubscriptionCollector.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, lhJob, presubscriptionCollector, FIXED_CLOCK, DIRECT_EXECUTOR);
+
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        ManualImportRun run = new ManualImportRun(70L, UUID.randomUUID());
+        when(queue.enqueue(Source.LH, 2L, now)).thenReturn(Optional.of(70L));
+        when(queue.start(70L, Set.of(Stage.LH_NEW), now)).thenReturn(Optional.of(run));
+
+        service.request(2L, new SyncRequest(Source.LH));
+
+        verify(lhJob).syncWithEvidence(run, new Scope("수동-LH", null, null, Set.of("서울", "경기")), List.of());
+        verify(queue).finish(run, now);
+        verifyNoInteractions(applyHomeJob, presubscriptionCollector);
+    }
+
+    @Test
+    void presubscriptionRunsOnlyPresubscriptionCollector() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
+        LhPresubscriptionCollector presubscriptionCollector = mock(LhPresubscriptionCollector.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, lhJob, presubscriptionCollector, FIXED_CLOCK, DIRECT_EXECUTOR);
+
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        ManualImportRun run = new ManualImportRun(80L, UUID.randomUUID());
+        when(queue.enqueue(Source.LH_PRESUBSCRIPTION, 2L, now)).thenReturn(Optional.of(80L));
+        when(queue.start(80L, Set.of(Stage.LH_PRESUBSCRIPTION), now)).thenReturn(Optional.of(run));
+
+        service.request(2L, new SyncRequest(Source.LH_PRESUBSCRIPTION));
+
+        verify(presubscriptionCollector).syncWithEvidence(
+            run, new Scope("수동-LH_PRESUBSCRIPTION", null, null, Set.of("서울", "경기")), List.of());
+        verify(queue).finish(run, now);
+        verifyNoInteractions(applyHomeJob, lhJob);
+    }
+
+    @Test
     void duplicateInProgressRequestThrowsConflict() {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), FIXED_CLOCK, DIRECT_EXECUTOR);
+            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, DIRECT_EXECUTOR);
 
         when(queue.enqueue(eq(Source.APPLYHOME), eq(1L), any())).thenReturn(Optional.empty());
 
@@ -142,7 +188,8 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), FIXED_CLOCK, DIRECT_EXECUTOR);
+            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, DIRECT_EXECUTOR);
 
         when(queue.enqueue(eq(Source.APPLYHOME), eq(1L), any())).thenReturn(Optional.of(10L));
         when(queue.start(eq(10L), any(), any())).thenReturn(Optional.empty());
@@ -158,7 +205,8 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), FIXED_CLOCK, DIRECT_EXECUTOR);
+            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, DIRECT_EXECUTOR);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(30L, UUID.randomUUID());
@@ -178,7 +226,8 @@ class ManualAnnouncementSyncServiceTest {
         LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
         List<Runnable> tasks = new ArrayList<>();
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, mock(AnnouncementSyncJob.class), lhJob, FIXED_CLOCK, tasks::add);
+            queue, mock(AnnouncementSyncJob.class), lhJob, mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, tasks::add);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(20L, UUID.randomUUID());
@@ -201,7 +250,8 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, mock(AnnouncementSyncJob.class), lhJob, FIXED_CLOCK, DIRECT_EXECUTOR);
+            queue, mock(AnnouncementSyncJob.class), lhJob, mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, DIRECT_EXECUTOR);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(40L, UUID.randomUUID());
@@ -225,7 +275,8 @@ class ManualAnnouncementSyncServiceTest {
     void failStaleRunningMarksStuckRequestsFailed() {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), FIXED_CLOCK, DIRECT_EXECUTOR);
+            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, DIRECT_EXECUTOR);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         when(queue.findRunningStartedBefore(now, 10)).thenReturn(List.of(50L, 51L));
@@ -260,7 +311,8 @@ class ManualAnnouncementSyncServiceTest {
             }
         };
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), mutableClock, DIRECT_EXECUTOR);
+            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionCollector.class),
+            mutableClock, DIRECT_EXECUTOR);
 
         OffsetDateTime startupAt = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         Instant laterInstant = FIXED_INSTANT.plusSeconds(10);
@@ -281,7 +333,8 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, mock(AnnouncementSyncJob.class), lhJob, FIXED_CLOCK, DIRECT_EXECUTOR);
+            queue, mock(AnnouncementSyncJob.class), lhJob, mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, DIRECT_EXECUTOR);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(40L, UUID.randomUUID());
@@ -307,7 +360,8 @@ class ManualAnnouncementSyncServiceTest {
             throw new IllegalStateException("풀 가득 참");
         };
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), FIXED_CLOCK, rejecting);
+            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, rejecting);
 
         service.recoverQueuedOnStartup();
 
@@ -319,7 +373,8 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, mock(AnnouncementSyncJob.class), lhJob, FIXED_CLOCK, DIRECT_EXECUTOR);
+            queue, mock(AnnouncementSyncJob.class), lhJob, mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, DIRECT_EXECUTOR);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(60L, UUID.randomUUID());
@@ -349,7 +404,8 @@ class ManualAnnouncementSyncServiceTest {
     void rejectsNullRequestOrNullSource() {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), FIXED_CLOCK, DIRECT_EXECUTOR);
+            queue, mock(AnnouncementSyncJob.class), mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, DIRECT_EXECUTOR);
 
         assertThrows(IllegalArgumentException.class, () -> service.request(1L, null));
         assertThrows(IllegalArgumentException.class, () -> service.request(1L, new SyncRequest(null)));

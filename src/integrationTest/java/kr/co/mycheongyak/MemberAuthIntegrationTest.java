@@ -319,13 +319,21 @@ class MemberAuthIntegrationTest {
 
         assertThat(withBearer("GET", "/announcements", user).statusCode()).isEqualTo(200);
         assertThat(withBearer("GET", "/interests", user).statusCode()).isEqualTo(200);
-        verifyError(syncRequest(user), 403, "ACCESS_DENIED");
+        for (String source : List.of("APPLYHOME", "MYHOME", "LH", "LH_PRESUBSCRIPTION")) {
+            verifyError(syncRequest(user, source), 403, "ACCESS_DENIED");
+        }
 
         jdbc.update("update member set role = 'ADMIN' where email = 'role-check@example.test'");
         verifyError(withBearer("GET", "/interests", user), 401, "AUTHENTICATION_REQUIRED");
         String admin = accessToken("role-check@example.test");
-        assertThat(syncRequest(admin).statusCode()).isEqualTo(202);
-        assertThat(awaitSyncStatus()).isEqualTo("COMPLETED");
+        verifyError(syncRequest(admin, "UNKNOWN"), 400, "INVALID_REQUEST");
+        for (String source : List.of("MYHOME", "LH", "LH_PRESUBSCRIPTION")) {
+            jdbc.update("delete from announcement_import_batch");
+            jdbc.update("delete from announcement_sync_stage");
+            jdbc.update("delete from announcement_sync_request");
+            assertThat(syncRequest(admin, source).statusCode()).as(source).isEqualTo(202);
+            assertThat(awaitSyncStatus()).as(source).isEqualTo("COMPLETED");
+        }
         assertThat(LH_LIST_CALLS.get()).isGreaterThanOrEqualTo(1);
 
         jdbc.update("""
@@ -597,10 +605,10 @@ class MemberAuthIntegrationTest {
                 .method(method, HttpRequest.BodyPublishers.noBody()).build());
     }
 
-    private HttpResponse<String> syncRequest(String token) throws Exception {
+    private HttpResponse<String> syncRequest(String token, String source) throws Exception {
         return send(request("/admin/announcements/sync").header("Authorization", "Bearer " + token)
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"MYHOME\"}")).build());
+                .POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"" + source + "\"}")).build());
     }
 
     @AfterAll
@@ -615,7 +623,9 @@ class MemberAuthIntegrationTest {
                 String path = exchange.getRequestURI().getPath();
                 String query = exchange.getRequestURI().getQuery();
                 String body;
-                if (path.endsWith("lhLeaseNoticeInfo1")) {
+                if (path.endsWith("lhLeaseNoticeBfhInfo1")) {
+                    body = LH_EMPTY_LIST;
+                } else if (path.endsWith("lhLeaseNoticeInfo1")) {
                     LH_LIST_CALLS.incrementAndGet();
                     body = query != null && query.contains("CNP_CD=41") ? LH_EMPTY_LIST : LH_LIST;
                 } else if (path.contains("Dtl")) {
