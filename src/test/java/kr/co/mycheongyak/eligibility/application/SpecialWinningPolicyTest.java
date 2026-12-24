@@ -250,6 +250,15 @@ class SpecialWinningPolicyTest {
         assertThat(check(MULTI_CHILD, "DISQUALIFIED_WIN").unknownCause()).isEqualTo("OUT_OF_INPUT_SCOPE");
     }
 
+    // 태아 수 답변에 따른 출산 특례 판정을 고정해, 본인 정보 null 처리가 기존 답변의 결과를 바꾸지 않는지 확인한다.
+    @ParameterizedTest
+    @CsvSource({"0,NOT_MET", "1,UNKNOWN", ",NOT_ANSWERED"})
+    void answeredUnbornChildCountDecidesBirthException(Short unborn, String expected) {
+        when(applicant.unbornChildCount()).thenReturn(unborn);
+        add(APPLICANT, DATE.minusYears(1), SP_MULTI, NONE, DATE.minusDays(1));
+        assertThat(check(MULTI_CHILD, ONCE).status()).isEqualTo(expected);
+    }
+
     private void add(WinningOwner owner, LocalDate won, SupplyCategory category,
                      SpecialSupplyExemption exemption, LocalDate until) {
         wins.add(new Winning(owner, null, new WinningFacts(won, "SP_MULTI", category, exemption, until)));
