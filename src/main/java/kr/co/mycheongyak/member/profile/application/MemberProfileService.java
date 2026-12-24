@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -94,7 +95,7 @@ public class MemberProfileService {
             return new ImportResult(profile(memberId), false);
         }
 
-        var answers = drafts.requireActiveAnswersForImport(guestCookie).json();
+        var answers = withAccountOwnership(drafts.requireActiveAnswersForImport(guestCookie).json());
         privacy.requireAllowed(answers);
         var before = profile(memberId);
         if (!before.isEmpty() && !input.overwriteExisting()) {
@@ -113,6 +114,19 @@ public class MemberProfileService {
         imports.save(new ProfileDraftImport(memberId, key.toString(), input.requestHash(), now));
         drafts.deleteImportedDraft(guestCookie);
         return new ImportResult(profile(memberId), true);
+    }
+
+    /**
+     * 비회원 첫 통합 답변은 통장 종류만 받고 회원 분석은 보유 여부({@code hasAccount})가 true일 때만 통장을 읽습니다.
+     * 그래서 새 프로필과 교체로 나뉘기 전에 종류로 보유 여부를 정합니다. 예: NONE → false, 그 밖의 종류 → true.
+     * 종류에 답하지 않았으면 비워 두고, 답변에 이미 있는 보유 여부는 바꾸지 않습니다.
+     */
+    private static JsonNode withAccountOwnership(JsonNode answers) {
+        if (answers.path("subscriptionAccount") instanceof ObjectNode account
+                && account.path("type").isString() && !account.has("hasAccount")) {
+            account.put("hasAccount", !"NONE".equals(account.path("type").asString()));
+        }
+        return answers;
     }
 
     private void importHousingTypes(long memberId, JsonNode answers) {
