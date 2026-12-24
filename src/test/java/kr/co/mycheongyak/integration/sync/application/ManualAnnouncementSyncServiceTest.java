@@ -10,6 +10,7 @@ import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.ManualImportRun.Stage;
 import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
 import kr.co.mycheongyak.integration.lh.LhAnnouncementSyncJob;
+import kr.co.mycheongyak.integration.lhpresubscription.LhPresubscriptionSyncJob;
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.Source;
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.SyncRequest;
 import org.junit.jupiter.api.Test;
@@ -83,7 +84,7 @@ class ManualAnnouncementSyncServiceTest {
         AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
         LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
         ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-            queue, applyHomeJob, lhJob, FIXED_CLOCK, DIRECT_EXECUTOR, true);
+            queue, applyHomeJob, lhJob, mock(LhPresubscriptionSyncJob.class), FIXED_CLOCK, DIRECT_EXECUTOR, true);
 
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
         ManualImportRun run = new ManualImportRun(11L, UUID.randomUUID());
@@ -119,6 +120,49 @@ class ManualAnnouncementSyncServiceTest {
         verify(lhJob).syncWithEvidence(eq(run), any(Scope.class), eq(List.of()));
         verify(queue).finish(run, now);
         verifyNoInteractions(applyHomeJob);
+    }
+
+    @Test
+    void lhRunsOnlyLhJob() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
+        LhPresubscriptionSyncJob presubscriptionJob = mock(LhPresubscriptionSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, lhJob, presubscriptionJob, FIXED_CLOCK, DIRECT_EXECUTOR, false);
+
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        ManualImportRun run = new ManualImportRun(70L, UUID.randomUUID());
+        when(queue.enqueue(Source.LH, 2L, now)).thenReturn(Optional.of(70L));
+        when(queue.start(70L, Set.of(Stage.LH_NEW), now)).thenReturn(Optional.of(run));
+
+        service.request(2L, new SyncRequest(Source.LH));
+
+        verify(lhJob).syncWithEvidence(run, new Scope("수동-LH", null, null, Set.of("서울", "경기")), List.of());
+        verify(queue).finish(run, now);
+        verifyNoInteractions(applyHomeJob, presubscriptionJob);
+    }
+
+    @Test
+    void presubscriptionRunsOnlyPresubscriptionJob() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        LhAnnouncementSyncJob lhJob = mock(LhAnnouncementSyncJob.class);
+        LhPresubscriptionSyncJob presubscriptionJob = mock(LhPresubscriptionSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, lhJob, presubscriptionJob, FIXED_CLOCK, DIRECT_EXECUTOR, false);
+
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        ManualImportRun run = new ManualImportRun(80L, UUID.randomUUID());
+        when(queue.enqueue(Source.LH_PRESUBSCRIPTION, 2L, now)).thenReturn(Optional.of(80L));
+        when(queue.start(80L, Set.of(Stage.LH_PRESUBSCRIPTION), now)).thenReturn(Optional.of(run));
+
+        service.request(2L, new SyncRequest(Source.LH_PRESUBSCRIPTION));
+
+        verify(presubscriptionJob).syncWithEvidence(
+            run, new Scope("수동-LH_PRESUBSCRIPTION", null, null, Set.of("서울", "경기")), List.of());
+        verify(queue).finish(run, now);
+        verifyNoInteractions(applyHomeJob, lhJob);
     }
 
     @Test

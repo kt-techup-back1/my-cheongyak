@@ -10,6 +10,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecordedS
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
+import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.integration.lh.LhClient.RawPage;
 import kr.co.mycheongyak.integration.lh.LhClient.RawResponse;
 import kr.co.mycheongyak.integration.lh.LhMapperSupport;
@@ -142,6 +143,20 @@ public class LhPresubscriptionSyncJob {
         return sync(scope, reviewedCancellations, importService::applyWithEvidence);
     }
 
+    /**
+     * 관리자 수동 수집 실행권 아래에서 LH 사전청약 공고를 수집하고 저장합니다.
+     *
+     * @param run                   수동 수집 실행권
+     * @param scope                 조회 범위(기간·지역). 기간이 없으면 최근 {@code full-sync-window-days}일
+     * @param reviewedCancellations 검토된 공식 취소 근거 목록
+     * @return 기록된 배치 증거와 저장 건수
+     * @throws IllegalStateException 이미 다른 LH 사전청약 수집이 실행 중일 때
+     */
+    public RecordedSync syncWithEvidence(ManualImportRun run, Scope scope, List<Cancellation> reviewedCancellations) {
+        return sync(scope, reviewedCancellations,
+            batch -> importService.applyWithEvidence(run, ManualImportRun.Stage.LH_PRESUBSCRIPTION, batch));
+    }
+
     private <T> T sync(Scope scope, List<Cancellation> reviewedCancellations,
                        Function<AnnouncementBatch, T> persist) {
         return SyncJobSupport.sync(running, "LH 사전청약 공고 수집이 이미 실행 중입니다.",
@@ -224,7 +239,9 @@ public class LhPresubscriptionSyncJob {
             allPagesSucceeded, allEnrichmentsSucceeded, expectedCountKnown,
             countDrifted, hasDuplicateKey, hasMappingFailure, expectedRows, totalReceivedRows);
 
-        return SyncJobSupport.buildBatch(SOURCE_NAME, COUNT_BASIS, scope, clock, outcome,
+        // 기간이 없던 요청도 실제 조회한 기간을 남깁니다. 비워 두면 조회하지 않은 옛 공고까지 누락 처리됩니다.
+        Scope queriedScope = new Scope(scope.key(), from, to, scope.regions());
+        return SyncJobSupport.buildBatch(SOURCE_NAME, COUNT_BASIS, queriedScope, clock, outcome,
             totalReceivedRows, seenKeys.size(), expectedRows, pageEvidences, notices, reviewedCancellations);
     }
 
