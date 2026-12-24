@@ -27,8 +27,8 @@ class DeployDefaultsTest {
 
         assertThat(deployed.getActiveProfiles()).containsExactly("demo");
         assertThat(deployed.getProperty("my-cheongyak.walking.cache-enabled", Boolean.class)).isFalse();
-        assertThat(deployed.getProperty("mycheongyak.privacy.family-profile-collection-enabled", Boolean.class)).isTrue();
-        assertThat(deployed.getProperty("mycheongyak.privacy.sensitive-profile-collection-enabled", Boolean.class, false)).isFalse();
+        assertThat(deployed.getProperty("my-cheongyak.privacy.family-profile-collection-enabled", Boolean.class)).isTrue();
+        assertThat(deployed.getProperty("my-cheongyak.privacy.sensitive-profile-collection-enabled", Boolean.class, false)).isFalse();
         assertThat(deployed.getProperty("my-cheongyak.purge.enabled", Boolean.class)).isTrue();
         assertThat(deployed.getProperty("server.forward-headers-strategy")).isEqualTo("native");
         assertThat(deployed.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class)).isFalse();
@@ -65,7 +65,7 @@ class DeployDefaultsTest {
         assertThat(values).containsKey("MYCHEONGYAK_PRIVACY_FAMILYPROFILECOLLECTIONENABLED");
         values.put("MYCHEONGYAK_PRIVACY_FAMILYPROFILECOLLECTIONENABLED", "false");
 
-        assertThat(environment(values).getProperty("mycheongyak.privacy.family-profile-collection-enabled", Boolean.class)).isFalse();
+        assertThat(environment(values).getProperty("my-cheongyak.privacy.family-profile-collection-enabled", Boolean.class)).isFalse();
     }
 
     /** 회원 탈퇴를 연 뒤 app.env에 적는 이름으로 가입·로그인이 실제로 열리는지 확인합니다(docs/DEPLOYMENT.md). */
@@ -81,7 +81,7 @@ class DeployDefaultsTest {
     @Test
     void sensitiveCollectionStaysOffUntilTurnedOnByName() throws IOException {
         var name = "MYCHEONGYAK_PRIVACY_SENSITIVEPROFILECOLLECTIONENABLED";
-        var key = "mycheongyak.privacy.sensitive-profile-collection-enabled";
+        var key = "my-cheongyak.privacy.sensitive-profile-collection-enabled";
         assertThat(defaults()).doesNotContainKey(name);
         assertThat(read("deploy/app.env.example")).containsEntry(name, "false");
 
