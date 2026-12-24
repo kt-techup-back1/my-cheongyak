@@ -14,6 +14,7 @@ public class PersonalizationMvpService {
         //   - NoticeEligibilityReader 구현을 연결하고 RecommendationSearch·WalkingEvaluator·WalkingSearchSettings를 Bean으로 등록합니다.
         //   - MvpFeatureAcceptanceTest의 #195 테스트와 OpenAPI의 미구현 목록을 함께 정리합니다.
         //   - 공고 수천 건에서 실제 판정을 포함한 SQL 수와 응답 시간을 다시 잽니다.
+        //   - 요청 제한(현재 COMPUTE)은 위 측정 결과를 보고 조정할지 정합니다.
         throw ApiException.notImplemented();
     }
 

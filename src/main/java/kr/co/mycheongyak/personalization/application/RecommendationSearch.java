@@ -82,7 +82,7 @@ final class RecommendationSearch {
 
     DiscoveryPage search(AnalysisIdentity identity, DiscoveryQuery query) {
         if (query.districtCode() != null) {
-            // TODO(김한욱, #195): 공고에 시군구 코드가 없어 거를 수 없습니다. 빈 결과로 오해하지 않게 501로 두고,
+            // TODO(김한욱, #354): 공고에 시군구 코드가 없어 거를 수 없습니다. 빈 결과로 오해하지 않게 501로 두고,
             //   코드 확보 방법을 정한 뒤 구현합니다.
             throw ApiException.notImplemented();
         }
