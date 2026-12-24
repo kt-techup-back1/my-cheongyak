@@ -40,7 +40,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 @Component
 public class AnnouncementSyncJob {
-    private static final String SOURCE_NAME = PrimarySource.APPLYHOME.persistedName();
+    private static final String SOURCE_NAME = PrimarySource.CHEONGYAKHOME.persistedName();
     private static final String COUNT_BASIS = "matchCount";
     /** 임시 상한. 공고 페이지와 주택형 페이지 각각 이 수를 넘기면 실패로 처리함. */
     private static final int MAX_PAGES = 100;

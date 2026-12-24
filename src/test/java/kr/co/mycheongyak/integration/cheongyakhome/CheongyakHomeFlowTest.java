@@ -344,7 +344,7 @@ class CheongyakHomeFlowTest {
         assertEquals(evidence, job.syncWithEvidence(new Scope("manual", null, null, Set.of("SEOUL")), List.of()));
         var captured = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importService).applyWithEvidence(captured.capture());
-        assertEquals("청약홈", captured.getValue().source());
+        assertEquals("CHEONGYAKHOME", captured.getValue().source());
         assertEquals(Outcome.FAILED, captured.getValue().evidence().outcome());
     }
 
@@ -364,7 +364,7 @@ class CheongyakHomeFlowTest {
         assertEquals(evidence, job.syncWithEvidence(run, new Scope("manual-owned", null, null, Set.of("SEOUL")), List.of()));
         var captured = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importer).applyWithEvidence(eq(run), eq(stage), captured.capture());
-        assertEquals("청약홈", captured.getValue().source());
+        assertEquals("CHEONGYAKHOME", captured.getValue().source());
     }
 
     /** 잔여세대 단계는 HOUSE_SECD를 세부 구분으로 매핑하고 서울·경기 밖 행은 완전성을 깨지 않고 거릅니다. */

@@ -241,12 +241,12 @@ class LhAnnouncementSyncIntegrationTest {
                 List.of(),
                 List.of());
 
-        importer.apply(completeBatch("청약홈", "청약홈-후보분리", publicSale));
+        importer.apply(completeBatch("CHEONGYAKHOME", "청약홈-후보분리", publicSale));
         importer.apply(completeBatch("LH", "LH-후보분리", lhHappyRental));
 
         assertThat(jdbc.queryForObject("select count(*) from announcement", Long.class)).isEqualTo(2L);
         assertThat(jdbc.queryForList("select source from announcement order by source", String.class))
-                .containsExactly("LH", "청약홈");
+                .containsExactly("CHEONGYAKHOME", "LH");
     }
 
     /** 5. LH 선수집 뒤 청약홈으로 확정 승격하고 같은 LH 공고를 재수집해도 1건과 기존 ID·즐겨찾기가 유지된다. */
@@ -267,7 +267,7 @@ class LhAnnouncementSyncIntegrationTest {
                 lhId,
                 "SEOUL",
                 "2026000010",
-                PrimarySource.APPLYHOME,
+                PrimarySource.CHEONGYAKHOME,
                 new SourceKey("2026000560", "2026000560")));
 
         // 승격 이후 같은 LH 공고를 다시 수집해도 중복 행이 생기지 않아야 한다.
@@ -275,7 +275,7 @@ class LhAnnouncementSyncIntegrationTest {
 
         assertThat(jdbc.queryForObject("select count(*) from announcement", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("select source from announcement where id = ?", String.class, lhId))
-                .isEqualTo("청약홈");
+                .isEqualTo("CHEONGYAKHOME");
         assertThat(jdbc.queryForObject("select house_manage_no from announcement where id = ?", String.class, lhId))
                 .isEqualTo("2026000560");
         assertThat(jdbc.queryForObject(
