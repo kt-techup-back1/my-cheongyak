@@ -76,6 +76,7 @@ class SignInProfileIntegrationTest {
             }
             assertThat(post(client, app, "/auth/reissue", "").statusCode()).isEqualTo(401);
             assertThat(post(client, app, "/auth/logout", "").statusCode()).isEqualTo(204);
+            assertThat(page(client, app)).contains("data-email=\"off\"");
             var foreign = HttpRequest.newBuilder(uri(app, "/auth/login")).header("Origin", "http://other.example.test")
                     .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
             assertThat(client.send(foreign, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
@@ -97,6 +98,7 @@ class SignInProfileIntegrationTest {
                     "{\"token\":\"unknown\"}").statusCode()).isEqualTo(400);
             assertThat(post(client, app, "/auth/email-verification/request", "").statusCode()).isEqualTo(401);
             assertThat(post(client, app, "/auth/login", "{}").statusCode()).isEqualTo(403);
+            assertThat(page(client, app)).contains("data-email=\"on\"");
         }
     }
 
@@ -107,6 +109,7 @@ class SignInProfileIntegrationTest {
         try (var app = start(profiles); var client = HttpClient.newHttpClient()) {
             assertThat(post(client, app, "/auth/password-reset/request", "{}").statusCode()).isEqualTo(403);
             assertThat(post(client, app, "/auth/email-verification/confirm", "{}").statusCode()).isEqualTo(403);
+            assertThat(page(client, app)).contains("data-email=\"off\"");
         }
     }
 
@@ -184,6 +187,11 @@ class SignInProfileIntegrationTest {
     private static URI uri(ConfigurableApplicationContext app, String path) {
         int port = ((WebServerApplicationContext) app).getWebServer().getPort();
         return URI.create("http://localhost:" + port + "/api/v1" + path);
+    }
+
+    private static String page(HttpClient client, ConfigurableApplicationContext app) throws Exception {
+        var request = HttpRequest.newBuilder(uri(app, "/").resolve("/")).GET().build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString()).body();
     }
 
     private static HttpResponse<String> post(HttpClient client, ConfigurableApplicationContext app, String path,

@@ -71,8 +71,12 @@ class FrontendController {
     private static String render(String html, Environment environment, String clientId) {
         String inspection = environment.matchesProfiles(ScaffoldingProfiles.DOCUMENTATION) ? "on" : "off";
         String draft = environment.getProperty("my-cheongyak.guest.api-enabled", Boolean.class, false) ? "on" : "off";
+        // 메일 API Controller의 등록 조건(havingValue = "true")과 같게 봅니다. 그 밖의 값은 버튼을 숨깁니다.
+        boolean emailOpen = "true".equalsIgnoreCase(environment.getProperty("my-cheongyak.auth.email-enabled"));
+        String email = emailOpen ? "on" : "off";
         return html.replace("data-inspection=\"off\"", "data-inspection=\"" + inspection + "\"")
                 .replace("data-draft=\"on\"", "data-draft=\"" + draft + "\"")
+                .replace("data-email=\"off\"", "data-email=\"" + email + "\"")
                 .replace("data-naver-map-client-id=\"\"", "data-naver-map-client-id=\"" + clientId + "\"");
     }
 

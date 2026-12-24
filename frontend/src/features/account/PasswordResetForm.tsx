@@ -1,6 +1,7 @@
 import { useForm } from 'react-hook-form';
 import { request } from '../../shared/api/client';
 import { errorMessage } from '../../shared/api/errors';
+import { isEmailEnabled } from '../../shared/config/runtime';
 import { useAction } from '../../shared/lib/use-action';
 import { ErrorFeedback } from '../../shared/ui/Feedback';
 import { AccountLink } from '../../shared/ui/Links';
@@ -14,8 +15,11 @@ interface Props {
 
 export function PasswordResetForm({ token, onChanged }: Props) {
   const { register, handleSubmit, formState } = useForm({ defaultValues: { newPassword: '' } });
+  const canResend = isEmailEnabled();
   const { busy, error, run } = useAction((reason) =>
-    errorMessage(reason, { 400: '만료됐거나 이미 사용한 링크입니다. 메일을 다시 받아 주세요.' }),
+    errorMessage(reason, {
+      400: `만료됐거나 이미 사용한 링크입니다.${canResend ? ' 메일을 다시 받아 주세요.' : ''}`,
+    }),
   );
   const submit = handleSubmit(({ newPassword }) =>
     run(async () => {
@@ -33,7 +37,7 @@ export function PasswordResetForm({ token, onChanged }: Props) {
       />
       {error && (
         <ErrorFeedback message={error}>
-          <AccountLink to="/account/password">재설정 메일 다시 받기</AccountLink>
+          {canResend && <AccountLink to="/account/password">재설정 메일 다시 받기</AccountLink>}
         </ErrorFeedback>
       )}
       <div className="form-actions">
