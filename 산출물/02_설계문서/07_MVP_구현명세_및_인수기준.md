@@ -74,7 +74,7 @@
 
 - `ReferenceDateAcceptanceTest`는 공고일 기준 사례 ①~⑩과 구버전 확인일·그룹별 확인일 일부 누락을 검증합니다. `SupplyTypeAcceptanceTest`는 [06-1 정답 사례 34개](06-1_청약판정_구현명세.md#공급유형-8종-정답-사례-34개)마다 제58조 답변 유형별로 서비스에 직접 입력해 종합 결과를 비교합니다. 분리세대 배우자 명의로 분석할 때는 부부의 확정 주택 수와 자녀의 세대 편입 여부에 따른 일반공급 순위·접수 후보도 검증합니다.
 - `HouseholdEligibilityIntegrationTest`는 가족 수집 게이트를 켠 PostgreSQL에서 회원 JWT, 공고·공급·주택형 소속, 명의별 결과, 서울 자정, 복수 보류 원인, 추정 그룹과 접수 후보를 검증합니다. `MemberEligibilityResponseContract`는 `openapi.yaml`의 응답 필드와 형식, 오류 본문, 캐시 금지 및 쿠키 미발급을 확인합니다. 요청 오류 400, 인증 401, 출처 403, 소속 404와 `MemberEligibilityRateLimitTest`의 429·`Retry-After`를 구분합니다.
-- 회원 분석의 `DISQUALIFIED_WIN`은 저장된 명의자별 답변으로 판정합니다. 답이 없으면 `NOT_ANSWERED`, 공고일 당시 이력을 확정할 수 없으면 `UNKNOWN / RULE_NOT_VERIFIED`입니다. 답변별 종합 결과는 [06-1의 표](06-1_청약판정_구현명세.md#제58조-답변별-종합-결과)를 따르며, 공고일이 도래한 경우 확정된 필수 조건 미충족이 우선합니다.
+- 회원 분석의 `DISQUALIFIED_WIN`은 저장된 명의자별 답변으로 판정합니다. 취소 여부와 당첨일이 모두 미입력이면 `NOT_ANSWERED`입니다. 이력 없음(`false`)에 당첨일이 없으면 `MET`이며, 확인일이 공고일과 다르거나 없으면 현재 상태로 추정합니다(`assumedCurrentState=true`). 그 밖에 공고일 당시 이력을 확정할 수 없으면 `UNKNOWN / RULE_NOT_VERIFIED`입니다. 답변별 종합 결과는 [06-1의 표](06-1_청약판정_구현명세.md#제58조-답변별-종합-결과)를 따르며, 공고일이 도래한 경우 확정된 필수 조건 미충족이 우선합니다.
 - [#183 연동](https://github.com/kt-techup-back1/my-cheongyak/issues/183#issuecomment-7826752118) 후 `MemberEligibilityService`에서 명의별 두 필드와 주택 확인일을 사용하고 저장→조회→분석을 재검증합니다. [#199 화면 합의](https://github.com/kt-techup-back1/my-cheongyak/issues/192#issuecomment-7828247872)는 5년 질문에 부적격 취소 건을 포함하고 후속 질문에서 단순 포기·미계약과 구분합니다. 기혼 `ALONE`의 배우자 통장 가산은 #191, 전체 정답 데이터셋·정확도 측정은 #206에서 다룹니다.
 
 #### #183 연결 시 확인할 경계
@@ -92,17 +92,18 @@
 
 [이관 응답 Fixture](../../fixtures/s07-profile-import.json)를 정상·오류 계약 테스트에 재사용합니다. 모든 행은 승인된 JWT·Origin·형식 검증 뒤 적용하며, 첫 수행의 쿠키 확인이 완료됐다는 전제입니다. `revision`은 숫자 0도 유효하며 생략 또는 null은 기대하는 기존 프로필이 없다는 뜻입니다. 기존 프로필에서 `overwriteExisting=false`는 버전이 어떻든 사용자 미동의가 우선입니다.
 
-동의와 선호는 다음과 같이 처리합니다([2026-12-22 결정](https://github.com/kt-techup-back1/my-cheongyak/issues/184#issuecomment-7941624938)).
+동의와 선호는 다음 합의를 따릅니다([2026-12-22 결정](https://github.com/kt-techup-back1/my-cheongyak/issues/184#issuecomment-7941624938)).
 
 - **동의** · 로그인·가입 화면에서 "입력하신 정보를 계정에 저장합니다"에 미리 동의받아 `consent: true`를 보냅니다. 동의하지 않으면 이관을 호출하지 않고, 임시 입력은 기존 만료 시점까지 보관합니다. 동의 문구와 처리 근거는 공개 전에 [#243](https://github.com/kt-techup-back1/my-cheongyak/issues/243)에서 확인합니다. 화면 작업은 [#199](https://github.com/kt-techup-back1/my-cheongyak/issues/199)에 있습니다.
 - **선호** · `preferredHousingTypes`는 회원 정보(서버)에 저장합니다. 자동 이관에서는 임시 입력에 값이 있을 때만 옮기고, 값이 없으면 선호 저장을 호출하지 않아 기존 값을 유지합니다. 희망 지역·생활시설은 이관하지 않습니다. 선호 저장은 전체 교체이므로 주택 유형을 옮길 때도 기존 희망 지역·생활시설이 남아야 합니다. 교체 확인 뒤의 이관에서 `preferredHousingTypes`를 어떻게 처리할지는 이 결정에서 따로 정하지 않았습니다.
+- **청약통장 보유 여부(#348)** · 최초 저장과 덮어쓰기 모두 `subscriptionAccount.hasAccount` 필드가 없을 때만 통장 종류(`type`)로 채웁니다. `NONE`은 `false`, 그 밖의 종류는 `true`입니다. 종류가 미입력이면 보유 여부를 추가하지 않고, 기존 임시 답변에 보유 여부가 있으면 그대로 둡니다.
 
 | 상황 | HTTP/응답 | 검증할 저장 상태 |
 | --- | --- | --- |
-| 없음·생략/null | 200 | 최초 저장, 주택 유형 선호는 값이 있을 때만 이동, 임시 입력 파기, 완료 기록 1, 최초 처리의 쿠키 만료 |
+| 없음·생략/null | 200 | 최초 저장(위 통장 보유 여부 규칙 적용), 주택 유형 선호는 값이 있을 때만 이동, 임시 입력 파기, 완료 기록 1, 최초 처리의 쿠키 만료 |
 | 없음·숫자 버전, 또는 기존 상태를 확인하는 중 삭제됨 | 409 STATE_CONFLICT | 프로필 미생성, 임시 입력 보존 |
 | 있음·덮어쓰기 미동의 | 409 PROFILE_EXISTS | 기존 값 그대로, 임시 입력 보존 |
-| 있음·동의·현재 버전과 일치(0 포함) | 200 | 버전 한 번 증가, 새로운 프로필(선호는 위 기준), 이관 기록 1, 임시 입력 파기 |
+| 있음·동의·현재 버전과 일치(0 포함) | 200 | 버전 한 번 증가, 새로운 프로필(선호·통장 보유 여부는 위 기준), 이관 기록 1, 임시 입력 파기 |
 | 있음·동의·누락/null/불일치 | 409 STATE_CONFLICT | 프로필·선호·임시 입력 보존, 완료 기록 없음 |
 | 부정형·음수 revision, 동의 필드 이상, UUID 아닌 키 | 400 | 쓰기·쿠키 변경 없음 |
 | 처음 처리하는 키 + 쿠키 없음/만료 | 404 GUEST_DRAFT_NOT_FOUND | 어떤 쓰기도 없음 |

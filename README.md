@@ -18,7 +18,7 @@
 KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2027-01-07).
 
 > [!IMPORTANT]
-> **개발 중입니다.** 전체 MVP 43개 API 중 **29개가 구현**됐습니다(첫 통합 7개, 가입·로그인·세션 4개, 이메일 확인·비밀번호 재설정 4개, 프로필·선호 4개, 비회원 입력 이관 1개, 관심 공고 3개, 시설·도보 2개, 관리자 2개, 자격 요약·가점 2개). 나머지 14개는 요청 검증·보안·DB 저장 기반까지 연결된 스켈레톤(`501`) 상태입니다. 구현된 API도 대부분 개발 환경에서만 열립니다. 자격 분석은 표본 공고 1건(해링턴 플레이스 문래)의 규칙만 등록돼 있고, 실제로 수집한 공고는 판정을 보류합니다. 청약홈 본청약과 LH 일반·사전청약 수집은 구현됐으나 정기 실행은 기본 꺼져 있고 알림·배포는 진행 중이거나 예정입니다. ([상세 상태](#구현-상태))
+> **개발 중입니다.** 전체 MVP 43개 API 중 **29개가 구현**됐습니다(첫 통합 7개, 가입·로그인·세션 4개, 이메일 확인·비밀번호 재설정 4개, 프로필·선호 4개, 비회원 입력 이관 1개, 관심 공고 3개, 시설·도보 2개, 관리자 2개, 자격 요약·가점 2개). 나머지 14개는 요청 검증·보안·DB 저장 기반까지 연결된 스켈레톤(`501`) 상태입니다. 기본 설정에서 `demo`는 공고 조회 2개, 비회원 입력 4개, 자격 분석 1개, 가입·로그인·세션 4개, 관심 공고 3개로 총 14개 API를 엽니다. 자격 분석은 표본 공고 1건(해링턴 플레이스 문래)의 규칙만 등록돼 있고, 실제로 수집한 공고는 판정을 보류합니다. 청약홈 본청약과 LH 일반·사전청약 수집은 구현됐으나 정기 실행은 기본 꺼져 있고 알림·배포는 진행 중이거나 예정입니다. ([상세 상태](#구현-상태))
 
 ## 해결하려는 문제
 
@@ -56,11 +56,11 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 | 기능 | API (`/api/v1`) | 상태 | 담당 이슈 |
 | --- | --- | --- | --- |
 | 공고 상세 | `GET /announcements/{id}` | ✅ 동작 | [#42](https://github.com/kt-techup-back1/my-cheongyak/issues/42) |
-| 공고 목록 | `GET /announcements` | ✅ 동작(기본 지역·페이지 필터) | [#57](https://github.com/kt-techup-back1/my-cheongyak/issues/57) |
-| 비회원 임시 입력 | `POST` `GET` `PUT` `DELETE /guest/draft` (4개) | ✅ 동작(개발 프로필). 호출자 IP별 요청 제한 적용(저장·교체·삭제 30회/분, 복원 120회/분, 초과 시 `429`·`Retry-After`) | [#59](https://github.com/kt-techup-back1/my-cheongyak/issues/59), [#68](https://github.com/kt-techup-back1/my-cheongyak/issues/68) |
-| 자격 분석 (비회원·회원) | `POST /announcements/{id}/supplies/{supplyId}/eligibility` | ✅ 구현(개발 프로필, 문래 표본 규칙만 등록). 비회원은 민영 일반공급, 회원은 공급별 분석. #337(문래 표본 주택 유형 추가) 반영 전에 표본을 넣은 로컬 DB는 [표본 값 갱신](docs/LOCAL_SETUP.md#표본-데이터)이 필요합니다 | [#60](https://github.com/kt-techup-back1/my-cheongyak/issues/60), 회원 [#192](https://github.com/kt-techup-back1/my-cheongyak/issues/192) |
+| 공고 목록 | `GET /announcements` | ✅ 동작(모든 환경, 기본 지역·페이지 필터) | [#57](https://github.com/kt-techup-back1/my-cheongyak/issues/57) |
+| 비회원 임시 입력 | `POST` `GET` `PUT` `DELETE /guest/draft` (4개) | ✅ 동작(개발·`demo` 기본 켜짐, 운영 기본 꺼짐, `GUEST_API_ENABLED`로 설정). 호출자 IP별 요청 제한 적용(저장·교체·삭제 30회/분, 복원 120회/분, 초과 시 `429`·`Retry-After`) | [#59](https://github.com/kt-techup-back1/my-cheongyak/issues/59), [#68](https://github.com/kt-techup-back1/my-cheongyak/issues/68) |
+| 자격 분석 (비회원·회원) | `POST /announcements/{id}/supplies/{supplyId}/eligibility` | ✅ 구현(비회원 입력과 같은 `GUEST_API_ENABLED` 설정, 개발·`demo` 기본 켜짐, 운영 기본 꺼짐). 문래 표본 규칙만 등록. 비회원은 민영 일반공급, 회원은 공급별 분석. #337(문래 표본 주택 유형 추가) 반영 전에 표본을 넣은 로컬 DB는 [표본 값 갱신](docs/LOCAL_SETUP.md#표본-데이터)이 필요합니다 | [#60](https://github.com/kt-techup-back1/my-cheongyak/issues/60), 회원 [#192](https://github.com/kt-techup-back1/my-cheongyak/issues/192) |
 | 자격 요약·가점 (비회원·회원) | `POST /eligibility/summary`, `POST /announcements/{announcementId}/supplies/{supplyId}/score` (2개) | ✅ 구현(개발 프로필). 잔여세대 판정은 예정([#215](https://github.com/kt-techup-back1/my-cheongyak/issues/215)) | [#191](https://github.com/kt-techup-back1/my-cheongyak/issues/191) |
-| 이메일 가입·로그인·세션 | `POST /auth/signup`, `/auth/login`, `/auth/reissue`, `/auth/logout` (4개) | ✅ 동작(`sign-in-enabled=true`, PBKDF2·JWT 발급, Refresh 회전·재사용 탐지·세션 폐기) | [#81](https://github.com/kt-techup-back1/my-cheongyak/issues/81), [#82](https://github.com/kt-techup-back1/my-cheongyak/issues/82) |
+| 이메일 가입·로그인·세션 | `POST /auth/signup`, `/auth/login`, `/auth/reissue`, `/auth/logout` (4개) | ✅ 동작(개발·`demo` 기본 켜짐, 운영은 `SIGN_IN_ENABLED=true`와 `SERVICE_ORIGIN` 필요, PBKDF2·JWT 발급, Refresh 회전·재사용 탐지·세션 폐기) | [#81](https://github.com/kt-techup-back1/my-cheongyak/issues/81), [#82](https://github.com/kt-techup-back1/my-cheongyak/issues/82) |
 | 이메일 확인·비밀번호 재설정 | `POST /auth/email-verification/*`, `/auth/password-reset/*` (4개) | ✅ 구현(`EMAIL_AUTH_ENABLED`로 활성화). 실제 메일 수신은 검증 전 | [#181](https://github.com/kt-techup-back1/my-cheongyak/issues/181) |
 | 회원 프로필·선호 | `GET` `PUT /members/me/profile`, `/members/me/preferences` (4개) | ✅ 구현(개발 프로필) | [#183](https://github.com/kt-techup-back1/my-cheongyak/issues/183) |
 | 비회원 입력 이관 | `POST /members/me/profile/import-draft` | ✅ 구현(개발 프로필) | [#184](https://github.com/kt-techup-back1/my-cheongyak/issues/184) |
