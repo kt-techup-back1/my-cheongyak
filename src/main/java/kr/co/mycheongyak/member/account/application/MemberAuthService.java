@@ -41,6 +41,8 @@ public class MemberAuthService {
     public static final String KAKAO_TRANSACTION_COOKIE = "mycheongyak_kakao_tx";
 
     private static final Duration SESSION_LIFETIME = Duration.ofDays(14);
+    /** 탈퇴처럼 되돌릴 수 없는 요청에서 "최근 재인증"으로 인정하는 시간입니다(보안 요구사항 4절). */
+    private static final Duration RECENT_LOGIN_LIFETIME = Duration.ofMinutes(5);
     private static final Duration PASSWORD_RESET_LIFETIME = Duration.ofMinutes(30);
     private static final Duration EMAIL_VERIFICATION_LIFETIME = Duration.ofHours(24);
 
@@ -285,14 +287,28 @@ public class MemberAuthService {
         throw ApiException.notImplemented();
     }
 
-    public String withdraw(long memberId, UUID sessionId) {
-        // TODO(김한욱, #182): 회원 탈퇴를 처리합니다.
-        //   - 착수 전: 법적 보존 의무를 확인해 #182 코멘트와 ERD 6절에 먼저 기록합니다.
-        //   - 최근 재인증(5분 제안)이 아니면 거절하고 아무것도 지우지 않습니다.
-        //   - 회원 행을 실제로 삭제하면 프로필·알림·세션 등은 FK CASCADE로 함께 지워집니다. 공고 같은 공공 데이터는 남습니다.
-        //   - 카카오 연결 해제는 커밋 뒤에 요청합니다. 실패해도 탈퇴는 유지하고 1회 재시도한 뒤 회원번호 없이 로그만 남깁니다.
-        //   - 주의: 쿠키 만료는 MemberSignInController.logout처럼 Controller에서 처리합니다.
-        throw ApiException.notImplemented();
+    /**
+     * 최근에 다시 로그인한 회원의 행을 삭제합니다. 프로필·알림·세션 등 소유 데이터는 FK CASCADE로 함께 지워집니다.
+     * 로그인·비밀번호 재설정과 같이 회원 행을 먼저 잠가, 기다리는 사이 끊긴 세션으로는 탈퇴할 수 없게 합니다.
+     */
+    @Transactional
+    public void withdraw(long memberId, UUID sessionId) {
+        var account = accounts.findForUpdate(memberId).orElseThrow(ApiException::authenticationRequired);
+        var now = sessions.databaseTime();
+        var session = sessions.findByIdAndMemberId(sessionId, memberId)
+                .filter(current -> current.revokedAt() == null && current.expiresAt().isAfter(now))
+                .orElseThrow(ApiException::authenticationRequired);
+        var requiredMethod = account.passwordHash() == null
+                ? MemberSession.AuthMethod.KAKAO : MemberSession.AuthMethod.PASSWORD;
+        // 재발급은 생성 시각을 바꾸지 않으므로 오래된 로그인이 최근 로그인으로 바뀌지 않습니다.
+        if (session.authMethod() != requiredMethod
+                || session.createdAt().plus(RECENT_LOGIN_LIFETIME).isBefore(now)) {
+            throw ApiException.accessDenied();
+        }
+        // TODO(김한욱, #180): 카카오로 연결된 회원은 탈퇴를 커밋한 뒤 카카오 연결 해제를 요청합니다.
+        //   - 회원번호는 회원 행을 지우기 전에 읽습니다. 외부 호출은 트랜잭션 밖에서 합니다.
+        //   - 실패해도 탈퇴는 유지하고 1회 재시도한 뒤 회원번호 없이 지표와 경고 로그만 남깁니다.
+        accounts.delete(account);
     }
 
     private static boolean isTokenFormat(String refresh) {

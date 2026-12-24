@@ -606,6 +606,10 @@ class FirstIntegrationTest {
                     case "requestAnnouncementSync", "confirmAnnouncementCancellation" -> admin;
                     // 앞선 프로필 PUT의 실행 순서와 무관하게 미작성 회원의 자동 이관을 검사합니다.
                     case "importGuestDraft" -> newAccessToken("USER");
+                    // 탈퇴하면 토큰이 무효가 되므로 뒤 operation과 회원을 나눕니다. 비밀번호 세션에는 비밀번호가 있어야 합니다.
+                    case "withdrawMember" -> sessionToken(jdbc, jdbc.queryForObject("""
+                            insert into member (password_hash, created_at, updated_at) values ('fixture', now(), now())
+                            returning id""", Long.class), "USER");
                     default -> user;
                 };
                 var response = callOperation(verb, path.getKey(), operation, principal);

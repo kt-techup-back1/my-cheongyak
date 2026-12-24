@@ -16,7 +16,6 @@ x-scaffolding-contract:
     - startKakaoLogin
     - completeKakaoLogin
     - completeKakaoLink
-    - withdrawMember
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
@@ -776,7 +775,7 @@ paths:
       x-requirements:
       - FR-01
       summary: 회원 탈퇴
-      description: 최근 재인증을 요구합니다(보안 요구사항 "재인증"). 회원 행을 실제로 삭제(Hard Delete)하며 프로필·선호·관심·알림·수신 설정·세션·일회성 토큰·카카오 연결 정보를 같은 트랜잭션에서 함께 지웁니다. 공고·시설 등 공공 데이터는 그대로 둡니다. 커밋 뒤 카카오 연결 해제를 요청하고, 실패해도 탈퇴는 되돌리지 않습니다. 탈퇴 완료 시 모든 브라우저 세션의 Access와 Refresh 사용을 즉시 종료하며, 같은 이메일로 다시 가입할 수 있습니다.
+      description: 최근 재인증을 요구합니다(보안 요구사항 "재인증"). 회원 행을 실제로 삭제(Hard Delete)하며 프로필·선호·관심·알림·수신 설정·세션·일회성 토큰·서비스에 저장된 카카오 연결 정보를 같은 트랜잭션에서 함께 지웁니다. 공고·시설 등 공공 데이터는 그대로 둡니다. 카카오에 연결 해제를 요청하는 처리는 후속 이슈 #180에서 지원할 예정입니다. 탈퇴 완료 시 모든 브라우저 세션의 Access와 Refresh 사용을 즉시 종료하며, 같은 이메일로 다시 가입할 수 있습니다.
       security:
       - bearerAuth: []
       requestBody:
@@ -1555,7 +1554,7 @@ paths:
       x-requirements:
       - FR-07
       summary: 내 관심 공고 등록 또는 신청 상태 갱신
-      description: 동일 회원·공고는 한 건입니다. 즐겨찾기 여부와 사용자가 기록한 신청 상태를 구분해 갱신합니다.
+      description: 동일 회원·공고는 한 건입니다. 즐겨찾기 여부와 사용자가 기록한 신청 상태를 구분해 갱신합니다. 인증을 통과한 뒤 회원 탈퇴로 관심 공고를 저장할 수 없으면 401을 반환합니다.
       security:
       - bearerAuth: []
       parameters:
