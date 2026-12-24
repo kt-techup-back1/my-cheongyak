@@ -372,7 +372,7 @@ public class MemberEligibilityService {
         requireIdentity(identity);
         LocalDate today = today();
         var profile = readProfile(identity);
-        return ProfileScoreCalculator.calculate(profile, today);
+        return ProfileScoreCalculator.calculate(profile, today, false, RuleSetCatalog.dependentRulesOn(today));
     }
 
     public ScoreResult score(AnalysisIdentity identity, long announcementId, long supplyId) {
@@ -381,6 +381,7 @@ public class MemberEligibilityService {
         var profile = readProfile(identity);
         var today = today();
         var eligibility = evaluate(source, profile, ApplicantRole.SELF, today);
+        var dependentRules = RuleSetCatalog.dependentRulesOn(source.noticeDate());
         boolean generalOrElder = "GENERAL".equals(source.supplyType())
                 || FamilySupply.from(source.supplyType()) == FamilySupply.ELDERLY_PARENT_SUPPORT;
         if (profile != null && generalOrElder && eligibility.noticeRuleSetKey() != null
@@ -399,14 +400,15 @@ public class MemberEligibilityService {
                         ? results.getFirst().rankGroup() : "UNKNOWN";
                 var requirements = new AnnouncementScore.Requirements(commonDepositMinimum(profile, models, results),
                         accountPeriodMetOn(profile, models, results), residenceMetOn(profile, source, results),
-                        rules.isRegulatedArea(source));
+                        rules.isRegulatedArea(source), dependentRules);
                 return AnnouncementScore.calculate(source, profile, eligibility, rank, requirements);
             }
         }
-        var requirements = profile == null ? new AnnouncementScore.Requirements(null, null, null, rules.isRegulatedArea(source))
+        var requirements = profile == null
+                ? new AnnouncementScore.Requirements(null, null, null, rules.isRegulatedArea(source), dependentRules)
                 : new AnnouncementScore.Requirements(commonDepositMinimum(profile, List.of(source), List.of(eligibility)),
                 accountPeriodMetOn(profile, List.of(source), List.of(eligibility)),
-                residenceMetOn(profile, source, List.of(eligibility)), rules.isRegulatedArea(source));
+                residenceMetOn(profile, source, List.of(eligibility)), rules.isRegulatedArea(source), dependentRules);
         return AnnouncementScore.calculate(source, profile, eligibility, eligibility.rankGroup(), requirements);
     }
 

@@ -30,6 +30,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 
+import static kr.co.mycheongyak.eligibility.domain.RuleSetCatalog.dependentRulesOn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -70,12 +71,12 @@ class AnnouncementScoreMissingInputsTest {
         // Given: 기준일이 확정된 경우의 가점 항목별 누락 사유를 먼저 확인한다.
         var profile = profile(input);
         var source = notice(evidence);
-        assertThat(ProfileScoreCalculator.calculate(profile, DATE).missingItemCodes())
+        assertThat(ProfileScoreCalculator.calculate(profile, DATE, false, dependentRulesOn(DATE)).missingItemCodes())
                 .containsExactlyInAnyOrderElementsOf(input.codes);
 
         // When
         var result = AnnouncementScore.calculate(source, profile, mock(EligibilityResult.class), "FIRST",
-                new AnnouncementScore.Requirements(null, null, null, false));
+                new AnnouncementScore.Requirements(null, null, null, false, dependentRulesOn(source.noticeDate())));
 
         // Then: 점수는 추정하지 않고 공고 확인 안내와 필요한 사용자 입력만 함께 제공한다.
         assertThat(result.status()).isEqualTo(ScoreResultStatus.NEEDS_REVIEW);
