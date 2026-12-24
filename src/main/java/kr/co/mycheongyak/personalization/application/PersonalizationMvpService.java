@@ -10,10 +10,10 @@ import org.springframework.stereotype.Service;
 @Service
 public class PersonalizationMvpService {
     public DiscoveryPage search(AnalysisIdentity identity, DiscoveryQuery query) {
-        // TODO(김한욱, #195): 맞춤 청약 후보를 검색합니다. 순서: 공개 공고 조회 → 자격 결과 합치기 → 도보 상태 반영 → 정렬·페이지.
-        //   - 공고를 제외하는 조건은 하나입니다. 모든 신청 명의·공급·주택형이 확정 미충족(NOT_MET)일 때.
-        //   - 미평가, 공고일 상태 추정(D1), 미래 기준일 결과, 도보 확인 실패는 제외 사유가 아닙니다.
-        //   - 혼합 사례별 상태는 #195 '상세 구현 기준'의 표를 따릅니다. #186·#194가 쓸 조회 메서드가 필요하면 시그니처를 먼저 올립니다.
+        // TODO(김한욱, #195): #316의 공고 단위 자격 결과 조회가 병합되면 RecommendationSearch를 연결합니다.
+        //   - NoticeEligibilityReader 구현을 연결하고 RecommendationSearch·WalkingEvaluator·WalkingSearchSettings를 Bean으로 등록합니다.
+        //   - MvpFeatureAcceptanceTest의 #195 테스트와 OpenAPI의 미구현 목록을 함께 정리합니다.
+        //   - 공고 수천 건에서 실제 판정을 포함한 SQL 수와 응답 시간을 다시 잽니다.
         throw ApiException.notImplemented();
     }
 
