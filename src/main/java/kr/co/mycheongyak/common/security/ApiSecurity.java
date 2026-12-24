@@ -49,8 +49,8 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  *   <caption>경로별 허용 환경</caption>
  *   <tr><th>경로</th><th>개발(local, test 등)</th><th>demo</th><th>프로필 없음</th></tr>
  *   <tr><td>GET 공고 상세</td><td>허용</td><td>허용</td><td>허용</td></tr>
- *   <tr><td>공고 목록</td><td>허용</td><td>403</td><td>허용</td></tr>
- *   <tr><td>비회원 임시 답변, 자격 분석</td><td>허용</td><td>403</td><td>403</td></tr>
+ *   <tr><td>공고 목록</td><td>허용</td><td>허용</td><td>허용</td></tr>
+ *   <tr><td>비회원 임시 답변, 자격 분석({@code GUEST_API_ENABLED})</td><td>기본 허용</td><td>기본 허용</td><td>기본 403</td></tr>
  *   <tr><td>관심 공고({@code ALERT_API_ENABLED})</td><td>기본 허용</td><td>기본 허용</td><td>기본 403</td></tr>
  *   <tr><td>Swagger, 검증 화면</td><td>허용</td><td>허용</td><td>403</td></tr>
  *   <tr><td>화면 주소와 빌드 자산({@code /assets/**} 등)</td><td>허용</td><td>허용</td><td>허용(API 검증 패널은 404)</td></tr>
@@ -94,6 +94,8 @@ class ApiSecurity {
         var guest = paths.matcher("/api/v1/guest/draft");
         RequestMatcher personal = new OrRequestMatcher(guest,
                 paths.matcher("/api/v1/announcements/{announcementId}/supplies/{supplyId}/eligibility"));
+        // 비회원 답변은 개인정보라 프로필이 아니라 설정으로 열고, 문제가 생기면 바로 닫습니다. 운영은 demo 검증 뒤 켭니다(#325).
+        boolean guestOpen = environment.getProperty("my-cheongyak.guest.api-enabled", Boolean.class, false);
         // 현재 프로필이 개발 환경인지, 문서(Swagger)를 보여 줄 환경인지 계산합니다(ScaffoldingProfiles 참고).
         boolean development = environment.matchesProfiles(ScaffoldingProfiles.DEVELOPMENT);
         boolean docs = environment.matchesProfiles(ScaffoldingProfiles.DOCUMENTATION);
@@ -210,7 +212,7 @@ class ApiSecurity {
                         }))
                 // [4] 개인 경로 전용 검문소를 CSRF 필터 바로 앞에 끼워 넣습니다(PersonalRequestFilter 참고).
                 //     순서가 중요합니다: Origin을 먼저 확인해야 CSRF 토큰 검사를 건너뛸지 결정할 수 있습니다.
-                .addFilterBefore(new PersonalRequestFilter(personal, guest, development, origin, errors),
+                .addFilterBefore(new PersonalRequestFilter(personal, guest, guestOpen, origin, errors),
                         CsrfFilter.class)
                 .addFilterBefore(new MvpRequestFilter(mvpApi,
                                 request -> development && !interestApi.matches(request)
@@ -263,11 +265,9 @@ class ApiSecurity {
                     }
                     // 공개 공고 상세는 모든 환경에서 허용. (GET 외 메서드는 CSRF 검사에서 403이 됩니다.)
                     authorize.requestMatchers(paths.matcher("/api/v1/announcements/{announcementId}")).permitAll();
+                    authorize.requestMatchers(list).permitAll();
                     // 시연 프로필의 공개 범위는 OpenAPI의 demo.operationIds에 맞춥니다.
-                    if (!environment.matchesProfiles("demo")) {
-                        authorize.requestMatchers(list).permitAll();
-                    }
-                    if (development) {
+                    if (guestOpen) {
                         authorize.requestMatchers(personal).permitAll();
                     }
                     if (docs) {
