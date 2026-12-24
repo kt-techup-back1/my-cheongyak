@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.eligibility.application;
 
+import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 import kr.co.mycheongyak.eligibility.domain.EligibilityEvaluator;
@@ -439,5 +440,45 @@ class MemberEligibilityServiceTest {
         return new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE,
                 ProfileAnswersSnapshot.MaritalStatus.SINGLE, applicant, dates, residence, account,
                 null, List.of(), List.of(), List.of());
+    }
+
+
+
+    @Test
+    void rejectsNullIdentityWhenSummarizing() {
+        assertThatThrownBy(() -> service.summarize(null))
+                .isInstanceOfSatisfying(ApiException.class, MemberEligibilityServiceTest::assertAuthenticationRequired);
+        verifyNoInteractions(profiles);
+    }
+
+
+
+    @Test
+    void rejectsNullIdentityBeforeLookingUpValidSupply() {
+        when(announcements.requireEligibilitySource(1, 2, null)).thenReturn(source(NOTICE, HousingType.PRIVATE_APT));
+
+        assertThatThrownBy(() -> service.score(null, 1, 2))
+                .isInstanceOfSatisfying(ApiException.class, MemberEligibilityServiceTest::assertAuthenticationRequired);
+        verifyNoInteractions(announcements, profiles);
+    }
+
+
+
+    @Test
+    void rejectsAnonymousIdentityBeforeLookingUpMissingSupply() {
+        // 인증되지 않은 요청에는 공고·공급의 존재 여부를 노출하지 않는다.
+        var anonymous = new AnalysisIdentity.Anonymous();
+        when(announcements.requireEligibilitySource(1, 2, null)).thenThrow(ApiException.resourceNotFound());
+
+        assertThatThrownBy(() -> service.score(anonymous, 1, 2))
+                .isInstanceOfSatisfying(ApiException.class, MemberEligibilityServiceTest::assertAuthenticationRequired);
+        verifyNoInteractions(announcements, profiles);
+    }
+
+
+
+    private static void assertAuthenticationRequired(ApiException exception) {
+        assertThat(exception.status()).isEqualTo(401);
+        assertThat(exception.error().code()).isEqualTo("AUTHENTICATION_REQUIRED");
     }
 }
