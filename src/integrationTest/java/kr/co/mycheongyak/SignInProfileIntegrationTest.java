@@ -83,6 +83,46 @@ class SignInProfileIntegrationTest {
         }
     }
 
+    /** 카카오 키가 없어도 앱은 뜨고 카카오 로그인 API만 503이며, 쿠키나 거래를 만들지 않습니다(#180). */
+    @Test
+    void missingKakaoKeysCloseOnlyKakaoLogin() throws Exception {
+        try (var app = start("test", "--KAKAO_REST_API_KEY=", "--KAKAO_CLIENT_SECRET=", "--KAKAO_ADMIN_KEY=",
+                "--KAKAO_LOGIN_REDIRECT_URI="); var client = HttpClient.newHttpClient()) {
+            String token = "A".repeat(43);
+            for (String path : List.of("/auth/kakao?mode=LOGIN", "/auth/kakao/callback?code=fixture&state=" + token)) {
+                var response = kakao(client, app, path);
+                assertThat(response.statusCode()).as(path).isEqualTo(503);
+                assertThat(response.body()).as(path).contains("DEPENDENCY_UNAVAILABLE");
+                assertThat(response.headers().firstValue("Cache-Control")).as(path).hasValue("no-store");
+                assertThat(response.headers().firstValue("Set-Cookie")).as(path).isEmpty();
+            }
+            assertThat(post(client, app, "/auth/login", "{\"email\":\"none@example.test\",\"password\":\"fixture\"}")
+                    .statusCode()).isEqualTo(401);
+        }
+    }
+
+    /** 카카오 로그인은 키가 있어도 개발 프로필 밖에서는 열리지 않습니다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "demo"})
+    void kakaoLoginStaysClosedOutsideDevelopment(String profiles) throws Exception {
+        try (var app = start(profiles, "--SIGN_IN_ENABLED=true", "--KAKAO_REST_API_KEY=fixture",
+                "--KAKAO_CLIENT_SECRET=fixture", "--KAKAO_LOGIN_REDIRECT_URI=http://localhost:8080/callback",
+                "--my-cheongyak.jwt.issuer=production-like", "--my-cheongyak.jwt.audience=production-like",
+                "--my-cheongyak.jwt.secret-base64=" + TestJwtKey.BASE64);
+                var client = HttpClient.newHttpClient()) {
+            assertThat(kakao(client, app, "/auth/kakao").statusCode()).isEqualTo(403);
+            assertThat(kakao(client, app, "/auth/kakao/callback?code=fixture&state=fixture").statusCode()).isEqualTo(403);
+            assertThat(post(client, app, "/auth/kakao/link", "{\"consent\":true}").statusCode()).isEqualTo(403);
+        }
+    }
+
+    private static HttpResponse<String> kakao(HttpClient client, ConfigurableApplicationContext app, String path)
+            throws Exception {
+        return client.send(HttpRequest.newBuilder(uri(app, path))
+                .header("Cookie", "mycheongyak_kakao_tx=" + "A".repeat(43)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
     /** 이메일 인증 API는 가입·로그인과 별개로 EMAIL_AUTH_ENABLED=true일 때만 운영에서 열립니다(#181). */
     @Test
     void productionOpensEmailOperationsOnlyWhenActivated() throws Exception {

@@ -10,10 +10,12 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecordedS
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
+import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.integration.lh.LhClient.RawPage;
 import kr.co.mycheongyak.integration.lh.LhClient.RawResponse;
 import kr.co.mycheongyak.integration.lh.LhMapperSupport;
 import kr.co.mycheongyak.integration.lh.SyncJobSupport;
+import kr.co.mycheongyak.integration.sync.application.LhPresubscriptionCollector;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -51,7 +53,7 @@ import java.util.function.Function;
  * 동시 실행은 {@code running} 플래그로 막으며, 중복 호출 시 {@link IllegalStateException}을 던집니다.
  */
 @Component
-public class LhPresubscriptionSyncJob {
+public class LhPresubscriptionSyncJob implements LhPresubscriptionCollector {
     private static final String SOURCE_NAME = "LH_PRESUBSCRIPTION";
     private static final String COUNT_BASIS = "TOTALCOUNT";
     private static final int MAX_PAGES = 100;
@@ -142,6 +144,13 @@ public class LhPresubscriptionSyncJob {
         return sync(scope, reviewedCancellations, importService::applyWithEvidence);
     }
 
+    /** {@inheritDoc} 기간이 없으면 최근 {@code full-sync-window-days}일을 조회합니다. */
+    @Override
+    public RecordedSync syncWithEvidence(ManualImportRun run, Scope scope, List<Cancellation> reviewedCancellations) {
+        return sync(scope, reviewedCancellations,
+            batch -> importService.applyWithEvidence(run, ManualImportRun.Stage.LH_PRESUBSCRIPTION, batch));
+    }
+
     private <T> T sync(Scope scope, List<Cancellation> reviewedCancellations,
                        Function<AnnouncementBatch, T> persist) {
         return SyncJobSupport.sync(running, "LH 사전청약 공고 수집이 이미 실행 중입니다.",
@@ -224,7 +233,9 @@ public class LhPresubscriptionSyncJob {
             allPagesSucceeded, allEnrichmentsSucceeded, expectedCountKnown,
             countDrifted, hasDuplicateKey, hasMappingFailure, expectedRows, totalReceivedRows);
 
-        return SyncJobSupport.buildBatch(SOURCE_NAME, COUNT_BASIS, scope, clock, outcome,
+        // 기간이 없던 요청도 실제 조회한 기간을 남깁니다. 비워 두면 조회하지 않은 옛 공고까지 누락 처리됩니다.
+        Scope queriedScope = new Scope(scope.key(), from, to, scope.regions());
+        return SyncJobSupport.buildBatch(SOURCE_NAME, COUNT_BASIS, queriedScope, clock, outcome,
             totalReceivedRows, seenKeys.size(), expectedRows, pageEvidences, notices, reviewedCancellations);
     }
 

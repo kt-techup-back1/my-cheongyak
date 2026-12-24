@@ -79,6 +79,8 @@ my-cheongyak:
       email-target: {requests: 3, period: 1h}
       token: {requests: 10, period: 10m}
       compute: {requests: 60, period: 1m}
+      # 추천 검색은 공고 전체를 판정합니다. 3,000건 실측에서 서버 한 대가 초당 약 2.4건이라 한 명이 약 14%까지만 쓰게 합니다(#195).
+      recommendation: {requests: 20, period: 1m}
       external: {requests: 20, period: 1m}
       walking-service: {requests: 1000, period: 1d}
       kakao-service: {requests: 120, period: 1m}
@@ -131,10 +133,23 @@ my-cheongyak:
   kakao:
     base-url: https://dapi.kakao.com
     rest-api-key: ${KAKAO_REST_API_KEY:}
+    # 카카오 로그인(KakaoOAuthClient, #180). REST 키·Client Secret·Redirect URI 중 하나라도 비면 카카오 로그인 API만 503입니다.
+    # Redirect URI는 카카오 콘솔에 등록한 값과 글자까지 같아야 합니다. 어드민 키는 탈퇴 뒤 연결 해제에만 씁니다.
+    login:
+      auth-base-url: https://kauth.kakao.com
+      api-base-url: https://kapi.kakao.com
+      client-secret: ${KAKAO_CLIENT_SECRET:}
+      admin-key: ${KAKAO_ADMIN_KEY:}
+      redirect-uri: ${KAKAO_LOGIN_REDIRECT_URI:}
   # 도보 경로 DB 캐시(walking_route_cache). 대국민 실서비스 공개 전에는 카카오맵 약관을 다시 확인하거나 끕니다(#275).
   walking:
     cache-enabled: true
     cache-ttl: 30d
+    # 맞춤 추천 검색 한 번의 도보 평가 상한(#195). 넘으면 미충족이 아니라 일부 평가로 표시합니다.
+    prefilter-straight-meters: 1000
+    max-complexes-per-search: 20
+    max-routes-per-search: 30
+    search-time-budget: 3s
   # LH 일반·사전청약 Client가 같은 호스트(B552555)를 씁니다. 오퍼레이션만 패키지로 분리합니다.
   lh:
     base-url: https://apis.data.go.kr/B552555
@@ -168,6 +183,9 @@ server:
   address: 127.0.0.1
 my-cheongyak:
   origin: ${SERVICE_ORIGIN:http://localhost:8080}
+  kakao:
+    login:
+      redirect-uri: ${KAKAO_LOGIN_REDIRECT_URI:http://localhost:8080/api/v1/auth/kakao/callback}
   # 시작할 때 표본 공고 60건을 넣습니다(SampleDataLoader). 빈 DB로 확인하려면 false로 덮어씁니다.
   sample-data:
     enabled: true

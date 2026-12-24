@@ -14,22 +14,6 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class MvpFeatureAcceptanceTest {
     @Test
-    @Disabled("미구현: #180 이메일이 같아도 카카오 자동 연결 금지")
-    void doesNotLinkExistingEmailWithoutReauthentication() {
-        // TODO(김한욱, #180): 이메일이 같다는 이유만으로 카카오 계정이 연결되지 않는지 확인합니다.
-        //   - 예방하려는 오류: 같은 이메일의 카카오 계정을 가진 사람이 남의 회원 계정에 들어가는 문제.
-        //   - 카카오 서버 대신 Fake KakaoIdentityProvider를 씁니다.
-
-        // Given: a@example.com으로 이메일 가입한 회원이 있고, 카카오 연결은 없음
-
-        // When: 이메일이 a@example.com인 카카오 계정으로 로그인한 뒤 콜백 처리
-
-        // Then: 로그인되지 않고 거래는 LINK_PENDING(본인 확인 대기), 외부 계정은 저장되지 않음
-        //   재인증한 회원이 POST /auth/kakao/link를 호출해야 연결됨
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 본인 확인 전에는 기존 계정에 로그인·연결되지 않음");
-    }
-
-    @Test
     @Disabled("미구현: #186 달력의 날짜별 건수와 상세 목록 일치")
     void calendarMonthAndDayUseSameOfficialEvents() {
         // TODO(심민승, #186): 달력의 날짜별 건수와 그 날짜의 상세 목록이 일치하는지 확인합니다.
@@ -119,22 +103,6 @@ class MvpFeatureAcceptanceTest {
         // Then: candidateCount와 projectedCandidateCount에 각각 집계
         //   비회원 응답에는 회원 데이터가 없고 회원 데이터 조회도 하지 않음
         fail("아직 작성하지 않은 테스트입니다. 확인할 것: 두 건수를 따로 세고 비회원에게 회원 정보는 없음");
-    }
-
-    @Test
-    @Disabled("미구현: #195 가능성이 남은 공고는 추천에서 제외하지 않음")
-    void oneDeferredSupplyPreventsExclusion() {
-        // TODO(김한욱, #195): 지원할 가능성이 남은 공고를 추천에서 빼지 않는지 확인합니다.
-        //   - 예방하려는 오류: 일반공급에서 탈락했다는 이유로, 확인이 더 필요한 특별공급이 있는 공고까지 사라지는 문제.
-        //   - 추가 테스트 항목: 도보 확인 실패·좌표 없음도 제외 사유가 아닌지.
-
-        // Given: 한 공고의 일반공급은 확정 미충족(NOT_MET), 특별공급은 근거 미확인
-
-        // When: POST /recommendations 호출
-
-        // Then: 공고는 결과에 남고 보류 사유(deferralCauses)를 표시
-        //   모든 신청 경로가 NOT_MET인 공고만 제외
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 모든 신청 경로가 NOT_MET인 공고만 제외");
     }
 
     @Test

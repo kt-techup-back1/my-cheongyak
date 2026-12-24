@@ -95,7 +95,8 @@ class ConfigKeyPrefixTest {
                 limit("external", 20, Duration.ofMinutes(1)),
                 limit("walking-service", 1000, Duration.ofDays(1)),
                 limit("kakao-service", 120, Duration.ofMinutes(1)),
-                limit("admin-service", 1, Duration.ofMinutes(5))),
+                limit("admin-service", 1, Duration.ofMinutes(5)),
+                limit("recommendation", 20, Duration.ofMinutes(1))),
                 Map.of("reissue", "reissue")));
     }
 
