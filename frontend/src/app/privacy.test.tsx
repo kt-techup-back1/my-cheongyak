@@ -31,15 +31,50 @@ it('로그인하지 않아도 가족 정보의 근거, 보관 기간, 권리와 
   expect(screen.getByText(/가입·로그인을 열지 않은 동안에는/)).toBeVisible();
   expect(section('3. 가족 정보').getByText(/제15조 제1항 제6호/)).toBeVisible();
   expect(section('4. 따로 동의받는 민감정보').getByText(/동의한 경우에만 받아/)).toBeVisible();
-  expect(section('5. 보관 기간').getByText(/처음 저장한 때부터 7일/)).toBeVisible();
-  // 비회원도 가족 정보와 태아 수를 답할 수 있어 회원만 묻는다고 적지 않습니다.
-  expect(section('3. 가족 정보').getByText(/로그인하지 않아도 입력할 수 있고/)).toBeVisible();
   expect(
-    section('5. 보관 기간').getByText(/로그인하지 않고 입력한 가족 정보와 태아 수/),
+    section('5. 보관 기간').getByText(/^처음 저장한 때부터 7일\. 답변을 고쳐도/),
   ).toBeVisible();
-  expect(screen.queryByText(/회원에게만 묻습니다/)).toBeNull();
+  // 비회원도 가족 정보를 답할 수 있어, 묻지 않는다는 예전 설명이 남으면 안 됩니다.
+  expect(section('3. 가족 정보').getByText(/로그인하지 않아도 입력할 수 있고/)).toBeVisible();
+  expect(section('5. 보관 기간').getByText('로그인하지 않고 입력한 가족 정보')).toBeVisible();
+  expect(screen.getByRole('main')).not.toHaveTextContent('가족 정보를 묻지 않습니다');
+  expect(screen.getByRole('main')).not.toHaveTextContent('가족 정보도 묻지 않습니다');
   expect(section('10. 이용자의 권리').getByText(/계정 삭제는 아직 화면에서/)).toBeVisible();
   expect(section('11. 문의 창구').getByText(/가족 정보의 출처 확인/)).toBeVisible();
+});
+
+it('태아 수는 비회원에게도 동의를 받고 묻는다고 알리고, 기간과 철회 방법이 화면 동작과 같다', async () => {
+  openScreen('/privacy');
+  await screen.findByRole('heading', { level: 1, name: '개인정보 처리방침' });
+  const text = (name: string) => screen.getByRole('region', { name }).textContent;
+  expect(screen.getByRole('main')).not.toHaveTextContent('회원에게만 묻습니다');
+
+  // 동의 없이 처리하는 항목 사이에 있으므로 예외임을 같은 곳에서 밝힙니다.
+  const items = text('2. 동의 없이 처리하는 본인 정보');
+  expect(items).toContain('태아 수는 예외로, 따로 동의한 경우에만 받습니다');
+  expect(items?.match(/태아 수\(선택, 별도 동의\)/g)).toHaveLength(2);
+
+  const consent = text('4. 따로 동의받는 민감정보');
+  expect(consent).toContain('로그인 여부와 관계없이');
+  expect(consent).toContain('추가 정보의 가구 정보까지 답하면 분석 결과에 반영합니다');
+  expect(consent).not.toContain('반영하지 않습니다');
+  expect(consent).toContain('동의 철회하고 지우기');
+
+  const period = text('5. 보관 기간');
+  expect(period).toContain('로그인하지 않고 답했다면 처음 저장한 때부터 7일');
+  expect(period).toContain('계정에 저장했다면 직접 지우거나 계정을 삭제할 때까지');
+  expect(text('10. 이용자의 권리')).toContain('태아 수 동의');
+});
+
+it('지운 정보가 복구용 백업에 남는 기간과 쓰임을 태아 수와 비회원 답변까지 포함해 알린다', async () => {
+  openScreen('/privacy');
+  const destroy = await screen.findByRole('region', { name: '6. 지우는 방법' });
+  expect(destroy).toHaveTextContent('복구용 백업에는 최대 30일 동안 남을 수 있습니다');
+  expect(destroy).toHaveTextContent('백업은 복구에만 씁니다');
+  expect(destroy).toHaveTextContent('비회원 답변과 따로 동의받은 태아 수도 같습니다');
+  expect(screen.getByRole('region', { name: '5. 보관 기간' })).toHaveTextContent(
+    '복구용 백업에 남는 기간은 6번에서',
+  );
 });
 
 it('문의 이메일이 없으면 준비 중이라고 알리고, 정하면 메일 링크와 시행일을 보여 준다', async () => {
