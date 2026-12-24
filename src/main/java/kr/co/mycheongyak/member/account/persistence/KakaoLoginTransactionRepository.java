@@ -23,6 +23,20 @@ public interface KakaoLoginTransactionRepository extends Repository<KakaoLoginTr
     Optional<KakaoLoginTransaction> consumeCallback(@Param("stateHash") byte[] stateHash,
                                                     @Param("bindingHash") byte[] bindingHash);
 
+    /** 소비하지 못한 콜백이 이 브라우저의 만료·소비된 거래인지 구분합니다. */
+    boolean existsByStateHashAndBrowserBindingHash(byte[] stateHash, byte[] bindingHash);
+
+    /** 연결하지 못한 요청이 이 회원과 브라우저의 만료·소비된 거래인지 구분합니다. */
+    boolean existsByBrowserBindingHashAndLinkMemberId(byte[] bindingHash, long memberId);
+
+    /** 소비한 콜백의 결과를 확정합니다. 연결 대기로 바뀐 거래는 {@link #finishLink}가 끝냅니다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            update kakao_login_transaction set status = case when :signedIn then 'COMPLETED' else 'FAILED' end
+            where id = :id and status = 'PENDING' and consumed_at is not null
+            """, nativeQuery = true)
+    int finishCallback(@Param("id") long id, @Param("signedIn") boolean signedIn);
+
     /** 콜백을 소비한 거래에만 계정 연결 대기 상태를 기록합니다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
