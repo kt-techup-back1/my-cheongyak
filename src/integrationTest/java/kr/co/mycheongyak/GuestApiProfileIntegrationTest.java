@@ -46,6 +46,12 @@ class GuestApiProfileIntegrationTest {
     private static final Set<String> PUBLIC_READS = Set.of("listAnnouncements", "getAnnouncement");
     private static final Set<String> GUEST = Set.of("createGuestDraft", "getGuestDraft", "replaceGuestDraft",
             "deleteGuestDraft", "analyzeGuestEligibility");
+    /** 비회원 입력과 같은 설정을 따르지만 프로필 없는 운영에서는 설정을 켜도 닫혀 있는 API입니다(#378). */
+    private static final Set<String> GUEST_ANALYSIS = Set.of("searchRecommendations", "summarizeEligibility",
+            "analyzeScore", "listNearbyFacilities", "getWalkingRoute");
+    private static final String FACILITIES = "/announcements/1024/complexes/1101/facilities";
+    private static final List<String> ANALYSIS_WRITES = List.of("/recommendations", "/eligibility/summary",
+            "/announcements/1024/supplies/2050/score");
     /** 각자의 설정으로 여는 API입니다. SignInProfileIntegrationTest·AlertApiProfileIntegrationTest가 검사합니다. */
     private static final Set<String> SIGN_IN = Set.of("signUp", "login", "reissue", "logout");
     private static final Set<String> INTERESTS = Set.of("listMyInterests", "saveMyInterest", "removeMyInterest");
@@ -105,6 +111,80 @@ class GuestApiProfileIntegrationTest {
         }
     }
 
+    /**
+     * Given 가입·로그인을 끄고 도보 캐시와 카카오 키가 없는 demo(첫 공개 설정) · When 비회원이 답변을 넣고 추천·분석·시설을 조회 ·
+     * Then 실제 결과를 받고, 키가 없는 도보 경로는 오류가 아니라 확인 필요로 답합니다.
+     */
+    @Test
+    void demoGuestUsesRecommendationsAnalysisAndFacilities() throws Exception {
+        try (var app = start("demo", "--SIGN_IN_ENABLED=false", "--KAKAO_REST_API_KEY=",
+                "--my-cheongyak.walking.cache-enabled=false"); var client = HttpClient.newHttpClient()) {
+            loadMunrae(app);
+            var jdbc = app.getBean(JdbcTemplate.class);
+            try {
+                var created = send(client, app, "POST", DRAFT, null, answers("seoulAtBoundary"));
+                assertThat(created.statusCode()).isEqualTo(201);
+                String cookie = created.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+
+                // local 테스트가 같은 DB에 넣은 표본 공고에 밀려 첫 쪽에서 빠지지 않게 이름으로 찾습니다.
+                var found = json(send(client, app, "POST", "/recommendations", cookie,
+                        "{\"scope\":\"ALL\",\"keyword\":\"해링턴 플레이스 문래\"}"));
+                assertThat(find(found.path("items"), "id", "1024").path("candidateBases").isEmpty())
+                        .isFalse();
+                var summary = json(send(client, app, "POST", "/eligibility/summary", cookie, null));
+                assertThat(summary.path("groups").isEmpty()).isFalse();
+                var score = json(send(client, app, "POST", "/announcements/1024/supplies/2050/score", cookie, null));
+                assertThat(score.path("items").isEmpty()).as("%s", score).isFalse();
+
+                assertThat(json(send(client, app, "GET", FACILITIES, null, null)).path("status").asString())
+                        .as("좌표를 확인하지 못한 단지").isEqualTo("NEEDS_REVIEW");
+                jdbc.update("""
+                        update notice_complex set latitude = 37.5, longitude = 126.9, coordinate_source = 'TEST',
+                            coordinate_verified_at = now() where id = 1101""");
+                String facility = jdbc.queryForObject("""
+                        insert into facility (source, source_key, category, name, latitude, longitude, fetched_at)
+                        values ('TEST', 'demo-378', 'PARK', '시설', 37.501, 126.9, now()) returning id""", String.class);
+                var facilities = json(send(client, app, "GET", FACILITIES, null, null));
+                assertThat(find(facilities.path("items"), "id", facility).path("straightMeters").asInt())
+                        .isEqualTo(111);
+                var route = json(send(client, app, "GET", FACILITIES + "/" + facility + "/walking-route", null, null));
+                assertThat(route.path("status").asString()).isEqualTo("NEEDS_REVIEW");
+                assertThat(route.path("evaluationState").asString()).isEqualTo("ROUTE_FAILED");
+            } finally {
+                // 같은 DB를 쓰는 다른 테스트에 답변·시설·좌표를 남기지 않습니다.
+                jdbc.update("delete from guest_draft");
+                jdbc.update("delete from facility where source_key = 'demo-378'");
+                jdbc.update("""
+                        update notice_complex set latitude = null, longitude = null, coordinate_source = null,
+                            coordinate_verified_at = null where id = 1101""");
+            }
+        }
+    }
+
+    /** Given demo · When 답변 없이, 또는 다른 Origin으로 추천·요약·가점을 호출 · Then 각각 401과 403입니다. */
+    @Test
+    void demoRejectsAnalysisWithoutDraftOrFromOtherOrigins() throws Exception {
+        try (var app = start("demo"); var client = HttpClient.newHttpClient()) {
+            for (String path : ANALYSIS_WRITES) {
+                assertThat(send(client, app, "POST", path, null, "{\"scope\":\"ALL\"}").statusCode()).as(path)
+                        .isEqualTo(401);
+                for (String origin : new String[] {"http://other.example.test", null}) {
+                    var request = HttpRequest.newBuilder(uri(app, path)).header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString("{\"scope\":\"ALL\"}"));
+                    if (origin != null) {
+                        request.header("Origin", origin);
+                    }
+                    var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+                    assertThat(response.statusCode()).as("%s %s", origin, path).isEqualTo(403);
+                    assertThat(response.body()).contains("REQUEST_ORIGIN_REJECTED");
+                }
+            }
+            // 연 주소라도 계약에 없는 메서드는 열리지 않습니다.
+            assertThat(send(client, app, "GET", "/recommendations", null, null).statusCode()).isEqualTo(404);
+            assertThat(send(client, app, "POST", FACILITIES, null, "{}").statusCode()).isEqualTo(403);
+        }
+    }
+
     /** Given demo · When 다른 사이트의 Origin이거나 Origin 없이 쓰기·분석을 호출 · Then 403이고 저장되지 않습니다. */
     @Test
     void demoRejectsPersonalWritesFromOtherOrigins() throws Exception {
@@ -144,12 +224,12 @@ class GuestApiProfileIntegrationTest {
         }
     }
 
-    /** Given demo와 로그인한 회원 · When 열지 않은 모든 API를 호출 · Then 403입니다(미구현·관리자·프로필·알림·주변 시설). */
+    /** Given demo와 로그인한 회원 · When 열지 않은 모든 API를 호출 · Then 403입니다(미구현·관리자·프로필·알림). */
     @ParameterizedTest
     @ValueSource(strings = {"demo", "development,demo"})
     void demoKeepsEveryOtherOperationClosed(String profiles) throws Exception {
         try (var app = start(profiles); var client = HttpClient.newHttpClient()) {
-            assertClosedExcept(client, app, PUBLIC_READS, GUEST, SIGN_IN, INTERESTS);
+            assertClosedExcept(client, app, PUBLIC_READS, GUEST, GUEST_ANALYSIS, SIGN_IN, INTERESTS);
         }
     }
 
@@ -163,7 +243,7 @@ class GuestApiProfileIntegrationTest {
         }
     }
 
-    /** Given 운영에서 설정을 켬 · When 모든 API를 호출 · Then 비회원 입력·분석만 더 열립니다. */
+    /** Given 운영에서 설정을 켬 · When 모든 API를 호출 · Then 비회원 입력·공급별 분석만 더 열리고 추천·시설은 닫혀 있습니다. */
     @Test
     void productionOpensOnlyGuestApisWhenActivated() throws Exception {
         try (var app = production("--GUEST_API_ENABLED=true"); var client = HttpClient.newHttpClient()) {
@@ -183,6 +263,18 @@ class GuestApiProfileIntegrationTest {
             }
             assertThat(send(client, app, "POST", "/announcements/1024/supplies/2050/eligibility", null, null)
                     .statusCode()).isEqualTo(403);
+            for (String path : ANALYSIS_WRITES) {
+                assertThat(send(client, app, "POST", path, null, "{\"scope\":\"ALL\"}").statusCode()).as(path)
+                        .isEqualTo(403);
+            }
+            for (String path : List.of(FACILITIES, FACILITIES + "/1/walking-route")) {
+                assertThat(send(client, app, "GET", path, null, null).statusCode()).as(path).isEqualTo(403);
+            }
+            if (profiles.equals("demo")) {
+                var docs = HttpRequest.newBuilder(uri(app, "/").resolve("/dev/openapi")).build();
+                assertThat(client.send(docs, HttpResponse.BodyHandlers.ofString()).body())
+                        .contains("getAnnouncement").doesNotContain(GUEST_ANALYSIS);
+            }
             assertThat(page(client, app)).contains("data-draft=\"off\"");
         }
     }
@@ -209,8 +301,11 @@ class GuestApiProfileIntegrationTest {
                 closed.add(id);
             }
         }
-        assertThat(closed).contains("getMyProfile", "listMyNotifications", "listNearbyFacilities",
-                "requestAnnouncementSync", "summarizeEligibility", "analyzeScore", "getDashboard");
+        assertThat(closed).contains("getMyProfile", "listMyNotifications", "requestAnnouncementSync", "getDashboard",
+                "listAnnouncementMapPins", "estimateFinances", "startKakaoLogin");
+        if (!List.of(open).contains(GUEST_ANALYSIS)) {
+            assertThat(closed).containsAll(GUEST_ANALYSIS);
+        }
     }
 
     private static String signUpAndLogIn(HttpClient client, ConfigurableApplicationContext app) throws Exception {
@@ -251,6 +346,12 @@ class GuestApiProfileIntegrationTest {
 
     private static String depositStatus(JsonNode analysis) {
         return find(analysis.path("checks"), "conditionCode", "SUBSCRIPTION_ACCOUNT_AMOUNT").path("status").asString();
+    }
+
+    private static JsonNode json(HttpResponse<String> response) {
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        return JSON.readTree(response.body());
     }
 
     private static JsonNode contract() throws IOException {

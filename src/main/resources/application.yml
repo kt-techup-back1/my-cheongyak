@@ -121,6 +121,7 @@ my-cheongyak:
     # 이메일 확인·비밀번호 재설정 공개 여부. 운영은 발신 도메인 인증과 링크를 받는 화면이 준비된 뒤 켭니다(#181).
     # EMAIL_AUTH_ENABLED=true는 demo에서도 API를 열지만, demo는 메일 발송이 실패 처리됩니다.
     email-enabled: ${EMAIL_AUTH_ENABLED:false}
+  # 아래 GUEST_API_ENABLED는 맞춤 추천·자격 요약·가점·주변 시설·도보 경로에도 적용됩니다. 단 이 5개는 프로필 없는 운영에서 켜도 열리지 않습니다(#378).
   # 비회원 임시 답변·자격 분석 API 공개 여부. 개인정보를 받으므로 문제가 생기면 GUEST_API_ENABLED=false로 바로 닫습니다.
   # 운영은 demo 검증을 마친 뒤 GUEST_API_ENABLED=true로 켭니다. 개발·demo는 아래 문서에서 켭니다.
   # 가족·태아 정보 수집은 이 값과 별개로 my-cheongyak.privacy.*가 정합니다.
