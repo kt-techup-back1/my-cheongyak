@@ -2,14 +2,13 @@ package kr.co.mycheongyak.personalization.application;
 
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.DeferralCause;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.EvaluationBasis;
-import kr.co.mycheongyak.personalization.application.NoticeEligibilityReader.Condition;
-import kr.co.mycheongyak.personalization.application.NoticeEligibilityReader.RouteResult;
+import kr.co.mycheongyak.eligibility.application.SupplyEligibilityResult;
+import kr.co.mycheongyak.eligibility.application.SupplyEligibilityResult.Applicant;
+import kr.co.mycheongyak.eligibility.application.SupplyEligibilityResult.Check;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasis;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasisApplicantRole;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasisAssumedCurrentStateGroupItem;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasisBasisStatus;
-import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasisPriorityGroup;
-import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasisRankGroup;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.ConfirmationItem;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.ConfirmationItemAction;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemAnalysisState;
@@ -32,6 +31,7 @@ import static kr.co.mycheongyak.eligibility.application.EligibilityResult.Deferr
 import static kr.co.mycheongyak.personalization.application.RecommendationFixtures.met;
 import static kr.co.mycheongyak.personalization.application.RecommendationFixtures.notMet;
 import static kr.co.mycheongyak.personalization.application.RecommendationFixtures.notice;
+import static kr.co.mycheongyak.personalization.application.RecommendationFixtures.quantityUnconfirmed;
 import static kr.co.mycheongyak.personalization.application.RecommendationFixtures.result;
 import static kr.co.mycheongyak.personalization.application.RecommendationFixtures.review;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -70,7 +70,7 @@ class NoticeAnalysisTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("mixedCases")
-    void mergesSupplyResultsIntoOneNoticeState(String name, List<RouteResult> results,
+    void mergesSupplyResultsIntoOneNoticeState(String name, List<SupplyEligibilityResult> results,
                                                MatchItemAnalysisState state, List<DeferralCause> causes) {
         var analysis = NoticeAnalysis.of(notice(1).supplies("GENERAL", "NEWLYWED").build(), results);
 
@@ -85,9 +85,9 @@ class NoticeAnalysisTest {
     }
 
     @Test
-    void oneCandidateBasisApplicantRoleLeftOpenKeepsTheNotice() {
+    void oneApplicantLeftOpenKeepsTheNotice() {
         // Given: 본인 명의는 확정 미충족, 배우자 명의는 입력이 부족하다.
-        var results = List.of(notMet(1, 0), result(1, 0, CandidateBasisApplicantRole.SPOUSE, "NEEDS_REVIEW",
+        var results = List.of(notMet(1, 0), result(1, 0, Applicant.SPOUSE, "NEEDS_REVIEW",
                 EvaluationBasis.CONFIRMED, List.of(USER_INPUT_MISSING), List.of()));
 
         var analysis = NoticeAnalysis.of(notice(1).build(), results);
@@ -102,7 +102,7 @@ class NoticeAnalysisTest {
     void futureReferenceDateIsNeverConfirmedOrExcluded() {
         // Given: 공고일이 오지 않아 충족·미충족 어느 쪽도 확정할 수 없다. status가 확정값으로 와도 기준일이 우선한다.
         for (String status : List.of("MET", "NOT_MET", "NEEDS_REVIEW")) {
-            var analysis = NoticeAnalysis.of(notice(1).build(), List.of(result(1, 0, CandidateBasisApplicantRole.SELF, status,
+            var analysis = NoticeAnalysis.of(notice(1).build(), List.of(result(1, 0, Applicant.SELF, status,
                     EvaluationBasis.PROJECTED_FUTURE, List.of(FUTURE_REFERENCE_DATE), List.of())));
 
             assertThat(analysis.state()).isEqualTo(MatchItemAnalysisState.NOTICE_RULE_CHECK_NEEDED);
@@ -123,11 +123,9 @@ class NoticeAnalysisTest {
 
         assertThat(analysis.candidateBases()).containsExactly(
                 new CandidateBasis(CandidateBasisApplicantRole.SELF, "10", "10", CandidateBasisBasisStatus.ELIGIBLE,
-                        CandidateBasisRankGroup.FIRST, CandidateBasisPriorityGroup.LOCAL,
-                        List.of(CandidateBasisAssumedCurrentStateGroupItem.HOUSING), List.of("77")),
+                        null, null, List.of(CandidateBasisAssumedCurrentStateGroupItem.HOUSING), List.of()),
                 new CandidateBasis(CandidateBasisApplicantRole.SELF, "11", "11", CandidateBasisBasisStatus.NEEDS_REVIEW,
-                        CandidateBasisRankGroup.FIRST, CandidateBasisPriorityGroup.LOCAL,
-                        List.of(CandidateBasisAssumedCurrentStateGroupItem.HOUSING), List.of("77")));
+                        null, null, List.of(CandidateBasisAssumedCurrentStateGroupItem.HOUSING), List.of()));
     }
 
     @Test
@@ -138,7 +136,7 @@ class NoticeAnalysisTest {
                 check("APPLICATION_RESIDENCE", "APPLICATION", "UNKNOWN", "SOURCE_MISSING"),
                 check("REWINNING_RESTRICTION", "APPLICATION", "UNKNOWN", "USER_UNSURE"),
                 check("HOUSEHOLDER", "RANK", "NOT_ANSWERED", null));
-        var results = Stream.of(CandidateBasisApplicantRole.SELF, CandidateBasisApplicantRole.SPOUSE).map(role -> result(1, 0, role,
+        var results = Stream.of(Applicant.SELF, Applicant.SPOUSE).map(role -> result(1, 0, role,
                 "NEEDS_REVIEW", EvaluationBasis.CONFIRMED, List.of(USER_INPUT_MISSING), checks)).toList();
 
         var analysis = NoticeAnalysis.of(notice(1).build(), results);
@@ -149,7 +147,33 @@ class NoticeAnalysisTest {
                 new ConfirmationItem("10", "REWINNING_RESTRICTION", ConfirmationItemAction.USER_INPUT, "안내"));
     }
 
-    private static Condition check(String code, String scope, String status, String cause) {
-        return new Condition(code, scope, status, cause, "안내");
+    @Test
+    void unconfirmedQuantityIsDeferredWithItsOwnGuidance() {
+        // Given: 한 공급은 확정 미충족, 다른 공급은 수량을 확인하지 못해 조건을 판정하지 않았다.
+        var analysis = NoticeAnalysis.of(notice(1).supplies("GENERAL", "NEWLYWED").build(),
+                List.of(notMet(1, 0), quantityUnconfirmed(1, 1, EvaluationBasis.CONFIRMED)));
+
+        // Then: 제외하지 않고, 조건 목록이 비어 있어도 보류 이유를 안내한다.
+        assertThat(analysis.state()).isEqualTo(MatchItemAnalysisState.NOTICE_RULE_CHECK_NEEDED);
+        assertThat(analysis.deferralCauses()).containsExactly(MatchItemDeferralCauseItem.NOTICE_DATA_MISSING);
+        assertThat(analysis.candidateBases()).singleElement().satisfies(basis ->
+                assertThat(basis.basisStatus()).isEqualTo(CandidateBasisBasisStatus.NEEDS_REVIEW));
+        assertThat(analysis.confirmationItems()).containsExactly(new ConfirmationItem("11",
+                "SUPPLY_QUANTITY_UNCONFIRMED", ConfirmationItemAction.OFFICIAL_NOTICE,
+                "공급 수량을 확인할 수 없어 판정을 보류했습니다."));
+    }
+
+    @Test
+    void unconfirmedQuantityOfFutureNoticeKeepsBothCauses() {
+        var analysis = NoticeAnalysis.of(notice(1).build(),
+                List.of(quantityUnconfirmed(1, 0, EvaluationBasis.PROJECTED_FUTURE)));
+
+        assertThat(analysis.evaluationBasis()).isEqualTo(MatchItemEvaluationBasis.PROJECTED_FUTURE);
+        assertThat(analysis.deferralCauses()).containsExactlyInAnyOrder(
+                MatchItemDeferralCauseItem.NOTICE_DATA_MISSING, MatchItemDeferralCauseItem.FUTURE_REFERENCE_DATE);
+    }
+
+    private static Check check(String code, String scope, String status, String cause) {
+        return new Check(code, code, scope, status, "안내", cause, null);
     }
 }

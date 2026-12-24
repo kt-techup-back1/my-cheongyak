@@ -1,6 +1,8 @@
 package kr.co.mycheongyak.personalization.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.eligibility.application.MemberEligibilityService;
+import kr.co.mycheongyak.eligibility.application.SupplyEligibilityResult;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateComplex;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateNotice;
@@ -28,6 +30,8 @@ import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.
 import kr.co.mycheongyak.personalization.application.WalkingEvaluator.Evaluation;
 import kr.co.mycheongyak.personalization.application.WalkingEvaluator.Living;
 
+import org.springframework.stereotype.Service;
+
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Clock;
@@ -47,6 +51,7 @@ import java.util.Optional;
  * <p>분류·정렬은 거른 공고 전체에 적용한 뒤 쪽을 자릅니다. 공고는 배치로, 프로필·선호는 한 번만 읽어 SQL 수가
  * 공고 수에 비례하지 않습니다. 도보 조회가 외부 호출이므로 이 클래스는 트랜잭션을 열지 않습니다.
  */
+@Service
 final class RecommendationSearch {
     private static final int BATCH_SIZE = 200;
     private static final int DEFAULT_PAGE_SIZE = 20;
@@ -63,13 +68,13 @@ final class RecommendationSearch {
             .thenComparing(Analyzed::id);
 
     private final AnnouncementQueryService announcements;
-    private final NoticeEligibilityReader eligibility;
+    private final MemberEligibilityService eligibility;
     private final MemberProfileService profiles;
     private final ProfileAnswerReader answers;
     private final WalkingEvaluator walking;
     private final Clock clock;
 
-    RecommendationSearch(AnnouncementQueryService announcements, NoticeEligibilityReader eligibility,
+    RecommendationSearch(AnnouncementQueryService announcements, MemberEligibilityService eligibility,
                          MemberProfileService profiles, ProfileAnswerReader answers, WalkingEvaluator walking,
                          Clock clock) {
         this.announcements = announcements;
@@ -116,8 +121,8 @@ final class RecommendationSearch {
     }
 
     private List<Analyzed> analyze(AnalysisIdentity identity, List<CandidateNotice> notices, LocalDate today) {
-        var results = notices.isEmpty() ? Map.<Long, List<NoticeEligibilityReader.RouteResult>>of()
-                : eligibility.read(identity, notices);
+        var results = notices.isEmpty() ? Map.<Long, List<SupplyEligibilityResult>>of()
+                : eligibility.analyzeNotices(identity, notices);
         return notices.stream().map(notice -> new Analyzed(notice,
                 NoticeAnalysis.of(notice, results.getOrDefault(notice.announcementId(), List.of())),
                 notice.receiptsClosed(today), nextDeadline(notice, today))).toList();

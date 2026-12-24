@@ -3,17 +3,8 @@ package kr.co.mycheongyak.personalization.application;
 import jakarta.persistence.EntityManagerFactory;
 import kr.co.mycheongyak.common.integration.WalkingRouteProvider;
 import kr.co.mycheongyak.common.integration.WalkingRouteProvider.Result;
-import kr.co.mycheongyak.eligibility.application.EligibilityResult.DeferralCause;
-import kr.co.mycheongyak.eligibility.application.EligibilityResult.EvaluationBasis;
-import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
-import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateNotice;
-import kr.co.mycheongyak.location.application.LocationMvpService;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.profile.application.MemberProfileService;
-import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
-import kr.co.mycheongyak.member.profile.application.ProfileDraftStorage;
-import kr.co.mycheongyak.personalization.application.NoticeEligibilityReader.RouteResult;
-import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasisApplicantRole;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryPage;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryQuery;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItem;
@@ -35,24 +26,19 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 import javax.sql.DataSource;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -60,7 +46,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * 공고 3,000건에서 추천 검색의 SQL 수·페이지·회원 분리를 실제 PostgreSQL로 확인합니다(#195).
- * 자격 결과는 대역이므로 판정 시간은 측정값에 들어가지 않습니다.
+ * 복사한 공고도 검증된 문래 규칙과 지문이 같아 모든 공급·주택형의 조건을 실제로 판정합니다(판정 비용이 가장 큰 경우).
  */
 @SpringBootTest(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 @ActiveProfiles("test")
@@ -69,6 +55,26 @@ class RecommendationSearchIntegrationTest {
     private static final int NOTICES = 3_000;
     private static final int BATCHES = NOTICES / 200 + 1;
     private static final JsonMapper JSON = new JsonMapper();
+    /** 부부가 각각 신청해 공급·주택형마다 두 명의를 판정합니다. */
+    private static final String PROFILE = """
+            {"maritalStatus":"MARRIED","applyingWith":"SPOUSE",
+             "birthDate":"1990-01-01","isHouseholder":true,"ownsHome":false,"ownedHomePreviously":false,
+             "householdSize":2,"childCount":0,"householdMembersComplete":true,"householdOwnedHomeCount":0,
+             "ownedHomesComplete":true,"hasWinningHistory":false,"hasDisqualifiedWinCancellation":false,
+             "residence":{"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO",
+                "continuousSince":[{"level":"SIDO","regionCode":"11","since":"2020-01-01"}]},
+             "subscriptionAccount":{"hasAccount":true,"type":"HOUSING_SUBSCRIPTION_SAVINGS",
+                "recognizedPaymentCount":24,"recognizedPaymentWon":2400000,"openedOn":"2020-01-01",
+                "qualifyingJoinedOn":"2020-01-01","depositWon":3000000,"wasUsedForWinning":false},
+             "spouse":{"marriedOn":"2023-11-13","sameResidentRegisterAsApplicant":true,
+                "birthDate":"1991-01-01","isHouseholder":false,"ownsHome":false,"ownedHomePreviously":false,
+                "hasWinningHistory":false,"hasDisqualifiedWinCancellation":false,
+                "residence":{"current":{"sidoCode":"11","sigunguCode":"11560"},"overseasStayExceeded":"NO",
+                    "continuousSince":[{"level":"SIDO","regionCode":"11","since":"2020-01-01"}]},
+                "subscriptionAccount":{"hasAccount":true,"type":"HOUSING_SUBSCRIPTION_SAVINGS",
+                    "recognizedPaymentCount":24,"recognizedPaymentWon":2400000,"openedOn":"2020-01-01",
+                    "qualifyingJoinedOn":"2020-01-01","depositWon":3000000,"wasUsedForWinning":false}}}
+            """;
 
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
@@ -82,16 +88,10 @@ class RecommendationSearchIntegrationTest {
     }
 
     @MockitoBean WalkingRouteProvider routes;
-    @Autowired AnnouncementQueryService announcements;
     @Autowired MemberProfileService profiles;
-    @Autowired ProfileAnswerReader answers;
-    @Autowired ProfileDraftStorage drafts;
-    @Autowired LocationMvpService location;
-    @Autowired TransactionTemplate transaction;
+    @Autowired RecommendationSearch search;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManagerFactory entities;
-
-    private RecommendationSearch search;
 
     /** 문래 공고(공급 7종 × 주택형 3개, 일정 8건)를 접수 예정으로 옮겨 3,000건으로 늘립니다. */
     @BeforeAll
@@ -106,7 +106,7 @@ class RecommendationSearchIntegrationTest {
                 insert into announcement (id, source, house_manage_no, notice_no, title, region, notice_date, official_url,
                     source_status, revision, notice_fingerprint, updated_at, last_seen_at, housing_classification, housing_type)
                 select 100000 + n, source, 'copy-' || n, 'copy-' || n, title || n, region, notice_date, official_url,
-                    source_status, revision, 'copy:' || n, updated_at, last_seen_at, housing_classification, housing_type
+                    source_status, revision, notice_fingerprint, updated_at, last_seen_at, housing_classification, housing_type
                 from announcement, generate_series(1, ?) n where id = 1024""", copies);
         jdbc.update("""
                 insert into notice_complex (id, announcement_id, complex_key, association_status, name, latitude, longitude,
@@ -137,7 +137,7 @@ class RecommendationSearchIntegrationTest {
     }
 
     @BeforeEach
-    void createSearch() {
+    void resetWalking() {
         when(routes.findRoute(any(), any())).thenAnswer(call -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive())
                     .as("외부 호출 중 DB 트랜잭션").isFalse();
@@ -145,10 +145,6 @@ class RecommendationSearchIntegrationTest {
         });
         jdbc.update("delete from walking_route_cache");
         jdbc.update("delete from facility");
-        var clock = Clock.system(ZoneId.of("Asia/Seoul"));
-        var walking = new WalkingEvaluator(location, new WalkingSearchSettings(1000, 20, 30, Duration.ofSeconds(3)), clock);
-        search = new RecommendationSearch(announcements, (identity, notices) -> pending(notices), profiles, answers,
-                walking, clock);
     }
 
     @Test
@@ -237,23 +233,12 @@ class RecommendationSearchIntegrationTest {
     private AnalysisIdentity member(String... facilities) {
         long id = jdbc.queryForObject("insert into member (created_at, updated_at) values (now(), now()) returning id",
                 Long.class);
-        var profile = JSON.readTree("{\"birthDate\":\"1990-01-01\",\"maritalStatus\":\"SINGLE\"}");
-        transaction.executeWithoutResult(status -> drafts.insert(id, profile, OffsetDateTime.now()));
+        profiles.replaceProfile(id, new MemberProfileService.ProfileUpdate(null, 2, false, JSON.readTree(PROFILE)));
         profiles.replacePreferences(id, new MemberProfileService.Preferences(List.of(), List.of(facilities), List.of()));
         return new AnalysisIdentity.Member(id);
     }
 
     private static long statements(Statistics statistics) {
         return statistics.getPrepareStatementCount();
-    }
-
-    /** 모든 신청 경로가 추가 입력을 기다리는 대역입니다. 실제 응답과 같은 수의 결과를 만듭니다. */
-    private static Map<Long, List<RouteResult>> pending(List<CandidateNotice> notices) {
-        return notices.stream().collect(Collectors.toMap(CandidateNotice::announcementId,
-                (Function<CandidateNotice, List<RouteResult>>) notice -> notice.eligibilitySources().stream()
-                        .map(source -> new RouteResult(CandidateBasisApplicantRole.SELF, Long.toString(source.supplyId()),
-                                Long.toString(source.model().id()), "NEEDS_REVIEW", EvaluationBasis.CONFIRMED,
-                                List.of(DeferralCause.USER_INPUT_MISSING), List.of(), "UNKNOWN", "UNKNOWN", List.of(),
-                                List.of())).toList()));
     }
 }

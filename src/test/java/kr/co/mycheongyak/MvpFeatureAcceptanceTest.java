@@ -122,22 +122,6 @@ class MvpFeatureAcceptanceTest {
     }
 
     @Test
-    @Disabled("미구현: #195 가능성이 남은 공고는 추천에서 제외하지 않음")
-    void oneDeferredSupplyPreventsExclusion() {
-        // TODO(김한욱, #195): 지원할 가능성이 남은 공고를 추천에서 빼지 않는지 확인합니다.
-        //   - 예방하려는 오류: 일반공급에서 탈락했다는 이유로, 확인이 더 필요한 특별공급이 있는 공고까지 사라지는 문제.
-        //   - 추가 테스트 항목: 도보 확인 실패·좌표 없음도 제외 사유가 아닌지.
-
-        // Given: 한 공고의 일반공급은 확정 미충족(NOT_MET), 특별공급은 근거 미확인
-
-        // When: POST /recommendations 호출
-
-        // Then: 공고는 결과에 남고 보류 사유(deferralCauses)를 표시
-        //   모든 신청 경로가 NOT_MET인 공고만 제외
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 모든 신청 경로가 NOT_MET인 공고만 제외");
-    }
-
-    @Test
     @Disabled("미구현: #215 근거가 확인된 잔여세대 공고만 판정")
     void remainingSupplyKeepsUnverifiedRulePending() {
         // TODO(박상민, #215): 검증한 근거가 있는 잔여세대 공고만 판정하는지 확인합니다.

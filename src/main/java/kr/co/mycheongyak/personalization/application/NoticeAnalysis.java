@@ -2,14 +2,12 @@ package kr.co.mycheongyak.personalization.application;
 
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.DeferralCause;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.EvaluationBasis;
+import kr.co.mycheongyak.eligibility.application.SupplyEligibilityResult;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateNotice;
-import kr.co.mycheongyak.personalization.application.NoticeEligibilityReader.Condition;
-import kr.co.mycheongyak.personalization.application.NoticeEligibilityReader.RouteResult;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasis;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasisApplicantRole;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasisAssumedCurrentStateGroupItem;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasisBasisStatus;
-import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasisPriorityGroup;
-import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasisRankGroup;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.ConfirmationItem;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.ConfirmationItemAction;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemAnalysisState;
@@ -36,16 +34,19 @@ record NoticeAnalysis(MatchItemAnalysisState state, MatchItemEvaluationBasis eva
     private static final Set<String> NOT_REQUIRED_SCOPES = Set.of("REGIONAL_PRIORITY", "RANK", "SCORE");
     private static final Set<String> USER_CAUSES = Set.of("USER_UNSURE", "CHANGED_AFTER_REFERENCE_DATE");
 
-    static NoticeAnalysis of(CandidateNotice notice, List<RouteResult> results) {
-        var open = results.stream().filter(result -> !result.confirmed("NOT_MET")).toList();
-        var bases = open.stream().map(NoticeAnalysis::basis).toList();
-        var items = confirmationItems(open.stream().filter(result -> !result.confirmed("MET")).toList());
+    /** 조건을 하나도 판정하지 않은 결과라 {@code checks}가 비어 있고 이 사유만 옵니다(#316 합의). */
+    private static final String QUANTITY_UNCONFIRMED = "SUPPLY_QUANTITY_UNCONFIRMED";
+
+    static NoticeAnalysis of(CandidateNotice notice, List<SupplyEligibilityResult> results) {
+        var open = results.stream().filter(result -> !confirmed(result, "NOT_MET")).toList();
+        var bases = open.stream().map(NoticeAnalysis::basis).distinct().toList();
+        var items = confirmationItems(open.stream().filter(result -> !confirmed(result, "MET")).toList());
         var projected = results.stream()
                 .anyMatch(result -> result.evaluationBasis() == EvaluationBasis.PROJECTED_FUTURE);
         var evaluationBasis = projected ? MatchItemEvaluationBasis.PROJECTED_FUTURE
                 : results.stream().anyMatch(result -> result.evaluationBasis() == EvaluationBasis.CONFIRMED)
                         ? MatchItemEvaluationBasis.CONFIRMED : null;
-        if (open.stream().anyMatch(result -> result.confirmed("MET"))) {
+        if (open.stream().anyMatch(result -> confirmed(result, "MET"))) {
             return new NoticeAnalysis(MatchItemAnalysisState.ELIGIBLE, MatchItemEvaluationBasis.CONFIRMED,
                     List.of(), bases, items);
         }
@@ -57,6 +58,10 @@ record NoticeAnalysis(MatchItemAnalysisState state, MatchItemEvaluationBasis eva
         open.forEach(result -> causes.addAll(result.deferralCauses()));
         if (incomplete) {
             causes.add(DeferralCause.NOTICE_DATA_MISSING);
+        }
+        if (projected) {
+            // 수량 미확인처럼 조건을 판정하지 않은 결과에는 이 원인이 없습니다.
+            causes.add(DeferralCause.FUTURE_REFERENCE_DATE);
         }
         return new NoticeAnalysis(deferredState(open, incomplete), evaluationBasis,
                 causes.stream().map(cause -> MatchItemDeferralCauseItem.valueOf(cause.name())).toList(), bases, items);
@@ -71,7 +76,7 @@ record NoticeAnalysis(MatchItemAnalysisState state, MatchItemEvaluationBasis eva
     }
 
     /** 미지원 공급은 답변을 더 받아도 분석할 수 없으므로, 분석 가능한 공급의 사유로 상태를 정합니다. */
-    private static MatchItemAnalysisState deferredState(List<RouteResult> open, boolean incomplete) {
+    private static MatchItemAnalysisState deferredState(List<SupplyEligibilityResult> open, boolean incomplete) {
         var supported = open.stream()
                 .filter(result -> !result.deferralCauses().contains(DeferralCause.UNSUPPORTED_SUPPLY)).toList();
         if (supported.stream().anyMatch(result -> result.deferralCauses().contains(DeferralCause.USER_INPUT_MISSING))) {
@@ -82,45 +87,60 @@ record NoticeAnalysis(MatchItemAnalysisState state, MatchItemEvaluationBasis eva
     }
 
     /** 공급이 없거나 일부 공급·주택형의 결과가 빠졌으면 전체를 미충족으로 확정할 수 없습니다. */
-    private static boolean coversEveryRoute(CandidateNotice notice, List<RouteResult> results) {
+    private static boolean coversEveryRoute(CandidateNotice notice, List<SupplyEligibilityResult> results) {
         var sources = notice.eligibilitySources();
         return !results.isEmpty() && !sources.isEmpty() && sources.stream().allMatch(source -> results.stream()
-                .anyMatch(result -> Long.toString(source.supplyId()).equals(result.supplyId())
-                        && Objects.equals(source.model() == null ? null : Long.toString(source.model().id()),
+                .anyMatch(result -> source.supplyId() == result.supplyId()
+                        && Objects.equals(source.model() == null ? null : source.model().id(),
                                 result.housingModelId())));
     }
 
-    private static CandidateBasis basis(RouteResult result) {
+    /** 공고일이 지난 확정 분석의 상태만 충족·미충족으로 인정합니다. */
+    private static boolean confirmed(SupplyEligibilityResult result, String expected) {
+        return result.evaluationBasis() == EvaluationBasis.CONFIRMED && expected.equals(result.status());
+    }
+
+    /**
+     * 현재 상태로 추정한 충족은 상태를 바꾸지 않고 근거마다 추정 그룹을 남깁니다(06-1 기준 시점).
+     * 순위·우선공급·접수 일정은 {@code SupplyEligibilityResult}에 없어 확인된 값처럼 채우지 않습니다.
+     */
+    private static CandidateBasis basis(SupplyEligibilityResult result) {
         var status = result.evaluationBasis() == EvaluationBasis.PROJECTED_FUTURE
                 ? CandidateBasisBasisStatus.PROJECTED_FUTURE
-                : result.confirmed("MET") ? CandidateBasisBasisStatus.ELIGIBLE : CandidateBasisBasisStatus.NEEDS_REVIEW;
-        return new CandidateBasis(result.applicant(), result.supplyId(),
-                result.housingModelId(), status, CandidateBasisRankGroup.valueOf(result.rankGroup()),
-                CandidateBasisPriorityGroup.valueOf(result.priorityGroup()),
-                result.assumedGroups().stream()
+                : confirmed(result, "MET") ? CandidateBasisBasisStatus.ELIGIBLE : CandidateBasisBasisStatus.NEEDS_REVIEW;
+        return new CandidateBasis(CandidateBasisApplicantRole.valueOf(result.applicant().name()),
+                Long.toString(result.supplyId()),
+                result.housingModelId() == null ? null : Long.toString(result.housingModelId()), status, null, null,
+                result.assumedCurrentStateGroups().stream()
                         .map(group -> CandidateBasisAssumedCurrentStateGroupItem.valueOf(group.name())).toList(),
-                result.receiptScheduleIds());
+                List.of());
     }
 
     /** 같은 공급의 같은 조건은 명의·주택형이 달라도 한 번만 안내합니다. */
-    private static List<ConfirmationItem> confirmationItems(List<RouteResult> deferred) {
+    private static List<ConfirmationItem> confirmationItems(List<SupplyEligibilityResult> deferred) {
         var items = new LinkedHashMap<List<Object>, ConfirmationItem>();
         for (var result : deferred) {
-            for (var check : result.conditions()) {
+            String supplyId = Long.toString(result.supplyId());
+            if (QUANTITY_UNCONFIRMED.equals(result.reason())) {
+                items.putIfAbsent(List.of(supplyId, QUANTITY_UNCONFIRMED), new ConfirmationItem(supplyId,
+                        QUANTITY_UNCONFIRMED, ConfirmationItemAction.OFFICIAL_NOTICE,
+                        "공급 수량을 확인할 수 없어 판정을 보류했습니다."));
+            }
+            for (var check : result.checks()) {
                 if (NOT_REQUIRED_SCOPES.contains(check.scope())
                         || "MET".equals(check.status()) || "NOT_MET".equals(check.status())) {
                     continue;
                 }
                 var action = needsUserInput(check)
                         ? ConfirmationItemAction.USER_INPUT : ConfirmationItemAction.OFFICIAL_NOTICE;
-                items.putIfAbsent(List.of(result.supplyId(), check.code(), action),
-                        new ConfirmationItem(result.supplyId(), check.code(), action, check.message()));
+                items.putIfAbsent(List.of(supplyId, check.conditionCode(), action),
+                        new ConfirmationItem(supplyId, check.conditionCode(), action, check.reason()));
             }
         }
         return List.copyOf(items.values());
     }
 
-    private static boolean needsUserInput(Condition check) {
+    private static boolean needsUserInput(SupplyEligibilityResult.Check check) {
         return "NOT_ANSWERED".equals(check.status())
                 || check.unknownCause() != null && USER_CAUSES.contains(check.unknownCause());
     }

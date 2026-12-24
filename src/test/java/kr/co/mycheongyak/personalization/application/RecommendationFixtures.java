@@ -3,6 +3,9 @@ package kr.co.mycheongyak.personalization.application;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.AssumedGroup;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.DeferralCause;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.EvaluationBasis;
+import kr.co.mycheongyak.eligibility.application.SupplyEligibilityResult;
+import kr.co.mycheongyak.eligibility.application.SupplyEligibilityResult.Applicant;
+import kr.co.mycheongyak.eligibility.application.SupplyEligibilityResult.Check;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentType;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateComplex;
@@ -11,9 +14,6 @@ import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateN
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateQuantity;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateSupply;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.OfficialSchedule;
-import kr.co.mycheongyak.personalization.application.NoticeEligibilityReader.Condition;
-import kr.co.mycheongyak.personalization.application.NoticeEligibilityReader.RouteResult;
-import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CandidateBasisApplicantRole;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -113,23 +113,30 @@ final class RecommendationFixtures {
         return noticeId * 10 + index;
     }
 
-    static RouteResult met(long noticeId, int supply) {
-        return result(noticeId, supply, CandidateBasisApplicantRole.SELF, "MET", EvaluationBasis.CONFIRMED, List.of(), List.of());
+    static SupplyEligibilityResult met(long noticeId, int supply) {
+        return result(noticeId, supply, Applicant.SELF, "MET", EvaluationBasis.CONFIRMED, List.of(), List.of());
     }
 
-    static RouteResult notMet(long noticeId, int supply) {
-        return result(noticeId, supply, CandidateBasisApplicantRole.SELF, "NOT_MET", EvaluationBasis.CONFIRMED, List.of(), List.of());
+    static SupplyEligibilityResult notMet(long noticeId, int supply) {
+        return result(noticeId, supply, Applicant.SELF, "NOT_MET", EvaluationBasis.CONFIRMED, List.of(), List.of());
     }
 
-    static RouteResult review(long noticeId, int supply, DeferralCause... causes) {
-        return result(noticeId, supply, CandidateBasisApplicantRole.SELF, "NEEDS_REVIEW", EvaluationBasis.CONFIRMED,
+    static SupplyEligibilityResult review(long noticeId, int supply, DeferralCause... causes) {
+        return result(noticeId, supply, Applicant.SELF, "NEEDS_REVIEW", EvaluationBasis.CONFIRMED,
                 List.of(causes), List.of());
     }
 
-    static RouteResult result(long noticeId, int supply, CandidateBasisApplicantRole role, String status,
-                                    EvaluationBasis basis, List<DeferralCause> causes, List<Condition> checks) {
-        String supplyId = Long.toString(supplyId(noticeId, supply));
-        return new RouteResult(role, supplyId, supplyId, status, basis, causes, List.of(AssumedGroup.HOUSING),
-                "FIRST", "LOCAL", List.of("77"), checks);
+    static SupplyEligibilityResult result(long noticeId, int supply, Applicant role, String status,
+                                    EvaluationBasis basis, List<DeferralCause> causes, List<Check> checks) {
+        long supplyId = supplyId(noticeId, supply);
+        return new SupplyEligibilityResult(supplyId, supplyId, role, status, "FIXTURE", NOTICE_DATE, basis, causes,
+                List.of(AssumedGroup.HOUSING), checks);
+    }
+
+    /** #316에서 합의한 수량 미확인 결과입니다. */
+    static SupplyEligibilityResult quantityUnconfirmed(long noticeId, int supply, EvaluationBasis basis) {
+        return new SupplyEligibilityResult(supplyId(noticeId, supply), supplyId(noticeId, supply), Applicant.SELF,
+                "NEEDS_REVIEW", "SUPPLY_QUANTITY_UNCONFIRMED", NOTICE_DATE, basis,
+                List.of(DeferralCause.NOTICE_DATA_MISSING), List.of(), List.of());
     }
 }

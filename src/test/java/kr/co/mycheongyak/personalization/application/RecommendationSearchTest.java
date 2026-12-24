@@ -1,6 +1,9 @@
 package kr.co.mycheongyak.personalization.application;
 
+import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.integration.WalkingRouteProvider.Result;
+import kr.co.mycheongyak.eligibility.application.MemberEligibilityService;
+import kr.co.mycheongyak.eligibility.application.SupplyEligibilityResult;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateNotice;
@@ -13,7 +16,6 @@ import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.profile.application.MemberProfileService;
 import kr.co.mycheongyak.member.profile.application.MemberProfileService.Preferences;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
-import kr.co.mycheongyak.personalization.application.NoticeEligibilityReader.RouteResult;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Bounds;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryPage;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryPageWalkingEvaluation;
@@ -48,6 +50,7 @@ import static kr.co.mycheongyak.personalization.application.RecommendationFixtur
 import static kr.co.mycheongyak.personalization.application.RecommendationFixtures.notice;
 import static kr.co.mycheongyak.personalization.application.RecommendationFixtures.review;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -69,9 +72,10 @@ class RecommendationSearchTest {
     private final AnnouncementQueryService announcements = mock(AnnouncementQueryService.class);
     private final MemberProfileService profiles = mock(MemberProfileService.class);
     private final ProfileAnswerReader answers = mock(ProfileAnswerReader.class);
+    private final MemberEligibilityService analysis = mock(MemberEligibilityService.class);
     private final LocationMvpService location = mock(LocationMvpService.class);
     private final List<CandidateNotice> notices = new ArrayList<>();
-    private final Map<Long, List<RouteResult>> eligibility = new HashMap<>();
+    private final Map<Long, List<SupplyEligibilityResult>> eligibility = new HashMap<>();
     private final Map<Long, List<NearbyFacility>> nearby = new HashMap<>();
     private RecommendationSearch search;
 
@@ -87,7 +91,8 @@ class RecommendationSearchTest {
         var clock = Clock.fixed(TODAY.atTime(12, 0).atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("UTC"));
         var walking = new WalkingEvaluator(location,
                 new WalkingSearchSettings(1000, 20, 30, Duration.ofSeconds(3)), clock);
-        search = new RecommendationSearch(announcements, (identity, targets) -> eligibility, profiles, answers,
+        when(analysis.analyzeNotices(any(), any())).thenReturn(eligibility);
+        search = new RecommendationSearch(announcements, analysis, profiles, answers,
                 walking, clock);
     }
 
@@ -292,7 +297,15 @@ class RecommendationSearchTest {
         });
     }
 
-    private void add(CandidateNotice notice, RouteResult... results) {
+    @Test
+    void districtCodeStaysUnsupportedInsteadOfLookingEmpty() {
+        assertThatThrownBy(() -> searchJson("{\"scope\":\"ALL\",\"districtCode\":\"11560\"}"))
+                .isInstanceOfSatisfying(ApiException.class, error ->
+                        assertThat(error.status()).isEqualTo(501));
+        verifyNoInteractions(announcements, analysis);
+    }
+
+    private void add(CandidateNotice notice, SupplyEligibilityResult... results) {
         notices.add(notice);
         eligibility.put(notice.announcementId(), Arrays.asList(results));
     }

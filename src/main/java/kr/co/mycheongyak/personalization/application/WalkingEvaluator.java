@@ -12,6 +12,9 @@ import kr.co.mycheongyak.location.application.LocationMvpContract.WalkingResultE
 import kr.co.mycheongyak.location.application.LocationMvpService;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemLivingEnvironmentStatus;
 
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.stereotype.Component;
+
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -28,6 +31,8 @@ import java.util.Map;
  * <p>외부 호출이 있으므로 DB 트랜잭션 안에서 부르지 않습니다. 앞에 놓인 공고부터 평가하므로 호출자가 순서를 정합니다.
  * 확인하지 못한 이유(좌표·경로·한도·시설 데이터 없음)는 미충족과 구분해 남깁니다.
  */
+@Component
+@EnableConfigurationProperties(WalkingSearchSettings.class)
 final class WalkingEvaluator {
     /** 경로를 모를 때 가까운 시설로 추정하는 직선거리입니다(#190 합의). 정렬에만 쓰고 충족으로 세지 않습니다. */
     private static final int ESTIMATE_METERS = 500;
