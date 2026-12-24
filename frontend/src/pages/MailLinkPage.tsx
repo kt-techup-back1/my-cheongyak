@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router';
 import { EmailConfirm } from '../features/account/EmailConfirm';
 import { PasswordResetForm } from '../features/account/PasswordResetForm';
 import { useAuth } from '../shared/auth/AuthProvider';
+import { isEmailEnabled } from '../shared/config/runtime';
 import { useInspectionContext } from '../shared/inspection/port';
 import { AccountLink } from '../shared/ui/Links';
 import { PageHeading } from '../shared/ui/PageHeading';
@@ -22,14 +23,19 @@ export function MailLinkPage({ hash }: { hash: string }) {
   const title = reset ? '새 비밀번호 정하기' : '이메일 확인';
 
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    const canResend = isEmailEnabled();
     return (
       <>
         <PageHeading
           title={title}
           description="링크가 올바르지 않습니다. 메일의 링크를 끝까지 복사했는지 확인해 주세요."
         />
-        <AccountLink to={reset ? '/account/password' : '/account'}>
-          {reset ? '재설정 메일 다시 받기' : '내 계정에서 다시 받기'}
+        <AccountLink to={reset && canResend ? '/account/password' : '/account'}>
+          {!canResend
+            ? '내 계정으로 가기'
+            : reset
+              ? '재설정 메일 다시 받기'
+              : '내 계정에서 다시 받기'}
         </AccountLink>
       </>
     );

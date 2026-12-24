@@ -8,7 +8,7 @@ import { PasswordResetRequest } from '../features/account/PasswordResetRequest';
 import { SignUpForm } from '../features/account/SignUpForm';
 import { draftQuery } from '../shared/api/queries';
 import { useAuth } from '../shared/auth/AuthProvider';
-import { isDraftEnabled } from '../shared/config/runtime';
+import { isDraftEnabled, isEmailEnabled } from '../shared/config/runtime';
 import { useInspectionContext } from '../shared/inspection/port';
 import { DraftConsent } from '../shared/ui/DraftConsent';
 import { AccountLink, type ReturnState } from '../shared/ui/Links';
@@ -58,15 +58,19 @@ function AccountHome({ returnTo, done }: AccountState) {
           <p>거주지, 가족, 청약통장 답변과 선호를 관리합니다.</p>
           <Link to="/profile">내 청약 정보 보기</Link>
         </section>
-        <section>
-          <h2>이메일 확인</h2>
-          <EmailVerification />
-        </section>
-        <section>
-          <h2>비밀번호</h2>
-          <p>메일로 받은 링크에서 바꿉니다. 바꾸면 모든 기기에서 로그아웃됩니다.</p>
-          <Link to="/account/password">비밀번호 바꾸기</Link>
-        </section>
+        {isEmailEnabled() && (
+          <>
+            <section>
+              <h2>이메일 확인</h2>
+              <EmailVerification />
+            </section>
+            <section>
+              <h2>비밀번호</h2>
+              <p>메일로 받은 링크에서 바꿉니다. 바꾸면 모든 기기에서 로그아웃됩니다.</p>
+              <Link to="/account/password">비밀번호 바꾸기</Link>
+            </section>
+          </>
+        )}
         <section>
           <h2>로그아웃</h2>
           <p>공용 기기라면 다 쓴 뒤 로그아웃해 주세요.</p>
@@ -111,7 +115,7 @@ export function AccountPage() {
       </section>
       <p className="links">
         <AccountLink to="/signup">회원가입</AccountLink>
-        <AccountLink to="/account/password">비밀번호를 잊었어요</AccountLink>
+        {isEmailEnabled() && <AccountLink to="/account/password">비밀번호를 잊었어요</AccountLink>}
       </p>
     </>
   );
@@ -149,15 +153,22 @@ export function SignUpPage() {
 
 export function PasswordResetRequestPage() {
   useInspectionContext(['requestPasswordReset']);
+  const enabled = isEmailEnabled();
   return (
     <>
       <PageHeading
         title="비밀번호 재설정"
-        description="가입한 이메일로 새 비밀번호를 정할 수 있는 링크를 보냅니다."
+        description={
+          enabled
+            ? '가입한 이메일로 새 비밀번호를 정할 수 있는 링크를 보냅니다.'
+            : '지금은 재설정 메일을 보낼 수 없습니다.'
+        }
       />
-      <section className="form-panel">
-        <PasswordResetRequest />
-      </section>
+      {enabled && (
+        <section className="form-panel">
+          <PasswordResetRequest />
+        </section>
+      )}
       <p className="links">
         <AccountLink>로그인으로 돌아가기</AccountLink>
       </p>

@@ -41,6 +41,7 @@ SERVICE_ORIGIN=http://localhost:24173 ./gradlew bootRun
 | `FRONTEND_PORT` | `24173` | 화면 포트. 바꾸면 백엔드의 `SERVICE_ORIGIN`도 맞춥니다 |
 | `FRONTEND_INSPECTION` | 켜짐 | `off`면 API 검증 버튼을 숨깁니다 |
 | `FRONTEND_DRAFT` | 켜짐 | `off`면 답변·분석을 열지 않는 환경(demo·운영)을 재현합니다 |
+| `FRONTEND_EMAIL` | 켜짐 | `off`면 메일 확인·재설정을 열지 않는 환경(demo·운영 기본)을 재현합니다. 값을 정했다면 `on`일 때만 켭니다 |
 | `NAVER_MAPS_WEB_CLIENT_ID` | 없음 | 네이버지도 브라우저용 Client ID |
 
 전환 전 화면은 `npm --prefix frontend start`(검증 모드는 `run legacy:dev`)로 엽니다.
