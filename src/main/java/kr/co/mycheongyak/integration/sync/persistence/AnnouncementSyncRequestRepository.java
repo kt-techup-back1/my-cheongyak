@@ -21,12 +21,6 @@ public interface AnnouncementSyncRequestRepository extends Repository<Announceme
             """)
     List<AnnouncementSyncRequest> findQueued(Pageable page);
 
-    @Query("""
-            select r.id from AnnouncementSyncRequest r where r.status = 'RUNNING' and r.startedAt <= :cutoff
-            order by r.startedAt, r.id
-            """)
-    List<Long> findLongRunning(@Param("cutoff") OffsetDateTime cutoff, Pageable page);
-
     /** 기동 시 정리 전용입니다. 기동 시각과 같은 시각에 시작한 정상 요청까지 실패로 바꾸지 않도록 시작 시각이 cutoff보다 작은 행만 조회합니다. */
     @Query("""
             select r.id from AnnouncementSyncRequest r where r.status = 'RUNNING' and r.startedAt < :cutoff

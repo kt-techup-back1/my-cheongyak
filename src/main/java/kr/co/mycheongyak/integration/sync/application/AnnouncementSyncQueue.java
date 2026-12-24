@@ -31,11 +31,6 @@ public class AnnouncementSyncQueue {
 
     public record QueuedRequest(long requestId, ManualAnnouncementSyncService.Source source) { }
 
-    /** 오래 걸리는 작업을 운영자가 확인할 수 있게 합니다. 시간 초과만으로 실행권을 넘기지 않습니다. */
-    public List<Long> findLongRunning(OffsetDateTime cutoff, int limit) {
-        return requests.findLongRunning(cutoff, PageRequest.ofSize(limit));
-    }
-
     /** 기동 정리 전용입니다. 이 인스턴스가 기동되기 전에 시작한 RUNNING만 조회합니다. */
     public List<Long> findRunningStartedBefore(OffsetDateTime cutoff, int limit) {
         return requests.findRunningStartedBefore(cutoff, PageRequest.ofSize(limit));

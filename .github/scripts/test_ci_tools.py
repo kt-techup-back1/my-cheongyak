@@ -3,7 +3,10 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+import textwrap
+import unicodedata
 import unittest
 from unittest.mock import patch
 
@@ -238,6 +241,80 @@ class SummaryTest(unittest.TestCase):
         needs["frontend"]["result"] = "skipped"
         needs["gradle-dependency-submission"]["result"] = "skipped"
         self.assertTrue(self.evaluate(needs, event="push", default_push="true")[0])
+
+
+class PrTitleTest(unittest.TestCase):
+    """필수 검사 `PR 제목 검사`의 워크플로 인라인 스크립트를 그대로 꺼내 실행합니다."""
+
+    repo = "owner/repo"
+
+    @classmethod
+    def setUpClass(cls):
+        workflow = Path(__file__).parents[1].joinpath("workflows", "branch-name.yml").read_text(encoding="utf-8")
+        block = workflow.split("- name: Validate PR title", 1)[1].split("run: |\n", 1)[1].split("\n  pr-body:", 1)[0]
+        cls.script = textwrap.dedent(block)
+
+    def check(self, title, base="develop", head="feature/공통/1-작업", head_repo=repo, login="member", user_type="User"):
+        with tempfile.TemporaryDirectory() as folder:
+            event = Path(folder) / "event.json"
+            event.write_text(json.dumps({"pull_request": {
+                "title": title,
+                "base": {"ref": base},
+                "head": {"ref": head, "repo": {"full_name": head_repo}},
+                "user": {"login": login, "type": user_type},
+            }}), encoding="utf-8")
+            env = os.environ | {"GITHUB_EVENT_PATH": str(event), "GITHUB_REPOSITORY": self.repo, "PYTHONUTF8": "1"}
+            return subprocess.run([sys.executable, "-c", self.script], env=env, capture_output=True).returncode == 0
+
+    def test_accepts_every_type_with_korean_summary(self):
+        for kind in ("feat", "fix", "docs", "refactor", "test", "chore", "ci"):
+            with self.subTest(kind=kind):
+                self.assertTrue(self.check(f"{kind}: 회원가입 API 추가"))
+
+    def test_accepts_english_names_and_versions_mixed_with_korean(self):
+        for title in (
+            "chore: Spring Boot 4.1.2 업그레이드",
+            "fix: GET /api/v1/notices 응답의 NullPointerException 수정",
+            "docs: OpenAPI·ERD 갱신 (#316) (#362)",
+            unicodedata.normalize("NFD", "feat: 회원가입"),
+        ):
+            with self.subTest(title=title):
+                self.assertTrue(self.check(title))
+
+    def test_rejects_summary_without_korean(self):
+        for title in ("feat: add signup API", "chore: 1.2.3", "fix: ㅋㅋ", "docs: 漢字", "ci: ---"):
+            with self.subTest(title=title):
+                self.assertFalse(self.check(title))
+
+    def test_rejects_wrong_format_and_placeholders(self):
+        for title in (
+            "", None, "회원가입 API 추가", "Feat: 회원가입", "feature: 회원가입", "feat(member): 회원가입",
+            "chore(deps): 의존성 갱신", "feat:회원가입", "feat : 회원가입", "feat:  회원가입", " feat: 회원가입",
+            "[#1] feat: 회원가입", "feat: 회원가입\n::set-output name=x::y", "feat: ", "feat: 내용",
+            "feat: 작업 내용", "feat: 제목 ",
+        ):
+            with self.subTest(title=title):
+                self.assertFalse(self.check(title))
+
+    def test_release_pr_needs_the_same_title_format(self):
+        release = {"base": "main", "head": "develop"}
+        self.assertTrue(self.check("chore: 중간 발표 반영", **release))
+        self.assertFalse(self.check("Develop", **release))
+
+    def test_only_official_dependabot_is_exempt(self):
+        official = {"head": "dependabot/gradle/x", "login": "dependabot[bot]", "user_type": "Bot"}
+        title = "chore(deps): 의존성 bump x from 1 to 2"
+        self.assertTrue(self.check(title, **official))
+        self.assertTrue(self.check("Bump x from 1 to 2", **official))
+        for override in (
+            {"login": "member"}, {"user_type": "User"}, {"head": "feature/공통/1-작업"},
+            {"head_repo": "fork/repo"}, {"base": "main"},
+        ):
+            with self.subTest(override=override):
+                self.assertFalse(self.check(title, **(official | override)))
+
+    def test_title_is_never_interpolated_into_the_script(self):
+        self.assertNotIn("${{", self.script)
 
 
 class LintTest(unittest.TestCase):

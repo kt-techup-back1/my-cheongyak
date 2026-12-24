@@ -15,6 +15,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementLineageService;
 import kr.co.mycheongyak.housing.application.AnnouncementLineageService.PrimarySource;
 import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.ManualImportRun.Stage;
+import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
 import kr.co.mycheongyak.integration.lh.LhAnnouncementSyncJob;
 import kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue;
 import kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue.Completion;
@@ -56,6 +57,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 /**
  * LH 공고 통합 수집과 계보·승격·수동 수집 큐의 PostgreSQL 통합 테스트(#189).
@@ -476,8 +478,7 @@ class LhAnnouncementSyncIntegrationTest {
         long adminId = createMember();
         OffsetDateTime startupAt = OffsetDateTime.parse("2026-12-18T00:00:00Z");
         AtomicReference<Instant> current = new AtomicReference<>(startupAt.toInstant());
-        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-                queue, null, lhSyncJob, mutableClock(current), Runnable::run);
+        ManualAnnouncementSyncService service = startupCleanupService(current);
 
         OffsetDateTime beforeStartup = startupAt.minusSeconds(1);
         long stuckId = queue.enqueue(Source.MYHOME, adminId, beforeStartup).orElseThrow();
@@ -509,8 +510,7 @@ class LhAnnouncementSyncIntegrationTest {
         long adminId = createMember();
         OffsetDateTime startupAt = OffsetDateTime.parse("2026-12-18T00:00:00Z");
         AtomicReference<Instant> current = new AtomicReference<>(startupAt.toInstant());
-        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-                queue, null, lhSyncJob, mutableClock(current), Runnable::run);
+        ManualAnnouncementSyncService service = startupCleanupService(current);
 
         OffsetDateTime afterStartup = startupAt.plusSeconds(1);
         long requestId = queue.enqueue(Source.MYHOME, adminId, afterStartup).orElseThrow();
@@ -529,8 +529,7 @@ class LhAnnouncementSyncIntegrationTest {
         long adminId = createMember();
         OffsetDateTime startupAt = OffsetDateTime.parse("2026-12-18T00:00:00Z");
         AtomicReference<Instant> current = new AtomicReference<>(startupAt.toInstant());
-        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-                queue, null, lhSyncJob, mutableClock(current), Runnable::run);
+        ManualAnnouncementSyncService service = startupCleanupService(current);
 
         long requestId = queue.enqueue(Source.MYHOME, adminId, startupAt).orElseThrow();
         queue.start(requestId, Set.of(Stage.LH_NEW), startupAt).orElseThrow();
@@ -540,6 +539,12 @@ class LhAnnouncementSyncIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "select status from announcement_sync_request where id = ?", String.class, requestId))
                 .isEqualTo("RUNNING");
+    }
+
+    /** MYHOME 경로만 확인하므로 청약홈 job은 대역을 씁니다. */
+    private ManualAnnouncementSyncService startupCleanupService(AtomicReference<Instant> current) {
+        return new ManualAnnouncementSyncService(
+                queue, mock(AnnouncementSyncJob.class), lhSyncJob, mutableClock(current), Runnable::run);
     }
 
     private static Clock mutableClock(AtomicReference<Instant> current) {

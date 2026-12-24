@@ -260,6 +260,10 @@ class ManualAnnouncementSyncServiceTest {
         verify(queue, never()).fail(any(Long.class), any());
     }
 
+    /**
+     * 큐가 모의 객체라 조회 조건의 {@code <}와 {@code <=}는 구분하지 못합니다. 시작 시각 경계는 통합 테스트
+     * ({@code SkeletonPersistenceMappingTest}, {@code LhAnnouncementSyncIntegrationTest})가 확인합니다.
+     */
     @Test
     void failStaleRunningMarksStuckRequestsFailed() {
         AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);

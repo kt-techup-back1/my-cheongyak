@@ -49,7 +49,6 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// TODO(김한욱, #295): MemberAuthController의 미실행 분기를 테스트로 보강합니다.
 /** 이메일 가입·로그인과 재발급·로그아웃을 실제 서버와 PostgreSQL로 확인합니다(#81·#82). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
