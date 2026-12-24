@@ -19,7 +19,6 @@ x-scaffolding-contract:
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
-    - searchRecommendations
     - getDashboard
     - estimateFinances
     - listMyNotifications
@@ -2962,7 +2961,7 @@ components:
           enum:
           - SEOUL
           - GYEONGGI
-        districtCode: {type: string, pattern: '^[0-9]{5}$'}
+        districtCode: {type: string, pattern: '^[0-9]{5}$', description: '공고의 시군구 코드가 확보될 때까지(#354) 값을 보내면 501 NOT_IMPLEMENTED를 반환합니다.'}
         housingType: {$ref: '#/components/schemas/HousingType'}
         recruitmentType: {$ref: '#/components/schemas/RecruitmentType'}
         supplyType: {$ref: '#/components/schemas/SupplyType'}

@@ -79,6 +79,8 @@ mycheongyak:
       email-target: {requests: 3, period: 1h}
       token: {requests: 10, period: 10m}
       compute: {requests: 60, period: 1m}
+      # 추천 검색은 공고 전체를 판정합니다. 3,000건 실측에서 서버 한 대가 초당 약 2.4건이라 한 명이 약 14%까지만 쓰게 합니다(#195).
+      recommendation: {requests: 20, period: 1m}
       external: {requests: 20, period: 1m}
       walking-service: {requests: 1000, period: 1d}
       kakao-service: {requests: 120, period: 1m}
@@ -137,6 +139,11 @@ my-cheongyak:
   walking:
     cache-enabled: true
     cache-ttl: 30d
+    # 맞춤 추천 검색 한 번의 도보 평가 상한(#195). 넘으면 미충족이 아니라 일부 평가로 표시합니다.
+    prefilter-straight-meters: 1000
+    max-complexes-per-search: 20
+    max-routes-per-search: 30
+    search-time-budget: 3s
   # LH 일반·사전청약 Client가 같은 호스트(B552555)를 씁니다. 오퍼레이션만 패키지로 분리합니다.
   lh:
     base-url: https://apis.data.go.kr/B552555
