@@ -74,6 +74,9 @@ class FrontendController {
         // 메일 API Controller의 등록 조건(havingValue = "true")과 같게 봅니다. 그 밖의 값은 버튼을 숨깁니다.
         boolean emailOpen = "true".equalsIgnoreCase(environment.getProperty("my-cheongyak.auth.email-enabled"));
         String email = emailOpen ? "on" : "off";
+        // 가입·로그인 Controller(MemberSignInController)도 같은 조건입니다. 닫혀 있으면 화면이 로그인·가입 링크를 숨깁니다.
+        boolean signInOpen = "true".equalsIgnoreCase(environment.getProperty("my-cheongyak.auth.sign-in-enabled"));
+        String signIn = signInOpen ? "on" : "off";
         // ProfileCollectionPolicy가 태아 수를 받는 설정과 같은 값입니다. 꺼져 있으면 화면이 동의와 입력란을 숨깁니다.
         String unborn = environment.getProperty("my-cheongyak.privacy.sensitive-profile-collection-enabled",
                 Boolean.class, false) ? "on" : "off";
@@ -83,6 +86,7 @@ class FrontendController {
         return html.replace("data-inspection=\"off\"", "data-inspection=\"" + inspection + "\"")
                 .replace("data-draft=\"on\"", "data-draft=\"" + draft + "\"")
                 .replace("data-email=\"off\"", "data-email=\"" + email + "\"")
+                .replace("data-sign-in=\"off\"", "data-sign-in=\"" + signIn + "\"")
                 .replace("data-unborn=\"off\"", "data-unborn=\"" + unborn + "\"")
                 .replace("data-family=\"off\"", "data-family=\"" + family + "\"")
                 .replace("data-naver-map-client-id=\"\"", "data-naver-map-client-id=\"" + clientId + "\"");

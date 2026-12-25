@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation, type Location } from 'react-router';
+import { isSignInEnabled } from '../config/runtime';
 import { safeExternalUrl } from '../lib/links';
 
 export function ExternalLink({ url, children }: { url?: string | null; children: ReactNode }) {
@@ -75,5 +76,7 @@ const accountScreens = ['/account', '/account/password', '/signup'];
 export function AccountLink({ to = '/account', ...props }: AccountLinkProps) {
   const { pathname, search, state } = useLocation() as Location<ReturnState | null>;
   const returnTo = accountScreens.includes(pathname) ? state?.returnTo : pathname + search;
+  // 계정 화면으로 가는 길은 모두 이 링크를 거칩니다.
+  if (!isSignInEnabled()) return null;
   return <Link {...props} to={to} state={returnTo ? { returnTo } : null} />;
 }

@@ -2,10 +2,11 @@ import { useNavigate } from 'react-router';
 import { EmailConfirm } from '../features/account/EmailConfirm';
 import { PasswordResetForm } from '../features/account/PasswordResetForm';
 import { useAuth } from '../shared/auth/AuthProvider';
-import { isEmailEnabled } from '../shared/config/runtime';
+import { isEmailEnabled, isSignInEnabled } from '../shared/config/runtime';
 import { useInspectionContext } from '../shared/inspection/port';
 import { AccountLink } from '../shared/ui/Links';
 import { PageHeading } from '../shared/ui/PageHeading';
+import { ExploreLink } from '../shared/ui/SignInClosed';
 
 /**
  * 메일의 /#reset-password/{토큰}, /#verify-email/{토큰} 링크를 처리합니다. 토큰은 주소 조각에서만 읽고
@@ -30,6 +31,7 @@ export function MailLinkPage({ hash }: { hash: string }) {
           title={title}
           description="링크가 올바르지 않습니다. 메일의 링크를 끝까지 복사했는지 확인해 주세요."
         />
+        {!isSignInEnabled() && <ExploreLink />}
         <AccountLink to={reset && canResend ? '/account/password' : '/account'}>
           {!canResend
             ? '내 계정으로 가기'

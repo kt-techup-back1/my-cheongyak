@@ -6,6 +6,7 @@ const serverAttributes = [
   'data-inspection="off"',
   'data-draft="on"',
   'data-email="off"',
+  'data-sign-in="off"',
   'data-unborn="off"',
   'data-family="off"',
   'data-naver-map-client-id=""',

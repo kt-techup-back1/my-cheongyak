@@ -8,12 +8,15 @@ import java.util.Map;
 /** 요청 수, 충전 주기와 API별 예외를 환경 설정에서 관리합니다. */
 @ConfigurationProperties("my-cheongyak.rate-limit")
 public record RateLimitSettings(long maximumBuckets, Duration bucketExpiry, Map<String, Limit> policies,
-                                Map<String, String> overrides) {
+                                Map<String, String> overrides, int maxConcurrentAnalyses) {
     public RateLimitSettings {
         policies = Map.copyOf(policies);
         overrides = Map.copyOf(overrides);
         if (maximumBuckets <= 0 || bucketExpiry.isNegative() || bucketExpiry.isZero()) {
             throw new IllegalArgumentException("호출자 버킷 상한·만료 설정을 확인하세요.");
+        }
+        if (maxConcurrentAnalyses <= 0) {
+            throw new IllegalArgumentException("추천·자격 요약의 동시 처리 상한은 양수여야 합니다.");
         }
         for (var policy : overrides.values()) {
             if (!policies.containsKey(policy)) {

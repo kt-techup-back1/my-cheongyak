@@ -15,6 +15,7 @@ export interface ServerPageOptions {
   inspection: boolean;
   draft: boolean;
   email: boolean;
+  signIn: boolean;
   unborn: boolean;
   family: boolean;
   mapClientId: string;
@@ -28,6 +29,7 @@ export function serverPage({
   inspection,
   draft,
   email,
+  signIn,
   unborn,
   family,
   mapClientId,
@@ -40,6 +42,7 @@ export function serverPage({
       .replace('data-inspection="off"', `data-inspection="${inspection ? 'on' : 'off'}"`)
       .replace('data-draft="on"', `data-draft="${draft ? 'on' : 'off'}"`)
       .replace('data-email="off"', `data-email="${email ? 'on' : 'off'}"`)
+      .replace('data-sign-in="off"', `data-sign-in="${signIn ? 'on' : 'off'}"`)
       .replace('data-unborn="off"', `data-unborn="${unborn ? 'on' : 'off'}"`)
       .replace('data-family="off"', `data-family="${family ? 'on' : 'off'}"`)
       .replace('data-naver-map-client-id=""', `data-naver-map-client-id="${mapClientId}"`);
