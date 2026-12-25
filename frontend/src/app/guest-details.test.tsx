@@ -171,3 +171,74 @@ it('선호는 계정에 저장하므로 비회원에게 로그인을 안내한�
   openScreen('/profile/edit/preferences');
   expect(await screen.findByText('로그인하면 사용할 수 있습니다.')).toBeVisible();
 });
+
+const confirmBox = '통장·거주 답변을 오늘 기준으로 확인했어요 (선택)';
+const account = { type: 'HOUSING_SUBSCRIPTION_SAVINGS', depositWon: 3_000_000 } as const;
+
+/** 저장한 답변을 복원해 기본 질문의 마지막까지 갑니다. */
+async function openLastQuestion() {
+  const screenState = openScreen('/profile/restore');
+  await screen.findByText(/복원했습니다/);
+  while (!screen.queryByRole('button', { name: '임시 저장' })) {
+    await screenState.user.click(button('저장 후 계속'));
+  }
+  return screenState;
+}
+
+it.each([
+  ['고른 경우에만 통장 확인일을 남긴다', true],
+  ['고르지 않으면 확인일 없이 저장한다', false],
+])('기본 질문의 확인 칸을 %s', async (_, confirm) => {
+  await saveDraft({ subscriptionAccount: account });
+  const { user } = await openLastQuestion();
+  const box = screen.getByRole('checkbox', { name: confirmBox });
+  expect(box).not.toBeChecked();
+  if (confirm) await user.click(box);
+  await user.click(button('임시 저장'));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]?.body.factConfirmationDates).toEqual(
+    confirm ? { subscriptionConfirmedOn: todayInSeoul() } : undefined,
+  );
+});
+
+it('통장·거주 답변이 없으면 확인해도 확인일을 남기지 않는다', async () => {
+  await saveDraft({ birthDate: '1990-01-01' });
+  const { user } = await openLastQuestion();
+  await user.click(screen.getByRole('checkbox', { name: confirmBox }));
+  await user.click(button('임시 저장'));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]?.body).not.toHaveProperty('factConfirmationDates');
+});
+
+it('앞 질문으로 돌아가면 확인 칸을 다시 고르게 한다', async () => {
+  await saveDraft({ subscriptionAccount: account });
+  const { user } = await openLastQuestion();
+  await user.click(screen.getByRole('checkbox', { name: confirmBox }));
+  await user.click(screen.getByRole('button', { name: /뒤로/ }));
+  await user.click(button('저장 후 계속'));
+  expect(screen.getByRole('checkbox', { name: confirmBox })).not.toBeChecked();
+});
+
+it('예치금 확인이 없으면 분석에서 기본 질문으로도 확인할 수 있다고 안내한다', async () => {
+  await saveDraft({ subscriptionAccount: account });
+  server.use(
+    http.post(ELIGIBILITY, () =>
+      HttpResponse.json({
+        ...eligibility,
+        checks: [
+          {
+            ...eligibility.checks[0],
+            conditionCode: 'SUBSCRIPTION_ACCOUNT_AMOUNT',
+            label: '청약통장 예치금',
+            status: 'NOT_ANSWERED',
+          },
+        ],
+      }),
+    ),
+  );
+  openScreen('/analysis/1024/2050/3101');
+  expect(await screen.findByRole('link', { name: '기본 질문에서 확인하기' })).toHaveAttribute(
+    'href',
+    '/profile/restore',
+  );
+});

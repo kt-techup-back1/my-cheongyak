@@ -4,11 +4,12 @@ import { request } from '../../shared/api/client';
 import { ApiError, errorMessage, isMissingDraft } from '../../shared/api/errors';
 import { draftQuery } from '../../shared/api/queries';
 import type { DraftImport, GuestAnswers, Profile } from '../../shared/api/types';
-import { withoutClosedAnswers } from '../../shared/domain/guest-answers';
+import { toProfile, withoutClosedAnswers } from '../../shared/domain/guest-answers';
 import { useAction } from '../../shared/lib/use-action';
 import { DraftConsent } from '../../shared/ui/DraftConsent';
 import { ErrorFeedback, LoadingRows } from '../../shared/ui/Feedback';
 import { findLosses, type Change } from './describe';
+import { missingForConfirmation } from './model';
 
 const importError = (error: unknown) =>
   errorMessage(
@@ -20,9 +21,24 @@ const importError = (error: unknown) =>
     '답변을 옮기지 못했습니다. 두 정보 모두 그대로 있으니 잠시 뒤 다시 시도해 주세요.',
   );
 
-/** 지금 받지 않는 항목이 든 답변은 서버가 이관을 거절하므로 빼고 옮깁니다. 뺄 것이 없으면 그대로 돌려줍니다. */
+/** 기본 질문에서 남긴 통장·거주 확인일은 회원 프로필이 요구하는 항목이 빠져 있을 수 있습니다. */
+const lacksForConfirmation = (answers: GuestAnswers) =>
+  answers.factConfirmationDates?.subscriptionConfirmedOn != null &&
+  missingForConfirmation('subscription', toProfile(answers)).length > 0;
+
+/**
+ * 지금 받지 않는 항목이나 회원 기준을 채우지 못한 확인일이 든 답변은 서버가 이관을 거절하므로 빼고 옮깁니다.
+ * 뺄 것이 없으면 그대로 돌려줍니다.
+ */
 function importable(answers: GuestAnswers): GuestAnswers {
   const rest = withoutClosedAnswers(answers);
+  if (lacksForConfirmation(rest)) {
+    const dates = { ...rest.factConfirmationDates };
+    delete dates.subscriptionConfirmedOn;
+    if (Object.keys(dates).length) rest.factConfirmationDates = dates;
+    else delete rest.factConfirmationDates;
+    return rest;
+  }
   return Object.keys(rest).length === Object.keys(answers).length ? answers : rest;
 }
 
@@ -43,6 +59,13 @@ export function ImportDraft({ consented, onImported }: Props) {
   const saved = draft.data?.answers;
   const answers = useMemo(() => saved && importable(saved), [saved]);
   const prepared = useRef(false);
+  const dropsConfirmation = saved != null && lacksForConfirmation(saved);
+  const confirmationNotice = dropsConfirmation && (
+    <p className="note">
+      시·군·구, 통장 가입일처럼 계정에 필요한 항목이 없어 통장·거주 확인일은 옮기지 않습니다. 옮긴
+      뒤 청약 정보에서 채우고 확인해 주세요.
+    </p>
+  );
 
   const send = useCallback(
     (overwrite: Pick<DraftImport, 'overwriteExisting' | 'revision'>) =>
@@ -126,6 +149,7 @@ export function ImportDraft({ consented, onImported }: Props) {
           </table>
         )}
         {error && <ErrorFeedback message={error} />}
+        {confirmationNotice}
         <p>가족·주택·당첨 내역의 세부와 확인일은 표에 나오지 않지만, 함께 바뀌거나 지워집니다.</p>
         <div className="form-actions">
           <button
@@ -144,6 +168,7 @@ export function ImportDraft({ consented, onImported }: Props) {
   return (
     <section className="form-panel">
       <p>생년월일, 사는 곳, 청약통장처럼 로그인하기 전에 답한 내용을 옮깁니다.</p>
+      {confirmationNotice}
       <DraftConsent answers={saved} checked={consent} onChange={setConsent} />
       {error && <ErrorFeedback message={error} />}
       <div className="form-actions">

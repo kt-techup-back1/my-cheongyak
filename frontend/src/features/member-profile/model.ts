@@ -1,3 +1,4 @@
+import { todayInSeoul } from '../../shared/lib/format';
 import type {
   HouseholdMember,
   OwnedHome,
@@ -306,6 +307,4 @@ export const missingForConfirmation = (group: ConfirmationGroup, profile: Profil
     .filter(([, answer]) => answer == null || answer === '')
     .map(([label]) => label);
 
-/** 한국 날짜입니다. 서버도 한국 날짜로 미래 여부를 판단합니다. */
-export const todayInSeoul = () =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+export { todayInSeoul };

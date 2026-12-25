@@ -1,7 +1,7 @@
 import type { GuestAnswers } from '../../shared/api/types';
 import { isUnbornEnabled } from '../../shared/config/runtime';
 import { guestRequest } from '../../shared/domain/guest-answers';
-import { pad2 } from '../../shared/lib/format';
+import { pad2, todayInSeoul } from '../../shared/lib/format';
 
 export interface DateParts {
   year: string;
@@ -158,8 +158,15 @@ function mergeAccount(stored: Account, next: Account, depositKept: boolean): Acc
   });
 }
 
-/** 이 화면이 묻는 답만 바꾸고, 추가 정보에서 답한 가구·주택·소득 같은 나머지 답변은 지킵니다. */
-export function mergeAnswers(stored: GuestAnswers, values: ProfileValues): GuestAnswers {
+/**
+ * 이 화면이 묻는 답만 바꾸고, 추가 정보에서 답한 가구·주택·소득 같은 나머지 답변은 지킵니다. confirmed는
+ * 통장·거주 답변을 오늘 기준으로 확인했다는 뜻이며, 그 답변이 있을 때만 확인일을 남깁니다.
+ */
+export function mergeAnswers(
+  stored: GuestAnswers,
+  values: ProfileValues,
+  confirmed = false,
+): GuestAnswers {
   const next = toAnswers(values) ?? {};
   const residence = mergeResidence(stored.residence ?? {}, next.residence ?? {});
   const account = mergeAccount(
@@ -167,6 +174,7 @@ export function mergeAnswers(stored: GuestAnswers, values: ProfileValues): Guest
     next.subscriptionAccount ?? {},
     values.deposit === fromAnswers(stored).deposit,
   );
+  const dated = confirmed && (Object.keys(residence).length > 0 || Object.keys(account).length > 0);
   return guestRequest(
     stored,
     withoutEmpty({
@@ -175,7 +183,14 @@ export function mergeAnswers(stored: GuestAnswers, values: ProfileValues): Guest
       unbornChildCount: next.unbornChildCount,
       residence: Object.keys(residence).length ? residence : undefined,
       subscriptionAccount: Object.keys(account).length ? account : undefined,
+      ...(dated && {
+        factConfirmationDates: {
+          ...stored.factConfirmationDates,
+          subscriptionConfirmedOn: todayInSeoul(),
+        },
+      }),
     }),
+    dated ? 'subscriptionConfirmedOn' : undefined,
   );
 }
 

@@ -451,3 +451,44 @@ it('이관 후 조회가 늦거나 실패해도 예치금 안내를 유지한다
   await screen.findByText(/옮긴 정보를 다시 불러오지 못했습니다/);
   expect(screen.getByText(depositReason)).toBeVisible();
 });
+
+const basicAccount = {
+  residence: { current: { sidoCode: '11' } },
+  subscriptionAccount: { type: 'HOUSING_SUBSCRIPTION_SAVINGS', depositWon: 3_000_000 },
+  factConfirmationDates: { subscriptionConfirmedOn: '2026-11-13' },
+};
+
+/** 회원 프로필은 시·군·구와 통장 가입일 등이 없는 확인일을 400으로 거절합니다(#394). */
+it('기본 질문에서 남긴 확인일은 회원 기준을 채우지 못하면 빼고 옮긴다', async () => {
+  await api('/guest/draft', 'POST', basicAccount);
+  bodies.length = 0;
+  const { user } = openScreen('/profile/import');
+  expect(await screen.findByText(/통장·거주 확인일은 옮기지 않습니다/)).toBeVisible();
+  await user.click(screen.getByLabelText(consentName));
+  await user.click(screen.getByRole('button', { name: '계정으로 가져오기' }));
+  await screen.findByText('저장한 답변을 계정으로 옮겼습니다.');
+  const profile = await stored();
+  expect(profile.subscriptionAccount?.depositWon).toBe(3_000_000);
+  expect(profile.factConfirmationDates).toBeUndefined();
+});
+
+it('회원 기준을 채운 확인일은 그대로 옮긴다', async () => {
+  await api('/guest/draft', 'POST', {
+    ...basicAccount,
+    residence: {
+      current: { sidoCode: '26', sigunguCode: '26110' },
+    },
+    subscriptionAccount: {
+      type: 'SUBSCRIPTION_DEPOSIT',
+      openedOn: '2020-01-01',
+      depositWon: 3_000_000,
+    },
+  });
+  bodies.length = 0;
+  const { user } = openScreen('/profile/import');
+  await user.click(await screen.findByLabelText(consentName));
+  expect(screen.queryByText(/확인일은 옮기지 않습니다/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '계정으로 가져오기' }));
+  await screen.findByText('저장한 답변을 계정으로 옮겼습니다.');
+  expect((await stored()).factConfirmationDates).toEqual(basicAccount.factConfirmationDates);
+});

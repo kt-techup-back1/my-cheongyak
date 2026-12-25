@@ -27,3 +27,7 @@ export function monthShape(year: number, month: number) {
     dayCount: new Date(Date.UTC(year, month, 0)).getUTCDate(),
   };
 }
+
+/** 한국 날짜입니다. 서버도 한국 날짜로 미래 여부를 판단합니다. */
+export const todayInSeoul = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());

@@ -193,6 +193,41 @@ class GuestMemberAnalysisParityIntegrationTest {
         assertThat(status(result, "APPLICATION_RESIDENCE")).isEqualTo("NOT_ANSWERED");
     }
 
+    /**
+     * 비회원 기본 질문의 답만으로 확인일을 남깁니다(#394). 예치금은 비교하고, 묻지 않은 항목이 필요한 조건은
+     * 확인일이 있어도 달라지지 않아야 합니다.
+     */
+    @ParameterizedTest
+    @CsvSource({"3000000,MET", "2999999,NOT_MET"})
+    void confirmationOnBasicAnswersOnlyDecidesTheDeposit(long depositWon, String expected) throws Exception {
+        var answers = (ObjectNode) JSON.readTree("""
+                {"birthDate":"1990-01-01",
+                 "residence":{"current":{"sidoCode":"11"},"overseasStayExceeded":"NO",
+                   "continuousSince":[{"level":"SIDO","regionCode":"11","since":"2020-01-01"}]},
+                 "subscriptionAccount":{"type":"HOUSING_SUBSCRIPTION_SAVINGS","qualifyingJoinedOn":"2020-01-01",
+                   "depositWon":%d}}
+                """.formatted(depositWon));
+        var guest = Caller.guest(createDraft(answers));
+        var unconfirmed = body(eligibility(guest, 2050, "SELF"));
+        assertThat(status(unconfirmed, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_ANSWERED");
+
+        answers.putObject("factConfirmationDates").put("subscriptionConfirmedOn", "2026-11-13");
+        assertThat(send(guest, "PUT", DRAFT, answers.toString()).statusCode()).isEqualTo(200);
+        var confirmed = body(eligibility(guest, 2050, "SELF"));
+
+        assertThat(status(confirmed, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo(expected);
+        assertThat(confirmed.path("checks").valueStream()
+                .filter(check -> !status(unconfirmed, check.path("conditionCode").asString())
+                        .equals(check.path("status").asString()))
+                .map(check -> check.path("conditionCode").asString()))
+                .containsExactly("SUBSCRIPTION_ACCOUNT_AMOUNT");
+        assertThat(confirmed.path("score")).isEqualTo(unconfirmed.path("score"));
+        assertThat(confirmed.path("rankGroup")).isEqualTo(unconfirmed.path("rankGroup"));
+        System.out.println("PROBE394 " + depositWon + " " + confirmed.path("status").asString() + " "
+                + confirmed.path("rankGroup") + " " + confirmed.path("score") + " " + confirmed.path("checks").valueStream()
+                .map(c -> c.path("conditionCode").asString() + "=" + c.path("status").asString()).toList());
+    }
+
     /** 답변이 없거나 만료되면 다른 사람의 답변으로 넘어가지 않고 기존 오류를 유지합니다. */
     @Test
     void missingOrExpiredDraftNeverFallsBackToSomeoneElse() throws Exception {

@@ -80,6 +80,8 @@ interface Props {
   profile: Profile;
   /** 지금 답할 수 있는 항목입니다. */
   sections: readonly string[];
+  /** 로그인하지 않고 저장한 답변입니다. */
+  guest: boolean;
   /** 저장한 답변에서 배우자 명의도 비교하기로 했습니다. */
   comparesPartner: boolean;
   /** 선택을 주소에 남겨, 답변을 고치고 돌아오거나 새로고침해도 같은 조합을 봅니다. */
@@ -93,6 +95,7 @@ export function AnalysisForm({
   applicant,
   profile,
   sections,
+  guest,
   comparesPartner,
   onSelect,
 }: Props) {
@@ -227,6 +230,7 @@ export function AnalysisForm({
             modelSelected={selection.modelId !== ''}
             profile={profile}
             sections={sections}
+            guest={guest}
           />
         )}
         {message && (
