@@ -30,6 +30,13 @@ public class ProfileAnswerValidator {
 
     public void validateGuest(JsonNode answers) {
         validate("GuestAnswers", answers);
+        // 회원 저장과 같은 규칙: 본인만 신청하면 배우자의 제58조 답변은 받지 않습니다.
+        var spouse = answers.path("spouse");
+        if ("ALONE".equals(answers.path("applyingWith").asString("ALONE"))
+                && Set.of("hasDisqualifiedWinCancellation", "disqualifiedWonOn").stream()
+                    .anyMatch(field -> spouse.has(field) && !spouse.path(field).isNull())) {
+            throw ApiException.invalidRequest();
+        }
     }
 
     public void validateMember(JsonNode answers) {
@@ -45,10 +52,8 @@ public class ProfileAnswerValidator {
         schemas.validate(schema, answers);
         validateMaritalStatus(answers);
         var today = LocalDate.now(clock.withZone(SEOUL));
-        if ("Profile".equals(schema)) {
-            validateCancellation(answers, today);
-            validateCancellation(answers.path("spouse"), today);
-        }
+        validateCancellation(answers, today);
+        validateCancellation(answers.path("spouse"), today);
         rejectFuture(answers.path("factAsOfDate"), today);
         var dates = answers.path("factConfirmationDates");
         if ("Profile".equals(schema) && (dates.path("incomeReferenceYear").asInt(0) > today.getYear()

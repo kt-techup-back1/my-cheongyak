@@ -4,7 +4,7 @@ import { request } from '../../shared/api/client';
 import { ApiError, errorMessage, isMissingDraft } from '../../shared/api/errors';
 import { draftQuery } from '../../shared/api/queries';
 import type { DraftImport, GuestAnswers, Profile } from '../../shared/api/types';
-import { isUnbornEnabled } from '../../shared/config/runtime';
+import { withoutClosedAnswers } from '../../shared/domain/guest-answers';
 import { useAction } from '../../shared/lib/use-action';
 import { DraftConsent } from '../../shared/ui/DraftConsent';
 import { ErrorFeedback, LoadingRows } from '../../shared/ui/Feedback';
@@ -20,12 +20,10 @@ const importError = (error: unknown) =>
     '답변을 옮기지 못했습니다. 두 정보 모두 그대로 있으니 잠시 뒤 다시 시도해 주세요.',
   );
 
-/** 태아 수를 받지 않는 서버는 그 값이 든 답변의 이관을 거절하므로 빼고 옮깁니다. */
+/** 지금 받지 않는 항목이 든 답변은 서버가 이관을 거절하므로 빼고 옮깁니다. 뺄 것이 없으면 그대로 돌려줍니다. */
 function importable(answers: GuestAnswers): GuestAnswers {
-  if (isUnbornEnabled() || answers.unbornChildCount == null) return answers;
-  const rest = { ...answers };
-  delete rest.unbornChildCount;
-  return rest;
+  const rest = withoutClosedAnswers(answers);
+  return Object.keys(rest).length === Object.keys(answers).length ? answers : rest;
 }
 
 interface Props {

@@ -16,6 +16,7 @@ export interface ServerPageOptions {
   draft: boolean;
   email: boolean;
   unborn: boolean;
+  family: boolean;
   mapClientId: string;
 }
 
@@ -28,6 +29,7 @@ export function serverPage({
   draft,
   email,
   unborn,
+  family,
   mapClientId,
 }: ServerPageOptions): Plugin {
   if (mapClientId && !/^[A-Za-z0-9_-]{1,100}$/.test(mapClientId)) {
@@ -39,6 +41,7 @@ export function serverPage({
       .replace('data-draft="on"', `data-draft="${draft ? 'on' : 'off'}"`)
       .replace('data-email="off"', `data-email="${email ? 'on' : 'off'}"`)
       .replace('data-unborn="off"', `data-unborn="${unborn ? 'on' : 'off'}"`)
+      .replace('data-family="off"', `data-family="${family ? 'on' : 'off'}"`)
       .replace('data-naver-map-client-id=""', `data-naver-map-client-id="${mapClientId}"`);
 
   return {

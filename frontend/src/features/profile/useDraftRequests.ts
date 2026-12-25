@@ -161,5 +161,16 @@ export function useDraftRequests(options: Options) {
     [run],
   );
   const remove = useCallback(() => run('remove'), [run]);
-  return { message, setMessage, busy, unbornStored, restore, store, remove, withdrawUnborn };
+  const storedAnswers = useCallback(() => stored.current ?? {}, []);
+  return {
+    message,
+    setMessage,
+    busy,
+    unbornStored,
+    storedAnswers,
+    restore,
+    store,
+    remove,
+    withdrawUnborn,
+  };
 }

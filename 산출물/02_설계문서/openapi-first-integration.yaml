@@ -283,9 +283,18 @@ paths:
       - AC-04
       - AC-05
       summary: 저장된 비회원 답변으로 공급 유형의 조건 확인
-      description: 민영 일반공급의 성년·신청 대상 지역·해당지역 우선 조건과 선택 주택형의 통장 요건을 평가합니다. 종합 상태는 NEEDS_REVIEW이며 순위 미확인으로 개인별 후보를 비웁니다. 공식 접수 일정은 공고 상세에서 확인합니다. 생애최초는 일반공급 통합 검증 후 승인된 규칙이 등록된 범위에서만 활성화하며 신혼부부와 그 밖의 유형은 조회를 지원합니다. 출처 미확인 공고는 MISSING_NOTICE_EVIDENCE와 빈 checks를 반환합니다.
+      description: 민영 일반공급의 성년·신청 대상 지역·해당지역 우선 조건과 선택 주택형의 통장 요건을 평가합니다. 회원과 같은 판정을 사용하므로 필수 조건이 확정되면 MET 또는 NOT_MET, 추가 확인이 필요하면 NEEDS_REVIEW입니다. 문래 민영 특별공급도 저장된 답변으로 판정합니다. 공식 접수 일정은 공고 상세에서 확인합니다. 출처 미확인 공고는 MISSING_NOTICE_EVIDENCE와 빈 checks를 반환합니다.
       parameters:
       - {$ref: '#/components/parameters/Origin'}
+      - name: applicant
+        in: query
+        required: false
+        schema: {type: string, enum: [SELF, SPOUSE], default: SELF}
+        description: >
+          신청 명의입니다. 생략하면 SELF입니다. SPOUSE는 회원 프로필 또는 비회원 임시 답변에 저장된 배우자 개인 답변으로 평가합니다.
+          배우자 미입력 시 본인 답변으로 대체하지 않고 해당 조건을 NOT_ANSWERED로 둡니다.
+          법적 세대의 주택 귀속은 보존하며 재혼 자녀의 법적 관계·분리세대 동거 이력이 불명확하면 해당 조건은 UNKNOWN입니다.
+          알 수 없는 명의 또는 중복 값을 보내면 400입니다.
       - name: housingModelId
         in: query
         required: false
@@ -353,12 +362,71 @@ paths:
                   reason: 판정에 필요한 답변이 없습니다.
                   evidenceUrl: 'https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1'
                   unknownCause: null
+                - conditionCode: HOUSEHOLDER
+                  label: 세대주
+                  scope: RANK
+                  status: NOT_ANSWERED
+                  reason: 판정에 필요한 답변이 없습니다.
+                  evidenceUrl: 'https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1'
+                  unknownCause: null
+                  assumedCurrentState: false
+                - conditionCode: HOUSEHOLD_HOMELESS
+                  label: 세대 무주택
+                  scope: RANK
+                  status: NOT_ANSWERED
+                  reason: 판정에 필요한 답변이 없습니다.
+                  evidenceUrl: 'https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1'
+                  unknownCause: null
+                  assumedCurrentState: false
+                - conditionCode: SUBSCRIPTION_ACCOUNT_AVAILABLE
+                  label: 공고일 청약통장 가입
+                  scope: SUBSCRIPTION_ACCOUNT
+                  status: NOT_ANSWERED
+                  reason: 판정에 필요한 답변이 없습니다.
+                  evidenceUrl: 'https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1'
+                  unknownCause: null
+                  assumedCurrentState: false
+                - conditionCode: REWINNING_RESTRICTION
+                  label: 재당첨 제한
+                  scope: APPLICATION
+                  status: NOT_ANSWERED
+                  reason: 청약홈에서 당첨일과 재당첨 제한 종료일을 확인하세요.
+                  evidenceUrl: 'https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1'
+                  unknownCause: null
+                  assumedCurrentState: false
+                - conditionCode: DISQUALIFIED_WIN
+                  label: 부적격 당첨자 선정 제한
+                  scope: APPLICATION
+                  status: NOT_ANSWERED
+                  reason: 신청 명의자의 부적격 당첨 취소 이력을 확인하세요.
+                  evidenceUrl: 'https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1'
+                  unknownCause: null
+                - conditionCode: NO_RECENT_WIN
+                  label: 세대 내 최근 5년 당첨 없음
+                  scope: RANK
+                  status: NOT_ANSWERED
+                  reason: 판정에 필요한 답변이 없습니다.
+                  evidenceUrl: 'https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1'
+                  unknownCause: null
+                  assumedCurrentState: false
+                - conditionCode: HOUSEHOLD_UNDER_TWO_HOMES
+                  label: 세대 2주택 미만
+                  scope: RANK
+                  status: NOT_ANSWERED
+                  reason: 판정에 필요한 답변이 없습니다.
+                  evidenceUrl: 'https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1'
+                  unknownCause: null
+                  assumedCurrentState: false
                 announcementRevision: 1
                 lawRuleSetKey: LAW:HSR:MOLIT-1592:PRIVATE_GENERAL
                 noticeRuleSetKey: NOTICE:CHEONGYAKHOME:2026000560:2026000560:GENERAL@v1
                 rankGroup: UNKNOWN
                 priorityGroup: LOCAL
                 score: null
+                evaluationBasis: CONFIRMED
+                deferralCauses: [USER_INPUT_MISSING]
+                assumedCurrentStateGroups: []
+                applicant: SELF
         '400': {$ref: '#/components/responses/FirstBadRequest'}
         '403': {$ref: '#/components/responses/FirstInvalidOrigin'}
         '404':
@@ -702,21 +770,32 @@ components:
       - priorityGroup
       - score
       properties:
+        applicant: {type: string, enum: [SELF, SPOUSE], description: 실제 분석 명의입니다. 회원과 비회원 응답에 모두 포함됩니다.}
         announcementId: {$ref: '#/components/schemas/ResourceId'}
         supplyId: {$ref: '#/components/schemas/ResourceId'}
         housingModelId: {type: string, pattern: '^[1-9][0-9]{0,18}$', nullable: true, description: 분석 요청에서 선택한 주택형 ID입니다.}
         receiptRouteScheduleIds:
           type: array
-          maxItems: 0
           uniqueItems: true
           items: {$ref: '#/components/schemas/ResourceId'}
-          description: 첫 통합은 순위가 미확인이라 빈 배열을 반환합니다. 공식 일정은 공고 상세의 schedules에서 확인합니다.
+          description: 상세 schedules의 검증된 개인별 후보 일정 ID입니다. 회원 일반공급은 자격 충족 또는 PARTIAL_RULES일 때 명의별 순위와 필요한 지역에 일치하는 공급별 공식 일정 한 건만 연결합니다. 후보 자체는 자격 확정을 뜻하지 않습니다. 순위가 필요한 공급에서 순위 미확인, 또는 주택형 미선택·물량 0 또는 미확인·일정 근거 부족·미지원 유형·미래 예상 분석이면 빈 배열입니다. 지원 잔여세대에서 자격 MET과 선택 주택형의 확인된 양수 물량이 있으면 해당 일반공급 supplyId의 검증된 RECEIPT 기간을 연결합니다. 공고 전체 요약·공통 특별공급·미래 예상은 개인 경로에서 제외합니다.
         referenceDate: {type: string, format: date, nullable: true}
         officialUrl: {type: string, format: uri, nullable: true}
         status:
           type: string
           enum:
           - NEEDS_REVIEW
+          - MET
+          - NOT_MET
+          description: 신청 자격의 종합 상태입니다. 문래 회원 일반·특별공급은 재당첨 제한을 평가하고 특별공급은 공급 횟수를 별도로 확인하며, 제58조 DISQUALIFIED_WIN은 명의별로 판정합니다. 취소 여부 미입력은 NOT_ANSWERED, 취소 이력이 있으나 당첨일 미상은 UNKNOWN(RULE_NOT_VERIFIED)입니다. 문래 생애최초·신혼부부·신생아의 INCOME_OR_REAL_ESTATE는 소득 또는 추첨공급 부동산 요건을 평가합니다. 회원 문래 생애최초의 SP-FIRST는 과거 주택 소유 이력, FIRST_INCOME_TAX는 명의별 납세 자기신고, FIRST_SINGLE_AREA는 단독세대 면적 조건입니다. 신혼부부의 SP-MARRY는 혼인기간 조건이며 해당 조건 충족만으로 종합 MET을 확정하지 않습니다. 순위, 지역 우선공급, 가점은 별도 결과입니다. 미래 기준일(referenceDate > today)의 예상 분석은 확정 MET으로 반환하지 않고 NEEDS_REVIEW와 evaluationBasis=PROJECTED_FUTURE로 구분합니다.
+        evaluationBasis:
+          type: string
+          nullable: true
+          enum:
+          - CONFIRMED
+          - PROJECTED_FUTURE
+          - null
+          description: 판정 기준 시점 구분(CONFIRMED 현재·과거 기준일 분석(현재 상태 추정 포함 가능), PROJECTED_FUTURE 미래 기준일 현재 정보 기준 예상 분석 — 확정 자격 충족 건수 및 신규 확정 알림 제외).
         reason:
           type: string
           enum:
@@ -724,13 +803,36 @@ components:
           - RULE_NOT_VERIFIED
           - MISSING_NOTICE_EVIDENCE
           - UNSUPPORTED_SUPPLY
+          - ALL_REQUIRED_CONDITIONS_MET
+          - REQUIRED_CONDITION_NOT_MET
           - MORE_INPUT_REQUIRED
           - NOTICE_CANCELED
+          - FUTURE_REFERENCE_DATE
           description: >
-            취소 확인은 NOTICE_CANCELED를 반환합니다. 그 외 출처 미확인은 조건을 평가하지 않고
-            MISSING_NOTICE_EVIDENCE를 반환합니다. ACTIVE 공고의 이유는 미지원 공급, 공고 근거 누락,
-            평가 가능한 검증 규칙 없음, 검증된 규칙의 필수 입력 부족, 부분 검증 순으로 고릅니다.
-            주택형별 평가에 필요한 주택형을 생략하면 MORE_INPUT_REQUIRED입니다. PARTIAL_RULES는 적용 가능한 검증 조건을 평가했으나 나머지 조건의 검증이 남은 경우입니다.
+            ACTIVE 공고의 현재·과거 기준일 분석(evaluationBasis=CONFIRMED)에서 D1 추정을 포함해 필수 신청 자격이 모두 충족되면 MET과 ALL_REQUIRED_CONDITIONS_MET,
+            적용이 확인된 필수 신청 자격이 명백히 미충족이면 NOT_MET과 REQUIRED_CONDITION_NOT_MET입니다.
+            미래 기준일(referenceDate > today, evaluationBasis=PROJECTED_FUTURE)은 확정 MET/ALL_REQUIRED_CONDITIONS_MET을 반환하지 않고 NEEDS_REVIEW를 유지합니다.
+            NEEDS_REVIEW 사유 우선순위는 NOTICE_CANCELED > UNSUPPORTED_SUPPLY > MISSING_NOTICE_EVIDENCE > RULE_NOT_VERIFIED > MORE_INPUT_REQUIRED > PARTIAL_RULES > FUTURE_REFERENCE_DATE이며,
+            미래 기준일과 다른 보류 원인이 함께 발생하면 우선순위 사유를 reason에 두고 모든 원인을 deferralCauses에 보존합니다.
+        deferralCauses:
+          type: array
+          nullable: true
+          uniqueItems: true
+          items:
+            type: string
+            enum: [USER_INPUT_MISSING, NOTICE_DATA_MISSING, RULE_UNVERIFIED, UNSUPPORTED_SUPPLY, FUTURE_REFERENCE_DATE]
+          description: 판단 보류(NEEDS_REVIEW)의 복수 원인 목록입니다(MatchItem.deferralCauses와 동일 코드). 미래 기준일(FUTURE_REFERENCE_DATE)과 다른 보류 원인이 동시에 발생하면 모든 원인을 함께 반환합니다.
+        assumedCurrentStateGroups:
+          type: array
+          nullable: true
+          uniqueItems: true
+          items:
+            type: string
+            enum: [HOUSEHOLD, HOUSING, SUBSCRIPTION]
+          description: >
+            공고일(referenceDate) 이후 변동 정보가 없어 현재 입력 상태를 공고일 상태로 가정해 판정한 정보 묶음입니다(세대주·세대 구성, 주택 보유, 예치금·납입 인정 회차).
+            추정은 표시 정보이며 status·reason·후보 수를 바꾸지 않습니다. 화면은 "현재 정보 기준 판정"과 공고일 이후 바뀐 점이 있으면 프로필에서 날짜와 함께 고치라는 안내를 보여 줍니다.
+            해당 조건은 checks에서 assumedCurrentState=true입니다. 없으면 null 또는 빈 배열입니다.
         checks:
           type: array
           items: {$ref: '#/components/schemas/FirstConditionCheck'}
@@ -739,8 +841,11 @@ components:
         lawRuleSetKey: {type: string, nullable: true}
         noticeRuleSetKey: {type: string, nullable: true}
         rankGroup:
+          description: 회원 문래 민영 일반공급은 공고일 기준 1순위 또는 2순위를 확인한 경우에만 FIRST 또는 SECOND를 반환합니다. 확인 불가·미래 공고·특별공급은 UNKNOWN입니다. 신청 자격 종합 상태 및 지역 우선과 별개입니다.
           type: string
           enum:
+          - FIRST
+          - SECOND
           - UNKNOWN
         priorityGroup:
           type: string
@@ -750,11 +855,7 @@ components:
           - PROVINCE
           - METROPOLITAN_OTHER
           - UNKNOWN
-        score:
-          type: integer
-          nullable: true
-          enum:
-          - null
+        score: {type: integer, minimum: 0, nullable: true}
     FirstConditionCheck:
       type: object
       required:
@@ -774,6 +875,8 @@ components:
           - APPLICATION
           - REGIONAL_PRIORITY
           - SUBSCRIPTION_ACCOUNT
+          - RANK
+          - SCORE
         status:
           type: string
           enum:
@@ -783,6 +886,10 @@ components:
           - UNKNOWN
         reason: {type: string, minLength: 1}
         evidenceUrl: {type: string, format: uri, nullable: true}
+        assumedCurrentState:
+          type: boolean
+          nullable: true
+          description: 공고일 이후 변동 정보가 없어 현재 입력값을 공고일 사실로 가정해 판정한 조건이면 true입니다. 사건일로 공고일 상태를 확인했거나 확인일이 공고일과 같으면 false, 판정하지 않은 조건은 null입니다(후속 계약 전용, 첫 통합 v1은 만들지 않음).
         unknownCause:
           type: string
           enum:
@@ -790,9 +897,10 @@ components:
           - SOURCE_MISSING
           - RULE_NOT_VERIFIED
           - OUT_OF_INPUT_SCOPE
+          - CHANGED_AFTER_REFERENCE_DATE
           - null
           nullable: true
-          description: 상태가 UNKNOWN일 때 확인이 필요한 이유입니다. 다른 상태에서는 null입니다.
+          description: 상태가 UNKNOWN일 때 확인이 필요한 이유입니다. 다른 상태에서는 null입니다. USER_UNSURE는 첫 통합 v1의 null 답변 호환용이며, '잘 모르겠어요' 선택지를 없앤 후속 입력에서는 만들지 않습니다(미입력은 NOT_ANSWERED). CHANGED_AFTER_REFERENCE_DATE는 공고일 이후 변동(예를 들어 공고일 이후 처분)이 확인됐지만 공고일 당시 상태를 되돌릴 정보가 없는 경우입니다(후속 계약 전용, 첫 통합 v1은 만들지 않음).
     FirstSupply:
       type: object
       required:

@@ -30,7 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-/** 인증된 회원의 동일 프로필에서 신청 명의에 맞는 개인 조건과 법적 세대 조건을 평가한다. */
+/** 회원 프로필 또는 비회원 임시 답변 하나에서 신청 명의에 맞는 개인 조건과 법적 세대 조건을 평가한다. */
 @Service
 public class MemberEligibilityService {
     private final AnnouncementQueryService announcements;
@@ -48,18 +48,18 @@ public class MemberEligibilityService {
         this.clock = clock;
     }
 
-    public EligibilityResult analyzeSupply(AnalysisIdentity.Member member, long announcementId, long supplyId,
+    public EligibilityResult analyzeSupply(AnalysisIdentity identity, long announcementId, long supplyId,
                                            Long housingModelId) {
-        return analyzeSupply(member, announcementId, supplyId, housingModelId, ApplicantRole.SELF);
+        return analyzeSupply(identity, announcementId, supplyId, housingModelId, ApplicantRole.SELF);
     }
 
-    public EligibilityResult analyzeSupply(AnalysisIdentity.Member member, long announcementId, long supplyId,
+    public EligibilityResult analyzeSupply(AnalysisIdentity identity, long announcementId, long supplyId,
                                            Long housingModelId, ApplicantRole role) {
-        Objects.requireNonNull(member, "member");
+        Objects.requireNonNull(identity, "member");
         Objects.requireNonNull(role, "role");
+        requireIdentity(identity);
         var source = announcements.requireEligibilitySource(announcementId, supplyId, housingModelId);
-        var profile = profiles.findMemberAnswers(member.memberId()).orElse(null);
-        return evaluate(source, profile, role, today());
+        return evaluate(source, readProfile(identity), role, today());
     }
 
     /** 동일한 공고 버전·프로필·한국 날짜로 두 명의의 조건을 각각 계산한다. */
@@ -135,7 +135,7 @@ public class MemberEligibilityService {
                 reason = selection.noticeRuleSetKey() == null ? "RULE_NOT_VERIFIED" : "MORE_INPUT_REQUIRED";
             } else {
                 var personal = role.personal(profile);
-                var evaluation = evaluator.evaluateMember(source, personal, selection);
+                var evaluation = evaluator.evaluate(source, personal, selection);
                 priority = evaluation.priorityGroup();
                 checks.addAll(evaluation.checks());
                 reason = evaluation.reason();

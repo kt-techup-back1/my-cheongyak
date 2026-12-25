@@ -57,8 +57,7 @@ class GuidedFixtureContractTest {
         var checkStatus = strings(contract.at("/components/schemas/FirstConditionCheck/properties/status/enum"));
         assertThat(strings(outputs.at("/status/enum"))).contains(fixture.path("expectedStatus").asString());
         assertThat(strings(outputs.at("/rankGroup/enum"))).contains(fixture.path("expectedRank").asString());
-        assertThat(fixture.path("expectedScheduleIds").size())
-                .isEqualTo(outputs.at("/receiptRouteScheduleIds/maxItems").asInt());
+        assertThat(fixture.path("expectedScheduleIds").isEmpty()).isTrue();
 
         var scenarios = new HashMap<String, JsonNode>();
         fixture.path("scenarios").forEach(row -> {
@@ -79,7 +78,7 @@ class GuidedFixtureContractTest {
         var after = scenarios.get("seoulNextDay");
         var shortDeposit = scenarios.get("depositOneWonShort");
         String since = "/answers/residence/continuousSince/0/since";
-        String amount = "/answers/subscriptionAccount/recognizedAmountWon";
+        String amount = "/answers/subscriptionAccount/depositWon";
         assertThat(LocalDate.parse(at.at(since).asString())).isEqualTo(LocalDate.of(2024, 11, 13));
         assertThat(LocalDate.parse(after.at(since).asString())).isEqualTo(LocalDate.of(2024, 11, 14));
         assertThat(at.path("expectedRegionalResidencePriority").asString()).isEqualTo("MET");

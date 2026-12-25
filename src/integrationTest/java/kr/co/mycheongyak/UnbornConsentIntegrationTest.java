@@ -134,6 +134,18 @@ class UnbornConsentIntegrationTest {
         assertThat(JSON.readTree(send("GET", DRAFT, null, cookie, null).body()).path("answers")).isEqualTo(answers);
     }
 
+    /** Given 태아 수를 저장한 비회원 · When 수집 설정이 꺼진 앱에서 분석 · Then 거절하지 않고 미입력으로 분석하며 새 저장만 막습니다. */
+    @Test
+    void closedCollectionTreatsStoredCountAsUnanswered() throws Exception {
+        var answers = ((ObjectNode) JSON.readTree(GUEST_ANSWERS)).put(FIELD, 2);
+        String cookie = send("POST", DRAFT, null, null, answers.toString())
+                .headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+        try (var closed = run("false")) {
+            assertThat(send(closed, "POST", "/eligibility/summary", null, cookie, null).statusCode()).isEqualTo(200);
+            assertThat(send(closed, "PUT", DRAFT, null, cookie, answers.toString()).statusCode()).isEqualTo(400);
+        }
+    }
+
     /** Given 허용 범위를 벗어난 값 · When 저장 · Then 400이고 응답과 서버 로그에 태아 수가 남지 않습니다. */
     @Test
     void rejectedCountIsNotExposedInResponseOrLog(CapturedOutput output) throws Exception {
@@ -180,7 +192,12 @@ class UnbornConsentIntegrationTest {
 
     private static HttpResponse<String> send(String method, String path, String token, String cookie, String body)
             throws Exception {
-        var request = HttpRequest.newBuilder(uri(app, "/api/v1" + path)).header("Origin", ORIGIN)
+        return send(app, method, path, token, cookie, body);
+    }
+
+    private static HttpResponse<String> send(ConfigurableApplicationContext target, String method, String path,
+                                             String token, String cookie, String body) throws Exception {
+        var request = HttpRequest.newBuilder(uri(target, "/api/v1" + path)).header("Origin", ORIGIN)
                 .header("Content-Type", "application/json")
                 .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(body));

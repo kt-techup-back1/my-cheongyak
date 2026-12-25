@@ -35,7 +35,7 @@ function show(value: Partial<EligibilityResult>, modelSelected = true) {
   };
   render(
     <MemoryRouter>
-      <EligibilityReport result={result} profile={undefined} modelSelected={modelSelected} />
+      <EligibilityReport result={result} profile={{}} sections={[]} modelSelected={modelSelected} />
     </MemoryRouter>,
   );
 }

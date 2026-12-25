@@ -2,12 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 import { useId } from 'react';
 import { Link } from 'react-router';
 import { errorMessage } from '../../shared/api/errors';
-import { draftQuery, preferencesQuery, profileQuery } from '../../shared/api/queries';
+import { draftQuery, preferencesQuery } from '../../shared/api/queries';
+import { depositAgainReason, needsDepositAgain } from '../../shared/domain/guest-answers';
 import { ErrorFeedback, LoadingRows } from '../../shared/ui/Feedback';
 import type { ReturnState } from '../../shared/ui/Links';
 import { describePreferences, describeProfile, type Row } from './describe';
-import { depositAgainReason, needsDepositAgain } from './model';
-import { profileSections, type ProfileSection } from './sections';
+import { profileSections } from './sections';
+import type { ProfileSource } from './source';
 
 interface CardProps {
   title: string;
@@ -49,10 +50,17 @@ function Failure({ error, retry }: { error: unknown; retry: () => void }) {
   );
 }
 
-export function ProfileOverview({ returnTo }: { returnTo: string | undefined }) {
-  const profile = useQuery(profileQuery());
-  const preferences = useQuery(preferencesQuery());
-  const draft = useQuery(draftQuery());
+interface Props {
+  source: ProfileSource;
+  returnTo: string | undefined;
+}
+
+export function ProfileOverview({ source, returnTo }: Props) {
+  const member = source.kind === 'member';
+  const profile = useQuery(source.query());
+  // 선호와 답변 가져오기는 계정이 있어야 쓸 수 있습니다.
+  const preferences = useQuery({ ...preferencesQuery(), enabled: member });
+  const draft = useQuery({ ...draftQuery(), enabled: member });
   const state = returnTo ? { returnTo } : null;
 
   if (profile.isFetching || preferences.isFetching) return <LoadingRows />;
@@ -72,17 +80,15 @@ export function ProfileOverview({ returnTo }: { returnTo: string | undefined }) 
       )}
       {answers ? (
         <div className="detail-grid">
-          {(Object.entries(profileSections) as [ProfileSection, string][]).map(
-            ([section, title]) => (
-              <Card
-                key={section}
-                title={title}
-                section={section}
-                rows={answers[section]}
-                state={state}
-              />
-            ),
-          )}
+          {source.sections().map((section) => (
+            <Card
+              key={section}
+              title={profileSections[section]}
+              section={section}
+              rows={answers[section]}
+              state={state}
+            />
+          ))}
           {preferences.data && (
             <Card
               title="선호"
