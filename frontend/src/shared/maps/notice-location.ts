@@ -226,28 +226,35 @@ function normalizeComplexComparisonName(name: string): string {
 }
 
 /**
+ * 공고 주소와 단지 주소들에 확인된 시·군·구가 2개 이상 서로 충돌하는지 검사합니다.
+ * 서로 다른 시·군·구의 여러 단지나 공고·단지 시·군·구 충돌을 공고 단위 단일 핀으로 대표하지 않습니다.
+ */
+export function hasConflictingSigungu(input: NoticeLocationInput): boolean {
+  const sigungus = new Set<string>();
+  const addSigungu = (address: string | null | undefined) => {
+    const sigungu = extractAdminArea(address, input.region).sigungu;
+    if (sigungu) sigungus.add(sigungu.replace(/\s+/g, ''));
+  };
+  addSigungu(input.noticeAddress);
+  for (const complex of input.complexes ?? []) {
+    addSigungu(complex.address);
+  }
+  return sigungus.size > 1;
+}
+
+/**
  * 블록·동 주소만 있는 공고에 대해 `{ 시도 시군구 단지명 }` 키워드 검색 후보를 만듭니다.
- * 다중 단지의 시군구가 엇갈리면 다른 단지의 시군구를 교차 결합하지 않습니다.
+ * 다중 단지 또는 공고·단지 간 시군구가 충돌하면 단일 공고 핀 후보를 만들지 않습니다.
  */
 export function buildKeywordCandidates(input: NoticeLocationInput): KeywordCandidate[] {
+  if (hasConflictingSigungu(input)) return [];
+
   const noticeAdmin = extractAdminArea(input.noticeAddress, input.region);
   const complexes = input.complexes ?? [];
   const complexAdmins = complexes.map((complex) => ({
     name: complex.name,
-    address: complex.address,
     ownAdmin: complex.address ? extractAdminArea(complex.address, input.region) : undefined,
   }));
-
-  const distinctComplexSigungus = new Set(
-    complexAdmins
-      .map(({ ownAdmin }) => ownAdmin?.sigungu?.replace(/\s+/g, ''))
-      .filter((value): value is string => Boolean(value)),
-  );
-  const hasConflictingSigungu =
-    distinctComplexSigungus.size > 1 ||
-    (noticeAdmin.sigungu != null &&
-      distinctComplexSigungus.size === 1 &&
-      !distinctComplexSigungus.has(noticeAdmin.sigungu.replace(/\s+/g, '')));
 
   const candidates: KeywordCandidate[] = [];
   const seen = new Set<string>();
@@ -274,16 +281,9 @@ export function buildKeywordCandidates(input: NoticeLocationInput): KeywordCandi
   };
 
   for (const complex of complexAdmins) {
-    if (complex.ownAdmin) {
-      pushCandidate(complex.name, complex.ownAdmin);
-    } else if (!hasConflictingSigungu) {
-      pushCandidate(complex.name, noticeAdmin);
-    }
+    pushCandidate(complex.name, complex.ownAdmin ?? noticeAdmin);
   }
-
-  if (!hasConflictingSigungu) {
-    pushCandidate(input.title, noticeAdmin);
-  }
+  pushCandidate(input.title, noticeAdmin);
 
   return candidates;
 }
@@ -322,11 +322,7 @@ export function matchKakaoPlace(
     if (!sameText(actualSido, expected.sido) || !sameText(actualSigungu, expected.sigungu)) {
       continue;
     }
-    if (
-      expected.locality &&
-      parsedAddress.locality &&
-      !sameText(parsedAddress.locality, expected.locality)
-    ) {
+    if (expected.locality && !sameText(parsedAddress.locality, expected.locality)) {
       continue;
     }
 
@@ -424,6 +420,7 @@ export async function resolveNoticeLocationWithPlaces(
   signal: AbortSignal,
 ): Promise<Coordinates | null> {
   signal.throwIfAborted();
+  if (hasConflictingSigungu(input)) return null;
   const rawAddresses = [
     input.noticeAddress,
     ...(input.complexes ?? []).map(({ address }) => address),

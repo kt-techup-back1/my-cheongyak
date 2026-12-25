@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildKeywordCandidates,
   extractAdminArea,
+  hasConflictingSigungu,
   matchKakaoAddress,
   matchKakaoPlace,
   normalizeNoticeAddress,
@@ -115,9 +116,9 @@ describe('extractAdminArea / buildKeywordCandidates', () => {
     expect(extractAdminArea('부산광역시 강서구 명지동 123', 'SEOUL')).toEqual({});
   });
 
-  it('다중 단지의 시군구가 엇갈리면 주소 없는 단지나 공고명에 다른 시군구를 잘못 연결하지 않는다', () => {
-    const candidates = buildKeywordCandidates({
-      region: 'GYEONGGI',
+  it('다중 단지의 시군구가 다르거나 공고·단지 시군구가 충돌하면 단일 공고 핀 후보를 만들지 않는다', () => {
+    const multiComplexInput = {
+      region: 'GYEONGGI' as const,
       noticeAddress: '경기도 김포시 고촌읍 신곡리 A3BL',
       title: '통합 공고',
       complexes: [
@@ -125,19 +126,30 @@ describe('extractAdminArea / buildKeywordCandidates', () => {
         { name: '파주단지', address: '경기도 파주시 운정동 B1BL' },
         { name: '주소미확인단지', address: null },
       ],
-    });
-    expect(candidates).toEqual([
-      {
-        query: '경기도 김포시 김포단지',
-        candidateName: '김포단지',
-        admin: { sido: '경기도', sigungu: '김포시', locality: '신곡리' },
-      },
-      {
-        query: '경기도 파주시 파주단지',
-        candidateName: '파주단지',
-        admin: { sido: '경기도', sigungu: '파주시', locality: '운정동' },
-      },
-    ]);
+    };
+    expect(hasConflictingSigungu(multiComplexInput)).toBe(true);
+    expect(buildKeywordCandidates(multiComplexInput)).toEqual([]);
+
+    const noticeComplexConflict = {
+      region: 'SEOUL' as const,
+      noticeAddress: '서울특별시 영등포구 문래동3가 27-1',
+      title: '충돌 공고',
+      complexes: [{ name: '강남단지', address: '서울특별시 강남구 역삼동 123-4' }],
+    };
+    expect(hasConflictingSigungu(noticeComplexConflict)).toBe(true);
+    expect(buildKeywordCandidates(noticeComplexConflict)).toEqual([]);
+
+    const sameSigunguInput = {
+      region: 'GYEONGGI' as const,
+      noticeAddress: '경기도 김포시 고촌읍 신곡리 A3BL',
+      title: '고촌센트럴자이',
+      complexes: [
+        { name: '고촌센트럴자이', address: '경기도 김포시 고촌읍 신곡리 A3BL' },
+        { name: '고촌센트럴자이 2차', address: null },
+      ],
+    };
+    expect(hasConflictingSigungu(sameSigunguInput)).toBe(false);
+    expect(buildKeywordCandidates(sameSigunguInput)).toHaveLength(2);
   });
 
   it('키워드 검색 후보는 최대 2건으로 제한한다', () => {
@@ -251,5 +263,45 @@ describe('matchKakaoPlace', () => {
         { hasNextPage: true, totalCount: 30 },
       ),
     ).toBeNull();
+  });
+
+  it('공고에 확인된 동·리가 있을 때 다른 동·리이거나 도로명만 있어 동·리를 확인할 수 없으면 거부한다', () => {
+    // 다른 동·리
+    expect(
+      matchKakaoPlace(expected, '고촌센트럴자이', [
+        {
+          place_name: '고촌센트럴자이',
+          address_name: '경기 김포시 풍무동 123',
+          road_address_name: '경기 김포시 풍무로 10',
+          x: '126.72',
+          y: '37.60',
+        },
+      ]),
+    ).toBeNull();
+
+    // 지번(address_name) 없이 도로명만 있어 동·리 확인 불가
+    expect(
+      matchKakaoPlace(expected, '고촌센트럴자이', [
+        {
+          place_name: '고촌센트럴자이',
+          road_address_name: '경기 김포시 고촌읍 수기로 100',
+          x: '126.768',
+          y: '37.601',
+        },
+      ]),
+    ).toBeNull();
+
+    // 일치 사례
+    expect(
+      matchKakaoPlace(expected, '고촌센트럴자이', [
+        {
+          place_name: '고촌센트럴자이',
+          address_name: '경기 김포시 고촌읍 신곡리 1068',
+          road_address_name: '경기 김포시 고촌읍 수기로 100',
+          x: '126.768',
+          y: '37.601',
+        },
+      ]),
+    ).toEqual({ latitude: 37.601, longitude: 126.768 });
   });
 });

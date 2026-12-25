@@ -598,6 +598,69 @@ it('블록·동 주소 공고는 카카오 Places.keywordSearch로 검증된 단
   expect(shown()[0]!.options.position.latitude).toBe(37.601);
 });
 
+it('서로 다른 시군구의 다중 단지나 공고·단지 시군구 충돌은 주소·장소 검색 모두 단일 핀으로 대표하지 않는다', async () => {
+  keywordResponder = () => ({
+    results: [
+      {
+        place_name: '김포단지',
+        address_name: '경기 김포시 고촌읍 신곡리 1068',
+        x: '126.768',
+        y: '37.601',
+      },
+    ],
+    pagination: { hasNextPage: false },
+  });
+  details = (id) => {
+    if (id === '1') {
+      // 주소 검색 가능하지만 공고 주소(중구)와 단지 주소(강남구)의 시군구가 충돌
+      return HttpResponse.json(
+        detailOf(id, '서울특별시 중구 시험로 1', {
+          region: 'SEOUL',
+          title: '시군구 충돌 주소 공고',
+          complexes: [
+            {
+              id: '11',
+              name: '강남단지',
+              address: '서울특별시 강남구 테헤란로 10',
+              housingModels: [],
+            },
+          ],
+        }),
+      );
+    }
+    if (id === '2') {
+      // 블록 주소이며 두 단지의 시군구(김포시 vs 파주시)가 다름
+      return HttpResponse.json(
+        detailOf(id, '경기도 김포시 고촌읍 신곡리 A3BL', {
+          region: 'GYEONGGI',
+          title: '다중 지역 블록 공고',
+          complexes: [
+            {
+              id: '21',
+              name: '김포단지',
+              address: '경기도 김포시 고촌읍 신곡리 A3BL',
+              housingModels: [],
+            },
+            { id: '22', name: '파주단지', address: '경기도 파주시 운정동 B1BL', housingModels: [] },
+          ],
+        }),
+      );
+    }
+    // 정상: 같은 시군구(중구) 공고
+    return HttpResponse.json(detailOf(id, '서울특별시 중구 시험로 3'));
+  };
+
+  open(
+    announcement('1', '시군구 충돌 주소 공고'),
+    { ...announcement('2', '다중 지역 블록 공고'), region: 'GYEONGGI' },
+    announcement('3', '정상 단일 지역 공고'),
+  );
+  await status('표시 1건 · 위치를 못 찾은 2건');
+  expect(shown()).toHaveLength(1);
+  expect(addressQueries).toEqual(['서울특별시 중구 시험로 3']);
+  expect(keywordQueries).toEqual([]);
+});
+
 it('커스텀 핀을 키보드로 선택하면 상세 링크로 초점이 옮겨지고, Escape로 닫으면 핀으로 돌아온다', async () => {
   const { router, user } = open(announcement('1', '키보드 공고'));
   await status('표시 1건');
