@@ -23,8 +23,8 @@
       "value": "2050"
     },
     {
-      "key": "munraeNewlywedSupplyId",
-      "value": "2053"
+      "key": "munraeInstitutionSupplyId",
+      "value": "2051"
     },
     {
       "key": "munraeModel84AId",
@@ -468,7 +468,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"birthDate\": \"1990-01-01\",\n  \"residence\": {\n    \"current\": { \"sidoCode\": \"11\", \"sigunguCode\": \"11560\" },\n    \"overseasStayExceeded\": \"NO\",\n    \"continuousSince\": [{ \"level\": \"SIDO\", \"regionCode\": \"11\", \"since\": \"2024-11-13\" }]\n  },\n  \"subscriptionAccount\": {\n    \"type\": \"HOUSING_SUBSCRIPTION_SAVINGS\",\n    \"qualifyingJoinedOn\": \"2020-01-01\",\n    \"recognizedAmountWon\": 3000000\n  }\n}"
+              "raw": "{\n  \"birthDate\": \"1990-01-01\",\n  \"residence\": {\n    \"current\": { \"sidoCode\": \"11\", \"sigunguCode\": \"11560\" },\n    \"overseasStayExceeded\": \"NO\",\n    \"continuousSince\": [{ \"level\": \"SIDO\", \"regionCode\": \"11\", \"since\": \"2024-11-13\" }]\n  },\n  \"subscriptionAccount\": {\n    \"hasAccount\": true,\n    \"type\": \"HOUSING_SUBSCRIPTION_SAVINGS\",\n    \"qualifyingJoinedOn\": \"2020-01-01\",\n    \"depositWon\": 3000000\n  },\n  \"factConfirmationDates\": { \"subscriptionConfirmedOn\": \"2026-11-13\" }\n}"
             },
             "url": "{{baseUrl}}/api/v1/guest/draft"
           }
@@ -522,7 +522,7 @@
                   "const body = pm.response.json();",
                   "pm.test('저장된 답변과 만료 시각 일치', function () {",
                   "  pm.expect(body.answers.birthDate).to.eql('1990-01-01');",
-                  "  pm.expect(body.answers.subscriptionAccount.recognizedAmountWon).to.eql(3000000);",
+                  "  pm.expect(body.answers.subscriptionAccount.depositWon).to.eql(3000000);",
                   "  pm.expect(body.expiresAt).to.eql(pm.collectionVariables.get('draftExpiresAt'));",
                   "});"
                 ]
@@ -546,7 +546,7 @@
       "name": "04. 자격 분석 (analyzeGuestEligibility)",
       "item": [
         {
-          "name": "04-1. 문래 일반공급 + 84A 자격 분석 (seoulAtBoundary → 전 항목 MET)",
+          "name": "04-1. 문래 일반공급 + 84A 자격 분석 (seoulAtBoundary → 입력한 6개 조건 MET·나머지 NOT_ANSWERED)",
           "event": [
             {
               "listen": "test",
@@ -562,9 +562,10 @@
                   "  pm.expect(body.receiptRouteScheduleIds).to.eql([]);",
                   "  pm.expect(body.housingModelId).to.eql('3101');",
                   "});",
-                  "pm.test('6개 조건 모두 MET', function () {",
-                  "  pm.expect(body.checks.length).to.eql(6);",
-                  "  body.checks.forEach(c => pm.expect(c.status).to.eql('MET'));",
+                  "pm.test('입력한 6개 조건 MET, 나머지 NOT_ANSWERED', function () {",
+                  "  const met = ['MINIMUM_ADULT_AGE', 'APPLICATION_RESIDENCE', 'REGIONAL_RESIDENCE_PRIORITY', 'SUBSCRIPTION_ACCOUNT_TYPE', 'SUBSCRIPTION_ACCOUNT_PERIOD', 'SUBSCRIPTION_ACCOUNT_AMOUNT'];",
+                  "  pm.expect(body.checks.map(c => c.conditionCode)).to.include.members(met);",
+                  "  body.checks.forEach(c => pm.expect(c.status).to.eql(met.includes(c.conditionCode) ? 'MET' : 'NOT_ANSWERED'));",
                   "});"
                 ]
               }
@@ -600,8 +601,9 @@
                   "  pm.expect(body.status).to.eql('NEEDS_REVIEW');",
                   "  pm.expect(body.reason).to.eql('MORE_INPUT_REQUIRED');",
                   "});",
-                  "pm.test('청약통장 3개 조건 NOT_ANSWERED', function () {",
-                  "  const acct = body.checks.filter(c => c.scope === 'SUBSCRIPTION_ACCOUNT');",
+                  "pm.test('주택형이 필요한 청약통장 3개 조건 NOT_ANSWERED', function () {",
+                  "  const codes = ['SUBSCRIPTION_ACCOUNT_TYPE', 'SUBSCRIPTION_ACCOUNT_PERIOD', 'SUBSCRIPTION_ACCOUNT_AMOUNT'];",
+                  "  const acct = body.checks.filter(c => codes.includes(c.conditionCode));",
                   "  pm.expect(acct.length).to.eql(3);",
                   "  acct.forEach(c => pm.expect(c.status).to.eql('NOT_ANSWERED'));",
                   "});"
@@ -625,7 +627,7 @@
           }
         },
         {
-          "name": "04-3. 문래 미지원 공급유형(신혼부부 2053) 자격 분석 (AC-04)",
+          "name": "04-3. 문래 미지원 공급유형(기관추천 2051) 자격 분석 (AC-04)",
           "event": [
             {
               "listen": "test",
@@ -655,7 +657,7 @@
                 "value": "mycheongyak_draft={{draftCookie}}"
               }
             ],
-            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/{{munraeNewlywedSupplyId}}/eligibility?housingModelId={{munraeModel84AId}}"
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/{{munraeInstitutionSupplyId}}/eligibility?housingModelId={{munraeModel84AId}}"
           }
         },
         {
@@ -761,7 +763,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"birthDate\": \"1990-01-01\",\n  \"residence\": {\n    \"current\": { \"sidoCode\": \"11\", \"sigunguCode\": \"11560\" },\n    \"overseasStayExceeded\": \"NO\",\n    \"continuousSince\": [{ \"level\": \"SIDO\", \"regionCode\": \"11\", \"since\": \"2024-11-14\" }]\n  },\n  \"subscriptionAccount\": {\n    \"type\": \"HOUSING_SUBSCRIPTION_SAVINGS\",\n    \"qualifyingJoinedOn\": \"2020-01-01\",\n    \"recognizedAmountWon\": 2999999\n  }\n}"
+              "raw": "{\n  \"birthDate\": \"1990-01-01\",\n  \"residence\": {\n    \"current\": { \"sidoCode\": \"11\", \"sigunguCode\": \"11560\" },\n    \"overseasStayExceeded\": \"NO\",\n    \"continuousSince\": [{ \"level\": \"SIDO\", \"regionCode\": \"11\", \"since\": \"2024-11-14\" }]\n  },\n  \"subscriptionAccount\": {\n    \"hasAccount\": true,\n    \"type\": \"HOUSING_SUBSCRIPTION_SAVINGS\",\n    \"qualifyingJoinedOn\": \"2020-01-01\",\n    \"depositWon\": 2999999\n  },\n  \"factConfirmationDates\": { \"subscriptionConfirmedOn\": \"2026-11-13\" }\n}"
             },
             "url": "{{baseUrl}}/api/v1/guest/draft"
           }
@@ -802,7 +804,7 @@
           }
         },
         {
-          "name": "05-3. 임시 입력 교체 (overseasStayExceeded: null — 모름)",
+          "name": "05-3. 임시 입력 교체 (overseasStayExceeded: null — 미입력)",
           "event": [
             {
               "listen": "test",
@@ -839,7 +841,7 @@
           }
         },
         {
-          "name": "05-4. 문래 재분석 (overseasStayExceeded null → 해당지역 우선 UNKNOWN)",
+          "name": "05-4. 문래 재분석 (overseasStayExceeded null → 해당지역 우선 NOT_ANSWERED)",
           "event": [
             {
               "listen": "test",
@@ -848,8 +850,8 @@
                 "exec": [
                   "pm.test('상태 코드 200', function () { pm.response.to.have.status(200); });",
                   "const byCode = Object.fromEntries(pm.response.json().checks.map(c => [c.conditionCode, c.status]));",
-                  "pm.test('REGIONAL_RESIDENCE_PRIORITY === UNKNOWN', function () {",
-                  "  pm.expect(byCode.REGIONAL_RESIDENCE_PRIORITY).to.eql('UNKNOWN');",
+                  "pm.test('REGIONAL_RESIDENCE_PRIORITY === NOT_ANSWERED', function () {",
+                  "  pm.expect(byCode.REGIONAL_RESIDENCE_PRIORITY).to.eql('NOT_ANSWERED');",
                   "});"
                 ]
               }

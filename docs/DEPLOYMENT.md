@@ -35,9 +35,7 @@ flowchart LR
 
 ## 처음 준비
 
-1. **GHCR 이미지를 받을 수 있게 합니다.** 첫 게시 직후 패키지는 비공개입니다. 둘 중 하나를 고릅니다.
-   - 공개로 바꾸기(권장): 조직의 Packages → `my-cheongyak` → Package settings → Change visibility. 맥미니에 토큰을 둘 필요가 없습니다. 공개한 패키지는 다시 비공개로 바꿀 수 없습니다.
-   - 비공개로 두기: `read:packages` 권한만 있는 classic 토큰을 만들어 맥미니에서 `docker login ghcr.io --username <계정> --password-stdin`으로 로그인합니다.
+1. **GHCR 이미지를 받을 수 있게 합니다.** 첫 게시 직후 패키지는 비공개이며, 비공개로 둡니다(김한욱 결정). `read:packages` 권한만 있는 classic 토큰을 만들어 맥미니에서 `docker login ghcr.io --username <계정> --password-stdin`으로 로그인합니다. 패키지를 공개로 바꾸면 다시 비공개로 되돌릴 수 없으므로 공개 여부는 따로 정합니다.
 2. **환경 파일을 만듭니다.**
 
    ```bash
