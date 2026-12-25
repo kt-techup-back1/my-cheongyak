@@ -41,6 +41,17 @@ it('로그인하지 않아도 가족 정보의 근거, 보관 기간, 권리와 
   expect(screen.getByRole('main')).not.toHaveTextContent('가족 정보도 묻지 않습니다');
   expect(section('10. 이용자의 권리').getByText(/계정 삭제는 아직 화면에서/)).toBeVisible();
   expect(section('11. 문의 창구').getByText(/가족 정보의 출처 확인/)).toBeVisible();
+  // 입력 화면이 안내하는 항목이 처리방침에도 있어야 합니다(#397).
+  const family = screen.getByRole('region', { name: '3. 가족 정보' });
+  for (const item of [
+    '해외 장기 체류 여부와 이유, 현재 국내 거주 여부',
+    '부적격 당첨 취소 여부·발표일',
+    '세대가 가진 주택 수',
+    '공동 소유자끼리 지분이나 취득 이유가 다른지',
+    '소유 관계를 다시 확인할 때 고른 처리와 처분일',
+  ]) {
+    expect(family).toHaveTextContent(item);
+  }
 });
 
 it('태아 수는 비회원에게도 동의를 받고 묻는다고 알리고, 기간과 철회 방법이 화면 동작과 같다', async () => {
