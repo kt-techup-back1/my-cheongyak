@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { naverMapClientId } from '../../shared/config/runtime';
-import { naverSearchUrl } from '../../shared/lib/links';
-import { mountNaverMap, type Coordinates, type MountedMap } from '../../shared/maps/naver-map';
+import { kakaoMapsJsKey } from '../../shared/config/runtime';
+import { kakaoMapSearchUrl } from '../../shared/lib/links';
+import { mountKakaoMap, type Coordinates, type MountedMap } from '../../shared/maps/kakao-map';
 import { showNoticePins, type NoticePinController } from '../../shared/maps/notice-pins';
 import {
   buildPinDisplay,
@@ -92,7 +92,7 @@ interface Props {
 }
 
 export function NoticeMap({ notices, onSelect }: Props) {
-  const clientId = naverMapClientId();
+  const appKey = kakaoMapsJsKey();
   const viewport = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<NoticePinController | undefined>(undefined);
   const selectionRef = useRef<HTMLDivElement>(null);
@@ -101,24 +101,24 @@ export function NoticeMap({ notices, onSelect }: Props) {
   const [failure, setFailure] = useState<string>();
 
   useEffect(() => {
-    if (!clientId || !viewport.current) return;
+    if (!appKey || !viewport.current) return;
     const controller = new AbortController();
     const { signal } = controller;
     const onFailure = (error: unknown) => {
       if (!signal.aborted) {
-        setFailure(error instanceof Error ? error.message : '네이버지도를 불러오지 못했습니다.');
+        setFailure(error instanceof Error ? error.message : '카카오맵을 불러오지 못했습니다.');
       }
     };
-    mountNaverMap(viewport.current, { clientId, signal, onLateFailure: onFailure }).then(
+    mountKakaoMap(viewport.current, { appKey, signal, onLateFailure: onFailure }).then(
       (map) => !signal.aborted && setMounted(map),
       onFailure,
     );
     return () => controller.abort();
-  }, [clientId]);
+  }, [appKey]);
 
-  const live = Boolean(clientId) && !failure;
+  const live = Boolean(appKey) && !failure;
   const ids = useMemo(() => (notices ?? []).map(({ id }) => id), [notices]);
-  const { lookup, retry } = useNoticeLocations(ids, clientId, live && Boolean(mounted));
+  const { lookup, retry } = useNoticeLocations(ids, appKey, live && Boolean(mounted));
   const results = lookup?.results;
   const groups = useMemo(
     () => (results && notices ? groupByLocation(results, notices) : []),
@@ -188,10 +188,10 @@ export function NoticeMap({ notices, onSelect }: Props) {
 
   const status = failure
     ? `${failure} 참고 지도를 표시합니다.`
-    : clientId
+    : appKey
       ? mounted
-        ? `네이버지도 · ${pinStatus()}`
-        : '네이버지도 불러오는 중'
+        ? `카카오맵 · ${pinStatus()}`
+        : '카카오맵 불러오는 중'
       : '참고 지도';
   return (
     <div id="variant-map">
@@ -202,15 +202,15 @@ export function NoticeMap({ notices, onSelect }: Props) {
             위치 다시 조회
           </RetryButton>
         )}
-        <a href={naverSearchUrl('서울특별시')} target="_blank" rel="noopener noreferrer">
-          네이버지도에서 열기 ↗
+        <a href={kakaoMapSearchUrl('서울특별시')} target="_blank" rel="noopener noreferrer">
+          카카오맵에서 열기 ↗
         </a>
       </div>
       <div className="map-stage">
         <div
           ref={viewport}
-          className="naver-map"
-          aria-label="네이버지도 서울·경기"
+          className="kakao-map"
+          aria-label="카카오맵 서울·경기"
           role="region"
           hidden={!live}
         />

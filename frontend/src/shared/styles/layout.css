@@ -1117,7 +1117,7 @@ li:has(> .notice-checks) .notice-row {
   height: 0;
   overflow: visible;
 }
-.naver-map .notice-pin {
+.kakao-map .notice-pin {
   position: absolute;
   left: 0;
   bottom: 0.38rem;
@@ -1145,7 +1145,7 @@ li:has(> .notice-checks) .notice-row {
     box-shadow 140ms ease,
     transform 140ms ease;
 }
-.naver-map .notice-pin::after {
+.kakao-map .notice-pin::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -1158,40 +1158,40 @@ li:has(> .notice-checks) .notice-row {
   border-top: 6px solid var(--primary);
   pointer-events: none;
 }
-.naver-map .notice-pin-area {
+.kakao-map .notice-pin-area {
   display: block;
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-.naver-map .notice-pin-price {
+.kakao-map .notice-pin-price {
   display: block;
   font-size: 0.84rem;
   font-weight: 800;
   letter-spacing: -0.02em;
 }
-.naver-map .notice-pin[data-state='unknown'] {
+.kakao-map .notice-pin[data-state='unknown'] {
   background: var(--surface);
   color: var(--ink);
   border-color: var(--control-border);
 }
-.naver-map .notice-pin[data-state='unknown']::after {
+.kakao-map .notice-pin[data-state='unknown']::after {
   border-top-color: var(--control-border);
 }
 @media (hover: hover) {
-  .naver-map .notice-pin:hover:not(:disabled) {
+  .kakao-map .notice-pin:hover:not(:disabled) {
     background: var(--primary-hover);
     transform: translateX(-50%) translateY(-2px);
   }
-  .naver-map .notice-pin:hover:not(:disabled)::after {
+  .kakao-map .notice-pin:hover:not(:disabled)::after {
     border-top-color: var(--primary-hover);
   }
-  .naver-map .notice-pin[data-state='unknown']:hover:not(:disabled) {
+  .kakao-map .notice-pin[data-state='unknown']:hover:not(:disabled) {
     background: var(--control-hover);
   }
 }
-.naver-map .notice-pin[data-selected='true'],
-.naver-map .notice-pin[data-selected='true']:hover:not(:disabled) {
+.kakao-map .notice-pin[data-selected='true'],
+.kakao-map .notice-pin[data-selected='true']:hover:not(:disabled) {
   background: var(--ink);
   color: var(--on-primary);
   border-color: var(--surface);
@@ -1199,51 +1199,51 @@ li:has(> .notice-checks) .notice-row {
     0 0 0 2px var(--primary),
     0 6px 14px rgb(28 45 37 / 0.3);
 }
-.naver-map .notice-pin[data-selected='true']::after,
-.naver-map .notice-pin[data-selected='true']:hover:not(:disabled)::after {
+.kakao-map .notice-pin[data-selected='true']::after,
+.kakao-map .notice-pin[data-selected='true']:hover:not(:disabled)::after {
   border-top-color: var(--ink);
 }
-.naver-map .notice-pin:focus-visible {
+.kakao-map .notice-pin:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .naver-map .notice-pin,
-  .naver-map .notice-pin:hover:not(:disabled) {
+  .kakao-map .notice-pin,
+  .kakao-map .notice-pin:hover:not(:disabled) {
     transition: none;
     transform: translateX(-50%);
   }
 }
 @media (max-width: 40rem) {
-  .naver-map .notice-pin {
+  .kakao-map .notice-pin {
     min-width: 3rem;
     padding: 0.24rem 0.44rem;
   }
-  .naver-map .notice-pin-area {
+  .kakao-map .notice-pin-area {
     font-size: 0.68rem;
   }
-  .naver-map .notice-pin-price {
+  .kakao-map .notice-pin-price {
     font-size: 0.78rem;
   }
 }
 @media (prefers-color-scheme: dark) {
-  .naver-map .notice-pin {
+  .kakao-map .notice-pin {
     border-color: var(--surface);
     box-shadow: 0 3px 12px rgb(0 0 0 / 0.45);
   }
-  .naver-map .notice-pin[data-selected='true'] {
+  .kakao-map .notice-pin[data-selected='true'] {
     box-shadow:
       0 0 0 2px var(--soft),
       0 6px 16px rgb(0 0 0 / 0.55);
   }
 }
-.naver-map {
+.kakao-map {
   width: 100%;
   height: clamp(27rem, 54vh, 34rem);
   background: var(--soft);
 }
 @container service (width <= 40rem) {
-  .naver-map {
+  .kakao-map {
     height: 19rem;
   }
 }
@@ -1375,7 +1375,7 @@ li:has(> .notice-checks) .notice-row {
   color: var(--muted);
   font-size: 0.72rem;
 }
-.notice-location .naver-map:not([hidden]) {
+.notice-location .kakao-map:not([hidden]) {
   flex: 1 0 auto;
 }
 .notice-location figcaption {

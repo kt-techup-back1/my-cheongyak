@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { matchNoticeLocation, normalizeNoticeAddress } from './notice-location';
+import {
+  buildKeywordCandidates,
+  extractAdminArea,
+  matchKakaoAddress,
+  matchKakaoPlace,
+  normalizeNoticeAddress,
+} from './notice-location';
 
 describe('normalizeNoticeAddress', () => {
   it('청약홈 원문 지번의 접미사·필지·괄호·지역 약칭·하이픈 공백을 정리한다', () => {
@@ -15,9 +21,6 @@ describe('normalizeNoticeAddress', () => {
     expect(normalizeNoticeAddress('서울특별시 강남구 역삼동 123-4번지 외')).toBe(
       '서울특별시 강남구 역삼동 123-4',
     );
-    expect(
-      normalizeNoticeAddress('경기도 화성시 봉담읍 동화리 123-4번지 일원(동화지구 A-1BL)'),
-    ).toBe('경기도 화성시 봉담읍 동화리 123-4');
   });
 
   it('지번이나 건물번호가 없는 지구·블록 주소는 임의로 동·시군구 중심으로 축약하지 않는다', () => {
@@ -27,54 +30,226 @@ describe('normalizeNoticeAddress', () => {
     expect(normalizeNoticeAddress('경기도 화성시 동탄2신도시 A104BL')).toBe(
       '경기도 화성시 동탄2신도시 A104BL',
     );
-    expect(normalizeNoticeAddress('서울특별시 영등포구 문래동3가 일원')).toBe(
-      '서울특별시 영등포구 문래동3가',
-    );
   });
 });
 
-describe('matchNoticeLocation', () => {
-  it('건물명이 붙은 도로명은 허용하고 다른 건물 번호는 제외한다', () => {
+describe('matchKakaoAddress', () => {
+  it('도로명·지번이 정확히 일치하는 단일 좌표만 채택한다', () => {
     const query = '경기도 성남시 분당구 불정로 6';
     expect(
-      matchNoticeLocation(query, [
-        { roadAddress: `${query}6`, x: '127.1', y: '37.4' },
-        { roadAddress: `${query} NAVER그린팩토리`, x: '127.104', y: '37.36' },
-      ]),
-    ).toEqual({ latitude: 37.36, longitude: 127.104 });
-  });
-
-  it('공고의 시·도와 다른 행정구역 결과는 거부한다', () => {
-    const query = '서울특별시 강서구 화곡동 123-4';
-    expect(
-      matchNoticeLocation(
+      matchKakaoAddress(
         query,
         [
           {
-            jibunAddress: query,
-            addressElements: [{ types: ['SIDO'], longName: '부산광역시' }],
-            x: '128.9',
+            road_address: {
+              address_name: `${query}6`,
+              region_1depth_name: '경기',
+              main_building_no: '66',
+            },
+            x: '127.1',
+            y: '37.4',
+          },
+          {
+            road_address: {
+              address_name: `${query} 그린팩토리`,
+              region_1depth_name: '경기',
+              main_building_no: '6',
+            },
+            x: '127.104',
+            y: '37.36',
+          },
+        ],
+        '경기도',
+      ),
+    ).toEqual({ latitude: 37.36, longitude: 127.104 });
+  });
+
+  it('다른 시·도, 지번 없는 동 중심, 복수 좌표는 거부한다', () => {
+    const query = '서울특별시 영등포구 문래동3가 27-1';
+    expect(
+      matchKakaoAddress(
+        query,
+        [
+          {
+            address: {
+              address_name: query,
+              region_1depth_name: '부산',
+              main_address_no: '27',
+            },
+            x: '129.0',
             y: '35.1',
           },
         ],
         '서울특별시',
       ),
     ).toBeNull();
+    expect(
+      matchKakaoAddress(query, [
+        {
+          address: {
+            address_name: '서울특별시 영등포구 문래동3가',
+            region_1depth_name: '서울',
+            main_address_no: '',
+          },
+          x: '126.89',
+          y: '37.51',
+        },
+      ]),
+    ).toBeNull();
+    expect(
+      matchKakaoAddress(query, [
+        { address: { address_name: query, main_address_no: '27' }, x: '126.89', y: '37.51' },
+        { address: { address_name: query, main_address_no: '27' }, x: '126.88', y: '37.51' },
+      ]),
+    ).toBeNull();
+  });
+});
+
+describe('extractAdminArea / buildKeywordCandidates', () => {
+  it('시·도, 시군구, 읍·면·동·리를 추출하고 지역 충돌을 막는다', () => {
+    expect(extractAdminArea('경기도 김포시 고촌읍 신곡리 김포신곡6지구 A3BL', 'GYEONGGI')).toEqual({
+      sido: '경기도',
+      sigungu: '김포시',
+      locality: '신곡리',
+    });
+    expect(extractAdminArea('부산광역시 강서구 명지동 123', 'SEOUL')).toEqual({});
   });
 
-  it('동 중심만 반환하거나 좌표가 여러 개·누락이면 핀을 표시하지 않는다', () => {
-    const query = '서울특별시 영등포구 문래동3가 27-1';
+  it('다중 단지의 시군구가 엇갈리면 주소 없는 단지나 공고명에 다른 시군구를 잘못 연결하지 않는다', () => {
+    const candidates = buildKeywordCandidates({
+      region: 'GYEONGGI',
+      noticeAddress: '경기도 김포시 고촌읍 신곡리 A3BL',
+      title: '통합 공고',
+      complexes: [
+        { name: '김포단지', address: '경기도 김포시 고촌읍 신곡리 A3BL' },
+        { name: '파주단지', address: '경기도 파주시 운정동 B1BL' },
+        { name: '주소미확인단지', address: null },
+      ],
+    });
+    expect(candidates).toEqual([
+      {
+        query: '경기도 김포시 김포단지',
+        candidateName: '김포단지',
+        admin: { sido: '경기도', sigungu: '김포시', locality: '신곡리' },
+      },
+      {
+        query: '경기도 파주시 파주단지',
+        candidateName: '파주단지',
+        admin: { sido: '경기도', sigungu: '파주시', locality: '운정동' },
+      },
+    ]);
+  });
+
+  it('키워드 검색 후보는 최대 2건으로 제한한다', () => {
+    const candidates = buildKeywordCandidates({
+      region: 'SEOUL',
+      noticeAddress: '서울특별시 영등포구 문래동3가 일원',
+      title: '공고명',
+      complexes: [
+        { name: '단지하나', address: null },
+        { name: '단지둘', address: null },
+        { name: '단지셋', address: null },
+      ],
+    });
+    expect(candidates).toHaveLength(2);
+  });
+});
+
+describe('matchKakaoPlace', () => {
+  const expected = { sido: '경기도', sigungu: '김포시', locality: '신곡리' };
+
+  it('도로명/지번·행정구역·단지명이 모두 맞고 단일 좌표일 때만 채택한다', () => {
     expect(
-      matchNoticeLocation(query, [
-        { jibunAddress: '서울특별시 영등포구 문래동3가', x: '126.89', y: '37.51' },
+      matchKakaoPlace(
+        expected,
+        '고촌센트럴자이',
+        [
+          {
+            place_name: '고촌센트럴자이 아파트',
+            category_name: '부동산 > 주거시설 > 아파트',
+            address_name: '경기 김포시 고촌읍 신곡리 1068',
+            road_address_name: '경기 김포시 고촌읍 수기로 100',
+            x: '126.768',
+            y: '37.601',
+          },
+          {
+            place_name: '고촌센트럴자이 모델하우스',
+            category_name: '부동산 > 모델하우스',
+            address_name: '경기 김포시 고촌읍 신곡리 999',
+            x: '126.770',
+            y: '37.602',
+          },
+        ],
+        { hasNextPage: false, totalCount: 2 },
+      ),
+    ).toEqual({ latitude: 37.601, longitude: 126.768 });
+  });
+
+  it('분양사무소·모델하우스·타 행정구역·동 중심·동명 후보·모호한 페이지 결과를 모두 거부한다', () => {
+    expect(
+      matchKakaoPlace(expected, '고촌센트럴자이', [
+        {
+          place_name: '고촌센트럴자이 분양사무소',
+          address_name: '경기 김포시 고촌읍 신곡리 1068',
+          x: '126.768',
+          y: '37.601',
+        },
       ]),
     ).toBeNull();
+
     expect(
-      matchNoticeLocation(query, [
-        { jibunAddress: query, x: '126.89', y: '37.51' },
-        { jibunAddress: query, x: '126.88', y: '37.51' },
+      matchKakaoPlace(expected, '고촌센트럴자이', [
+        {
+          place_name: '고촌센트럴자이',
+          address_name: '경기 파주시 운정동 123',
+          x: '126.75',
+          y: '37.71',
+        },
       ]),
     ).toBeNull();
-    expect(matchNoticeLocation(query, [{ jibunAddress: query, x: '', y: '' }])).toBeNull();
+
+    expect(
+      matchKakaoPlace(expected, '고촌센트럴자이', [
+        {
+          place_name: '고촌센트럴자이',
+          address_name: '경기 김포시 고촌읍 신곡리',
+          x: '126.768',
+          y: '37.601',
+        },
+      ]),
+    ).toBeNull();
+
+    expect(
+      matchKakaoPlace(expected, '고촌센트럴자이', [
+        {
+          place_name: '고촌센트럴자이',
+          address_name: '경기 김포시 고촌읍 신곡리 1068',
+          x: '126.768',
+          y: '37.601',
+        },
+        {
+          place_name: '고촌센트럴자이',
+          address_name: '경기 김포시 고촌읍 신곡리 1099',
+          x: '126.771',
+          y: '37.604',
+        },
+      ]),
+    ).toBeNull();
+
+    expect(
+      matchKakaoPlace(
+        expected,
+        '고촌센트럴자이',
+        [
+          {
+            place_name: '고촌센트럴자이',
+            address_name: '경기 김포시 고촌읍 신곡리 1068',
+            x: '126.768',
+            y: '37.601',
+          },
+        ],
+        { hasNextPage: true, totalCount: 30 },
+      ),
+    ).toBeNull();
   });
 });

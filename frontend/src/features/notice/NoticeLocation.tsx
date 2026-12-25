@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { naverMapClientId } from '../../shared/config/runtime';
-import { naverSearchUrl } from '../../shared/lib/links';
-import { mountNaverMap, type Coordinates } from '../../shared/maps/naver-map';
-import { resolveNoticeLocation } from '../../shared/maps/notice-location';
+import { kakaoMapsJsKey } from '../../shared/config/runtime';
+import { kakaoMapSearchUrl } from '../../shared/lib/links';
+import { mountKakaoMap, type Coordinates } from '../../shared/maps/kakao-map';
+import {
+  resolveNoticeLocationWithPlaces,
+  type NoticeComplexLocationInput,
+  type NoticeRegionCode,
+} from '../../shared/maps/notice-location';
 import { ExternalLink } from '../../shared/ui/Links';
 
 type MapState =
@@ -11,12 +15,19 @@ type MapState =
   | { step: 'failed'; message: string };
 
 const messageOf = (error: unknown) =>
-  (error instanceof Error && error.message) || '네이버지도를 불러오지 못했습니다.';
+  (error instanceof Error && error.message) || '카카오맵을 불러오지 못했습니다.';
 
-/** 주소를 찾은 뒤에만 지도를 보여줍니다. 실패하면 이유와 네이버지도 검색 링크를 남깁니다. */
-export function NoticeLocation({ address }: { address: string }) {
-  const clientId = naverMapClientId();
-  const enabled = Boolean(address && clientId);
+interface Props {
+  address: string;
+  region?: NoticeRegionCode;
+  title?: string;
+  complexes?: readonly NoticeComplexLocationInput[];
+}
+
+/** 주소를 찾은 뒤에만 지도를 보여줍니다. 실패하면 이유와 카카오맵 검색 링크를 남깁니다. */
+export function NoticeLocation({ address, region, title, complexes }: Props) {
+  const appKey = kakaoMapsJsKey();
+  const enabled = Boolean(address && appKey);
   const viewport = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapState>({ step: 'searching' });
 
@@ -24,7 +35,11 @@ export function NoticeLocation({ address }: { address: string }) {
     if (!enabled) return;
     const controller = new AbortController();
     const { signal } = controller;
-    resolveNoticeLocation(address, clientId, signal).then(
+    resolveNoticeLocationWithPlaces(
+      { noticeAddress: address, region, title, complexes },
+      appKey,
+      signal,
+    ).then(
       (location) => {
         if (signal.aborted) return;
         setMap(
@@ -38,7 +53,7 @@ export function NoticeLocation({ address }: { address: string }) {
       },
     );
     return () => controller.abort();
-  }, [address, clientId, enabled]);
+  }, [address, appKey, complexes, enabled, region, title]);
 
   const location = map.step === 'found' ? map.location : undefined;
   useEffect(() => {
@@ -48,31 +63,31 @@ export function NoticeLocation({ address }: { address: string }) {
     const onFailure = (error: unknown) => {
       if (!signal.aborted) setMap({ step: 'failed', message: messageOf(error) });
     };
-    mountNaverMap(viewport.current, {
-      clientId,
+    mountKakaoMap(viewport.current, {
+      appKey,
       signal,
       location,
       onLateFailure: onFailure,
     }).then(() => !signal.aborted && setMap({ step: 'found', location, ready: true }), onFailure);
     return () => controller.abort();
-  }, [clientId, location]);
+  }, [appKey, location]);
 
   const status = !address
     ? '공고에 확인된 주소가 없습니다.'
-    : !clientId
-      ? '네이버지도 연결이 준비 중입니다.'
+    : !appKey
+      ? '카카오맵 연결이 준비 중입니다.'
       : map.step === 'failed'
         ? map.message
         : map.step === 'found' && map.ready
-          ? '네이버지도 · 공고 주소 기준 위치'
-          : '네이버지도에서 공고 위치를 찾고 있습니다.';
+          ? '카카오맵 · 공고 주소 기준 위치'
+          : '카카오맵에서 공고 위치를 찾고 있습니다.';
   return (
     <figure className="neighborhood-map notice-location">
       <div
         ref={viewport}
-        className="naver-map"
+        className="kakao-map"
         role="region"
-        aria-label="네이버지도 공고 위치"
+        aria-label="카카오맵 공고 위치"
         hidden={map.step !== 'found'}
       />
       <figcaption>
@@ -81,7 +96,7 @@ export function NoticeLocation({ address }: { address: string }) {
           <strong>공고 주소</strong> {address || '미확인'}
         </p>
         {address && (
-          <ExternalLink url={naverSearchUrl(address)}>네이버지도에서 주소 검색 ↗</ExternalLink>
+          <ExternalLink url={kakaoMapSearchUrl(address)}>카카오맵에서 주소 검색 ↗</ExternalLink>
         )}
       </figcaption>
     </figure>

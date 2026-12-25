@@ -3,10 +3,10 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 
 /**
- * 실제 네이버 지도 외부 호출 없이 브라우저에서 커스텀 핀의 렌더링·대비·키보드 이동·반응형을 검증합니다.
+ * 실제 카카오맵 외부 호출 없이 브라우저에서 커스텀 핀의 렌더링·대비·키보드 이동·반응형을 검증합니다.
  */
-async function setupNaverMapStub(page: Page) {
-  await page.context().route(/oapi\.map\.naver\.com\/openapi\/v3\/maps\.js/, async (route) => {
+async function setupKakaoMapStub(page: Page) {
+  await page.context().route(/dapi\.kakao\.com\/v2\/maps\/sdk\.js/, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/javascript',
@@ -18,13 +18,17 @@ async function setupNaverMapStub(page: Page) {
               el.style.position = 'relative';
               el.style.background = '#e9efe9';
             }
-            autoResize() {}
+            relayout() {}
             setCenter() {}
-            setZoom() {}
-            fitBounds() {}
-            destroy() { this.el.replaceChildren(); }
+            setLevel() {}
+            setBounds() {}
+            setZoomable() {}
+            addControl() {}
           }
-          class MockMarker {
+          class MockBounds {
+            extend() {}
+          }
+          class MockOverlay {
             constructor(opts) {
               this.opts = opts;
               this.wrapper = document.createElement('div');
@@ -32,38 +36,51 @@ async function setupNaverMapStub(page: Page) {
               this.wrapper.style.left = '50%';
               this.wrapper.style.top = '50%';
               this.wrapper.style.zIndex = String(opts.zIndex ?? 10);
-              if (opts.icon && opts.icon.content) {
-                this.wrapper.append(opts.icon.content);
-              }
-              opts.map.el.append(this.wrapper);
+              if (opts.content) this.wrapper.append(opts.content);
+              if (opts.map && opts.map.el) opts.map.el.append(this.wrapper);
             }
             setZIndex(z) { this.wrapper.style.zIndex = String(z); }
             setMap(m) { if (m === null) this.wrapper.remove(); }
           }
-          window.naver = {
+          window.kakao = {
             maps: {
-              jsContentLoaded: true,
+              load: (cb) => cb(),
               Map: MockMap,
               LatLng: function (latitude, longitude) { return { latitude, longitude }; },
-              Marker: MockMarker,
-              Event: {
-                once: (_t, _e, cb) => queueMicrotask(cb),
-                addListener: () => ({}),
+              LatLngBounds: MockBounds,
+              Marker: MockOverlay,
+              CustomOverlay: MockOverlay,
+              ZoomControl: class {},
+              ControlPosition: { TOPRIGHT: 'TOPRIGHT' },
+              event: {
+                addListener: (_t, type, cb) => { if (type === 'tilesloaded') queueMicrotask(cb); },
                 removeListener: () => {},
               },
-              Service: {
-                Status: { OK: 'OK' },
-                geocode: ({ query }, cb) => {
-                  const table = {
-                    '서울특별시 영등포구 문래동3가 27-1': [
-                      {
-                        jibunAddress: '서울특별시 영등포구 문래동3가 27-1',
-                        x: '126.895',
-                        y: '37.517',
-                      },
-                    ],
-                  };
-                  cb('OK', { v2: { addresses: table[query] ?? [] } });
+              services: {
+                Status: { OK: 'OK', ZERO_RESULT: 'ZERO_RESULT', ERROR: 'ERROR' },
+                Geocoder: class {
+                  addressSearch(query, cb) {
+                    const table = {
+                      '서울특별시 영등포구 문래동3가 27-1': [
+                        {
+                          address: {
+                            address_name: '서울특별시 영등포구 문래동3가 27-1',
+                            region_1depth_name: '서울',
+                            main_address_no: '27',
+                          },
+                          x: '126.895',
+                          y: '37.517',
+                        },
+                      ],
+                    };
+                    const hit = table[query] ?? [];
+                    cb(hit, hit.length ? 'OK' : 'ZERO_RESULT');
+                  }
+                },
+                Places: class {
+                  keywordSearch(_query, cb) {
+                    cb([], 'ZERO_RESULT');
+                  }
                 },
               },
             },
@@ -76,7 +93,7 @@ async function setupNaverMapStub(page: Page) {
   await page.addInitScript(() => {
     const apply = () => {
       if (document.documentElement) {
-        document.documentElement.dataset.naverMapClientId = 'test-e2e-client';
+        document.documentElement.dataset.kakaoMapsJsKey = 'test-e2e-js-key';
       }
     };
     apply();
@@ -85,15 +102,15 @@ async function setupNaverMapStub(page: Page) {
 }
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`1440px ${colorScheme} 모드에서 커스텀 핀 가독성·키보드 상세 이동과 접근성을 확인한다`, async ({
+  test(`1440px ${colorScheme} 모드에서 카카오맵 커스텀 핀 가독성·키보드 상세 이동과 접근성을 확인한다`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme });
-    await setupNaverMapStub(page);
+    await setupKakaoMapStub(page);
 
     await page.goto('/explore');
-    await expect(page.getByText('네이버지도 · 표시 1건')).toBeVisible();
+    await expect(page.getByText('카카오맵 · 표시 1건')).toBeVisible();
 
     const pin = page.getByRole('button', {
       name: '해링턴 플레이스 문래, 26평 최저 17.8억 (분양가 17.8억~18.3억)',
@@ -129,11 +146,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme });
-    await setupNaverMapStub(page);
+    await setupKakaoMapStub(page);
 
     await page.goto('/explore');
     await page.getByRole('button', { name: '지도', exact: true }).click();
-    await expect(page.getByText('네이버지도 · 표시 1건')).toBeVisible();
+    await expect(page.getByText('카카오맵 · 표시 1건')).toBeVisible();
 
     const pin = page.getByRole('button', {
       name: '해링턴 플레이스 문래, 26평 최저 17.8억 (분양가 17.8억~18.3억)',

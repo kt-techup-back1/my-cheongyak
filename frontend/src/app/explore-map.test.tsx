@@ -4,90 +4,143 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { handlers } from '../mocks/handlers';
 import { openScreen, signOutScreen } from '../mocks/open-screen';
+import type {
+  KakaoAddressResult,
+  KakaoPlacePagination,
+  KakaoPlaceResult,
+} from '../shared/maps/kakao-map';
 
-/* 실제 네이버를 부르지 않도록 화면이 쓰는 SDK 기능만 흉내 냅니다. */
+/* 실제 카카오맵을 부르지 않도록 화면이 쓰는 SDK 기능만 흉내 냅니다. */
 class FakeMap {
-  fitBounds = vi.fn();
+  setBounds = vi.fn();
   setCenter = vi.fn();
-  setZoom = vi.fn();
-  autoResize = vi.fn();
-  destroy = vi.fn();
+  setLevel = vi.fn();
+  setZoomable = vi.fn();
+  addControl = vi.fn();
+  relayout = vi.fn();
   readonly element: HTMLElement;
   constructor(element: HTMLElement) {
     this.element = element;
     maps.push(this);
   }
 }
-class FakeMarker {
+class FakeLatLngBounds {
+  readonly points: unknown[] = [];
+  extend(point: unknown) {
+    this.points.push(point);
+  }
+}
+class FakeCustomOverlay {
   removed = false;
-  click?: () => void;
   zIndex: number;
   readonly options: {
     map?: FakeMap;
-    title: string;
-    position: { latitude: number };
-    icon?: { content?: HTMLElement };
+    position: { latitude: number; longitude: number };
+    content?: HTMLElement;
+    clickable?: boolean;
     zIndex?: number;
   };
-  constructor(options: FakeMarker['options']) {
+  constructor(options: FakeCustomOverlay['options']) {
     this.options = options;
     this.zIndex = options.zIndex ?? 0;
-    if (options.icon?.content && options.map?.element) {
-      options.map.element.append(options.icon.content);
+    if (options.content && options.map?.element) {
+      options.map.element.append(options.content);
     }
-    markers.push(this);
+    overlays.push(this);
   }
   setZIndex(next: number) {
     this.zIndex = next;
   }
-  setMap() {
-    this.removed = true;
-    this.options.icon?.content?.remove();
+  setMap(target: FakeMap | null) {
+    if (target === null) {
+      this.removed = true;
+      this.options.content?.remove();
+    }
   }
 }
+
 const maps: FakeMap[] = [];
-const markers: FakeMarker[] = [];
-const geocoded: string[] = [];
+const overlays: FakeCustomOverlay[] = [];
+const addressQueries: string[] = [];
+const keywordQueries: string[] = [];
+
+let addressResponder: ((query: string) => KakaoAddressResult[]) | undefined;
+let keywordResponder:
+  | ((query: string) => { results: KakaoPlaceResult[]; pagination?: KakaoPlacePagination })
+  | undefined;
+let failScriptLoad = false;
+
 const sdk = {
-  jsContentLoaded: true,
+  load: (callback: () => void) => callback(),
   Map: FakeMap,
   LatLng: function (latitude: number, longitude: number) {
     return { latitude, longitude };
   },
-  Marker: FakeMarker,
-  Event: {
-    once: (_target: object, _event: string, listener: () => void) => queueMicrotask(listener),
-    addListener: (target: FakeMarker, _event: string, listener: () => void) => {
-      target.click = listener;
-      return target;
+  LatLngBounds: FakeLatLngBounds,
+  Marker: FakeCustomOverlay,
+  CustomOverlay: FakeCustomOverlay,
+  ZoomControl: class {},
+  ControlPosition: { TOPRIGHT: 'TOPRIGHT' },
+  event: {
+    addListener: (_target: object, event: string, listener: () => void) => {
+      if (event === 'tilesloaded') queueMicrotask(listener);
     },
-    removeListener: (target: FakeMarker) => delete target.click,
+    removeListener: () => {},
   },
-  Service: {
-    Status: { OK: 'OK' },
-    geocode(
-      { query }: { query: string },
-      callback: (status: unknown, result: object) => void,
-    ): void {
-      geocoded.push(query);
-      if (geocodeResponder) {
-        callback('OK', { v2: { addresses: geocodeResponder(query) } });
-        return;
+  services: {
+    Status: { OK: 'OK', ZERO_RESULT: 'ZERO_RESULT', ERROR: 'ERROR' },
+    Geocoder: class {
+      addressSearch(
+        query: string,
+        callback: (results: KakaoAddressResult[], status: string) => void,
+      ): void {
+        addressQueries.push(query);
+        if (addressResponder) {
+          const results = addressResponder(query);
+          callback(results, results.length ? 'OK' : 'ZERO_RESULT');
+          return;
+        }
+        const number = Number(/\d+$/.exec(query)?.[0]);
+        if (query.includes('없는길') || !Number.isFinite(number)) {
+          callback([], 'ZERO_RESULT');
+          return;
+        }
+        callback(
+          [
+            {
+              road_address: {
+                address_name: query,
+                region_1depth_name: query.startsWith('경기도') ? '경기' : '서울',
+                main_building_no: String(number),
+              },
+              x: '127',
+              y: String(37 + number / 1000),
+            },
+          ],
+          'OK',
+        );
       }
-      const number = Number(/\d+$/.exec(query)?.[0]);
-      const addresses =
-        query.includes('없는길') || !Number.isFinite(number)
-          ? []
-          : [{ roadAddress: query, x: '127', y: String(37 + number / 1000) }];
-      callback('OK', { v2: { addresses } });
+    },
+    Places: class {
+      keywordSearch(
+        query: string,
+        callback: (
+          results: KakaoPlaceResult[],
+          status: string,
+          pagination?: KakaoPlacePagination,
+        ) => void,
+      ): void {
+        keywordQueries.push(query);
+        if (keywordResponder) {
+          const { results, pagination } = keywordResponder(query);
+          callback(results, results.length ? 'OK' : 'ZERO_RESULT', pagination);
+          return;
+        }
+        callback([], 'ZERO_RESULT');
+      }
     },
   },
 };
-let geocodeResponder:
-  | ((
-      query: string,
-    ) => Array<{ roadAddress?: string; jibunAddress?: string; x: string; y: string }>)
-  | undefined;
 
 /* jsdom은 크기를 계산하지 않으므로 지도 영역의 크기를 직접 정합니다. */
 let width = 800;
@@ -128,7 +181,7 @@ const detailOf = (
 ) => ({
   ...announcement(id),
   noticeAddress,
-  complexes: [] as { name?: string; address?: string; housingModels?: unknown[] }[],
+  complexes: [] as { name?: string; address?: string | null; housingModels?: unknown[] }[],
   unassignedHousingModels: [] as unknown[],
   schedules: [],
   supplies: [],
@@ -143,18 +196,27 @@ const found = (id: string, address?: string) => HttpResponse.json(detailOf(id, a
 const server = setupServer(...handlers);
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 beforeEach(() => {
-  document.documentElement.dataset.naverMapClientId = 'test-client';
+  document.documentElement.dataset.kakaoMapsJsKey = 'test-js-key';
   width = 800;
-  maps.length = markers.length = geocoded.length = requested.length = 0;
-  geocodeResponder = undefined;
+  maps.length =
+    overlays.length =
+    addressQueries.length =
+    keywordQueries.length =
+    requested.length =
+      0;
+  addressResponder = undefined;
+  keywordResponder = undefined;
+  failScriptLoad = false;
   observers.clear();
   details = (id) => found(id);
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width);
-  window.naver = { maps: sdk as never };
+  window.kakao = { maps: sdk as never };
   vi.spyOn(document.head, 'append').mockImplementation((...nodes) => {
+    const script = nodes[0] as HTMLScriptElement;
     queueMicrotask(() => {
-      (nodes[0] as HTMLScriptElement).onload?.(new Event('load'));
+      if (failScriptLoad) script.onerror?.(new Event('error'));
+      else script.onload?.(new Event('load'));
     });
   });
   server.use(
@@ -177,14 +239,14 @@ afterEach(() => {
   signOutScreen();
   server.resetHandlers();
   vi.unstubAllGlobals();
-  delete document.documentElement.dataset.naverMapClientId;
+  delete document.documentElement.dataset.kakaoMapsJsKey;
 });
 afterAll(() => server.close());
 
-const shown = () => markers.filter((marker) => !marker.removed);
+const shown = () => overlays.filter((overlay) => !overlay.removed);
 /** 문구는 렌더에서, 핀과 범위는 그 뒤의 effect에서 바뀌므로 남은 effect까지 실행하고 돌아옵니다. */
 async function status(text: string) {
-  await waitFor(() => expect(screen.getByText(/^네이버지도 ·/)).toHaveTextContent(text));
+  await waitFor(() => expect(screen.getByText(/^카카오맵 ·/)).toHaveTextContent(text));
   await act(async () => {});
 }
 const open = (...items: ReturnType<typeof announcement>[]) => {
@@ -197,17 +259,25 @@ function deferred() {
   return { promise, release };
 }
 
+// SDK 모듈 캐시가 생기기 전에 실패→참고 지도 대체와 다음 시도의 복구를 먼저 확인합니다.
+it('카카오맵 SDK를 불러오지 못하면 참고 지도로 대체한다', async () => {
+  failScriptLoad = true;
+  open(announcement('1'));
+  expect(await screen.findByText(/카카오맵을 불러오지 못했습니다/)).toBeVisible();
+  expect(screen.getByText(/참고 지도 · 공고 위치를 표시하지 않습니다/)).toBeVisible();
+  expect(shown()).toHaveLength(0);
+});
+
 it('목록의 공고 위치를 핀으로 찍고 모두 보이게 맞춘 뒤, 핀에서 상세로 간다', async () => {
   const { router, user } = open(announcement('1'), announcement('2'));
-  await status('네이버지도 · 표시 2건');
+  await status('카카오맵 · 표시 2건');
   expect(shown()).toHaveLength(2);
   expect(maps).toHaveLength(1);
-  const [positions, options] = maps[0]!.fitBounds.mock.lastCall as [unknown[], object];
-  expect(positions).toHaveLength(2);
-  expect(options).toMatchObject({ maxZoom: 16 });
+  const [bounds] = maps[0]!.setBounds.mock.lastCall as [FakeLatLngBounds];
+  expect(bounds.points).toHaveLength(2);
 
-  act(() => shown()[0]!.click!());
-  act(() => shown()[1]!.click!());
+  await user.click(screen.getByRole('button', { name: '공고 1번, 미확인' }));
+  await user.click(screen.getByRole('button', { name: '공고 2번, 미확인' }));
   const link = screen.getByRole('link', { name: '공고 2번 상세 보기' });
   expect(link).toHaveAttribute('href', '/notice/2');
   expect(document.querySelector('[data-notice="2"]')).toHaveClass('notice-highlight');
@@ -219,16 +289,16 @@ it('핀이 하나면 그 위치를 확대해 보여준다', async () => {
   open(announcement('5'));
   await status('표시 1건');
   expect(maps[0]!.setCenter).toHaveBeenLastCalledWith({ latitude: 37.005, longitude: 127 });
-  expect(maps[0]!.setZoom).toHaveBeenLastCalledWith(16);
-  expect(maps[0]!.fitBounds).not.toHaveBeenCalled();
+  expect(maps[0]!.setLevel).toHaveBeenLastCalledWith(3);
+  expect(maps[0]!.setBounds).not.toHaveBeenCalled();
 });
 
 it('같은 좌표의 공고는 핀 하나에 모아 모두 고를 수 있다', async () => {
   details = (id) => found(id, '서울특별시 중구 시험로 7');
-  open(announcement('1'), announcement('2'));
+  const { user } = open(announcement('1'), announcement('2'));
   await status('표시 2건');
   expect(shown()).toHaveLength(1);
-  act(() => shown()[0]!.click!());
+  await user.click(screen.getByRole('button', { name: /공고 1번 외 1건/ }));
   expect(screen.getAllByRole('link', { name: /상세 보기$/ })).toHaveLength(2);
 });
 
@@ -240,10 +310,10 @@ it('공고 주소로 못 찾으면 단지 주소로 찾는다', async () => {
     });
   open(announcement('1'));
   await status('표시 1건');
-  expect(geocoded).toEqual(['서울특별시 중구 없는길 1', '서울특별시 중구 시험로 3']);
+  expect(addressQueries).toEqual(['서울특별시 중구 없는길 1', '서울특별시 중구 시험로 3']);
 });
 
-it('못 찾은 공고에는 핀을 만들지 않고, 일부 조회가 실패하면 건수를 알리고 그 공고만 다시 조회한다', async () => {
+it('못 찾은 공고에는 핀을 만들지 않고, 일부 조회가 실패하면 건수를 알리고 다시 조회한다', async () => {
   let broken = true;
   details = (id) => {
     if (id === '2') return found(id, '서울특별시 중구 없는길 2');
@@ -255,10 +325,8 @@ it('못 찾은 공고에는 핀을 만들지 않고, 일부 조회가 실패하�
   expect(shown()).toHaveLength(1);
 
   broken = false;
-  requested.length = 0;
   await user.click(screen.getByRole('button', { name: '위치 다시 조회' }));
   await status('표시 2건 · 위치를 못 찾은 1건');
-  expect(requested).toEqual(['3']);
 });
 
 it('요청 제한에 걸리면 남은 공고를 더 조회하지 않는다', async () => {
@@ -283,7 +351,7 @@ it('상세 조회는 동시에 4건까지만 보낸다', async () => {
   await status('표시 9건');
 });
 
-it('필터를 바꾸면 이전 조회를 취소하고, 이전 핀을 지우며, 찾은 공고는 다시 조회하지 않는다', async () => {
+it('필터를 바꾸면 이전 조회를 취소하고 이전 핀을 지우며, 카카오 좌표를 재사용 캐시에 남기지 않는다', async () => {
   const gate = deferred();
   let slow: AbortSignal | undefined;
   details = async (id, request) => {
@@ -294,7 +362,7 @@ it('필터를 바꾸면 이전 조회를 취소하고, 이전 핀을 지우며, 
     return found(id);
   };
   const { user } = open(announcement('1', '가람 공고'), announcement('2', '나루 공고'));
-  await waitFor(() => expect(geocoded).toHaveLength(1));
+  await waitFor(() => expect(addressQueries).toHaveLength(1));
   const query = screen.getByRole('searchbox', { name: '공고 검색' });
   await user.type(query, '가람');
   await waitFor(() => expect(slow?.aborted).toBe(true));
@@ -306,10 +374,11 @@ it('필터를 바꾸면 이전 조회를 취소하고, 이전 핀을 지우며, 
   await status('표시할 공고가 없습니다');
   expect(shown()).toHaveLength(0);
 
-  requested.length = 0;
+  addressQueries.length = 0;
   await user.clear(query);
   await status('표시 2건');
-  expect(requested).toEqual(['2']);
+  expect(addressQueries).toContain('서울특별시 중구 시험로 1');
+  expect(addressQueries).toContain('서울특별시 중구 시험로 2');
   expect(maps).toHaveLength(1);
 });
 
@@ -320,7 +389,7 @@ it('페이지를 넘기면 이전 페이지의 핀을 지운다', async () => {
   await user.click(screen.getByRole('button', { name: '다음' }));
   await waitFor(() => expect(requested).toContain('2'));
   await status('표시 1건');
-  expect(shown().map((marker) => marker.options.position.latitude)).toEqual([37.002]);
+  expect(shown().map((overlay) => overlay.options.position.latitude)).toEqual([37.002]);
 });
 
 it('숨은 동안 바뀐 핀은 지도가 다시 보일 때 범위를 맞춘다', async () => {
@@ -349,12 +418,11 @@ it('지도가 보이기 전에는 위치를 조회하지 않는다', async () =>
   await status('표시 1건');
 });
 
-it('공고 이름은 HTML로 해석하지 않고 SDK에 넘기지 않는다', async () => {
+it('공고 이름은 HTML로 해석하지 않고 DOM 텍스트로만 넣는다', async () => {
   const title = '<img src=x onerror=alert(1)>';
-  open(announcement('1', title));
+  const { user } = open(announcement('1', title));
   await status('표시 1건');
-  expect(shown()[0]!.options.title).not.toContain('<');
-  act(() => shown()[0]!.click!());
+  await user.click(screen.getByRole('button', { name: `${title}, 미확인` }));
   expect(screen.getByRole('link', { name: `${title} 상세 보기` })).toBeInTheDocument();
   expect(document.querySelector('img[src="x"]')).toBeNull();
 });
@@ -442,72 +510,92 @@ it('단일·다중 주택형과 미확인 공고를 정해진 가격·평수 규
   expect(pin3).toHaveAttribute('data-state', 'unknown');
 });
 
-it('원문 주소를 정규화해 찾고, 블록·동 단위 실패 주소에는 장소명 geocode를 보내지 않고 미표시로 남긴다', async () => {
-  geocodeResponder = (query) => {
-    if (query === '서울특별시 동대문구 청량리동 199') {
-      return [{ jibunAddress: '서울특별시 동대문구 청량리동 199', x: '127.046', y: '37.58' }];
+it('블록·동 주소 공고는 카카오 Places.keywordSearch로 검증된 단지만 표시하고, 모델하우스·타지역·모호한 결과는 거부한다', async () => {
+  keywordResponder = (query) => {
+    if (query === '경기도 김포시 고촌센트럴자이') {
+      return {
+        results: [
+          {
+            place_name: '고촌센트럴자이',
+            address_name: '경기 김포시 고촌읍 신곡리 1068',
+            road_address_name: '경기 김포시 고촌읍 수기로 100',
+            x: '126.768',
+            y: '37.601',
+          },
+          {
+            place_name: '고촌센트럴자이 모델하우스',
+            address_name: '경기 김포시 고촌읍 신곡리 999',
+            x: '126.770',
+            y: '37.602',
+          },
+        ],
+        pagination: { hasNextPage: false },
+      };
     }
-    if (query === '경기도 김포시 고촌읍 신곡리 1068') {
-      return [{ jibunAddress: '경기도 김포시 고촌읍 신곡리 1068', x: '126.768', y: '37.601' }];
+    if (query === '서울특별시 강서구 강서 아파트') {
+      return {
+        results: [
+          {
+            place_name: '강서 아파트',
+            address_name: '부산 강서구 명지동 1234',
+            x: '128.9',
+            y: '35.1',
+          },
+        ],
+        pagination: { hasNextPage: false },
+      };
     }
-    return [];
+    if (query === '경기도 화성시 동탄2 센트럴파크') {
+      return {
+        results: [
+          {
+            place_name: '동탄2 센트럴파크',
+            address_name: '경기 화성시 산척동 123',
+            x: '127.1',
+            y: '37.17',
+          },
+        ],
+        pagination: { hasNextPage: true },
+      };
+    }
+    return { results: [] };
   };
   details = (id) => {
     if (id === '1') {
       return HttpResponse.json(
-        detailOf(id, '서울시 동대문구 청량리동 199번지 외 3필지 일원 (청량리 롯데캐슬)', {
-          region: 'SEOUL',
-          title: '청량리 롯데캐슬',
-          complexes: [],
+        detailOf(id, '경기도 김포시 고촌읍 신곡리 김포신곡6지구 도시개발사업구역 A3BL', {
+          region: 'GYEONGGI',
+          title: '고촌센트럴자이 무순위 입주자모집공고',
+          complexes: [{ id: '1', name: '고촌센트럴자이', address: null, housingModels: [] }],
         }),
       );
     }
     if (id === '2') {
       return HttpResponse.json(
-        detailOf(id, '경기도 김포시 고촌읍 신곡리 김포신곡6지구 도시개발사업구역 A3BL', {
-          region: 'GYEONGGI',
-          title: '고촌센트럴자이 무순위 입주자모집공고',
-          complexes: [
-            {
-              id: '201',
-              name: '고촌센트럴자이',
-              address: '경기도 김포시 고촌읍 신곡리 1068번지',
-              housingModels: [],
-            },
-          ],
-        }),
-      );
-    }
-    if (id === '3') {
-      return HttpResponse.json(
-        detailOf(id, '경기도 화성시 동탄2신도시 A104BL', {
-          region: 'GYEONGGI',
-          title: '동탄2 블록 공고',
-          complexes: [{ id: '301', name: '동탄2 센트럴파크', address: null, housingModels: [] }],
+        detailOf(id, '서울특별시 강서구 화곡동 일원', {
+          region: 'SEOUL',
+          title: '강서 아파트',
+          complexes: [],
         }),
       );
     }
     return HttpResponse.json(
-      detailOf(id, '서울특별시 영등포구 문래동3가 일원', {
-        region: 'SEOUL',
-        title: '문래 동단위 공고',
-        complexes: [],
+      detailOf(id, '경기도 화성시 동탄2신도시 A104BL', {
+        region: 'GYEONGGI',
+        title: '동탄2 센트럴파크',
+        complexes: [{ id: '3', name: '동탄2 센트럴파크', address: null, housingModels: [] }],
       }),
     );
   };
 
   open(
-    announcement('1', '청량리 롯데캐슬'),
-    { ...announcement('2', '고촌센트럴자이'), region: 'GYEONGGI' },
-    { ...announcement('3', '동탄2 블록 공고'), region: 'GYEONGGI' },
-    announcement('4', '문래 동단위 공고'),
+    { ...announcement('1', '고촌센트럴자이'), region: 'GYEONGGI' },
+    announcement('2', '강서 아파트'),
+    { ...announcement('3', '동탄2 센트럴파크'), region: 'GYEONGGI' },
   );
-  await status('표시 2건 · 위치를 못 찾은 2건');
-  expect(shown()).toHaveLength(2);
-  expect(geocoded).toEqual([
-    '서울특별시 동대문구 청량리동 199',
-    '경기도 김포시 고촌읍 신곡리 1068',
-  ]);
+  await status('표시 1건 · 위치를 못 찾은 2건');
+  expect(shown()).toHaveLength(1);
+  expect(shown()[0]!.options.position.latitude).toBe(37.601);
 });
 
 it('커스텀 핀을 키보드로 선택하면 상세 링크로 초점이 옮겨지고, Escape로 닫으면 핀으로 돌아온다', async () => {
@@ -533,14 +621,4 @@ it('커스텀 핀을 키보드로 선택하면 상세 링크로 초점이 옮겨
   await user.keyboard('{Enter}');
   await user.keyboard('{Enter}');
   expect(router.state.location.pathname).toBe('/notice/1');
-});
-
-// 거절된 키는 모듈에 남으므로 마지막에 확인합니다.
-it('지도 인증이 거절되면 핀을 지우고 참고 지도로 바꾼다', async () => {
-  open(announcement('1'));
-  await status('표시 1건');
-  act(() => window.navermap_authFailure!());
-  expect(await screen.findByText(/인증에 실패했습니다/)).toBeVisible();
-  expect(screen.getByText(/참고 지도 · 공고 위치를 표시하지 않습니다/)).toBeVisible();
-  expect(shown()).toHaveLength(0);
 });

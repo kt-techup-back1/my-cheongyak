@@ -1,8 +1,8 @@
-import type { Coordinates, MountedMap, NaverMarker } from './naver-map';
+import type { Coordinates, KakaoOverlay, MountedMap } from './kakao-map';
 import type { PinDisplay } from './pin-summary';
 
-const ZOOM = 16;
-const MARGIN = { top: 48, right: 48, bottom: 48, left: 48, maxZoom: ZOOM };
+const SINGLE_LEVEL = 3;
+const BOUNDS_PADDING = 48;
 const Z_DEFAULT = 10;
 const Z_ACTIVE = 30;
 const Z_SELECTED = 40;
@@ -76,8 +76,8 @@ function createPinElement(
 }
 
 /**
- * 가격·평수 커스텀 핀을 찍고 모두 보이게 지도를 맞춥니다.
- * 선택 상태는 마커를 다시 만들지 않고 돌려준 제어 객체로 갱신합니다.
+ * 카카오맵 clickable CustomOverlay로 가격·평수 핀을 찍고 모두 보이게 지도를 맞춥니다.
+ * 선택 상태는 오버레이를 다시 만들지 않고 돌려준 제어 객체로 갱신합니다.
  */
 export function showNoticePins(
   { maps, map }: MountedMap,
@@ -89,30 +89,29 @@ export function showNoticePins(
   const shown: Array<{
     id: string;
     position: object;
-    marker: NaverMarker;
+    overlay: KakaoOverlay;
     button: HTMLButtonElement;
-    listener: object;
     cleanupDom: () => void;
   }> = pins.map((pin) => {
     const position = new maps.LatLng(pin.location.latitude, pin.location.longitude);
     const { anchor, button, cleanup } = createPinElement(pin, (elevated) => {
       const isSelected = selectedId === pin.id;
-      marker.setZIndex?.(isSelected ? Z_SELECTED : elevated ? Z_ACTIVE : Z_DEFAULT);
+      overlay.setZIndex?.(isSelected ? Z_SELECTED : elevated ? Z_ACTIVE : Z_DEFAULT);
     });
-    // SDK가 문자열을 HTML로 다룰 수 있어 서버에서 받은 공고 이름은 title에 넘기지 않습니다.
-    const marker = new maps.Marker({
+    const overlay = new maps.CustomOverlay({
       map,
       position,
-      title: '공고 위치',
-      icon: { content: anchor },
+      content: anchor,
+      xAnchor: 0.5,
+      yAnchor: 1,
+      clickable: true,
       zIndex: Z_DEFAULT,
     });
     return {
       id: pin.id,
       position,
-      marker,
+      overlay,
       button,
-      listener: maps.Event.addListener(marker, 'click', () => pin.onSelect(false)),
       cleanupDom: cleanup,
     };
   });
@@ -121,15 +120,14 @@ export function showNoticePins(
   const observer = new ResizeObserver(([entry]) => {
     if (!first || !entry?.contentRect.width || !entry.contentRect.height) return;
     observer.disconnect();
-    map.autoResize();
+    map.relayout();
     if (rest.length) {
-      map.fitBounds(
-        shown.map(({ position }) => position),
-        MARGIN,
-      );
+      const bounds = new maps.LatLngBounds();
+      for (const { position } of shown) bounds.extend(position);
+      map.setBounds(bounds, BOUNDS_PADDING, BOUNDS_PADDING, BOUNDS_PADDING, BOUNDS_PADDING);
     } else {
       map.setCenter(first.position);
-      map.setZoom(ZOOM);
+      map.setLevel(SINGLE_LEVEL);
     }
   });
   observer.observe(viewport);
@@ -141,7 +139,7 @@ export function showNoticePins(
         const active = item.id === id;
         item.button.dataset.selected = active ? 'true' : 'false';
         item.button.setAttribute('aria-pressed', active ? 'true' : 'false');
-        item.marker.setZIndex?.(active ? Z_SELECTED : Z_DEFAULT);
+        item.overlay.setZIndex?.(active ? Z_SELECTED : Z_DEFAULT);
       }
     },
     focusPin(id: string) {
@@ -149,10 +147,9 @@ export function showNoticePins(
     },
     clear() {
       observer.disconnect();
-      for (const { marker, listener, cleanupDom } of shown) {
+      for (const { overlay, cleanupDom } of shown) {
         cleanupDom();
-        maps.Event.removeListener(listener);
-        marker.setMap(null);
+        overlay.setMap(null);
       }
     },
   };

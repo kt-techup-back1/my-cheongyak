@@ -241,7 +241,7 @@ export function NoticeExplorer() {
               if (view === 'map') {
                 inspection.result(
                   'map',
-                  '지도 보기로 전환했습니다. 핀 위치는 공고 주소를 네이버지도에서 찾은 결과입니다.',
+                  '지도 보기로 전환했습니다. 핀 위치는 공고 주소를 카카오맵에서 찾은 결과입니다.',
                   { local: true },
                 );
               }
