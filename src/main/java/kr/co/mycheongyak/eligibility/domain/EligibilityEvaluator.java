@@ -20,7 +20,7 @@ public class EligibilityEvaluator {
 
     /** 회원·비회원 공통 답변에서 평가기가 읽는 항목만 추출한다. 미입력 필드는 키를 만들지 않는다. */
     public Evaluation evaluate(EligibilitySource source, ApplicantRole.Personal answers,
-                               RuleSetCatalog.Selection rules) {
+                               RuleSetCatalog.Selection rules, boolean member) {
         var input = JsonNodeFactory.instance.objectNode();
         if (answers.birthDate() != null) {
             input.put("birthDate", answers.birthDate().toString());
@@ -53,10 +53,10 @@ public class EligibilityEvaluator {
                 node.put("recognizedAmountWon", account.accountDepositWon().longValue());
             }
         }
-        return evaluateInput(source, input, rules);
+        return evaluateInput(source, input, rules, member);
     }
 
-    private Evaluation evaluateInput(EligibilitySource source, JsonNode input, RuleSetCatalog.Selection rules) {
+    private Evaluation evaluateInput(EligibilitySource source, JsonNode input, RuleSetCatalog.Selection rules, boolean member) {
         var family = FamilySupply.from(source.supplyType());
         if (family == null && !RuleSetCatalog.supports(source)) {
             return held("UNSUPPORTED_SUPPLY");
@@ -87,7 +87,8 @@ public class EligibilityEvaluator {
 
         JsonNode residence = input.path("residence");
         JsonNode sido = residence.path("current").path("sidoCode");
-        Outcome application = residenceAtNotice(residence, sido, date, notice.residence());
+        var residenceEvaluation = residenceAtNotice(residence, sido, date, notice.residence(), member);
+        Outcome application = residenceEvaluation.outcome();
         Outcome priority = application;
         String priorityGroup = "UNKNOWN";
         if (application == Outcome.MET && notice.isLocalSido(sido.asString())) {
@@ -102,9 +103,12 @@ public class EligibilityEvaluator {
         AccountEvaluation account = evaluateAccount(source.model(), notice, input.path("subscriptionAccount"),
                 application, sido, date, family);
 
-        checks.add(check("APPLICATION_RESIDENCE", "신청 대상 지역", "APPLICATION", application, url));
+        checks.add(residenceEvaluation.residenceCheck("APPLICATION_RESIDENCE", "신청 대상 지역", "APPLICATION",
+                application, url, "현재 인천 거주 정보를 기준으로 공고일에도 신청 대상 지역에 거주한 것으로 추정합니다."));
         if (family == null) {
-            checks.add(check("REGIONAL_RESIDENCE_PRIORITY", "해당지역 우선", "REGIONAL_PRIORITY", priority, url));
+            checks.add(residenceEvaluation.residenceCheck("REGIONAL_RESIDENCE_PRIORITY", "해당지역 우선",
+                    "REGIONAL_PRIORITY", priority, url,
+                    "현재 인천 거주 정보를 기준으로 공고일에도 수도권 기타지역에 해당한 것으로 추정합니다."));
         }
         checks.addAll(List.of(
                 check("SUBSCRIPTION_ACCOUNT_TYPE", "청약통장 종류", "SUBSCRIPTION_ACCOUNT", account.type(), url),
@@ -124,42 +128,52 @@ public class EligibilityEvaluator {
         return new Evaluation(List.of(), reason, "UNKNOWN");
     }
 
-    private static Outcome residenceAtNotice(JsonNode residence, JsonNode sido, LocalDate date,
-                                             RuleSetCatalog.ResidenceRules regions) {
+    private record ResidenceEvaluation(Outcome outcome, boolean assumedCurrentState) {
+        ConditionCheck residenceCheck(String code, String label, String scope, Outcome result, String url,
+                                      String assumedReason) {
+            if (!assumedCurrentState) {
+                return check(code, label, scope, result, url);
+            }
+            return new ConditionCheck(code, label, scope, result.status, assumedReason, url, result.cause, true);
+        }
+    }
+
+    private static ResidenceEvaluation residenceAtNotice(JsonNode residence, JsonNode sido, LocalDate date,
+                                                         RuleSetCatalog.ResidenceRules regions, boolean member) {
         Outcome missing = unanswered(residence);
         if (missing != null) {
-            return missing;
+            return new ResidenceEvaluation(missing, false);
         }
         missing = unanswered(residence.path("current"));
         if (missing != null) {
-            return missing;
+            return new ResidenceEvaluation(missing, false);
         }
         missing = unanswered(sido);
         if (missing != null) {
-            return missing;
+            return new ResidenceEvaluation(missing, false);
         }
 
         JsonNode overseas = residence.path("overseasStayExceeded");
         missing = unanswered(overseas);
         if (missing != null) {
-            return missing;
+            return new ResidenceEvaluation(missing, false);
         }
         if (!"NO".equals(overseas.asString())) {
-            return Outcome.UNVERIFIED;
+            return new ResidenceEvaluation(Outcome.UNVERIFIED, false);
         }
         if (!regions.supports(sido.asString())) {
-            return Outcome.OUTSIDE_SCOPE;
-        }
-        missing = unanswered(residence.path("continuousSince"));
-        if (missing != null) {
-            return missing;
+            return new ResidenceEvaluation(Outcome.OUTSIDE_SCOPE, false);
         }
         JsonNode start = sidoStart(residence, sido);
-        missing = unanswered(start);
-        if (missing != null) {
-            return missing;
+        if (start.isMissingNode()) {
+            // 인천은 거주 시작일을 입력받지 않으므로 서울·경기 공고에서 회원의 현재 거주지를 사용한다.
+            if (member && "28".equals(sido.asString())
+                    && ("11".equals(regions.localSido()) || "41".equals(regions.localSido()))) {
+                return new ResidenceEvaluation(Outcome.MET, true);
+            }
+            return new ResidenceEvaluation(Outcome.NOT_ANSWERED, false);
         }
-        return onOrBefore(start, date) ? Outcome.MET : Outcome.OUTSIDE_SCOPE;
+        return new ResidenceEvaluation(onOrBefore(start, date) ? Outcome.MET : Outcome.OUTSIDE_SCOPE, false);
     }
 
     private static JsonNode sidoStart(JsonNode residence, JsonNode sido) {
