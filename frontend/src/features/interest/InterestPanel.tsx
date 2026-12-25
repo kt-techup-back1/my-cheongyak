@@ -6,6 +6,7 @@ import { errorMessage } from '../../shared/api/errors';
 import { interestQuery } from '../../shared/api/queries';
 import type { Interest, InterestStatus } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/AuthProvider';
+import { isSignInEnabled } from '../../shared/config/runtime';
 import { useAction } from '../../shared/lib/use-action';
 import { ErrorFeedback } from '../../shared/ui/Feedback';
 import { AccountLink } from '../../shared/ui/Links';
@@ -105,6 +106,8 @@ function Controls({ noticeId }: { noticeId: string }) {
 
 export function InterestPanel({ noticeId }: { noticeId: string }) {
   const { status } = useAuth();
+  // 즐겨찾기와 신청 기록은 계정이 있어야 쓸 수 있습니다.
+  if (!isSignInEnabled()) return null;
   return (
     <section className="interest-panel" aria-label="관심 공고">
       {status === 'signedIn' && <Controls noticeId={noticeId} />}
