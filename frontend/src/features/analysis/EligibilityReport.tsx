@@ -75,8 +75,10 @@ function unknownRankNote(result: EligibilityResult, modelSelected: boolean): str
 interface ConditionProps {
   check: ConditionCheck;
   target: ReturnType<typeof questionFor>;
+  /** 비회원은 통장 답변을 기본 질문에서도 확인할 수 있습니다. */
+  guest: boolean;
 }
-function Condition({ check, target }: ConditionProps) {
+function Condition({ check, target, guest }: ConditionProps) {
   return (
     <li data-condition={check.conditionCode}>
       <div className="condition-title">
@@ -95,6 +97,15 @@ function Condition({ check, target }: ConditionProps) {
           </ProfileQuestionLink>
         </p>
       )}
+      {guest &&
+        check.conditionCode === 'SUBSCRIPTION_ACCOUNT_AMOUNT' &&
+        target?.question === 'confirmation' && (
+          <p>
+            시·군·구나 통장 가입일을 모르면{' '}
+            <ProfileLink restore>기본 질문에서 확인하기</ProfileLink>를 눌러 마지막 질문의 확인 칸을
+            고르고 저장해 주세요.
+          </p>
+        )}
       <ExternalLink url={check.evidenceUrl}>근거 공고문 ↗</ExternalLink>
     </li>
   );
@@ -108,9 +119,17 @@ interface Props {
   profile: Profile;
   /** 지금 답할 수 있는 항목입니다. 받지 않는 질문으로는 보내지 않습니다. */
   sections: readonly string[];
+  /** 로그인하지 않고 저장한 답변입니다. */
+  guest?: boolean;
 }
 
-export function EligibilityReport({ result, modelSelected, profile, sections }: Props) {
+export function EligibilityReport({
+  result,
+  modelSelected,
+  profile,
+  sections,
+  guest = false,
+}: Props) {
   const accountSkipped =
     !modelSelected && result.checks.some(({ scope }) => scope === 'SUBSCRIPTION_ACCOUNT');
   const targetFor = (check: ConditionCheck) => {
@@ -173,7 +192,12 @@ export function EligibilityReport({ result, modelSelected, profile, sections }: 
             <h3>{title}</h3>
             <ul className="condition-list">
               {checks.map((check) => (
-                <Condition key={check.conditionCode} check={check} target={targetFor(check)} />
+                <Condition
+                  key={check.conditionCode}
+                  check={check}
+                  target={targetFor(check)}
+                  guest={guest}
+                />
               ))}
             </ul>
           </Fragment>

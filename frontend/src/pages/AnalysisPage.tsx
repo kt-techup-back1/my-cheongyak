@@ -56,6 +56,7 @@ function NoticeAnalysis({ id }: { id: string }) {
       applicant={comparesPartner && params.get('applicant') === 'SPOUSE' ? 'SPOUSE' : 'SELF'}
       profile={profile.data ?? {}}
       sections={source.sections()}
+      guest={source.kind === 'guest'}
       comparesPartner={comparesPartner}
       onSelect={(selection) => {
         const path = ['/analysis', id, selection.supplyId, selection.modelId].filter(Boolean);

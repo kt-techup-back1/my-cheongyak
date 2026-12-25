@@ -34,6 +34,9 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
   const [sidoCode, accountType] = useWatch({ control, name: ['sidoCode', 'accountType'] });
   /** 전에는 인정 금액을 물었습니다. 뜻이 달라 예치금으로 옮기지 않고 다시 묻습니다. */
   const [depositNeeded, setDepositNeeded] = useState(false);
+  /** 사용자가 직접 고를 때만 켭니다. 답을 다시 불러오거나 앞 질문으로 가면 다시 고르게 합니다. */
+  const [confirmed, setConfirmed] = useState(false);
+  const [confirmedOn, setConfirmedOn] = useState<string>();
   const {
     message,
     setMessage,
@@ -48,10 +51,14 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
     onRestored: ({ answers }) => {
       reset(fromAnswers(answers));
       setDepositNeeded(needsDepositAgain(answers.subscriptionAccount));
+      setConfirmed(false);
+      setConfirmedOn(answers.factConfirmationDates?.subscriptionConfirmedOn ?? undefined);
     },
     onRemoved: () => {
       reset(emptyProfile);
       setDepositNeeded(false);
+      setConfirmed(false);
+      setConfirmedOn(undefined);
     },
     onStored,
   });
@@ -72,6 +79,7 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
   function moveTo(next: number) {
     moved.current = true;
     setPosition(next);
+    setConfirmed(false);
   }
   useEffect(() => {
     if (!moved.current) return;
@@ -95,7 +103,7 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
       moveTo(step + 1);
       return;
     }
-    const answers = mergeAnswers(storedAnswers(), getValues());
+    const answers = mergeAnswers(storedAnswers(), getValues(), confirmed);
     if (!Object.keys(answers).length) {
       const text = '항목을 하나 이상 입력해 주세요.';
       setMessage({ text });
@@ -220,6 +228,25 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
               <p className="note">{depositAgainReason}</p>
             )}
           </section>
+          {last && (
+            <div className="confirm-answers">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  disabled={busy}
+                  onChange={({ target }) => setConfirmed(target.checked)}
+                />
+                통장·거주 답변을 오늘 기준으로 확인했어요 (선택)
+              </label>
+              <p>
+                사는 시·도, 거주 시작일, 해외 체류, 청약통장 답변에만 해당합니다.{' '}
+                {confirmedOn
+                  ? `마지막 확인일 ${confirmedOn}. 답을 바꾸고 확인하지 않으면 확인일이 지워집니다.`
+                  : '확인하지 않아도 저장되지만, 분석에서 예치금은 "답변 없음"으로 남습니다.'}
+              </p>
+            </div>
+          )}
           <div className="form-actions">
             <button key={last ? 'save' : 'next'} className="button" type="submit" disabled={busy}>
               {last ? '임시 저장' : '저장 후 계속'}
