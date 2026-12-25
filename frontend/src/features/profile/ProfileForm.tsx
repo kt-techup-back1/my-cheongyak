@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router';
-import { isInspectionEnabled } from '../../shared/config/runtime';
+import { isFamilyEnabled, isInspectionEnabled } from '../../shared/config/runtime';
+import { depositAgainReason, needsDepositAgain } from '../../shared/domain/guest-answers';
 import { inspection, useInspectionContext } from '../../shared/inspection/port';
 import { animatePage } from '../../shared/lib/motion';
-import { PrivacyLink } from '../../shared/ui/Links';
+import { PrivacyLink, type ReturnState } from '../../shared/ui/Links';
 import { PageHeading } from '../../shared/ui/PageHeading';
 import {
   demoProfile,
   emptyDate,
   emptyProfile,
   fromAnswers,
-  toAnswers,
+  mergeAnswers,
   type ProfileValues,
 } from './answers';
 import { QuestionField } from './fields';
@@ -31,12 +32,29 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
     defaultValues: emptyProfile,
   });
   const [sidoCode, accountType] = useWatch({ control, name: ['sidoCode', 'accountType'] });
-  const { message, setMessage, busy, unbornStored, restore, store, remove, withdrawUnborn } =
-    useDraftRequests({
-      onRestored: ({ answers }) => reset(fromAnswers(answers)),
-      onRemoved: () => reset(emptyProfile),
-      onStored,
-    });
+  /** 전에는 인정 금액을 물었습니다. 뜻이 달라 예치금으로 옮기지 않고 다시 묻습니다. */
+  const [depositNeeded, setDepositNeeded] = useState(false);
+  const {
+    message,
+    setMessage,
+    busy,
+    unbornStored,
+    storedAnswers,
+    restore,
+    store,
+    remove,
+    withdrawUnborn,
+  } = useDraftRequests({
+    onRestored: ({ answers }) => {
+      reset(fromAnswers(answers));
+      setDepositNeeded(needsDepositAgain(answers.subscriptionAccount));
+    },
+    onRemoved: () => {
+      reset(emptyProfile);
+      setDepositNeeded(false);
+    },
+    onStored,
+  });
   useInspectionContext(['draft', 'save', 'replace', 'remove'], { draft: () => void restore() });
   useEffect(() => {
     void restore(!restoreRequested);
@@ -77,8 +95,8 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
       moveTo(step + 1);
       return;
     }
-    const answers = toAnswers(getValues());
-    if (!answers) {
+    const answers = mergeAnswers(storedAnswers(), getValues());
+    if (!Object.keys(answers).length) {
       const text = '항목을 하나 이상 입력해 주세요.';
       setMessage({ text });
       inspection.select('save');
@@ -198,6 +216,9 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
               }}
             />
             <p className="profile-question-tip">{question.tip}</p>
+            {question.name === 'deposit' && depositNeeded && (
+              <p className="note">{depositAgainReason}</p>
+            )}
           </section>
           <div className="form-actions">
             <button key={last ? 'save' : 'next'} className="button" type="submit" disabled={busy}>
@@ -211,6 +232,18 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
         <p id="draft-status" role="status" data-tone={message.tone}>
           {message.text}
         </p>
+      </section>
+      <section className="note" aria-labelledby="profile-details-title">
+        <h2 id="profile-details-title">더 많은 조건을 확인하고 싶다면 (선택)</h2>
+        <p>
+          {isFamilyEnabled()
+            ? '가구·배우자·주택·소득 정보를 더 답하면 무주택, 가점, 특별공급 조건까지 분석합니다.'
+            : '세대주 여부와 소득·자산 정보를 더 답하면 더 많은 조건을 분석합니다.'}{' '}
+          위에서 고치던 답은 먼저 임시 저장해 주세요.
+        </p>
+        <Link to="/profile/details" state={{ returnTo } satisfies ReturnState}>
+          추가 정보 입력하기
+        </Link>
       </section>
     </>
   );

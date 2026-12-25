@@ -1,6 +1,8 @@
 import { queryOptions } from '@tanstack/react-query';
+import { toProfile } from '../domain/guest-answers';
 import { request } from './client';
-import type { AnnouncementPage, DiscoveryPage, DiscoveryQuery, Interest } from './types';
+import { isMissingDraft } from './errors';
+import type { AnnouncementPage, DiscoveryPage, DiscoveryQuery, Interest, Profile } from './types';
 
 export type Region = 'SEOUL' | 'GYEONGGI';
 
@@ -75,6 +77,20 @@ export const draftQuery = () =>
   queryOptions({
     queryKey: ['guest-draft'],
     queryFn: ({ signal }) => request('draft', { signal }),
+  });
+
+/** 비회원 답변을 회원 청약 정보와 같은 모양으로 읽습니다. 저장한 답변이 없으면 빈 정보입니다. */
+export const guestProfileQuery = () =>
+  queryOptions({
+    queryKey: ['guest-draft', 'profile'],
+    queryFn: async ({ signal }): Promise<Profile> => {
+      try {
+        return toProfile((await request('draft', { signal })).answers);
+      } catch (error) {
+        if (isMissingDraft(error)) return {};
+        throw error;
+      }
+    },
   });
 
 export const profileQuery = () =>

@@ -85,7 +85,8 @@ API 요청·응답과 오류 코드는 [전체 MVP OpenAPI](../../산출물/02_�
 | `/example/{예시}` | `#example/{예시}` | 예시 공고 상세 |
 | `/analysis/{공고}/{공급}/{주택형}` | `#analysis/…` | 자격 분석. 뒤쪽 값은 생략 가능 |
 | `/profile`, `/profile/restore` | `#profile`, `#profile/restore` | 비회원 답변 입력, 이어보기 |
-| `/profile/edit/{항목}`, `/profile/import` | 없음 | 회원의 항목별 수정, 비회원 답변 가져오기. `?question=`은 해당 질문으로 이동 |
+| `/profile/details` | 없음 | 비회원의 추가 정보(선택) 목록. 회원에게는 내 청약 정보를 보여 줌 |
+| `/profile/edit/{항목}`, `/profile/import` | 없음 | 회원·비회원의 항목별 수정(선호는 회원만), 비회원 답변 가져오기. `?question=`은 해당 질문으로 이동 |
 | `/account`, `/account/password`, `/signup` | `#account`, `#signup` | 로그인·내 계정, 재설정 메일 요청, 가입 |
 | `/saved` | `#saved` | 관심 공고. `?view=applications`는 신청 기록, `?page=`는 쪽 번호 |
 | `/guide`, `/dashboard` | 같은 이름의 해시 | 신청 안내, 내 청약 준비 |
@@ -94,7 +95,7 @@ API 요청·응답과 오류 코드는 [전체 MVP OpenAPI](../../산출물/02_�
 - 해시 주소는 `/`, `/prototype-layout`, `/first-integration`에서, 위 표의 이름만 바꿉니다. 메일 링크(`/#reset-password/{token}`, `/#verify-email/{token}`)는 토큰이 서버 기록에 남지 않도록 주소를 그대로 두고 화면이 해시를 직접 읽습니다. 초기 비교 화면(`/first-integration`)은 탐색 화면과 겹쳐 따로 옮기지 않았습니다.
 - 서버의 401은 로그인한 요청에서만 토큰을 한 번 재발급하고 원래 요청을 한 번 다시 보냅니다. 토큰은 메모리에만 둡니다. 브라우저에는 로그인한 적이 있다는 표시만 남겨 새로고침 때 재발급을 요청합니다.
 - 429는 `Retry-After`의 초를 안내하고 자동으로 다시 보내지 않습니다. 501은 미구현으로, 응답을 받지 못하면 연결 문제로 안내합니다. 화면을 그리다 실패하면 메뉴를 남기고 새로고침을 안내합니다. 전환 전 화면과 달리 공고 목록의 501도 예시 공고로 바꾸지 않습니다.
-- `index.html`의 `data-inspection`, `data-draft`, `data-email`, `data-unborn`, `data-naver-map-client-id`는 서버가 문자열로 바꾸는 속성입니다. 빌드 뒤에도 남아 있는지 `run build`가 확인합니다. `data-email="on"`(`my-cheongyak.auth.email-enabled=true`)일 때만 확인·재설정 메일을 요청하는 버튼과 링크를 보여 줍니다. 메일 링크를 여는 화면은 설정과 관계없이 남습니다. `data-unborn="on"`(`my-cheongyak.privacy.sensitive-profile-collection-enabled=true`)일 때만 태아 수의 별도 동의와 입력란을 보여 줍니다. 꺼져 있으면 화면은 태아 수를 보내지 않습니다.
+- `index.html`의 `data-inspection`, `data-draft`, `data-email`, `data-unborn`, `data-family`, `data-naver-map-client-id`는 서버가 문자열로 바꾸는 속성입니다. 빌드 뒤에도 남아 있는지 `run build`가 확인합니다. `data-email="on"`(`my-cheongyak.auth.email-enabled=true`)일 때만 확인·재설정 메일을 요청하는 버튼과 링크를 보여 줍니다. 메일 링크를 여는 화면은 설정과 관계없이 남습니다. `data-unborn="on"`(`my-cheongyak.privacy.sensitive-profile-collection-enabled=true`)일 때만 태아 수의 별도 동의와 입력란을 보여 줍니다. 꺼져 있으면 화면은 태아 수를 보내지 않습니다. `data-family="on"`(`my-cheongyak.privacy.family-profile-collection-enabled=true`)일 때만 비회원에게 가구·배우자·주택 정보를 묻습니다. 꺼져 있으면 비회원 화면은 그 값을 빼고 저장합니다.
 
 ## 검증 결과
 

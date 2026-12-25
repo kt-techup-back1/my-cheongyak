@@ -76,9 +76,11 @@ interface Props {
   supplyId: string | undefined;
   modelId: string | undefined;
   applicant: Applicant;
-  /** 회원의 저장한 답변입니다. 비회원이면 undefined입니다. */
-  profile: Profile | undefined;
-  /** 프로필에서 배우자 명의도 비교하기로 한 회원입니다. */
+  /** 저장한 답변입니다. 조회하지 못했으면 비어 있습니다. */
+  profile: Profile;
+  /** 지금 답할 수 있는 항목입니다. */
+  sections: readonly string[];
+  /** 저장한 답변에서 배우자 명의도 비교하기로 했습니다. */
   comparesPartner: boolean;
   /** 선택을 주소에 남겨, 답변을 고치고 돌아오거나 새로고침해도 같은 조합을 봅니다. */
   onSelect: (selection: AnalysisSelection) => void;
@@ -90,6 +92,7 @@ export function AnalysisForm({
   modelId,
   applicant,
   profile,
+  sections,
   comparesPartner,
   onSelect,
 }: Props) {
@@ -107,7 +110,7 @@ export function AnalysisForm({
     queryFn: async ({ signal }) => {
       const result = await request('eligibility', {
         params: { announcementId: notice.id, supplyId: selection.supplyId },
-        // 비회원 요청에 명의를 보내면 서버가 거절하므로 배우자 명의일 때만 보냅니다.
+        // 생략하면 본인 명의입니다.
         query: {
           housingModelId: selection.modelId || undefined,
           applicant: selection.applicant === 'SPOUSE' ? 'SPOUSE' : undefined,
@@ -223,6 +226,7 @@ export function AnalysisForm({
             result={data}
             modelSelected={selection.modelId !== ''}
             profile={profile}
+            sections={sections}
           />
         )}
         {message && (

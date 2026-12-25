@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useController, type Control } from 'react-hook-form';
+import { guestUnbornRetention } from '../../shared/domain/guest-answers';
 import { UnbornChildField } from '../../shared/ui/UnbornChildField';
 import { isEmptyDate, toIsoDate, type ProfileValues } from './answers';
 import type { Question } from './questions';
@@ -82,7 +83,7 @@ function AmountField({ question, control, disabled }: FieldProps<'amount'>) {
   const { field } = useController({ control, name: question.name });
   return (
     <label>
-      인정 금액{' '}
+      예치금{' '}
       <span className="amount-input-row">
         <input
           type="number"
@@ -112,7 +113,7 @@ function UnbornField({ question, control, disabled, unbornStored, onWithdraw }: 
       value={field.value === '' ? null : Number(field.value)}
       stored={unbornStored}
       disabled={disabled}
-      retention="처음 저장한 때부터 7일 동안, 계정으로 옮기면 직접 지우거나 탈퇴할 때까지 보관합니다."
+      retention={guestUnbornRetention}
       onChange={(count) => field.onChange(count === null ? '' : String(count))}
       onWithdraw={onWithdraw}
     />

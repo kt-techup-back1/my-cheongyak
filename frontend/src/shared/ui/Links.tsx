@@ -52,7 +52,7 @@ interface ProfileQuestionLinkProps {
   children: ReactNode;
 }
 
-/** 회원이 질문 하나에 바로 답하고, 저장하면 보던 화면으로 돌아옵니다. */
+/** 질문 하나에 바로 답하고, 저장하면 보던 화면으로 돌아옵니다. */
 export function ProfileQuestionLink({ section, question, children }: ProfileQuestionLinkProps) {
   const { pathname, search } = useLocation();
   const state: ReturnState = { returnTo: pathname + search };

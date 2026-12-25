@@ -43,6 +43,7 @@ SERVICE_ORIGIN=http://localhost:24173 ./gradlew bootRun
 | `FRONTEND_DRAFT` | 켜짐 | `off`면 답변·분석을 열지 않는 환경(demo·운영)을 재현합니다 |
 | `FRONTEND_EMAIL` | 켜짐 | `off`면 메일 확인·재설정을 열지 않는 환경(demo·운영 기본)을 재현합니다. 값을 정했다면 `on`일 때만 켭니다 |
 | `FRONTEND_UNBORN` | 꺼짐 | `on`이면 태아 수를 별도 동의와 함께 묻는 환경을 재현합니다. 백엔드도 `MYCHEONGYAK_PRIVACY_SENSITIVEPROFILECOLLECTIONENABLED=true`로 켜야 저장됩니다 |
+| `FRONTEND_FAMILY` | 꺼짐 | `on`이면 비회원에게도 가구·배우자·주택 정보를 묻는 환경(demo 기본)을 재현합니다. 백엔드도 `my-cheongyak.privacy.family-profile-collection-enabled=true`로 켜야 저장됩니다 |
 | `NAVER_MAPS_WEB_CLIENT_ID` | 없음 | 네이버지도 브라우저용 Client ID |
 
 전환 전 화면은 `npm --prefix frontend start`(검증 모드는 `run legacy:dev`)로 엽니다.

@@ -104,13 +104,19 @@ interface Props {
   result: EligibilityResult;
   /** 청약통장 조건은 주택형을 골라야 판정합니다. */
   modelSelected: boolean;
-  /** 회원의 저장한 답변입니다. 답하지 않은 질문으로 바로 가는 링크를 만듭니다. */
-  profile: Profile | undefined;
+  /** 저장한 답변입니다. 답하지 않은 질문으로 바로 가는 링크를 만듭니다. */
+  profile: Profile;
+  /** 지금 답할 수 있는 항목입니다. 받지 않는 질문으로는 보내지 않습니다. */
+  sections: readonly string[];
 }
 
-export function EligibilityReport({ result, modelSelected, profile }: Props) {
+export function EligibilityReport({ result, modelSelected, profile, sections }: Props) {
   const accountSkipped =
     !modelSelected && result.checks.some(({ scope }) => scope === 'SUBSCRIPTION_ACCOUNT');
+  const targetFor = (check: ConditionCheck) => {
+    const target = questionFor(check, result.applicant, profile);
+    return target && sections.includes(target.section) ? target : undefined;
+  };
   const causes = result.deferralCauses ?? [];
   const rankNote = unknownRankNote(result, modelSelected);
   return (
@@ -167,11 +173,7 @@ export function EligibilityReport({ result, modelSelected, profile }: Props) {
             <h3>{title}</h3>
             <ul className="condition-list">
               {checks.map((check) => (
-                <Condition
-                  key={check.conditionCode}
-                  check={check}
-                  target={profile && questionFor(check, result.applicant, profile)}
-                />
+                <Condition key={check.conditionCode} check={check} target={targetFor(check)} />
               ))}
             </ul>
           </Fragment>

@@ -34,6 +34,11 @@ it('로그인하지 않아도 가족 정보의 근거, 보관 기간, 권리와 
   expect(
     section('5. 보관 기간').getByText(/^처음 저장한 때부터 7일\. 답변을 고쳐도/),
   ).toBeVisible();
+  // 비회원도 가족 정보를 답할 수 있어, 묻지 않는다는 예전 설명이 남으면 안 됩니다.
+  expect(section('3. 가족 정보').getByText(/로그인하지 않아도 입력할 수 있고/)).toBeVisible();
+  expect(section('5. 보관 기간').getByText('로그인하지 않고 입력한 가족 정보')).toBeVisible();
+  expect(screen.getByRole('main')).not.toHaveTextContent('가족 정보를 묻지 않습니다');
+  expect(screen.getByRole('main')).not.toHaveTextContent('가족 정보도 묻지 않습니다');
   expect(section('10. 이용자의 권리').getByText(/계정 삭제는 아직 화면에서/)).toBeVisible();
   expect(section('11. 문의 창구').getByText(/가족 정보의 출처 확인/)).toBeVisible();
 });
@@ -51,7 +56,8 @@ it('태아 수는 비회원에게도 동의를 받고 묻는다고 알리고, �
 
   const consent = text('4. 따로 동의받는 민감정보');
   expect(consent).toContain('로그인 여부와 관계없이');
-  expect(consent).toContain('계정으로 옮기기 전에는 분석 결과에 반영하지 않습니다');
+  expect(consent).toContain('추가 정보의 가구 정보까지 답하면 분석 결과에 반영합니다');
+  expect(consent).not.toContain('반영하지 않습니다');
   expect(consent).toContain('동의 철회하고 지우기');
 
   const period = text('5. 보관 기간');

@@ -28,6 +28,8 @@ export default defineConfig(({ mode }) => {
         email: (process.env.FRONTEND_EMAIL ?? 'on') === 'on',
         // 백엔드의 태아 수 수집 설정처럼 기본은 끕니다.
         unborn: process.env.FRONTEND_UNBORN === 'on',
+        // 백엔드의 로컬 기본값처럼 끕니다. 켜려면 백엔드 설정도 함께 켭니다.
+        family: process.env.FRONTEND_FAMILY === 'on',
         mapClientId: process.env.NAVER_MAPS_WEB_CLIENT_ID?.trim() ?? '',
       }),
     ],

@@ -8,4 +8,6 @@ export const isDraftEnabled = () => settings().draft !== 'off';
 export const isEmailEnabled = () => settings().email === 'on';
 /** 태아 수는 서버가 받는 환경에서만 별도 동의를 받고 묻습니다. 값이 없어도 묻지 않습니다. */
 export const isUnbornEnabled = () => settings().unborn === 'on';
+/** 비회원의 가족 정보는 서버가 받는 환경에서만 묻습니다. 값이 없어도 묻지 않습니다. */
+export const isFamilyEnabled = () => settings().family === 'on';
 export const naverMapClientId = () => settings().naverMapClientId ?? '';

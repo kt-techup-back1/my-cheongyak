@@ -11,6 +11,7 @@ import kr.co.mycheongyak.member.profile.persistence.ProfileSubscription;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -28,6 +29,19 @@ class ProfileDraftMapper {
         this.mapper = mapper;
         this.validator = validator;
         this.confirmations = confirmations;
+    }
+
+    /**
+     * 비회원 첫 통합 답변은 통장 종류만 받고 분석은 보유 여부({@code hasAccount})가 true일 때만 통장을 읽습니다.
+     * 그래서 분석하거나 이관하기 전에 종류로 보유 여부를 정합니다. 예: NONE → false, 그 밖의 종류 → true.
+     * 종류에 답하지 않았으면 비워 두고, 답변에 이미 있는 보유 여부는 바꾸지 않습니다.
+     */
+    static JsonNode withAccountOwnership(JsonNode answers) {
+        if (answers.path("subscriptionAccount") instanceof ObjectNode account
+                && account.path("type").isString() && !account.has("hasAccount")) {
+            account.put("hasAccount", !"NONE".equals(account.path("type").asString()));
+        }
+        return answers;
     }
 
     ProfileDraftStorage.Draft map(JsonNode answers) {

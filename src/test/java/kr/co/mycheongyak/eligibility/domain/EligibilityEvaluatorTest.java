@@ -1,7 +1,10 @@
 package kr.co.mycheongyak.eligibility.domain;
 
 import kr.co.mycheongyak.housing.application.EligibilitySource;
-import kr.co.mycheongyak.member.guest.application.GuestAnswersValidator;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.AccountType;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.OverseasStay;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Residence;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Subscription;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,7 +27,6 @@ class EligibilityEvaluatorTest {
     private static final String OFFICIAL_URL = "https://www.xn--hj2b8hr9b52bo7rgihfns6hhx0a.com/assets/pdf/"
             + "%EC%9E%85%EC%A3%BC%EC%9E%90%EB%AA%A8%EC%A7%91%EA%B3%B5%EA%B3%A0_%EC%B6%95%EC%95%BD.pdf#page=1";
 
-    private final GuestAnswersValidator validator = new GuestAnswersValidator();
     private final RuleSetCatalog catalog = new RuleSetCatalog();
     private final EligibilityEvaluator evaluator = new EligibilityEvaluator(catalog);
     private JsonNode fixture;
@@ -125,7 +127,8 @@ class EligibilityEvaluatorTest {
         assertThat(gyeonggi.path("priorityGroup").asString()).as("gyeonggiAtNotice 지역 그룹 기대값")
                 .isEqualTo("METROPOLITAN_OTHER");
         assertConditionBoundary(gyeonggi);
-        assertThat(check(evaluate(gyeonggi), ACCOUNT_AMOUNT).unknownCause()).isEqualTo("RULE_NOT_VERIFIED");
+        // 신청 명의자의 거주지별 예치금(경기 200만 원)을 회원·비회원에 똑같이 적용합니다.
+        assertThat(check(evaluate(gyeonggi), ACCOUNT_AMOUNT).status()).isEqualTo("MET");
     }
 
     /** 규칙에서 확인하지 않은 통장 종류는 충족·미충족을 단정하지 않는지 확인합니다. */
@@ -135,7 +138,7 @@ class EligibilityEvaluatorTest {
         assertConditionBoundary("unverifiedAccountType");
     }
 
-    /** "모르겠어요(UNKNOWN)"와 "답하지 않음(NOT_ANSWERED)"을 구분하는지 확인합니다. */
+    /** 확인할 수 없는 답(UNKNOWN)과 답하지 않은 항목(생략·null, NOT_ANSWERED)을 구분하는지 확인합니다. */
     @Test
     void separatesUnknownFromNotAnswered() {
         for (String name : List.of("overseasStayExceeded", "overseasStayUnknown", "overseasStayNotAnswered",
@@ -148,13 +151,13 @@ class EligibilityEvaluatorTest {
             assertThat(check(result, REGIONAL_PRIORITY).status()).as("%s 지역 우선", name)
                     .isEqualTo(scenario.path("expectedRegionalResidencePriority").asString());
             if ("incheonCurrentOnly".equals(name)) {
-                assertThat(check(result, "APPLICATION_RESIDENCE").status()).isEqualTo("UNKNOWN");
+                assertThat(check(result, "APPLICATION_RESIDENCE").status()).isEqualTo("NOT_ANSWERED");
             }
 
             for (ConditionCheck condition : result.checks()) {
                 var cause = assertThat(condition.unknownCause()).as("%s / %s", name, condition.conditionCode());
                 if ("UNKNOWN".equals(condition.status())) {
-                    cause.isIn("USER_UNSURE", "SOURCE_MISSING", "RULE_NOT_VERIFIED", "OUT_OF_INPUT_SCOPE");
+                    cause.isIn("SOURCE_MISSING", "RULE_NOT_VERIFIED", "OUT_OF_INPUT_SCOPE");
                 } else {
                     cause.isNull();
                 }
@@ -165,7 +168,7 @@ class EligibilityEvaluatorTest {
     /** 지원하지 않는 공급, 검증 안 한 규칙, 공고 근거가 없는 경우는 판정 대신 이유를 달아 보류하는지 확인합니다. */
     @Test
     void holdsUnsupportedOrUnverifiedConditions() {
-        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var answers = personal(scenario("seoulAtBoundary").path("answers"));
         var selectedRules = catalog.select(munrae);
         var noRules = new RuleSetCatalog.Selection(null, null);
 
@@ -185,7 +188,7 @@ class EligibilityEvaluatorTest {
     @Test
     void leavesAllAccountConditionsUnansweredWithoutSelectedModel() {
         var source = source("PRIVATE", null, OFFICIAL_URL);
-        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var answers = personal(scenario("seoulAtBoundary").path("answers"));
 
         var result = evaluator.evaluate(source, answers, catalog.select(source));
 
@@ -201,7 +204,7 @@ class EligibilityEvaluatorTest {
         var modelWithoutArea = new EligibilitySource.Model(model.id(), null, model.householdCount(),
                 model.quantityStatus());
         var source = source("PRIVATE", modelWithoutArea, OFFICIAL_URL);
-        var answers = validator.validate(scenario("overseasStayNotAnswered").path("answers"));
+        var answers = personal(scenario("overseasStayNotAnswered").path("answers"));
 
         var result = evaluator.evaluate(source, answers, catalog.select(source));
 
@@ -217,7 +220,7 @@ class EligibilityEvaluatorTest {
         var modelWithoutArea = new EligibilitySource.Model(model.id(), null, model.householdCount(),
                 model.quantityStatus());
         var source = source("PRIVATE", modelWithoutArea, OFFICIAL_URL, "fixture:2026000560:revised", 2);
-        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var answers = personal(scenario("seoulAtBoundary").path("answers"));
         var noRules = new RuleSetCatalog.Selection(null, null);
 
         assertHeld(evaluator.evaluate(source, answers, noRules), "MISSING_NOTICE_EVIDENCE");
@@ -230,7 +233,7 @@ class EligibilityEvaluatorTest {
     @Test
     void keepsVerifiedLawWhenNoticeFingerprintChanges() {
         var revised = source("PRIVATE", model, OFFICIAL_URL, "fixture:2026000560:revised", 2);
-        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var answers = personal(scenario("seoulAtBoundary").path("answers"));
         var originalRules = catalog.select(munrae);
         var revisedRules = catalog.select(revised);
 
@@ -259,7 +262,7 @@ class EligibilityEvaluatorTest {
     })
     void selectsOnlyApplicableLawOutsideMunraeDate(LocalDate date, String expectedKey) {
         var dated = withNoticeDate(date);
-        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var answers = personal(scenario("seoulAtBoundary").path("answers"));
         var rules = catalog.select(dated);
 
         assertThat(rules.lawRuleSetKey()).isEqualTo(expectedKey);
@@ -285,7 +288,7 @@ class EligibilityEvaluatorTest {
             "2027-11-26, LAW:HSR:MOLIT-1635-DEFERRED:ELDERLY_PARENT_SUPPORT"
     })
     void selectsFamilyLawOnlyWithMatchingNotice(LocalDate date, String expectedKey) {
-        var original = catalog.noticeRules(munrae, catalog.select(munrae));
+        var original = catalog.verifiedNotice(munrae, catalog.select(munrae));
         var registered = new RuleSetCatalog(new RuleSetCatalog.NoticeRules(date, "test:notice",
                 "test:fingerprint", original.region(), original.localYears(), original.residence(),
                 original.deposit(),
@@ -308,14 +311,14 @@ class EligibilityEvaluatorTest {
     @Test
     void evaluatesAnotherDateOnlyWithMatchingNoticeEvidence() {
         // 날짜에 따른 선택만 검증하기 위해 S03 조건을 테스트 전용 공고에 복사합니다.
-        var original = catalog.noticeRules(munrae, catalog.select(munrae));
+        var original = catalog.verifiedNotice(munrae, catalog.select(munrae));
         var date = LocalDate.of(2026, 11, 23);
         var registered = new RuleSetCatalog(new RuleSetCatalog.NoticeRules(date, "test:notice",
                 "test:fingerprint", original.region(), original.localYears(), original.residence(),
                 original.deposit(), original.accountPeriod(), null, null, null));
         var dated = new EligibilitySource(munrae.announcementId(), 2, "test:fingerprint", date,
                 OFFICIAL_URL, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());
-        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var answers = personal(scenario("seoulAtBoundary").path("answers"));
         var rules = registered.select(dated);
 
         assertThat(rules.noticeRuleSetKey()).isEqualTo("test:notice");
@@ -330,7 +333,7 @@ class EligibilityEvaluatorTest {
     void holdsAnotherDateWithoutOfficialEvidence() {
         var dated = new EligibilitySource(munrae.announcementId(), 2, "test:fingerprint", LocalDate.of(2026, 11, 23),
                 null, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());
-        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var answers = personal(scenario("seoulAtBoundary").path("answers"));
         assertThat(catalog.select(dated)).isEqualTo(new RuleSetCatalog.Selection(null, null));
         assertHeld(evaluator.evaluate(dated, answers, catalog.select(dated)), "MISSING_NOTICE_EVIDENCE");
     }
@@ -338,7 +341,7 @@ class EligibilityEvaluatorTest {
     @Test
     void holdsMissingNoticeDateEvenWithPreviouslySelectedRules() {
         var undated = withNoticeDate(null);
-        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var answers = personal(scenario("seoulAtBoundary").path("answers"));
 
         assertThat(catalog.select(undated)).isEqualTo(new RuleSetCatalog.Selection(null, null));
         assertHeld(evaluator.evaluate(undated, answers, catalog.select(munrae)), "MISSING_NOTICE_EVIDENCE");
@@ -347,7 +350,7 @@ class EligibilityEvaluatorTest {
     @Test
     void rejectsPreviousLawAfterAmendment() {
         var amended = withNoticeDate(LocalDate.of(2026, 11, 24));
-        var answers = validator.validate(scenario("seoulAtBoundary").path("answers"));
+        var answers = personal(scenario("seoulAtBoundary").path("answers"));
 
         assertHeld(evaluator.evaluate(amended, answers, catalog.select(munrae)), "RULE_NOT_VERIFIED");
     }
@@ -420,7 +423,32 @@ class EligibilityEvaluatorTest {
     }
 
     private EligibilityEvaluator.Evaluation evaluateAnswers(EligibilitySource source, JsonNode answers) {
-        return evaluator.evaluate(source, validator.validate(answers), catalog.select(source));
+        return evaluator.evaluate(source, personal(answers), catalog.select(source));
+    }
+
+    /** 회원·비회원 답변이 분석 직전에 바뀌는 모양으로 표본을 읽습니다. 생략과 null은 모두 미입력입니다. */
+    private static ApplicantRole.Personal personal(JsonNode answers) {
+        var area = answers.path("residence");
+        var stay = area.path("overseasStayExceeded");
+        var since = area.path("continuousSince").path(0);
+        var residence = area.isObject() ? new Residence(text(area.path("current").path("sidoCode")),
+                text(area.path("current").path("sigunguCode")),
+                stay.isString() ? OverseasStay.valueOf(stay.asString()) : null, null, null,
+                text(since.path("regionCode")), date(since.path("since")), null, null) : null;
+        var account = answers.path("subscriptionAccount");
+        var subscription = account.isObject() ? new Subscription(account.path("hasAccount").asBoolean(),
+                AccountType.valueOf(account.path("type").asString()), date(account.path("qualifyingJoinedOn")),
+                null, null, null, null, account.path("depositWon").asLong(), null) : null;
+        return new ApplicantRole.Personal(date(answers.path("birthDate")), null, residence, subscription,
+                null, null, null, null);
+    }
+
+    private static String text(JsonNode value) {
+        return value.isString() ? value.asString() : null;
+    }
+
+    private static LocalDate date(JsonNode value) {
+        return value.isString() ? LocalDate.parse(value.asString()) : null;
     }
 
     private static ConditionCheck check(EligibilityEvaluator.Evaluation result, String code) {
