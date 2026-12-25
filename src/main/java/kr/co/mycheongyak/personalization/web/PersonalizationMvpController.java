@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import kr.co.mycheongyak.common.ApiInput;
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
+import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
 import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import kr.co.mycheongyak.common.web.ContractJsonRequest;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentityResolver;
@@ -26,12 +27,14 @@ class PersonalizationMvpController {
     private final PersonalizationMvpService service;
     private final AnalysisIdentityResolver identity;
     private final ContractJsonRequest input;
+    private final RequestRateLimiter limiter;
 
     PersonalizationMvpController(PersonalizationMvpService service, AnalysisIdentityResolver identity,
-                                 ContractJsonRequest input) {
+                                 ContractJsonRequest input, RequestRateLimiter limiter) {
         this.service = service;
         this.identity = identity;
         this.input = input;
+        this.limiter = limiter;
     }
 
     @PostMapping("/recommendations")
@@ -48,7 +51,7 @@ class PersonalizationMvpController {
                 && query.minExclusiveAreaM2().compareTo(query.maxExclusiveAreaM2()) > 0) {
             throw ApiException.invalidRequest();
         }
-        return service.search(caller, query);
+        return limiter.runAnalysis(() -> service.search(caller, query));
     }
 
 }
