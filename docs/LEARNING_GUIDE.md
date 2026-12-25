@@ -92,7 +92,7 @@ sequenceDiagram
 
 **의존성 주입(DI)이 필요한 이유** · Controller가 `new AnnouncementQueryService(new ...Repository())`처럼 직접 만들면, 테스트에서 가짜 Repository로 바꿀 방법이 없고 객체 생성 순서도 직접 관리해야 합니다. Spring은 시작할 때 필요한 객체(Bean)를 한 번 만들어 두고, 생성자의 매개변수 타입을 보고 알맞은 Bean을 넣어 줍니다. 이 프로젝트는 모든 곳에서 **생성자 주입**을 씁니다. 필드를 `final`로 둘 수 있고, 테스트에서는 `new AnnouncementQueryService(mock(AnnouncementRepository.class))`처럼 가짜를 직접 넣을 수 있습니다(`AnnouncementQueryServiceTest` 참고).
 
-**프로필** · 같은 코드를 상황별로 다르게 띄우는 스위치입니다. 정확한 의미는 `ScaffoldingProfiles.java` 주석에 표로 정리되어 있습니다. 요약하면 `local`·`shared-dev`·`development`·`test`에서만 비회원 임시 답변·자격 분석 같은 개발 프로필 한정 경로가 켜지고, `demo`가 섞이거나 프로필이 없으면 더 엄격하게 동작합니다. 구현이 끝난 가입·로그인·재발급·로그아웃은 개발·`demo`에서 열리고, 운영은 `SIGN_IN_ENABLED=true`를 설정해야 열립니다. 단, 개발용 `gradlew bootRun`은 프로필을 지정하지 않으면 `local`로 실행합니다(`build.gradle`).
+**프로필** · 같은 코드를 상황별로 다르게 띄우는 스위치입니다. 정확한 의미는 `ScaffoldingProfiles.java` 주석에 표로 정리되어 있습니다. 요약하면 `local`·`shared-dev`·`development`·`test`에서만 미구현 API(501)와 아직 공개하지 않은 회원·관리자 경로가 켜지고, `demo`가 섞이거나 프로필이 없으면 더 엄격하게 동작합니다. 비회원 임시 답변·자격 분석은 `GUEST_API_ENABLED` 설정으로 열며 개발·`demo`는 기본 켜짐, 운영은 기본 꺼짐입니다. 추천·자격 요약·가점·시설·도보 경로도 같은 설정을 따르지만 개발·`demo`에서만 열립니다. 구현이 끝난 가입·로그인·재발급·로그아웃은 개발·`demo`에서 열리고, 운영은 `SIGN_IN_ENABLED=true`를 설정해야 열립니다. 단, 개발용 `gradlew bootRun`은 프로필을 지정하지 않으면 `local`로 실행합니다(`build.gradle`).
 
 **DB 설정 검사** · DB에 연결하기 전에 `common/config/DatabaseSettingsCheck`가 접속 주소·계정의 흔한 실수를 확인하고, 문제가 있으면 원인과 해결 방법을 알려 주며 시작을 멈춥니다.
 
@@ -157,7 +157,7 @@ stateDiagram-v2
 
 ## 5. 비회원 입력 → 자격 분석 흐름
 
-개발 프로필에서 자격 분석 요청마다 최신 비회원 초안과 공고 개정을 읽습니다. 공식 취소 또는 출처 미확인 공고는 평가 없이 사유와 빈 조건 목록을 반환합니다.
+자격 분석 API가 열린 환경에서는 요청마다 최신 비회원 초안과 공고 개정을 읽고, 회원과 같은 분석(`MemberEligibilityService`)으로 판정합니다. 공식 취소 또는 출처 미확인 공고는 평가 없이 사유와 빈 조건 목록을 반환합니다.
 
 ```mermaid
 sequenceDiagram
@@ -165,16 +165,17 @@ sequenceDiagram
     participant G as GuestDraftController
     participant GS as GuestDraftService
     participant E as EligibilityService
-    participant Q as AnnouncementQueryService
+    participant M as MemberEligibilityService
     B->>G: POST /api/v1/guest/draft (답변 JSON)
     G->>G: 본문 검증 (GuestAnswersRequest → Validator, 틀리면 400)
     G->>GS: 저장 (토큰 해시, 만료 = 지금 + 168시간)
     GS-->>B: 201 + 쿠키
     B->>E: POST …/supplies/2050/eligibility (쿠키, EligibilityController 경유)
     E->>GS: requireActiveAnswers(쿠키) – 없거나 만료면 404
-    E->>Q: requireEligibilitySource(공고, 공급, 주택형) – 유효한 조합이 없으면 404
-    E->>E: 취소·출처 확인 → 기준일·규칙 집합 → 조건별 판정
-    E-->>B: 200 (조건별 MET / NOT_MET / NOT_ANSWERED / UNKNOWN, 종합 NEEDS_REVIEW)
+    E->>M: analyzeSupply(비회원 답변, 공고, 공급, 주택형, 명의) – 회원과 같은 분석
+    M->>M: 공고 조합 확인(없으면 404) → 취소·출처 확인 → 조건별 판정
+    M-->>E: 분석 결과
+    E-->>B: 200 (조건별 MET / NOT_MET / NOT_ANSWERED / UNKNOWN, 종합 MET / NOT_MET / NEEDS_REVIEW)
 ```
 
 개인 경로(초안, 자격 분석)는 Controller에 닿기 전에 `PersonalRequestFilter`가 응답 캐시 금지(no-store), 쓰기 요청의 정확한 Origin 확인(아니면 403), CSRF 처리를 먼저 합니다. 그래서 Controller 코드에는 보안 검사를 다시 넣지 않습니다.
@@ -186,12 +187,12 @@ sequenceDiagram
 | 공고 → 단지 → 주택형, 공고 → 공급 | 한 공고에 단지·공급(일반·특별)이 여러 개. 주택형은 단지에 속하지만 소속이 불명확하면 `notice_complex_id`가 null이며 추정하지 않음 | `AnnouncementDetail`, ERD |
 | 일반공급 / 특별공급 | 공급 세부 유형(`GENERAL`, `NEWLYWED` 등)에서 파생. 한 공고에 같은 유형은 하나 | `NoticeSupply`, 06 청약 규칙 |
 | 기준일 | 자격 판단 날짜는 **공식 공고일**. 예: S03 공고일 2026-11-13 | `EligibilitySource`, S03 |
-| MET / NOT_MET / NOT_ANSWERED / UNKNOWN | 충족 / 미충족 / 사용자가 답하지 않음(키 생략) / 판단 불가(값이 null이거나 근거 부족) | `ConditionCheck`, 06 청약 규칙 151행 |
+| MET / NOT_MET / NOT_ANSWERED / UNKNOWN | 충족 / 미충족 / 사용자가 답하지 않음(키 생략 또는 null) / 판단 불가(근거 부족) | `ConditionCheck`, 06 청약 규칙 151행 |
 | null / 0 / 미답변 / 누락 | 세대 수 0은 "0세대 확인", null은 "모름". 원천에서 받지 못한 필드는 `missingFields`에 기록 | `NoticeQuantity`, `AnnouncementDetail` |
 | 원천 데이터 vs 서비스 데이터 | 원천 키(`house_manage_no`, `notice_no`)와 원문 URL은 근거, ID·revision은 우리 서비스가 부여 | V2 마이그레이션, ERD |
 | revision | 공고 내용·상태가 의미 있게 바뀔 때만 증가. 자격 결과에 어떤 버전으로 판단했는지 기록 | `AnnouncementImportService` |
 | 비회원 초안 소유·만료 | 쿠키 토큰의 해시로 소유 확인, 최초 저장 후 168시간 만료, 교체해도 연장 없음 | `GuestDraftService`, 03 보안 요구사항 |
-| 잘못된 판정 방지 | 모르면 UNKNOWN. 근거 없이 NOT_MET으로 단정하지 않음. 1차 통합 종합 결과는 항상 NEEDS_REVIEW | `EligibilityEvaluator`, `EligibilityResult` |
+| 잘못된 판정 방지 | 미입력은 NOT_ANSWERED, 근거가 부족하면 UNKNOWN. 근거 없이 NOT_MET으로 단정하지 않음 | `MemberEligibilityService`, `EligibilityResult` |
 
 ## 7. 테스트 작성과 실행
 
