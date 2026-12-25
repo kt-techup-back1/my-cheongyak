@@ -3,13 +3,25 @@ import { Link } from 'react-router';
 import { naverMapClientId } from '../../shared/config/runtime';
 import { naverSearchUrl } from '../../shared/lib/links';
 import { mountNaverMap, type Coordinates, type MountedMap } from '../../shared/maps/naver-map';
-import { showNoticePins } from '../../shared/maps/notice-pins';
+import { showNoticePins, type NoticePinController } from '../../shared/maps/notice-pins';
+import {
+  buildPinDisplay,
+  formatNoticeSelectionMeta,
+  type PinDisplay,
+} from '../../shared/maps/pin-summary';
 import { RetryButton } from './RetryButton';
-import { useNoticeLocations } from './useNoticeLocations';
+import { useNoticeLocations, type NoticeLocationEntry } from './useNoticeLocations';
 
 interface Notice {
   id: string;
   title: string;
+}
+
+interface PinGroup {
+  key: string;
+  location: Coordinates;
+  ids: string[];
+  display: PinDisplay;
 }
 
 /** 지도를 쓸 수 없으면 핀 없이 배경만 보여줍니다. */
@@ -42,16 +54,34 @@ function ReferenceMap() {
 }
 
 /** 좌표가 같은 공고는 핀 하나에 모읍니다. */
-function groupByLocation(results: ReadonlyMap<string, Coordinates | null>) {
-  const groups = new Map<string, { location: Coordinates; ids: string[] }>();
-  for (const [id, location] of results) {
+function groupByLocation(
+  results: ReadonlyMap<string, NoticeLocationEntry>,
+  notices: readonly Notice[],
+): PinGroup[] {
+  const titleById = new Map(notices.map(({ id, title }) => [id, title]));
+  const groups = new Map<
+    string,
+    {
+      key: string;
+      location: Coordinates;
+      ids: string[];
+      entries: Array<{ title: string; metrics: NoticeLocationEntry['metrics'] }>;
+    }
+  >();
+  for (const [id, { location, metrics }] of results) {
     if (!location) continue;
     const key = `${location.latitude},${location.longitude}`;
-    const group = groups.get(key) ?? { location, ids: [] };
+    const group = groups.get(key) ?? { key, location, ids: [], entries: [] };
     group.ids.push(id);
+    group.entries.push({ title: titleById.get(id) ?? '공고', metrics });
     groups.set(key, group);
   }
-  return [...groups.values()];
+  return [...groups.values()].map(({ key, location, ids, entries }) => ({
+    key,
+    location,
+    ids,
+    display: buildPinDisplay(entries),
+  }));
 }
 
 interface Props {
@@ -64,6 +94,9 @@ interface Props {
 export function NoticeMap({ notices, onSelect }: Props) {
   const clientId = naverMapClientId();
   const viewport = useRef<HTMLDivElement>(null);
+  const controllerRef = useRef<NoticePinController | undefined>(undefined);
+  const selectionRef = useRef<HTMLDivElement>(null);
+  const focusSelectionRef = useRef(false);
   const [mounted, setMounted] = useState<MountedMap>();
   const [failure, setFailure] = useState<string>();
 
@@ -87,25 +120,47 @@ export function NoticeMap({ notices, onSelect }: Props) {
   const ids = useMemo(() => (notices ?? []).map(({ id }) => id), [notices]);
   const { lookup, retry } = useNoticeLocations(ids, clientId, live && Boolean(mounted));
   const results = lookup?.results;
-  const groups = useMemo(() => (results ? groupByLocation(results) : []), [results]);
+  const groups = useMemo(
+    () => (results && notices ? groupByLocation(results, notices) : []),
+    [results, notices],
+  );
   // 검색 조건이 바뀌어 핀이 사라지면 같은 객체가 아니므로 선택도 함께 풀립니다.
   const [selection, setSelection] = useState<string[]>();
   const selected = groups.find(({ ids }) => ids.join() === selection?.join());
 
-  /* 핀 위치가 같으면 다시 그리지 않아, 사용자가 옮긴 지도 범위를 유지합니다. */
+  /* 핀 위치와 표시 문구가 같으면 다시 그리지 않아, 사용자가 옮긴 지도 범위를 유지합니다. */
   const signature = JSON.stringify(groups);
   useEffect(() => {
     if (!live || !mounted || !viewport.current) return;
-    const pins = JSON.parse(signature) as ReturnType<typeof groupByLocation>;
-    return showNoticePins(
+    const pins = JSON.parse(signature) as PinGroup[];
+    const controller = showNoticePins(
       mounted,
       viewport.current,
-      pins.map(({ location, ids }) => ({
+      pins.map(({ key, location, ids, display }) => ({
+        id: key,
         location,
-        onSelect: () => setSelection(ids),
+        display,
+        onSelect: (viaKeyboard) => {
+          focusSelectionRef.current = viaKeyboard;
+          setSelection(ids);
+        },
       })),
     );
+    controllerRef.current = controller;
+    return () => {
+      controller.clear();
+      if (controllerRef.current === controller) controllerRef.current = undefined;
+    };
   }, [live, mounted, signature]);
+
+  const selectedKey = selected?.key;
+  useEffect(() => {
+    controllerRef.current?.setSelected(selectedKey);
+    if (selectedKey && focusSelectionRef.current) {
+      focusSelectionRef.current = false;
+      selectionRef.current?.querySelector<HTMLAnchorElement>('a')?.focus();
+    }
+  }, [selectedKey]);
 
   const selectedId = selected?.ids[0];
   useEffect(() => onSelect(selectedId), [selectedId, onSelect]);
@@ -125,6 +180,11 @@ export function NoticeMap({ notices, onSelect }: Props) {
       .filter(Boolean)
       .join(' · ');
   }
+
+  const closeSelection = (pinKey: string) => {
+    setSelection(undefined);
+    controllerRef.current?.focusPin(pinKey);
+  };
 
   const status = failure
     ? `${failure} 참고 지도를 표시합니다.`
@@ -155,19 +215,33 @@ export function NoticeMap({ notices, onSelect }: Props) {
           hidden={!live}
         />
         {live && selected && (
-          <div className="map-selection">
+          <div
+            ref={selectionRef}
+            className="map-selection"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') closeSelection(selected.key);
+            }}
+          >
             <ul>
               {notices
                 ?.filter(({ id }) => selected.ids.includes(id))
-                .map(({ id, title }) => (
-                  <li key={id}>
-                    <Link to={`/notice/${id}`}>
-                      <strong>{title}</strong> 상세 보기
-                    </Link>
-                  </li>
-                ))}
+                .map(({ id, title }) => {
+                  const entry = results?.get(id);
+                  return (
+                    <li key={id}>
+                      <Link to={`/notice/${id}`}>
+                        <strong>{title}</strong> 상세 보기
+                      </Link>
+                      {entry && (
+                        <span className="map-selection-meta">
+                          {formatNoticeSelectionMeta(entry.metrics)}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
             </ul>
-            <button type="button" onClick={() => setSelection(undefined)}>
+            <button type="button" onClick={() => closeSelection(selected.key)}>
               닫기
             </button>
           </div>

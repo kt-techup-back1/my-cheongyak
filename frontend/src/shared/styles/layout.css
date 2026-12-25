@@ -5,7 +5,7 @@
 }
 
 /* :not()은 전환 전 규칙과 같은 우선순위를 지키려고 남깁니다. */
-[data-layout] :is(button, input, select, .button):not(.map-pin) {
+[data-layout] :is(button, input, select, .button):not(.map-pin):not(.notice-pin) {
   border-radius: var(--radius-control);
 }
 [data-layout] .calendar-day {
@@ -1101,8 +1101,141 @@ li:has(> .notice-checks) .notice-row {
   display: block;
   padding-block: 0.3rem;
 }
+.map-selection-meta {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
 .map-selection button {
   flex-shrink: 0;
+}
+.notice-pin-anchor {
+  position: relative;
+  width: 0;
+  height: 0;
+  overflow: visible;
+}
+.naver-map .notice-pin {
+  position: absolute;
+  left: 0;
+  bottom: 0.38rem;
+  transform: translateX(-50%);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.05rem;
+  min-width: 3.4rem;
+  min-height: 2.25rem;
+  padding: 0.28rem 0.52rem;
+  border: 1.5px solid var(--surface);
+  border-radius: 0.55rem;
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 3px 10px rgb(28 45 37 / 0.24);
+  font-family: inherit;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease;
+}
+.naver-map .notice-pin::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid var(--primary);
+  pointer-events: none;
+}
+.naver-map .notice-pin-area {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.naver-map .notice-pin-price {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.naver-map .notice-pin[data-state='unknown'] {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--control-border);
+}
+.naver-map .notice-pin[data-state='unknown']::after {
+  border-top-color: var(--control-border);
+}
+@media (hover: hover) {
+  .naver-map .notice-pin:hover:not(:disabled) {
+    background: var(--primary-hover);
+    transform: translateX(-50%) translateY(-2px);
+  }
+  .naver-map .notice-pin:hover:not(:disabled)::after {
+    border-top-color: var(--primary-hover);
+  }
+  .naver-map .notice-pin[data-state='unknown']:hover:not(:disabled) {
+    background: var(--control-hover);
+  }
+}
+.naver-map .notice-pin[data-selected='true'],
+.naver-map .notice-pin[data-selected='true']:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--on-primary);
+  border-color: var(--surface);
+  box-shadow:
+    0 0 0 2px var(--primary),
+    0 6px 14px rgb(28 45 37 / 0.3);
+}
+.naver-map .notice-pin[data-selected='true']::after,
+.naver-map .notice-pin[data-selected='true']:hover:not(:disabled)::after {
+  border-top-color: var(--ink);
+}
+.naver-map .notice-pin:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .naver-map .notice-pin,
+  .naver-map .notice-pin:hover:not(:disabled) {
+    transition: none;
+    transform: translateX(-50%);
+  }
+}
+@media (max-width: 40rem) {
+  .naver-map .notice-pin {
+    min-width: 3rem;
+    padding: 0.24rem 0.44rem;
+  }
+  .naver-map .notice-pin-area {
+    font-size: 0.68rem;
+  }
+  .naver-map .notice-pin-price {
+    font-size: 0.78rem;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .naver-map .notice-pin {
+    border-color: var(--surface);
+    box-shadow: 0 3px 12px rgb(0 0 0 / 0.45);
+  }
+  .naver-map .notice-pin[data-selected='true'] {
+    box-shadow:
+      0 0 0 2px var(--soft),
+      0 6px 16px rgb(0 0 0 / 0.55);
+  }
 }
 .naver-map {
   width: 100%;

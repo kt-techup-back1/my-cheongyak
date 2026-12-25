@@ -12,20 +12,37 @@ class FakeMap {
   setZoom = vi.fn();
   autoResize = vi.fn();
   destroy = vi.fn();
-  constructor() {
+  readonly element: HTMLElement;
+  constructor(element: HTMLElement) {
+    this.element = element;
     maps.push(this);
   }
 }
 class FakeMarker {
   removed = false;
   click?: () => void;
-  readonly options: { title: string; position: { latitude: number } };
+  zIndex: number;
+  readonly options: {
+    map?: FakeMap;
+    title: string;
+    position: { latitude: number };
+    icon?: { content?: HTMLElement };
+    zIndex?: number;
+  };
   constructor(options: FakeMarker['options']) {
     this.options = options;
+    this.zIndex = options.zIndex ?? 0;
+    if (options.icon?.content && options.map?.element) {
+      options.map.element.append(options.icon.content);
+    }
     markers.push(this);
+  }
+  setZIndex(next: number) {
+    this.zIndex = next;
   }
   setMap() {
     this.removed = true;
+    this.options.icon?.content?.remove();
   }
 }
 const maps: FakeMap[] = [];
@@ -53,14 +70,24 @@ const sdk = {
       callback: (status: unknown, result: object) => void,
     ): void {
       geocoded.push(query);
+      if (geocodeResponder) {
+        callback('OK', { v2: { addresses: geocodeResponder(query) } });
+        return;
+      }
       const number = Number(/\d+$/.exec(query)?.[0]);
-      const addresses = query.includes('없는길')
-        ? []
-        : [{ roadAddress: query, x: '127', y: String(37 + number / 1000) }];
+      const addresses =
+        query.includes('없는길') || !Number.isFinite(number)
+          ? []
+          : [{ roadAddress: query, x: '127', y: String(37 + number / 1000) }];
       callback('OK', { v2: { addresses } });
     },
   },
 };
+let geocodeResponder:
+  | ((
+      query: string,
+    ) => Array<{ roadAddress?: string; jibunAddress?: string; x: string; y: string }>)
+  | undefined;
 
 /* jsdom은 크기를 계산하지 않으므로 지도 영역의 크기를 직접 정합니다. */
 let width = 800;
@@ -94,12 +121,18 @@ const announcement = (id: string, title = `공고 ${id}번`) => ({
   region: 'SEOUL',
   supplyTypes: ['APT'],
 });
-const detailOf = (id: string, noticeAddress = `서울특별시 중구 시험로 ${id}`) => ({
+const detailOf = (
+  id: string,
+  noticeAddress = `서울특별시 중구 시험로 ${id}`,
+  overrides: Record<string, unknown> = {},
+) => ({
   ...announcement(id),
   noticeAddress,
-  complexes: [] as { address?: string }[],
+  complexes: [] as { name?: string; address?: string; housingModels?: unknown[] }[],
+  unassignedHousingModels: [] as unknown[],
   schedules: [],
   supplies: [],
+  ...overrides,
 });
 
 let pages: ReturnType<typeof announcement>[][] = [];
@@ -113,6 +146,7 @@ beforeEach(() => {
   document.documentElement.dataset.naverMapClientId = 'test-client';
   width = 800;
   maps.length = markers.length = geocoded.length = requested.length = 0;
+  geocodeResponder = undefined;
   observers.clear();
   details = (id) => found(id);
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
@@ -323,6 +357,165 @@ it('공고 이름은 HTML로 해석하지 않고 SDK에 넘기지 않는다', as
   act(() => shown()[0]!.click!());
   expect(screen.getByRole('link', { name: `${title} 상세 보기` })).toBeInTheDocument();
   expect(document.querySelector('img[src="x"]')).toBeNull();
+});
+
+it('단일·다중 주택형과 미확인 공고를 정해진 가격·평수 규칙으로 핀에 표시한다', async () => {
+  details = (id) => {
+    if (id === '1') {
+      return HttpResponse.json(
+        detailOf(id, '서울특별시 중구 시험로 1', {
+          complexes: [
+            {
+              id: '101',
+              name: '단일단지',
+              address: null,
+              associationStatus: 'VERIFIED',
+              housingModels: [
+                {
+                  id: '1001',
+                  name: '84A',
+                  exclusiveAreaM2: 84.94,
+                  topPriceWon: 700_000_000,
+                  specialHouseholdTotal: null,
+                  supplyQuantities: [],
+                },
+              ],
+            },
+          ],
+        }),
+      );
+    }
+    if (id === '2') {
+      return HttpResponse.json(
+        detailOf(id, '서울특별시 중구 시험로 2', {
+          complexes: [
+            {
+              id: '102',
+              name: '다중단지',
+              address: null,
+              associationStatus: 'VERIFIED',
+              housingModels: [
+                {
+                  id: '1002',
+                  name: '59A',
+                  exclusiveAreaM2: 59.92,
+                  topPriceWon: 520_000_000,
+                  specialHouseholdTotal: null,
+                  supplyQuantities: [],
+                },
+                {
+                  id: '1003',
+                  name: '114A',
+                  exclusiveAreaM2: 114.8,
+                  topPriceWon: 980_000_000,
+                  specialHouseholdTotal: null,
+                  supplyQuantities: [],
+                },
+              ],
+            },
+          ],
+        }),
+      );
+    }
+    return HttpResponse.json(detailOf(id, '서울특별시 중구 시험로 3'));
+  };
+
+  open(
+    announcement('1', '단일 공고'),
+    announcement('2', '다중 공고'),
+    announcement('3', '미확인 공고'),
+  );
+  await status('표시 3건');
+
+  const pin1 = screen.getByRole('button', { name: '단일 공고, 26평 7억' });
+  expect(pin1).toHaveTextContent('26평 7억');
+  expect(pin1).toHaveAttribute('data-state', 'priced');
+
+  const pin2 = screen.getByRole('button', {
+    name: '다중 공고, 18~35평 최저 5.2억 (분양가 5.2억~9.8억)',
+  });
+  expect(pin2).toHaveTextContent('18~35평 최저 5.2억');
+  expect(pin2).toHaveAttribute('data-state', 'priced');
+
+  const pin3 = screen.getByRole('button', { name: '미확인 공고, 미확인' });
+  expect(pin3).toHaveTextContent('미확인');
+  expect(pin3).toHaveAttribute('data-state', 'unknown');
+});
+
+it('정규 주소가 실패하면 시군구와 단지명·공고명으로 보조 검색하고, 행정구역이 다르거나 모호한 결과는 거부한다', async () => {
+  geocodeResponder = (query) => {
+    if (query === '김포시 고촌센트럴자이') {
+      return [{ jibunAddress: '경기도 김포시 고촌읍 신곡리 1068', x: '126.768', y: '37.601' }];
+    }
+    if (query === '강서구 강서 아파트') {
+      return [{ jibunAddress: '부산광역시 강서구 명지동 1234', x: '128.9', y: '35.1' }];
+    }
+    if (query === '김포시 중심좌표 단지') {
+      return [{ jibunAddress: '경기도 김포시 고촌읍 신곡리', x: '126.768', y: '37.601' }];
+    }
+    return [];
+  };
+  details = (id) => {
+    if (id === '1') {
+      return HttpResponse.json(
+        detailOf(id, '경기도 김포시 고촌읍 신곡리 김포신곡6지구 도시개발사업구역 A3BL', {
+          region: 'GYEONGGI',
+          title: '고촌센트럴자이 무순위 입주자모집공고',
+          complexes: [{ id: '1', name: '고촌센트럴자이', address: null, housingModels: [] }],
+        }),
+      );
+    }
+    if (id === '2') {
+      return HttpResponse.json(
+        detailOf(id, '서울특별시 강서구 화곡동 일원', {
+          region: 'SEOUL',
+          title: '강서 아파트',
+          complexes: [],
+        }),
+      );
+    }
+    return HttpResponse.json(
+      detailOf(id, '경기도 김포시 고촌읍 신곡리 일원', {
+        region: 'GYEONGGI',
+        title: '중심좌표 단지',
+        complexes: [],
+      }),
+    );
+  };
+
+  open(
+    { ...announcement('1', '고촌센트럴자이'), region: 'GYEONGGI' },
+    announcement('2', '강서 아파트'),
+    { ...announcement('3', '중심좌표 단지'), region: 'GYEONGGI' },
+  );
+  await status('표시 1건 · 위치를 못 찾은 2건');
+  expect(shown()).toHaveLength(1);
+  expect(shown()[0]!.options.position.latitude).toBe(37.601);
+});
+
+it('커스텀 핀을 키보드로 선택하면 상세 링크로 초점이 옮겨지고, Escape로 닫으면 핀으로 돌아온다', async () => {
+  const { router, user } = open(announcement('1', '키보드 공고'));
+  await status('표시 1건');
+  const pin = screen.getByRole('button', { name: '키보드 공고, 미확인' });
+  const initialZIndex = shown()[0]!.zIndex;
+
+  pin.focus();
+  await user.keyboard('{Enter}');
+  expect(pin).toHaveAttribute('aria-pressed', 'true');
+  expect(pin).toHaveAttribute('data-selected', 'true');
+  expect(shown()[0]!.zIndex).toBeGreaterThan(initialZIndex);
+
+  const link = screen.getByRole('link', { name: '키보드 공고 상세 보기' });
+  expect(link).toHaveFocus();
+
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('link', { name: '키보드 공고 상세 보기' })).not.toBeInTheDocument();
+  expect(pin).toHaveFocus();
+  expect(pin).toHaveAttribute('aria-pressed', 'false');
+
+  await user.keyboard('{Enter}');
+  await user.keyboard('{Enter}');
+  expect(router.state.location.pathname).toBe('/notice/1');
 });
 
 // 거절된 키는 모듈에 남으므로 마지막에 확인합니다.

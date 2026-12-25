@@ -8,11 +8,23 @@ export interface Coordinates {
   longitude: number;
 }
 
+export interface GeocodedAddressElement {
+  types: string[];
+  longName: string;
+  shortName?: string;
+}
+
 export interface GeocodedAddress {
   roadAddress?: string;
   jibunAddress?: string;
+  addressElements?: GeocodedAddressElement[];
   x: string;
   y: string;
+}
+
+export interface NaverMarker {
+  setMap(map: null): void;
+  setZIndex?(zIndex: number): void;
 }
 
 export interface NaverMap {
@@ -30,7 +42,7 @@ export interface NaverMap {
 export interface NaverMaps {
   Map: new (element: HTMLElement, options: object) => NaverMap;
   LatLng: new (latitude: number, longitude: number) => object;
-  Marker: new (options: object) => { setMap(map: null): void };
+  Marker: new (options: object) => NaverMarker;
   Event: {
     once(target: object, event: string, listener: () => void): void;
     addListener(target: object, event: string, listener: () => void): object;
