@@ -223,9 +223,6 @@ class GuestMemberAnalysisParityIntegrationTest {
                 .containsExactly("SUBSCRIPTION_ACCOUNT_AMOUNT");
         assertThat(confirmed.path("score")).isEqualTo(unconfirmed.path("score"));
         assertThat(confirmed.path("rankGroup")).isEqualTo(unconfirmed.path("rankGroup"));
-        System.out.println("PROBE394 " + depositWon + " " + confirmed.path("status").asString() + " "
-                + confirmed.path("rankGroup") + " " + confirmed.path("score") + " " + confirmed.path("checks").valueStream()
-                .map(c -> c.path("conditionCode").asString() + "=" + c.path("status").asString()).toList());
     }
 
     /** 답변이 없거나 만료되면 다른 사람의 답변으로 넘어가지 않고 기존 오류를 유지합니다. */
