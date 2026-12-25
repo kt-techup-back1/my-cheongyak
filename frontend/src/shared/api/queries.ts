@@ -55,22 +55,24 @@ export const noticeListQuery = (filter: { region?: Region; page: number; attempt
     },
   });
 
+export async function fetchNoticeDetail(id: string, signal: AbortSignal) {
+  const data = await request('detail', { params: { announcementId: id }, signal });
+  if (
+    data?.id !== id.replace(/^0+(?=\d)/, '') ||
+    typeof data.title !== 'string' ||
+    !Array.isArray(data.complexes) ||
+    !Array.isArray(data.schedules) ||
+    !Array.isArray(data.supplies)
+  ) {
+    throw new Error('공고 응답 형식이 다릅니다.');
+  }
+  return data;
+}
+
 export const noticeDetailQuery = (id: string) =>
   queryOptions({
     queryKey: ['notice', id],
-    queryFn: async ({ signal }) => {
-      const data = await request('detail', { params: { announcementId: id }, signal });
-      if (
-        data?.id !== id.replace(/^0+(?=\d)/, '') ||
-        typeof data.title !== 'string' ||
-        !Array.isArray(data.complexes) ||
-        !Array.isArray(data.schedules) ||
-        !Array.isArray(data.supplies)
-      ) {
-        throw new Error('공고 응답 형식이 다릅니다.');
-      }
-      return data;
-    },
+    queryFn: ({ signal }) => fetchNoticeDetail(id, signal),
   });
 
 export const draftQuery = () =>

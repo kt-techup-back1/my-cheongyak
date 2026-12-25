@@ -15,8 +15,14 @@ export interface GeocodedAddress {
   y: string;
 }
 
-interface NaverMap {
+export interface NaverMap {
   autoResize(): void;
+  setCenter(center: object): void;
+  setZoom(zoom: number): void;
+  fitBounds(
+    positions: object[],
+    margin: { top: number; right: number; bottom: number; left: number; maxZoom: number },
+  ): void;
   destroy(): void;
 }
 
@@ -25,7 +31,11 @@ export interface NaverMaps {
   Map: new (element: HTMLElement, options: object) => NaverMap;
   LatLng: new (latitude: number, longitude: number) => object;
   Marker: new (options: object) => { setMap(map: null): void };
-  Event: { once(target: object, event: string, listener: () => void): void };
+  Event: {
+    once(target: object, event: string, listener: () => void): void;
+    addListener(target: object, event: string, listener: () => void): object;
+    removeListener(listener: object): void;
+  };
   Service?: {
     Status: { OK: unknown };
     geocode(
@@ -99,11 +109,16 @@ interface MountOptions {
   onLateFailure: (error: unknown) => void;
 }
 
+export interface MountedMap {
+  maps: NaverMaps;
+  map: NaverMap;
+}
+
 /** 지도 배경이 실제로 그려질 때까지 기다립니다. 숨은 영역에서는 크기가 생길 때 시작합니다. */
 export function mountNaverMap(
   viewport: HTMLElement,
   { clientId, signal, location, onLateFailure }: MountOptions,
-): Promise<void> {
+): Promise<MountedMap> {
   return new Promise((resolve, reject) => {
     let map: NaverMap | undefined;
     let marker: { setMap(map: null): void } | undefined;
@@ -151,10 +166,11 @@ export function mountNaverMap(
         () => fail(new Error('네이버지도 배경을 불러오지 못했습니다.')),
         TIMEOUT_MS,
       );
+      const mounted = { maps, map };
       maps.Event.once(map, 'tilesloaded', () => {
         clearTimeout(tileTimeout);
         ready = true;
-        resolve();
+        resolve(mounted);
       });
     }
 
