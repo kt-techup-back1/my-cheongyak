@@ -148,8 +148,11 @@ afterEach(() => {
 afterAll(() => server.close());
 
 const shown = () => markers.filter((marker) => !marker.removed);
-const status = (text: string) =>
-  waitFor(() => expect(screen.getByText(/^네이버지도 ·/)).toHaveTextContent(text));
+/** 문구는 렌더에서, 핀과 범위는 그 뒤의 effect에서 바뀌므로 남은 effect까지 실행하고 돌아옵니다. */
+async function status(text: string) {
+  await waitFor(() => expect(screen.getByText(/^네이버지도 ·/)).toHaveTextContent(text));
+  await act(async () => {});
+}
 const open = (...items: ReturnType<typeof announcement>[]) => {
   pages = [items];
   return openScreen('/explore');
