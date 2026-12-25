@@ -101,7 +101,7 @@ class ConfigKeyPrefixTest {
                 limit("kakao-service", 120, Duration.ofMinutes(1)),
                 limit("admin-service", 1, Duration.ofMinutes(5)),
                 limit("recommendation", 20, Duration.ofMinutes(1))),
-                Map.of("reissue", "reissue")));
+                Map.of("reissue", "reissue"), 3));
     }
 
     private static Map.Entry<String, Limit> limit(String name, long requests, Duration period) {
