@@ -24,9 +24,9 @@ class FrontendControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).contains("data-inspection=\"off\"", "data-draft=\"off\"",
-                "data-naver-map-client-id=\"\"", "data-email=\"off\"", "data-unborn=\"off\"",
+                "data-kakao-maps-js-key=\"\"", "data-email=\"off\"", "data-unborn=\"off\"",
                 "data-family=\"off\"", "data-sign-in=\"off\"");
-        assertThat(response.getHeaders().getFirst("Content-Security-Policy")).doesNotContain("naver");
+        assertThat(response.getHeaders().getFirst("Content-Security-Policy")).doesNotContain("kakao");
         assertThat(response.getHeaders().getFirst("Referrer-Policy")).isEqualTo("no-referrer");
     }
 
@@ -82,18 +82,23 @@ class FrontendControllerTest {
     }
 
     @Test
-    void injectsMapClientIdAndAllowsMapHosts() throws IOException {
-        var environment = new MockEnvironment().withProperty("NAVER_MAPS_WEB_CLIENT_ID", " map-id_1 ");
+    void injectsOnlyTheMapJavaScriptKeyAndAllowsKakaoMapHosts() throws IOException {
+        var environment = new MockEnvironment()
+                .withProperty("KAKAO_MAPS_JS_KEY", " map-key_1 ")
+                .withProperty("KAKAO_REST_API_KEY", "server-only-test-value");
 
         var response = new FrontendController(environment, PAGE).page();
 
-        assertThat(response.getBody()).contains("data-naver-map-client-id=\"map-id_1\"");
-        assertThat(response.getHeaders().getFirst("Content-Security-Policy")).contains("https://oapi.map.naver.com");
+        assertThat(response.getBody()).contains("data-kakao-maps-js-key=\"map-key_1\"")
+                .doesNotContain("server-only-test-value");
+        assertThat(response.getHeaders().getFirst("Content-Security-Policy"))
+                .contains("https://dapi.kakao.com", "https://*.kakaocdn.net")
+                .doesNotContain("naver", "'unsafe-eval'");
     }
 
     @Test
-    void rejectsMapClientIdThatCouldBreakOutOfTheAttribute() {
-        var environment = new MockEnvironment().withProperty("NAVER_MAPS_WEB_CLIENT_ID", "\"><script>");
+    void rejectsMapKeyThatCouldBreakOutOfTheAttribute() {
+        var environment = new MockEnvironment().withProperty("KAKAO_MAPS_JS_KEY", "\"><script>");
 
         assertThatThrownBy(() -> new FrontendController(environment, PAGE))
                 .isInstanceOf(IllegalArgumentException.class);

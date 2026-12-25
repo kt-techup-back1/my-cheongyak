@@ -4,12 +4,10 @@ import type { Plugin } from 'vite';
 
 const CSP =
   "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-// 지도 SDK는 페이지 프로토콜에 맞춰 호스트를 고르므로, 로컬 HTTP에서는 HTTP 호스트도 허용합니다.
 const MAP_CSP =
-  `${CSP}; script-src 'self' https://oapi.map.naver.com https://ssl.pstatic.net https://nrbe.pstatic.net https://map.pstatic.net` +
-  ' http://oapi.map.naver.com http://nrbe.map.naver.net http://nrb.map.naver.net' +
-  "; img-src 'self' data: blob: https://*.map.naver.com https://*.pstatic.net http://static.naver.net http://*.map.naver.net" +
-  "; connect-src 'self' https://*.map.naver.com https://*.pstatic.net https://maps.apigw.ntruss.com; style-src 'self' 'unsafe-inline'";
+  `${CSP}; script-src 'self' https://dapi.kakao.com https://*.kakaocdn.net` +
+  "; img-src 'self' data: blob: https://*.kakaocdn.net" +
+  "; connect-src 'self' https://dapi.kakao.com https://*.kakaocdn.net; style-src 'self' 'unsafe-inline'";
 
 export interface ServerPageOptions {
   inspection: boolean;
@@ -18,7 +16,7 @@ export interface ServerPageOptions {
   signIn: boolean;
   unborn: boolean;
   family: boolean;
-  mapClientId: string;
+  mapKey: string;
 }
 
 /**
@@ -32,10 +30,10 @@ export function serverPage({
   signIn,
   unborn,
   family,
-  mapClientId,
+  mapKey,
 }: ServerPageOptions): Plugin {
-  if (mapClientId && !/^[A-Za-z0-9_-]{1,100}$/.test(mapClientId)) {
-    throw new Error('NAVER_MAPS_WEB_CLIENT_ID 형식을 확인하세요.');
+  if (mapKey && !/^[A-Za-z0-9_-]{1,100}$/.test(mapKey)) {
+    throw new Error('KAKAO_MAPS_JS_KEY 형식을 확인하세요.');
   }
   const render = (html: string) =>
     html
@@ -45,7 +43,7 @@ export function serverPage({
       .replace('data-sign-in="off"', `data-sign-in="${signIn ? 'on' : 'off'}"`)
       .replace('data-unborn="off"', `data-unborn="${unborn ? 'on' : 'off'}"`)
       .replace('data-family="off"', `data-family="${family ? 'on' : 'off'}"`)
-      .replace('data-naver-map-client-id=""', `data-naver-map-client-id="${mapClientId}"`);
+      .replace('data-kakao-maps-js-key=""', `data-kakao-maps-js-key="${mapKey}"`);
 
   return {
     name: 'my-cheongyak-server-page',
@@ -66,10 +64,10 @@ export function serverPage({
           response.setHeader('Content-Type', 'text/html; charset=utf-8');
           response.setHeader('Cache-Control', 'no-store');
           response.setHeader('X-Content-Type-Options', 'nosniff');
-          response.setHeader('Content-Security-Policy', mapClientId ? MAP_CSP : CSP);
+          response.setHeader('Content-Security-Policy', mapKey ? MAP_CSP : CSP);
           response.setHeader(
             'Referrer-Policy',
-            mapClientId ? 'strict-origin-when-cross-origin' : 'no-referrer',
+            mapKey ? 'strict-origin-when-cross-origin' : 'no-referrer',
           );
           response.end(render(html));
         }, next);

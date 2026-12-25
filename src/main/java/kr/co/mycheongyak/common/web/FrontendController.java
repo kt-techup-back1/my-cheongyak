@@ -27,9 +27,9 @@ class FrontendController {
     private static final String CSP = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
             + "base-uri 'none'; form-action 'self'";
     private static final String MAP_CSP = CSP
-            + "; script-src 'self' https://oapi.map.naver.com https://ssl.pstatic.net https://nrbe.pstatic.net"
-            + " https://map.pstatic.net; img-src 'self' data: blob: https://*.map.naver.com https://*.pstatic.net"
-            + "; connect-src 'self' https://*.map.naver.com https://*.pstatic.net https://maps.apigw.ntruss.com"
+            + "; script-src 'self' https://dapi.kakao.com https://*.kakaocdn.net"
+            + "; img-src 'self' data: blob: https://*.kakaocdn.net"
+            + "; connect-src 'self' https://dapi.kakao.com https://*.kakaocdn.net"
             + "; style-src 'self' 'unsafe-inline'";
     /** bootRun에서 화면 빌드에 실패했거나 건너뛰었고, 전에 성공한 결과도 없을 때 보여 줍니다. */
     private static final String NOT_BUILT = """
@@ -47,13 +47,13 @@ class FrontendController {
 
     FrontendController(Environment environment, @Value("classpath:frontend/index.html") Resource index)
             throws IOException {
-        String clientId = environment.getProperty("NAVER_MAPS_WEB_CLIENT_ID", "").strip();
-        if (!clientId.isEmpty() && !clientId.matches("[A-Za-z0-9_-]{1,100}")) {
-            throw new IllegalArgumentException("NAVER_MAPS_WEB_CLIENT_ID 형식을 확인하세요.");
+        String mapKey = environment.getProperty("KAKAO_MAPS_JS_KEY", "").strip();
+        if (!mapKey.isEmpty() && !mapKey.matches("[A-Za-z0-9_-]{1,100}")) {
+            throw new IllegalArgumentException("KAKAO_MAPS_JS_KEY 형식을 확인하세요.");
         }
         if (index.exists()) {
             page = response(HttpStatus.OK, render(index.getContentAsString(StandardCharsets.UTF_8), environment,
-                    clientId), !clientId.isEmpty());
+                    mapKey), !mapKey.isEmpty());
         } else {
             LoggerFactory.getLogger(FrontendController.class).warn("화면 빌드 결과가 없어 안내 화면을 제공합니다.");
             page = response(HttpStatus.SERVICE_UNAVAILABLE, NOT_BUILT, false);
@@ -68,7 +68,7 @@ class FrontendController {
         return page;
     }
 
-    private static String render(String html, Environment environment, String clientId) {
+    private static String render(String html, Environment environment, String mapKey) {
         String inspection = environment.matchesProfiles(ScaffoldingProfiles.DOCUMENTATION) ? "on" : "off";
         String draft = environment.getProperty("my-cheongyak.guest.api-enabled", Boolean.class, false) ? "on" : "off";
         // 메일 API Controller의 등록 조건(havingValue = "true")과 같게 봅니다. 그 밖의 값은 버튼을 숨깁니다.
@@ -89,7 +89,7 @@ class FrontendController {
                 .replace("data-sign-in=\"off\"", "data-sign-in=\"" + signIn + "\"")
                 .replace("data-unborn=\"off\"", "data-unborn=\"" + unborn + "\"")
                 .replace("data-family=\"off\"", "data-family=\"" + family + "\"")
-                .replace("data-naver-map-client-id=\"\"", "data-naver-map-client-id=\"" + clientId + "\"");
+                .replace("data-kakao-maps-js-key=\"\"", "data-kakao-maps-js-key=\"" + mapKey + "\"");
     }
 
     private static ResponseEntity<String> response(HttpStatus status, String html, boolean mapsEnabled) {
