@@ -37,7 +37,9 @@ import javax.sql.DataSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doReturn;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// 테스트 전체가 한 IP로 300회 넘게 요청해 전체 한도(분당 300회)에 걸립니다(#391). 요청 제한은 검사 대상이 아니라 이 값만 높입니다.
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "my-cheongyak.rate-limit.policies.global.requests=1000")
 @ActiveProfiles("test")
 @Testcontainers
 class HouseholdEligibilityIntegrationTest {
