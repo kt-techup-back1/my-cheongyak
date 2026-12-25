@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../shared/api/errors';
 import { fetchNoticeDetail } from '../../shared/api/queries';
 import type { Coordinates } from '../../shared/maps/naver-map';
-import { resolveNoticeLocationWithFallback } from '../../shared/maps/notice-location';
+import { resolveNoticeAddresses } from '../../shared/maps/notice-location';
 import { extractNoticePinMetrics, type NoticePinMetrics } from '../../shared/maps/pin-summary';
 
 /** 상세 조회와 주소 검색을 동시에 보내는 수입니다. 요청 제한(IP당 분당 300회)을 다른 화면과 나눠 씁니다. */
@@ -28,15 +28,11 @@ async function locate(
 ): Promise<NoticeLocationEntry> {
   const detail = await fetchNoticeDetail(id, signal);
   const metrics = extractNoticePinMetrics(detail);
-  const location = await resolveNoticeLocationWithFallback(
-    {
-      region: detail.region,
-      addresses: [detail.noticeAddress, ...detail.complexes.map(({ address }) => address)],
-      complexNames: detail.complexes.map(({ name }) => name),
-      title: detail.title,
-    },
+  const location = await resolveNoticeAddresses(
+    [detail.noticeAddress, ...detail.complexes.map(({ address }) => address)],
     clientId,
     signal,
+    detail.region,
   );
   return { location, metrics };
 }

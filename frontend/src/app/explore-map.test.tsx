@@ -442,55 +442,72 @@ it('단일·다중 주택형과 미확인 공고를 정해진 가격·평수 규
   expect(pin3).toHaveAttribute('data-state', 'unknown');
 });
 
-it('정규 주소가 실패하면 시군구와 단지명·공고명으로 보조 검색하고, 행정구역이 다르거나 모호한 결과는 거부한다', async () => {
+it('원문 주소를 정규화해 찾고, 블록·동 단위 실패 주소에는 장소명 geocode를 보내지 않고 미표시로 남긴다', async () => {
   geocodeResponder = (query) => {
-    if (query === '김포시 고촌센트럴자이') {
+    if (query === '서울특별시 동대문구 청량리동 199') {
+      return [{ jibunAddress: '서울특별시 동대문구 청량리동 199', x: '127.046', y: '37.58' }];
+    }
+    if (query === '경기도 김포시 고촌읍 신곡리 1068') {
       return [{ jibunAddress: '경기도 김포시 고촌읍 신곡리 1068', x: '126.768', y: '37.601' }];
-    }
-    if (query === '강서구 강서 아파트') {
-      return [{ jibunAddress: '부산광역시 강서구 명지동 1234', x: '128.9', y: '35.1' }];
-    }
-    if (query === '김포시 중심좌표 단지') {
-      return [{ jibunAddress: '경기도 김포시 고촌읍 신곡리', x: '126.768', y: '37.601' }];
     }
     return [];
   };
   details = (id) => {
     if (id === '1') {
       return HttpResponse.json(
-        detailOf(id, '경기도 김포시 고촌읍 신곡리 김포신곡6지구 도시개발사업구역 A3BL', {
-          region: 'GYEONGGI',
-          title: '고촌센트럴자이 무순위 입주자모집공고',
-          complexes: [{ id: '1', name: '고촌센트럴자이', address: null, housingModels: [] }],
+        detailOf(id, '서울시 동대문구 청량리동 199번지 외 3필지 일원 (청량리 롯데캐슬)', {
+          region: 'SEOUL',
+          title: '청량리 롯데캐슬',
+          complexes: [],
         }),
       );
     }
     if (id === '2') {
       return HttpResponse.json(
-        detailOf(id, '서울특별시 강서구 화곡동 일원', {
-          region: 'SEOUL',
-          title: '강서 아파트',
-          complexes: [],
+        detailOf(id, '경기도 김포시 고촌읍 신곡리 김포신곡6지구 도시개발사업구역 A3BL', {
+          region: 'GYEONGGI',
+          title: '고촌센트럴자이 무순위 입주자모집공고',
+          complexes: [
+            {
+              id: '201',
+              name: '고촌센트럴자이',
+              address: '경기도 김포시 고촌읍 신곡리 1068번지',
+              housingModels: [],
+            },
+          ],
+        }),
+      );
+    }
+    if (id === '3') {
+      return HttpResponse.json(
+        detailOf(id, '경기도 화성시 동탄2신도시 A104BL', {
+          region: 'GYEONGGI',
+          title: '동탄2 블록 공고',
+          complexes: [{ id: '301', name: '동탄2 센트럴파크', address: null, housingModels: [] }],
         }),
       );
     }
     return HttpResponse.json(
-      detailOf(id, '경기도 김포시 고촌읍 신곡리 일원', {
-        region: 'GYEONGGI',
-        title: '중심좌표 단지',
+      detailOf(id, '서울특별시 영등포구 문래동3가 일원', {
+        region: 'SEOUL',
+        title: '문래 동단위 공고',
         complexes: [],
       }),
     );
   };
 
   open(
-    { ...announcement('1', '고촌센트럴자이'), region: 'GYEONGGI' },
-    announcement('2', '강서 아파트'),
-    { ...announcement('3', '중심좌표 단지'), region: 'GYEONGGI' },
+    announcement('1', '청량리 롯데캐슬'),
+    { ...announcement('2', '고촌센트럴자이'), region: 'GYEONGGI' },
+    { ...announcement('3', '동탄2 블록 공고'), region: 'GYEONGGI' },
+    announcement('4', '문래 동단위 공고'),
   );
-  await status('표시 1건 · 위치를 못 찾은 2건');
-  expect(shown()).toHaveLength(1);
-  expect(shown()[0]!.options.position.latitude).toBe(37.601);
+  await status('표시 2건 · 위치를 못 찾은 2건');
+  expect(shown()).toHaveLength(2);
+  expect(geocoded).toEqual([
+    '서울특별시 동대문구 청량리동 199',
+    '경기도 김포시 고촌읍 신곡리 1068',
+  ]);
 });
 
 it('커스텀 핀을 키보드로 선택하면 상세 링크로 초점이 옮겨지고, Escape로 닫으면 핀으로 돌아온다', async () => {
