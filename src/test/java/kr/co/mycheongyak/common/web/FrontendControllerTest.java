@@ -82,9 +82,9 @@ class FrontendControllerTest {
     }
 
     @Test
-    void injectsOnlyTheMapJavaScriptKeyAndAllowsKakaoMapHosts() throws IOException {
+    void injectsMapClientIdAndAllowsMapHosts() throws IOException {
         var environment = new MockEnvironment()
-                .withProperty("KAKAO_MAPS_JS_KEY", " map-key_1 ")
+                .withProperty("my-cheongyak.frontend.kakao-maps-js-key", " map-key_1 ")
                 .withProperty("KAKAO_REST_API_KEY", "server-only-test-value");
 
         var response = new FrontendController(environment, PAGE).page();
@@ -92,13 +92,14 @@ class FrontendControllerTest {
         assertThat(response.getBody()).contains("data-kakao-maps-js-key=\"map-key_1\"")
                 .doesNotContain("server-only-test-value");
         assertThat(response.getHeaders().getFirst("Content-Security-Policy"))
-                .contains("https://dapi.kakao.com", "https://*.kakaocdn.net")
+                .contains("https://dapi.kakao.com", "https://*.kakaocdn.net", "upgrade-insecure-requests")
                 .doesNotContain("naver", "'unsafe-eval'");
     }
 
     @Test
-    void rejectsMapKeyThatCouldBreakOutOfTheAttribute() {
-        var environment = new MockEnvironment().withProperty("KAKAO_MAPS_JS_KEY", "\"><script>");
+    void rejectsMapClientIdThatCouldBreakOutOfTheAttribute() {
+        var environment = new MockEnvironment()
+                .withProperty("my-cheongyak.frontend.kakao-maps-js-key", "\"><script>");
 
         assertThatThrownBy(() -> new FrontendController(environment, PAGE))
                 .isInstanceOf(IllegalArgumentException.class);

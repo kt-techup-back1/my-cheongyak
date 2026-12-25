@@ -4,8 +4,9 @@ import type { Plugin } from 'vite';
 
 const CSP =
   "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+// HTTP localhost에서 SDK가 만드는 카카오 리소스 URL도 HTTPS로 요청합니다.
 const MAP_CSP =
-  `${CSP}; script-src 'self' https://dapi.kakao.com https://*.kakaocdn.net` +
+  `${CSP}; upgrade-insecure-requests; script-src 'self' https://dapi.kakao.com https://*.kakaocdn.net` +
   "; img-src 'self' data: blob: https://*.kakaocdn.net" +
   "; connect-src 'self' https://dapi.kakao.com https://*.kakaocdn.net; style-src 'self' 'unsafe-inline'";
 

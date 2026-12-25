@@ -26,8 +26,9 @@ import java.nio.charset.StandardCharsets;
 class FrontendController {
     private static final String CSP = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
             + "base-uri 'none'; form-action 'self'";
+    // HTTP localhost에서 SDK가 만드는 카카오 리소스 URL도 HTTPS로 요청합니다.
     private static final String MAP_CSP = CSP
-            + "; script-src 'self' https://dapi.kakao.com https://*.kakaocdn.net"
+            + "; upgrade-insecure-requests; script-src 'self' https://dapi.kakao.com https://*.kakaocdn.net"
             + "; img-src 'self' data: blob: https://*.kakaocdn.net"
             + "; connect-src 'self' https://dapi.kakao.com https://*.kakaocdn.net"
             + "; style-src 'self' 'unsafe-inline'";
@@ -47,7 +48,7 @@ class FrontendController {
 
     FrontendController(Environment environment, @Value("classpath:frontend/index.html") Resource index)
             throws IOException {
-        String mapKey = environment.getProperty("KAKAO_MAPS_JS_KEY", "").strip();
+        String mapKey = environment.getProperty("my-cheongyak.frontend.kakao-maps-js-key", "").strip();
         if (!mapKey.isEmpty() && !mapKey.matches("[A-Za-z0-9_-]{1,100}")) {
             throw new IllegalArgumentException("KAKAO_MAPS_JS_KEY 형식을 확인하세요.");
         }
