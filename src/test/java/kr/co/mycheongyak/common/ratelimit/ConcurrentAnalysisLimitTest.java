@@ -8,6 +8,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -49,6 +52,83 @@ class ConcurrentAnalysisLimitTest {
         })).isInstanceOf(AssertionError.class);
 
         assertThat(limiter.runAnalysis(() -> "done")).isEqualTo("done");
+    }
+
+    @Test
+    void waiterRunsWhenASlotFreesWithinTheWait() throws Exception {
+        var limiter = limiter(1);
+        var release = new CountDownLatch(1);
+        var holder = occupy(limiter, release);
+        var waiter = new FutureTask<>(() -> limiter.runAnalysis(() -> "done"));
+        var waiting = new Thread(waiter);
+        waiting.start();
+        awaitTimedWaiting(waiting);
+
+        release.countDown();
+
+        assertThat(waiter.get(10, TimeUnit.SECONDS)).isEqualTo("done");
+        holder.join();
+    }
+
+    @Test
+    void waiterIsRejectedWhenNoSlotFreesWithinTheWait() throws Exception {
+        var limiter = limiter(1);
+        var release = new CountDownLatch(1);
+        var holder = occupy(limiter, release);
+        long start = System.nanoTime();
+
+        assertThatThrownBy(() -> limiter.runAnalysis(() -> "실행되면 안 됩니다."))
+                .isInstanceOf(RateLimitExceeded.class);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isGreaterThanOrEqualTo(Duration.ofSeconds(1));
+        release.countDown();
+        holder.join();
+    }
+
+    @Test
+    void interruptedWaiterIsRejectedWithoutTakingASlot() throws Exception {
+        var limiter = limiter(1);
+        var release = new CountDownLatch(1);
+        var holder = occupy(limiter, release);
+        var waiter = new FutureTask<>(() -> {
+            assertThatThrownBy(() -> limiter.runAnalysis(() -> "실행되면 안 됩니다."))
+                    .isInstanceOf(RateLimitExceeded.class);
+            return Thread.currentThread().isInterrupted();
+        });
+        var waiting = new Thread(waiter);
+        waiting.start();
+        awaitTimedWaiting(waiting);
+
+        waiting.interrupt();
+
+        assertThat(waiter.get(10, TimeUnit.SECONDS)).as("인터럽트 상태 복원").isTrue();
+        release.countDown();
+        holder.join();
+        assertThat(limiter.runAnalysis(() -> "done")).isEqualTo("done");
+    }
+
+    /** 다른 스레드가 자리 하나를 잡은 것을 확인한 뒤 돌려줍니다. release를 열면 자리를 반환합니다. */
+    private static Thread occupy(RequestRateLimiter limiter, CountDownLatch release) throws InterruptedException {
+        var entered = new CountDownLatch(1);
+        var holder = new Thread(() -> limiter.runAnalysis(() -> {
+            entered.countDown();
+            try {
+                return release.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException ex) {
+                throw new IllegalStateException(ex);
+            }
+        }));
+        holder.start();
+        assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
+        return holder;
+    }
+
+    private static void awaitTimedWaiting(Thread thread) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (thread.getState() != Thread.State.TIMED_WAITING) {
+            assertThat(thread.isAlive() && System.nanoTime() < deadline).as("자리를 기다리지 않습니다.").isTrue();
+            Thread.onSpinWait();
+        }
     }
 
     @ParameterizedTest

@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HexFormat;
@@ -23,6 +24,7 @@ import java.util.function.Supplier;
 @Component
 public class RequestRateLimiter {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    private static final Duration ANALYSIS_WAIT = Duration.ofSeconds(1);
     private final RateLimitSettings settings;
     private final MeterRegistry meters;
     private final Clock clock;
@@ -41,7 +43,7 @@ public class RequestRateLimiter {
         });
         callers = Caffeine.newBuilder().maximumSize(settings.maximumBuckets())
                 .expireAfterAccess(settings.bucketExpiry()).build();
-        analyses = new Semaphore(settings.maxConcurrentAnalyses());
+        analyses = new Semaphore(settings.maxConcurrentAnalyses(), true);
     }
 
     public void requireIp(String operation, String policy, String ip) {
@@ -61,11 +63,11 @@ public class RequestRateLimiter {
     }
 
     /**
-     * 추천·자격 요약이 함께 쓰는 자리를 잡고 판정을 실행합니다. 자리가 없으면 기다리지 않고 거절합니다.
+     * 추천·자격 요약이 함께 쓰는 자리를 잡고 판정을 실행합니다. 자리가 없으면 온 순서대로 최대 1초 기다린 뒤 거절합니다.
      * 요청 본문 수신과 응답 전송이 느린 호출자가 자리를 붙잡지 않도록 인증·입력 확인 뒤의 판정만 감쌉니다.
      */
     public <T> T runAnalysis(Supplier<T> work) {
-        if (!analyses.tryAcquire()) {
+        if (!acquireAnalysisSlot()) {
             countRejection("concurrent-analysis", "service");
             throw new RateLimitExceeded(1);
         }
@@ -73,6 +75,16 @@ public class RequestRateLimiter {
             return work.get();
         } finally {
             analyses.release();
+        }
+    }
+
+    /** 인터럽트되면 자리를 잡지 않고 인터럽트 상태를 되살립니다. */
+    private boolean acquireAnalysisSlot() {
+        try {
+            return analyses.tryAcquire(ANALYSIS_WAIT.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 

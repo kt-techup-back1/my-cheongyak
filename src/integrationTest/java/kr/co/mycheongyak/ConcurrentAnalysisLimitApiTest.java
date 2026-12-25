@@ -1,5 +1,6 @@
 package kr.co.mycheongyak;
 
+import com.zaxxer.hikari.HikariDataSource;
 import kr.co.mycheongyak.eligibility.application.MemberEligibilityService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -23,7 +24,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -92,6 +96,46 @@ class ConcurrentAnalysisLimitApiTest {
         assertThat(first.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
         var after = send(recommendation(token));
         assertThat(after.statusCode()).as(after.body()).isEqualTo(200);
+    }
+
+    @Test
+    void waitingRequestHoldsNoDatabaseConnectionAndRunsWhenTheSlotFrees(@Autowired DataSource dataSource)
+            throws Exception {
+        String token = token();
+        var pool = dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean();
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            entered.countDown();
+            assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+            return invocation.callRealMethod();
+        }).doAnswer(invocation -> invocation.callRealMethod()).when(summaries).summarize(any());
+        var first = HTTP.sendAsync(summary(token), HttpResponse.BodyHandlers.ofString());
+        CompletableFuture<HttpResponse<String>> second;
+        try {
+            assertThat(entered.await(30, TimeUnit.SECONDS)).isTrue();
+            second = HTTP.sendAsync(recommendation(token), HttpResponse.BodyHandlers.ofString());
+            awaitSlotWaiter();
+
+            assertThat(pool.getActiveConnections()).isZero();
+        } finally {
+            release.countDown();
+        }
+
+        assertThat(second.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+        assertThat(first.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+    }
+
+    /** 서버 요청 스레드가 자리를 기다리는 상태가 될 때까지 확인합니다. */
+    private static void awaitSlotWaiter() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (Thread.getAllStackTraces().entrySet().stream().noneMatch(thread ->
+                thread.getKey().getState() == Thread.State.TIMED_WAITING
+                        && Arrays.stream(thread.getValue()).anyMatch(frame ->
+                        frame.getClassName().equals(Semaphore.class.getName())))) {
+            assertThat(System.nanoTime()).as("자리를 기다리는 요청이 없습니다.").isLessThan(deadline);
+            Thread.onSpinWait();
+        }
     }
 
     @Test
