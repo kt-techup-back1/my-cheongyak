@@ -3,4 +3,4 @@
 export const PRIVACY_EMAIL: string = 'hwkimv72@gmail.com';
 
 /** 처리방침 시행일입니다. 처리방침 내용이 바뀌면 함께 고칩니다. */
-export const PRIVACY_EFFECTIVE_DATE: string = '2026년 12월 26일';
+export const PRIVACY_EFFECTIVE_DATE: string = '2026년 12월 25일';

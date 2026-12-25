@@ -54,6 +54,52 @@ it('로그인하지 않아도 가족 정보의 근거, 보관 기간, 권리와 
   }
 });
 
+it('화면은 묻지 않고 API로 보내면 저장하는 항목을 본인과 가족으로 나눠 알린다', async () => {
+  openScreen('/privacy');
+  await screen.findByRole('heading', { level: 1, name: '개인정보 처리방침' });
+  const own = screen.getByRole('region', { name: '2. 동의 없이 처리하는 본인 정보' });
+  const family = screen.getByRole('region', { name: '3. 가족 정보' });
+  for (const region of [own, family]) {
+    expect(region).toHaveTextContent('화면에서는 묻지 않습니다');
+    expect(region).toHaveTextContent('API에 직접 보낸 경우에만 저장');
+  }
+  for (const item of [
+    '현재 직장 취업 시작일',
+    '누적 근무 개월 수',
+    '청년 구분(재학·졸업·취업·기타)',
+    '졸업일',
+    '지원 대상 구분',
+    '답변 기준일',
+    '청약통장 인정 금액',
+    '당첨 유형을 적은 글(40자 이내)',
+    '특별공급 예외 종류',
+    '공시가격과 기준연도',
+    '취득가격, 취득 이유',
+    '최초 분양 계약자인지',
+    '수도권인지',
+    '비도시지역이나 면 지역인지',
+    '다른 주택건설지역으로 이사했는지',
+    '취득 전 1년 이상 세 들어 살았는지',
+    '사용승인일, 건축연도',
+    '희망 지역, 생활시설, 선호 주택 유형, 소득세를 낸 햇수',
+  ]) {
+    expect(own).toHaveTextContent(item);
+  }
+  for (const item of [
+    '청약통장 인정 금액',
+    '누구의 등본에 있는지, 해외 장기 체류 여부',
+    '가족별 당첨 이력',
+    '부모의 월평균 소득과 총자산',
+    '직접 정한 가족·주택 구분값',
+  ]) {
+    expect(family).toHaveTextContent(item);
+  }
+  // 화면에서 받지만 목록에 빠져 있던 항목입니다.
+  expect(own).toHaveTextContent('확인했다고 고른 날짜');
+  expect(own).toHaveTextContent('세대가 가진 주택을 모두 적었는지');
+  expect(family).toHaveTextContent('세대가 가진 주택을 모두 적었는지');
+});
+
 it('태아 수는 비회원에게도 동의를 받고 묻는다고 알리고, 기간과 철회 방법이 화면 동작과 같다', async () => {
   openScreen('/privacy');
   await screen.findByRole('heading', { level: 1, name: '개인정보 처리방침' });
