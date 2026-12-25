@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { inspection, useInspectionContext } from '../../shared/inspection/port';
 import { countText } from '../../shared/lib/format';
@@ -104,7 +104,7 @@ export function NoticeExplorer() {
   const listSource = checking ? 'loading' : list.source;
   const notices = !checking && list.source === 'backend' ? list.notices : undefined;
   const settled = listSource !== 'loading';
-  // 서버 목록에는 지도에 표시할 좌표가 없어, 한쪽만 보이는 좁은 화면에서는 목록을 먼저 보여줍니다.
+  // 핀 위치는 목록을 본 뒤에 하나씩 찾으므로, 한쪽만 보이는 좁은 화면에서는 목록을 먼저 보여줍니다.
   useEffect(() => {
     if (settled && viewSwitch.current && getComputedStyle(viewSwitch.current).display !== 'none') {
       update({ view: 'list' });
@@ -118,6 +118,7 @@ export function NoticeExplorer() {
   );
   const visibleNotices = personal ? notices?.items : openNotices;
   const { highlighted, handlers } = useHighlight(visibleNotices);
+  const [pinned, setPinned] = useState<string>();
 
   /** 검색어만 바꾸면 입력을 멈춘 뒤에, 나머지 조건을 바꾸면 쓰던 검색어와 함께 바로 찾습니다. */
   function applyFilters(change: Partial<NoticeFilters>) {
@@ -157,9 +158,9 @@ export function NoticeExplorer() {
         );
       case 'backend':
         return personal && matches.list.source === 'backend' ? (
-          <MatchResults page={matches.list.notices} highlighted={highlighted} />
+          <MatchResults page={matches.list.notices} highlighted={highlighted ?? pinned} />
         ) : (
-          <NoticeResults items={openNotices} highlighted={highlighted} />
+          <NoticeResults items={openNotices} highlighted={highlighted ?? pinned} />
         );
     }
   }
@@ -240,7 +241,7 @@ export function NoticeExplorer() {
               if (view === 'map') {
                 inspection.result(
                   'map',
-                  '지도 보기로 전환했습니다. 백엔드 공고 좌표 조회는 준비 중입니다.',
+                  '지도 보기로 전환했습니다. 핀 위치는 공고 주소를 네이버지도에서 찾은 결과입니다.',
                   { local: true },
                 );
               }
@@ -251,7 +252,7 @@ export function NoticeExplorer() {
         ))}
       </div>
       <div className="variant-results" data-view={search.view} {...handlers}>
-        <NoticeMap />
+        <NoticeMap notices={notices && visibleNotices} onSelect={setPinned} />
         <section className="variant-list" aria-label="공고 목록">
           <div className="variant-list-header">
             <p id="count" aria-live="polite">

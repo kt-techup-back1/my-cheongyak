@@ -1,13 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { naverMapClientId } from '../../shared/config/runtime';
 import { naverSearchUrl } from '../../shared/lib/links';
-import { mountNaverMap } from '../../shared/maps/naver-map';
+import { mountNaverMap, type Coordinates, type MountedMap } from '../../shared/maps/naver-map';
+import { showNoticePins } from '../../shared/maps/notice-pins';
+import { RetryButton } from './RetryButton';
+import { useNoticeLocations } from './useNoticeLocations';
 
-/** 서버 목록에는 좌표가 없어 공고 위치를 핀으로 표시하지 않습니다. */
+interface Notice {
+  id: string;
+  title: string;
+}
+
+/** 지도를 쓸 수 없으면 핀 없이 배경만 보여줍니다. */
 function ReferenceMap() {
   return (
     <figure className="map-example">
-      <figcaption>참고 지도 · 공고 좌표 연동 준비 중</figcaption>
+      <figcaption>참고 지도 · 공고 위치를 표시하지 않습니다</figcaption>
       <div className="map-grid" />
       <p className="map-credit">
         지도 배경(2014){' '}
@@ -32,10 +41,30 @@ function ReferenceMap() {
   );
 }
 
-export function NoticeMap() {
+/** 좌표가 같은 공고는 핀 하나에 모읍니다. */
+function groupByLocation(results: ReadonlyMap<string, Coordinates | null>) {
+  const groups = new Map<string, { location: Coordinates; ids: string[] }>();
+  for (const [id, location] of results) {
+    if (!location) continue;
+    const key = `${location.latitude},${location.longitude}`;
+    const group = groups.get(key) ?? { location, ids: [] };
+    group.ids.push(id);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+interface Props {
+  /** 목록에 보이는 공고입니다. 목록을 아직 받지 못했으면 undefined입니다. */
+  notices: Notice[] | undefined;
+  /** 핀을 고르거나 해제하면 목록에서 강조할 공고를 알립니다. */
+  onSelect: (id: string | undefined) => void;
+}
+
+export function NoticeMap({ notices, onSelect }: Props) {
   const clientId = naverMapClientId();
   const viewport = useRef<HTMLDivElement>(null);
-  const [ready, setReady] = useState(false);
+  const [mounted, setMounted] = useState<MountedMap>();
   const [failure, setFailure] = useState<string>();
 
   useEffect(() => {
@@ -48,35 +77,102 @@ export function NoticeMap() {
       }
     };
     mountNaverMap(viewport.current, { clientId, signal, onLateFailure: onFailure }).then(
-      () => !signal.aborted && setReady(true),
+      (map) => !signal.aborted && setMounted(map),
       onFailure,
     );
     return () => controller.abort();
   }, [clientId]);
 
   const live = Boolean(clientId) && !failure;
+  const ids = useMemo(() => (notices ?? []).map(({ id }) => id), [notices]);
+  const { lookup, retry } = useNoticeLocations(ids, clientId, live && Boolean(mounted));
+  const results = lookup?.results;
+  const groups = useMemo(() => (results ? groupByLocation(results) : []), [results]);
+  // 검색 조건이 바뀌어 핀이 사라지면 같은 객체가 아니므로 선택도 함께 풀립니다.
+  const [selection, setSelection] = useState<string[]>();
+  const selected = groups.find(({ ids }) => ids.join() === selection?.join());
+
+  /* 핀 위치가 같으면 다시 그리지 않아, 사용자가 옮긴 지도 범위를 유지합니다. */
+  const signature = JSON.stringify(groups);
+  useEffect(() => {
+    if (!live || !mounted || !viewport.current) return;
+    const pins = JSON.parse(signature) as ReturnType<typeof groupByLocation>;
+    return showNoticePins(
+      mounted,
+      viewport.current,
+      pins.map(({ location, ids }) => ({
+        location,
+        onSelect: () => setSelection(ids),
+      })),
+    );
+  }, [live, mounted, signature]);
+
+  const selectedId = selected?.ids[0];
+  useEffect(() => onSelect(selectedId), [selectedId, onSelect]);
+
+  const searching = (lookup?.results.size ?? 0) + (lookup?.failed ?? 0) < ids.length;
+  function pinStatus() {
+    if (!notices) return '공고 목록을 받으면 위치를 표시합니다';
+    if (!notices.length) return '표시할 공고가 없습니다';
+    const found = groups.reduce((count, group) => count + group.ids.length, 0);
+    if (searching) return `위치를 찾는 중 · 표시 ${found}건`;
+    const missing = (lookup?.results.size ?? 0) - found;
+    return [
+      `표시 ${found}건`,
+      missing > 0 && `위치를 못 찾은 ${missing}건`,
+      lookup?.failed && `조회 실패 ${lookup.failed}건`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+
   const status = failure
     ? `${failure} 참고 지도를 표시합니다.`
     : clientId
-      ? ready
-        ? '네이버지도 · 실제 공고 위치 연동 준비 중'
+      ? mounted
+        ? `네이버지도 · ${pinStatus()}`
         : '네이버지도 불러오는 중'
       : '참고 지도';
   return (
     <div id="variant-map">
       <div className="map-provider">
         <p role="status">{status}</p>
+        {live && !searching && Boolean(lookup?.failed) && (
+          <RetryButton key={lookup?.key} error={lookup?.error} onRetry={retry}>
+            위치 다시 조회
+          </RetryButton>
+        )}
         <a href={naverSearchUrl('서울특별시')} target="_blank" rel="noopener noreferrer">
           네이버지도에서 열기 ↗
         </a>
       </div>
-      <div
-        ref={viewport}
-        className="naver-map"
-        aria-label="네이버지도 서울·경기"
-        role="region"
-        hidden={!live}
-      />
+      <div className="map-stage">
+        <div
+          ref={viewport}
+          className="naver-map"
+          aria-label="네이버지도 서울·경기"
+          role="region"
+          hidden={!live}
+        />
+        {live && selected && (
+          <div className="map-selection">
+            <ul>
+              {notices
+                ?.filter(({ id }) => selected.ids.includes(id))
+                .map(({ id, title }) => (
+                  <li key={id}>
+                    <Link to={`/notice/${id}`}>
+                      <strong>{title}</strong> 상세 보기
+                    </Link>
+                  </li>
+                ))}
+            </ul>
+            <button type="button" onClick={() => setSelection(undefined)}>
+              닫기
+            </button>
+          </div>
+        )}
+      </div>
       <div className="map-fallback" hidden={live}>
         {!live && <ReferenceMap />}
       </div>
