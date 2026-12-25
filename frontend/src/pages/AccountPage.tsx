@@ -8,11 +8,12 @@ import { PasswordResetRequest } from '../features/account/PasswordResetRequest';
 import { SignUpForm } from '../features/account/SignUpForm';
 import { draftQuery } from '../shared/api/queries';
 import { useAuth } from '../shared/auth/AuthProvider';
-import { isDraftEnabled, isEmailEnabled } from '../shared/config/runtime';
+import { isDraftEnabled, isEmailEnabled, isSignInEnabled } from '../shared/config/runtime';
 import { useInspectionContext } from '../shared/inspection/port';
 import { DraftConsent } from '../shared/ui/DraftConsent';
 import { AccountLink, type ReturnState } from '../shared/ui/Links';
 import { PageHeading } from '../shared/ui/PageHeading';
+import { SignInClosed } from '../shared/ui/SignInClosed';
 
 interface AccountState extends Partial<ReturnState> {
   /** 방금 마친 일입니다. 다음에 할 일과 함께 한 번 알립니다. */
@@ -84,6 +85,24 @@ function AccountHome({ returnTo, done }: AccountState) {
 }
 
 export function AccountPage() {
+  return isSignInEnabled() ? <SignInOrAccount /> : <ClosedAccountPage />;
+}
+
+/** 메일 링크에서 비밀번호 재설정·이메일 확인을 마치고 온 경우에는 그 결과도 알립니다. */
+function ClosedAccountPage() {
+  const { done } = useAccountState();
+  return (
+    <SignInClosed title="로그인">
+      {done && (
+        <p className="note" role="status">
+          {doneMessages[done]}
+        </p>
+      )}
+    </SignInClosed>
+  );
+}
+
+function SignInOrAccount() {
   const { status } = useAuth();
   const { returnTo, done } = useAccountState();
   const navigate = useNavigate();
@@ -124,6 +143,10 @@ export function AccountPage() {
 }
 
 export function SignUpPage() {
+  return isSignInEnabled() ? <SignUp /> : <SignInClosed title="회원가입" />;
+}
+
+function SignUp() {
   const { status } = useAuth();
   const { returnTo } = useAccountState();
   const navigate = useNavigate();
@@ -154,6 +177,10 @@ export function SignUpPage() {
 }
 
 export function PasswordResetRequestPage() {
+  return isSignInEnabled() ? <ResetRequest /> : <SignInClosed title="비밀번호 재설정" />;
+}
+
+function ResetRequest() {
   useInspectionContext(['requestPasswordReset']);
   const enabled = isEmailEnabled();
   return (

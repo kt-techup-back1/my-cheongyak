@@ -1,3 +1,4 @@
+import { isSignInEnabled } from '../config/runtime';
 import { readPreference, removePreference, writePreference } from '../lib/preferences';
 
 /**
@@ -10,7 +11,9 @@ export type SessionStatus = 'signedOut' | 'restoring' | 'signedIn';
 const SIGNED_IN = 'mycheongyak-signed-in';
 let accessToken: string | null = null;
 let session = 0;
-let status: SessionStatus = readPreference(SIGNED_IN) ? 'restoring' : 'signedOut';
+// 가입·로그인을 닫으면 재발급도 막히므로 복원하지 않습니다. 표시는 남겨 다시 열면 이어서 로그인합니다.
+let status: SessionStatus =
+  isSignInEnabled() && readPreference(SIGNED_IN) ? 'restoring' : 'signedOut';
 const listeners = new Set<() => void>();
 
 function update(token: string | null) {

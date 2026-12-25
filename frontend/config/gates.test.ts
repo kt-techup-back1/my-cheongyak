@@ -150,7 +150,7 @@ describe('인증·API 계약(ESLint)', () => {
 
 describe('빌드 결과물', () => {
   const html =
-    '<html lang="ko" data-inspection="off" data-draft="on" data-email="off" data-unborn="off" data-family="off" data-layout="prototype" data-naver-map-client-id="">';
+    '<html lang="ko" data-inspection="off" data-draft="on" data-email="off" data-sign-in="off" data-unborn="off" data-family="off" data-layout="prototype" data-naver-map-client-id="">';
 
   it('Mock·기존 화면·바뀐 서버 치환 속성을 찾는다', async () => {
     const dist = await folderWith({

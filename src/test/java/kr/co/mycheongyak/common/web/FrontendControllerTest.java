@@ -25,7 +25,7 @@ class FrontendControllerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).contains("data-inspection=\"off\"", "data-draft=\"off\"",
                 "data-naver-map-client-id=\"\"", "data-email=\"off\"", "data-unborn=\"off\"",
-                "data-family=\"off\"");
+                "data-family=\"off\"", "data-sign-in=\"off\"");
         assertThat(response.getHeaders().getFirst("Content-Security-Policy")).doesNotContain("naver");
         assertThat(response.getHeaders().getFirst("Referrer-Policy")).isEqualTo("no-referrer");
     }
@@ -69,6 +69,16 @@ class FrontendControllerTest {
 
         assertThat(new FrontendController(environment, PAGE).page().getBody())
                 .contains("data-family=\"" + expected + "\"");
+    }
+
+    /** 가입·로그인 Controller의 등록 조건과 같은 값에서만 화면이 로그인·가입으로 가는 길을 보여 줍니다(#388). */
+    @ParameterizedTest
+    @CsvSource({"true, on", "TRUE, on", "false, off", "on, off", "1, off", "maybe, off", "'', off"})
+    void showsSignInLinksOnlyWhenSignInIsExactlyEnabled(String value, String expected) throws IOException {
+        var environment = new MockEnvironment().withProperty("my-cheongyak.auth.sign-in-enabled", value);
+
+        assertThat(new FrontendController(environment, PAGE).page().getBody())
+                .contains("data-sign-in=\"" + expected + "\"");
     }
 
     @Test
