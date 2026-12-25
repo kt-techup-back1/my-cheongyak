@@ -10,7 +10,7 @@ public final class GeneralNoticeFixture {
         var catalog = new RuleSetCatalog();
         var base = catalog.verifiedNotice(source, catalog.select(source));
         return new RuleSetCatalog(new RuleSetCatalog.NoticeRules(base.noticeDate(), "test:non-regulated",
-                base.fingerprint(), base.region(), base.localYears(), base.residence(), base.deposit(),
+                base.fingerprints(), base.region(), base.localYears(), base.residence(), base.deposit(),
                 base.accountPeriod(),
                 base.priceYear(), null, null));
     }
