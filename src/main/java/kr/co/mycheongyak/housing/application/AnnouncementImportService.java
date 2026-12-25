@@ -536,6 +536,7 @@ public class AnnouncementImportService {
         if (existing.isEmpty()) {
             Announcement created = new Announcement(source, key.houseManageNo(), key.noticeNo());
             applyContent(created, notice, fingerprint);
+            recordHousingType(created, notice);
             recordRegulatedArea(created, notice.regulatedArea());
             created.applyState("ACTIVE", null, 1L, seenAt);
             created.markSeen(seenAt);
@@ -550,6 +551,7 @@ public class AnnouncementImportService {
         // MISSING_UNCONFIRMED → ACTIVE 재등장만 상태 전이로 봄. 취소 확정 공고는 단순 재등장으로 ACTIVE가 되지 않음(#65).
         boolean reappearedFromMissing = "MISSING_UNCONFIRMED".equals(announcement.sourceStatus());
 
+        boolean housingTypeChanged = recordHousingType(announcement, notice);
         boolean regulatedAreaChanged = recordRegulatedArea(announcement, notice.regulatedArea());
 
         // 판정 지문이 같아도(재등장 포함) COMPLETE면 관계(빈 단지·0 수량·보존 일정 공급 연결)를 다시 맞추고,
@@ -575,13 +577,14 @@ public class AnnouncementImportService {
             publicComplexChanged = changes.changed;
         }
 
-        if (!contentChanged && !reappearedFromMissing && !publicComplexChanged && !regulatedAreaChanged) {
+        if (!contentChanged && !reappearedFromMissing && !publicComplexChanged
+                && !regulatedAreaChanged && !housingTypeChanged) {
             announcement.markSeen(seenAt);
             announcements.save(announcement);
             return recordedNotice(key, announcement, Change.UNCHANGED);
         }
 
-        // 내용·상태·공개 단지 정보·규제지역 값 중 하나라도 바뀌면 revision과 updated_at을 함께 올림.
+        // 내용·상태·공개 단지 정보·규제지역·주택 유형 중 하나라도 바뀌면 revision과 updated_at을 함께 올림.
         // 단순 좌표 보강은 정정 사건이 아니며, 정정 Outbox는 확정 근거가 있을 때 AnnouncementLineageService만 기록함.
         String nextStatus = reappearedFromMissing ? "ACTIVE" : announcement.sourceStatus();
         announcement.applyState(nextStatus, announcement.cancellationEvidence(),
@@ -681,7 +684,7 @@ public class AnnouncementImportService {
             notice.housingAreaCodes(),
             notice.models(),
             notice.schedules(),
-            missing, notice.recruitment(), notice.complexes(), notice.regulatedArea());
+            missing, notice.recruitment(), notice.complexes(), notice.regulatedArea(), notice.housingType());
     }
 
     /**
@@ -732,6 +735,32 @@ public class AnnouncementImportService {
                     metadata.remainingSupplyKind() == null ? null : metadata.remainingSupplyKind().name());
             target.recordSourceLineage(metadata.beforeSourceNoticeNo(), metadata.lhPanId());
         }
+    }
+
+    /**
+     * 지문 밖 본청약 주택 유형을 저장하고, 이미 확인된 값이 다른 값으로 바뀌었으면 true를 돌려줍니다(#404).
+     * 코드 누락(null)은 기존 확인 값을 지우지 않으며, UNKNOWN에서 처음 채우는 것은 수집 보강이므로 revision을 올리지 않습니다.
+     * 이미 PRIVATE_APT인 본청약 공고의 원천 코드가 임대 등으로 바뀌어 UNKNOWN이 된 경우에만 값을 되돌리고 true를 돌려줍니다.
+     */
+    private static boolean recordHousingType(Announcement target, Notice notice) {
+        if (notice.recruitment() != null || notice.housingType() == null) {
+            return false;
+        }
+        String current = target.housingType();
+        HousingType incoming = notice.housingType();
+        if (incoming == HousingType.UNKNOWN) {
+            if ("PRIVATE_APT".equals(current) && "MAIN".equals(target.recruitmentType())) {
+                target.recordHousingType(HousingType.UNKNOWN.name());
+                return true;
+            }
+            return false;
+        }
+        String next = incoming.name();
+        if (next.equals(current)) {
+            return false;
+        }
+        target.recordHousingType(next);
+        return !"UNKNOWN".equals(current);
     }
 
     /**
@@ -1321,7 +1350,7 @@ public class AnnouncementImportService {
             notice.housingAreaCodes(),
             alignedModels,
             alignedSchedules,
-            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea());
+            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea(), notice.housingType());
     }
 
     private Notice preserveKnownModelFacts(Notice notice, long announcementId) {
@@ -1349,7 +1378,8 @@ public class AnnouncementImportService {
         }).toList();
         return new Notice(notice.key(), notice.title(), notice.region(), notice.noticeDate(), notice.officialUrl(),
                 notice.sourceAddress(), notice.housingClassification(), notice.housingAreaCodes(), merged,
-                notice.schedules(), notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea());
+                notice.schedules(), notice.missingFields(), notice.recruitment(), notice.complexes(),
+                notice.regulatedArea(), notice.housingType());
     }
 
     private Map<Long, String> complexKeys(long id, Notice notice) {
@@ -1484,7 +1514,7 @@ public class AnnouncementImportService {
             notice.housingAreaCodes(),
             notice.models(),
             schedules,
-            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea());
+            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea(), notice.housingType());
     }
 
     private static boolean regionEquals(String left, String right) {
@@ -1745,7 +1775,17 @@ public class AnnouncementImportService {
     public record Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
                          String sourceAddress, String housingClassification, List<String> housingAreaCodes,
                          List<Model> models, List<ScheduleSlot> schedules, List<MissingField> missingFields,
-                         RecruitmentMetadata recruitment, List<ComplexInput> complexes, RegulatedArea regulatedArea) {
+                         RecruitmentMetadata recruitment, List<ComplexInput> complexes, RegulatedArea regulatedArea,
+                         HousingType housingType) {
+        /** 본청약 주택 유형을 별도로 넘기지 않는 기존 호출부용. 기존 확인 값을 덮어쓰지 않습니다. */
+        public Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
+                      String sourceAddress, String housingClassification, List<String> housingAreaCodes,
+                      List<Model> models, List<ScheduleSlot> schedules, List<MissingField> missingFields,
+                      RecruitmentMetadata recruitment, List<ComplexInput> complexes, RegulatedArea regulatedArea) {
+            this(key, title, region, noticeDate, officialUrl, sourceAddress, housingClassification, housingAreaCodes,
+                    models, schedules, missingFields, recruitment, complexes, regulatedArea, null);
+        }
+
         /** 규제지역 정보를 주지 않는 원천(LH·잔여세대·임의공급 등)용. "규제 아님"이 아니라 값 없음으로 둡니다. */
         public Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
                       String sourceAddress, String housingClassification, List<String> housingAreaCodes,

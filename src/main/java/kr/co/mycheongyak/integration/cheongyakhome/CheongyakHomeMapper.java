@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.integration.cheongyakhome;
 
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.MissingField;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
@@ -114,6 +115,11 @@ public class CheongyakHomeMapper {
         addRangeSchedule(announcement, "CONTRACT", null, "CONTRACT", null,
             "CNTRCT_CNCLS_BGNDE", "CNTRCT_CNCLS_ENDDE", schedules, missingFields);
 
+        HousingType housingType = recruitment != null ? null : mapMainHousingType(
+            textOrNull(announcement, "HOUSE_SECD"),
+            textOrNull(announcement, "HOUSE_DTL_SECD"),
+            textOrNull(announcement, "RENT_SECD"));
+
         return new Notice(
             key,
             title,
@@ -130,8 +136,24 @@ public class CheongyakHomeMapper {
             null,
             // APT 상세에만 있는 필드입니다. 잔여세대·임의공급은 키가 없어 값 없음으로 남습니다(#330).
             new RegulatedArea(textOrNull(announcement, "SPECLT_RDN_EARTH_AT"),
-                textOrNull(announcement, "MDAT_TRGET_AREA_SECD"))
+                textOrNull(announcement, "MDAT_TRGET_AREA_SECD")),
+            housingType
         );
+    }
+
+    /**
+     * 청약홈 본청약(MAIN) 원천 코드로 주택 유형을 판별합니다(#404).
+     * HOUSE_SECD=01(APT), HOUSE_DTL_SECD=01(민영), RENT_SECD=0(분양주택)이 모두 맞을 때만 PRIVATE_APT입니다.
+     * 코드가 하나라도 누락·빈 값이면 null(기존 확인 값 보존), 모두 있는데 조건이 다르면 UNKNOWN입니다.
+     */
+    static HousingType mapMainHousingType(String houseSecd, String houseDtlSecd, String rentSecd) {
+        if (houseSecd == null || houseDtlSecd == null || rentSecd == null) {
+            return null;
+        }
+        if ("01".equals(houseSecd.trim()) && "01".equals(houseDtlSecd.trim()) && "0".equals(rentSecd.trim())) {
+            return HousingType.PRIVATE_APT;
+        }
+        return HousingType.UNKNOWN;
     }
 
     /** 잔여세대 HOUSE_SECD(04 무순위·06 불법행위 재공급)를 세부 구분으로 매핑합니다. 알 수 없으면 null입니다. */

@@ -165,6 +165,11 @@ public class Announcement {
         this.adjustmentArea = adjustmentArea;
     }
 
+    /** 확인된 주택 유형을 옮깁니다. 기존 값 보존과 revision 갱신은 호출자가 판단합니다(#404). */
+    public void recordHousingType(String housingType) {
+        this.housingType = housingType;
+    }
+
     public String speculativeOverheated() {
         return speculativeOverheated;
     }
