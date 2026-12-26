@@ -8,6 +8,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateC
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateNotice;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateSupply;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.OfficialSchedule;
+import kr.co.mycheongyak.housing.application.ReceiptState;
 import kr.co.mycheongyak.location.application.LocationMvpContract.FacilityCategory;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.profile.application.MemberProfileService;
@@ -23,7 +24,6 @@ import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemAnalysisState;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemNoticeLifecycleStatus;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Point;
-import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.ReceiptStatus;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Region;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.SourceStatus;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.SupplyType;
@@ -186,7 +186,8 @@ final class RecommendationSearch {
                 && (query.supplyType() == null || notice.supplies().stream()
                         .anyMatch(supply -> query.supplyType().name().equals(supply.type())))
                 && matchesArea(notice, query.minExclusiveAreaM2(), query.maxExclusiveAreaM2())
-                && (query.receiptStatus() == null || query.receiptStatus() == receiptStatus(notice, today))
+                && (query.receiptStatus() == null
+                        || query.receiptStatus().name().equals(notice.receiptState(today).name()))
                 && (query.bounds() == null || !complexesIn(notice, query.bounds()).isEmpty());
     }
 
@@ -211,28 +212,13 @@ final class RecommendationSearch {
                         && (maximum == null || area.compareTo(maximum) <= 0));
     }
 
-    /** 시작일·종료일이 확인된 일정만으로 정합니다. 여러 접수 중 하나라도 열려 있으면 접수 중입니다. */
-    private static ReceiptStatus receiptStatus(CandidateNotice notice, LocalDate today) {
-        if (notice.receiptsClosed(today)) {
-            return ReceiptStatus.CLOSED;
-        }
-        var receipts = receipts(notice);
-        if (receipts.stream().anyMatch(schedule -> schedule.startsOn() != null && !schedule.startsOn().isAfter(today)
-                && schedule.endsOn() != null && !schedule.endsOn().isBefore(today))) {
-            return ReceiptStatus.OPEN;
-        }
-        return receipts.stream().anyMatch(schedule -> schedule.startsOn() != null && schedule.startsOn().isAfter(today))
-                ? ReceiptStatus.UPCOMING : ReceiptStatus.UNKNOWN;
-    }
-
     private static LocalDate nextDeadline(CandidateNotice notice, LocalDate today) {
         return receipts(notice).stream().map(OfficialSchedule::endsOn)
                 .filter(date -> date != null && !date.isBefore(today)).min(Comparator.naturalOrder()).orElse(null);
     }
 
-    /** 접수 일정 유형은 모두 RECEIPT로 끝납니다(RECEIPT, SPECIAL_RECEIPT, PRIORITY_1_RECEIPT, PRIORITY_2_RECEIPT). */
     private static List<OfficialSchedule> receipts(CandidateNotice notice) {
-        return notice.schedules().stream().filter(schedule -> schedule.eventType().endsWith("RECEIPT")).toList();
+        return notice.schedules().stream().filter(schedule -> ReceiptState.isReceipt(schedule.eventType())).toList();
     }
 
     private static List<CandidateComplex> complexesIn(CandidateNotice notice, Bounds bounds) {
