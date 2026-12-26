@@ -8,7 +8,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 COMPOSE_FILE="${SCRIPT_DIR}/compose.yaml"
 
 # DOCKER_CONTEXT는 셸의 DOCKER_HOST에 의해 무시되므로 DOCKER_HOST를 colima-ci 소켓으로 고정합니다.
-export DOCKER_HOST="${PERF_DOCKER_HOST:-unix:///Users/wxxk/.colima/ci/docker.sock}"
+export DOCKER_HOST="${PERF_DOCKER_HOST:-unix://${HOME}/.colima/ci/docker.sock}"
 PERF_APP_PORT="${PERF_APP_PORT:-24280}"
 BASE_URL="http://127.0.0.1:${PERF_APP_PORT}"
 K6_BIN="${K6_BIN:-/opt/homebrew/bin/k6}"

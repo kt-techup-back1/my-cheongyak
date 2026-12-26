@@ -4,7 +4,7 @@
 
 ## 안전 원칙
 
-- **격리 VM 고정**: `run.sh`는 `DOCKER_HOST=unix:///Users/wxxk/.colima/ci/docker.sock`을 강제하고 `docker info --format '{{.Name}}'`이 `colima-ci`인지 확인합니다.
+- **격리 VM 고정**: `run.sh`는 `DOCKER_HOST=unix://${HOME}/.colima/ci/docker.sock`을 강제하고 `docker info --format '{{.Name}}'`이 `colima-ci`인지 확인합니다.
 - **대상 주소 가드**: `lib/guard.js`는 `http://127.0.0.1:<port>`와 `http://localhost:<port>`만 허용하며, 공개 서비스 포트(`24180`)와 외부 도메인은 실행 전에 즉시 차단합니다.
 - **합성 데이터**: 공개 DB·백업을 복사하지 않고 `seed.sql`의 고정 시드(`setseed(0.212)`)로 1,200건(1x)과 12,000건(10x) 합성 공고를 생성합니다.
 - **외부 호출 차단**: 청약홈·LH·카카오·Resend 키를 비우고 도보 캐시를 꺼서 외부 API 호출을 막습니다.

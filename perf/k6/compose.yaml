@@ -1,6 +1,6 @@
 # 이슈 #212 k6 부하 테스트 전용 격리 Compose 구성.
 # 반드시 colima-ci VM에서 실행합니다:
-#   DOCKER_HOST=unix:///Users/wxxk/.colima/ci/docker.sock docker compose -f perf/k6/compose.yaml ...
+#   DOCKER_HOST=unix://${HOME}/.colima/ci/docker.sock docker compose -f perf/k6/compose.yaml ...
 # 공개 구성(deploy/compose.yaml)과 동일한 이미지·메모리 상한·JVM 옵션을 맞추되,
 # colima-ci VM 자원 한도(메모리 합계 <= 2.5GB, CPU 합계 <= 2.0)를 준수합니다.
 name: mc-perf-212
