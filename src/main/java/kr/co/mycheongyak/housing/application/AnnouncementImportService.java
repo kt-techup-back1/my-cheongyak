@@ -526,6 +526,12 @@ public class AnnouncementImportService {
         if (!authoritativeFacts && existing.isPresent()) {
             notice = preserveKnownModelFacts(notice, existing.get().id());
         }
+        boolean reviseMainPrivateApt = existing.isPresent()
+                && canReviseConfirmedMainPrivateApt(existing.get(), notice, outcome);
+        if (existing.isPresent()) {
+            notice = preserveConfirmedClassificationAndRecruitmentType(
+                    notice, existing.get(), reviseMainPrivateApt);
+        }
         notice = enrichDeferralMissingFields(notice);
         // PARTIAL·FAILED는 실제 보존되는 일정·주택형까지 지문에 넣어, 이후 COMPLETE 삭제가 unchanged에 막히지 않게 함.
         Notice fingerprintNotice = notice;
@@ -536,6 +542,7 @@ public class AnnouncementImportService {
         if (existing.isEmpty()) {
             Announcement created = new Announcement(source, key.houseManageNo(), key.noticeNo());
             applyContent(created, notice, fingerprint);
+            recordHousingType(created, notice, false);
             recordRegulatedArea(created, notice.regulatedArea());
             created.applyState("ACTIVE", null, 1L, seenAt);
             created.markSeen(seenAt);
@@ -550,6 +557,7 @@ public class AnnouncementImportService {
         // MISSING_UNCONFIRMED → ACTIVE 재등장만 상태 전이로 봄. 취소 확정 공고는 단순 재등장으로 ACTIVE가 되지 않음(#65).
         boolean reappearedFromMissing = "MISSING_UNCONFIRMED".equals(announcement.sourceStatus());
 
+        boolean housingTypeChanged = recordHousingType(announcement, notice, reviseMainPrivateApt);
         boolean regulatedAreaChanged = recordRegulatedArea(announcement, notice.regulatedArea());
 
         // 판정 지문이 같아도(재등장 포함) COMPLETE면 관계(빈 단지·0 수량·보존 일정 공급 연결)를 다시 맞추고,
@@ -575,13 +583,14 @@ public class AnnouncementImportService {
             publicComplexChanged = changes.changed;
         }
 
-        if (!contentChanged && !reappearedFromMissing && !publicComplexChanged && !regulatedAreaChanged) {
+        if (!contentChanged && !reappearedFromMissing && !publicComplexChanged
+                && !regulatedAreaChanged && !housingTypeChanged) {
             announcement.markSeen(seenAt);
             announcements.save(announcement);
             return recordedNotice(key, announcement, Change.UNCHANGED);
         }
 
-        // 내용·상태·공개 단지 정보·규제지역 값 중 하나라도 바뀌면 revision과 updated_at을 함께 올림.
+        // 내용·상태·공개 단지 정보·규제지역·주택 유형 중 하나라도 바뀌면 revision과 updated_at을 함께 올림.
         // 단순 좌표 보강은 정정 사건이 아니며, 정정 Outbox는 확정 근거가 있을 때 AnnouncementLineageService만 기록함.
         String nextStatus = reappearedFromMissing ? "ACTIVE" : announcement.sourceStatus();
         announcement.applyState(nextStatus, announcement.cancellationEvidence(),
@@ -681,7 +690,7 @@ public class AnnouncementImportService {
             notice.housingAreaCodes(),
             notice.models(),
             notice.schedules(),
-            missing, notice.recruitment(), notice.complexes(), notice.regulatedArea());
+            missing, notice.recruitment(), notice.complexes(), notice.regulatedArea(), notice.housingType());
     }
 
     /**
@@ -722,16 +731,121 @@ public class AnnouncementImportService {
     }
 
     /**
+     * 저장된 지문이 {@code fixture:}로 시작하는 초기 표본인지 판별합니다(#404).
+     * 공식 재수집으로 지문이 바뀐 뒤에는 일반 수집 공고와 같게 처리합니다.
+     */
+    private static boolean isFixtureSample(Announcement existing) {
+        return existing.noticeFingerprint() != null && existing.noticeFingerprint().startsWith("fixture:");
+    }
+
+    /**
+     * 본청약(MAIN)으로 확인된 PRIVATE_APT 공고를 이번 배치가 비분양(UNKNOWN)으로 정정할 수 있는지 판별합니다(#404).
+     * COMPLETE 배치의 명시적 반증(UNKNOWN)이면서 fixture 표본이 아닐 때만 정정을 허용합니다.
+     */
+    private static boolean canReviseConfirmedMainPrivateApt(Announcement existing, Notice notice, Outcome outcome) {
+        return outcome == Outcome.COMPLETE
+                && !isFixtureSample(existing)
+                && notice.recruitment() == null
+                && "PRIVATE_APT".equals(existing.housingType())
+                && "MAIN".equals(existing.recruitmentType())
+                && notice.housingType() == HousingType.UNKNOWN;
+    }
+
+    /**
+     * 유형 정정이 허용되지 않는 배치·코드 누락·fixture 표본·LH 후속 수집에서 이미 확인된 주택 분류와 모집 주택 유형을 보존합니다(#404).
+     */
+    private static Notice preserveConfirmedClassificationAndRecruitmentType(Notice notice, Announcement existing,
+                                                                            boolean reviseMainPrivateApt) {
+        String classification = notice.housingClassification();
+        String existingClassification = existing.housingClassification();
+        boolean hasConfirmedClassification = existingClassification != null && !"UNKNOWN".equals(existingClassification);
+        boolean confirmedMainPrivateApt = notice.recruitment() == null
+                && "PRIVATE_APT".equals(existing.housingType())
+                && "MAIN".equals(existing.recruitmentType());
+        if (hasConfirmedClassification) {
+            if (confirmedMainPrivateApt) {
+                if (!reviseMainPrivateApt) {
+                    classification = existingClassification;
+                }
+            } else if (classification == null || "UNKNOWN".equals(classification)) {
+                classification = existingClassification;
+            }
+        }
+
+        RecruitmentMetadata recruitment = notice.recruitment();
+        if (recruitment != null && recruitment.housingType() == HousingType.UNKNOWN
+                && existing.housingType() != null && !"UNKNOWN".equals(existing.housingType())) {
+            recruitment = new RecruitmentMetadata(
+                    HousingType.valueOf(existing.housingType()),
+                    recruitment.recruitmentType(),
+                    recruitment.remainingSupplyKind(),
+                    recruitment.beforeSourceNoticeNo(),
+                    recruitment.lhPanId());
+        }
+
+        if (Objects.equals(classification, notice.housingClassification()) && recruitment == notice.recruitment()) {
+            return notice;
+        }
+        return new Notice(
+                notice.key(),
+                notice.title(),
+                notice.region(),
+                notice.noticeDate(),
+                notice.officialUrl(),
+                notice.sourceAddress(),
+                classification,
+                notice.housingAreaCodes(),
+                notice.models(),
+                notice.schedules(),
+                notice.missingFields(),
+                recruitment,
+                notice.complexes(),
+                notice.regulatedArea(),
+                notice.housingType());
+    }
+
+    /**
      * Notice 필드를 Announcement.Content로 옮김. missingFields도 엔티티 JSON 형태로 변환함.
      */
     private void applyContent(Announcement target, Notice notice, String fingerprint) {
         target.applyContent(toAnnouncementContent(notice, fingerprint));
         if (notice.recruitment() != null) {
             var metadata = notice.recruitment();
-            target.recordRecruitment(metadata.housingType().name(), metadata.recruitmentType().name(),
+            String resolvedHousingType = metadata.housingType().name();
+            if (metadata.housingType() == HousingType.UNKNOWN
+                    && target.housingType() != null && !"UNKNOWN".equals(target.housingType())) {
+                resolvedHousingType = target.housingType();
+            }
+            target.recordRecruitment(resolvedHousingType, metadata.recruitmentType().name(),
                     metadata.remainingSupplyKind() == null ? null : metadata.remainingSupplyKind().name());
             target.recordSourceLineage(metadata.beforeSourceNoticeNo(), metadata.lhPanId());
         }
+    }
+
+    /**
+     * 지문 밖 본청약 주택 유형을 저장하고, 이미 확인된 값이 바뀌었으면 true를 돌려줍니다(#404).
+     * 코드 누락·미등록(null)은 기존 확인 값을 보존하며, UNKNOWN에서 처음 채우는 것은 수집 보강이므로 revision을 올리지 않습니다.
+     * {@link #canReviseConfirmedMainPrivateApt}가 허용한 경우에만 기존 PRIVATE_APT를 UNKNOWN으로 되돌리고 revision을 올립니다.
+     */
+    private static boolean recordHousingType(Announcement target, Notice notice, boolean reviseMainPrivateApt) {
+        if (notice.recruitment() != null || notice.housingType() == null) {
+            return false;
+        }
+        String current = target.housingType();
+        HousingType incoming = notice.housingType();
+        if (incoming == HousingType.UNKNOWN) {
+            if (reviseMainPrivateApt) {
+                target.recordHousingType(HousingType.UNKNOWN.name());
+                return true;
+            }
+            return false;
+        }
+        String next = incoming.name();
+        if (next.equals(current)) {
+            return false;
+        }
+        target.recordHousingType(next);
+        return !"UNKNOWN".equals(current);
     }
 
     /**
@@ -1321,7 +1435,7 @@ public class AnnouncementImportService {
             notice.housingAreaCodes(),
             alignedModels,
             alignedSchedules,
-            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea());
+            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea(), notice.housingType());
     }
 
     private Notice preserveKnownModelFacts(Notice notice, long announcementId) {
@@ -1349,7 +1463,8 @@ public class AnnouncementImportService {
         }).toList();
         return new Notice(notice.key(), notice.title(), notice.region(), notice.noticeDate(), notice.officialUrl(),
                 notice.sourceAddress(), notice.housingClassification(), notice.housingAreaCodes(), merged,
-                notice.schedules(), notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea());
+                notice.schedules(), notice.missingFields(), notice.recruitment(), notice.complexes(),
+                notice.regulatedArea(), notice.housingType());
     }
 
     private Map<Long, String> complexKeys(long id, Notice notice) {
@@ -1484,7 +1599,7 @@ public class AnnouncementImportService {
             notice.housingAreaCodes(),
             notice.models(),
             schedules,
-            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea());
+            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea(), notice.housingType());
     }
 
     private static boolean regionEquals(String left, String right) {
@@ -1745,7 +1860,17 @@ public class AnnouncementImportService {
     public record Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
                          String sourceAddress, String housingClassification, List<String> housingAreaCodes,
                          List<Model> models, List<ScheduleSlot> schedules, List<MissingField> missingFields,
-                         RecruitmentMetadata recruitment, List<ComplexInput> complexes, RegulatedArea regulatedArea) {
+                         RecruitmentMetadata recruitment, List<ComplexInput> complexes, RegulatedArea regulatedArea,
+                         HousingType housingType) {
+        /** 본청약 주택 유형을 별도로 넘기지 않는 기존 호출부용. 기존 확인 값을 덮어쓰지 않습니다. */
+        public Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
+                      String sourceAddress, String housingClassification, List<String> housingAreaCodes,
+                      List<Model> models, List<ScheduleSlot> schedules, List<MissingField> missingFields,
+                      RecruitmentMetadata recruitment, List<ComplexInput> complexes, RegulatedArea regulatedArea) {
+            this(key, title, region, noticeDate, officialUrl, sourceAddress, housingClassification, housingAreaCodes,
+                    models, schedules, missingFields, recruitment, complexes, regulatedArea, null);
+        }
+
         /** 규제지역 정보를 주지 않는 원천(LH·잔여세대·임의공급 등)용. "규제 아님"이 아니라 값 없음으로 둡니다. */
         public Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
                       String sourceAddress, String housingClassification, List<String> housingAreaCodes,

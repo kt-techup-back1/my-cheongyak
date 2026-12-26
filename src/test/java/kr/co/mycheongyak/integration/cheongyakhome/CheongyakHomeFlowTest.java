@@ -4,9 +4,11 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentMetadata;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentType;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.RemainingSupplyKind;
 import kr.co.mycheongyak.housing.application.ManualImportRun;
@@ -1303,6 +1305,121 @@ class CheongyakHomeFlowTest {
 
         assertEquals(speculativeOverheated, notice.regulatedArea().speculativeOverheated());
         assertEquals(adjustmentArea, notice.regulatedArea().adjustmentArea());
+        assertTrue(notice.missingFields().isEmpty());
+    }
+
+    /** 본청약 세 코드(HOUSE_SECD=01, HOUSE_DTL_SECD=01, RENT_SECD=0)가 모두 맞을 때만 PRIVATE_APT로 판별합니다(#404). */
+    @Test
+    void mapsMainHousingTypeFromSourceCodesWithoutGuessing() {
+        // 01 APT + 01 민영 + 0 분양주택 → PRIVATE_APT (앞뒤 공백 포함)
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"0\"",
+                HousingType.PRIVATE_APT);
+        assertMainHousingType("\"HOUSE_SECD\":\" 01 \",\"HOUSE_DTL_SECD\":\" 01 \",\"RENT_SECD\":\" 0 \"",
+                HousingType.PRIVATE_APT);
+
+        // 표의 비-민영분양 조합: 세 코드가 모두 있지만 조건 불일치 → UNKNOWN
+        assertMainHousingType("\"HOUSE_SECD\":\"09\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"0\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"2\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"03\",\"RENT_SECD\":\"0\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"03\",\"RENT_SECD\":\"1\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"03\",\"RENT_SECD\":\"2\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"10\",\"HOUSE_DTL_SECD\":\"03\",\"RENT_SECD\":\"0\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"10\",\"HOUSE_DTL_SECD\":\"03\",\"RENT_SECD\":\"1\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"10\",\"HOUSE_DTL_SECD\":\"03\",\"RENT_SECD\":\"2\"",
+                HousingType.UNKNOWN);
+
+        // 코드 누락·null·빈 값·공백·비문자열 → null(기존 확인 값 보존)
+        assertMainHousingType("\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"0\"", null);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"RENT_SECD\":\"0\"", null);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\"", null);
+        assertMainHousingType("\"HOUSE_SECD\":\"\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"0\"", null);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\" \",\"RENT_SECD\":\"0\"", null);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":null", null);
+        assertMainHousingType("\"HOUSE_SECD\":{},\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"0\"", null);
+
+        // 잔여세대·임의공급처럼 RecruitmentMetadata가 이미 있는 경우 지문 밖 housingType은 null 유지
+        var recruitment = new RecruitmentMetadata(
+                HousingType.PRIVATE_APT, RecruitmentType.REMAINING, RemainingSupplyKind.POST_UNRANKED, null, null);
+        Notice remainingNotice = new CheongyakHomeMapper().toNotice(
+                new ObjectMapper().readTree("{\"HOUSE_SECD\":\"04\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"0\"}"),
+                List.of(), recruitment);
+        assertNull(remainingNotice.housingType());
+        assertEquals(HousingType.PRIVATE_APT, remainingNotice.recruitment().housingType());
+    }
+
+    /** 공백이 포함된 원천 코드도 housingClassification과 housingType을 일관되게 매핑합니다(#404). */
+    @Test
+    void trimsWhitespaceConsistentlyForHousingClassificationAndHousingType() {
+        Notice privateNotice = new CheongyakHomeMapper().toNotice(
+                new ObjectMapper().readTree("{\"HOUSE_SECD\":\" 01 \",\"HOUSE_DTL_SECD\":\" 01 \",\"RENT_SECD\":\" 0 \"}"),
+                List.of());
+        assertEquals("PRIVATE", privateNotice.housingClassification());
+        assertEquals(HousingType.PRIVATE_APT, privateNotice.housingType());
+        assertTrue(privateNotice.missingFields().isEmpty());
+
+        Notice nationalNotice = new CheongyakHomeMapper().toNotice(
+                new ObjectMapper().readTree("{\"HOUSE_SECD\":\" 01 \",\"HOUSE_DTL_SECD\":\" 03 \",\"RENT_SECD\":\" 0 \"}"),
+                List.of());
+        assertEquals("NATIONAL", nationalNotice.housingClassification());
+        assertEquals(HousingType.UNKNOWN, nationalNotice.housingType());
+        assertTrue(nationalNotice.missingFields().isEmpty());
+    }
+
+    /** 등록된 문자열 코드 조합만 명시적 반증(UNKNOWN)으로 인정하고 비문자열·미등록 코드는 null로 보존합니다(#404). */
+    @Test
+    void rejectsNonStringAndUnregisteredMainHousingTypeCodes() {
+        // 이슈 #404 확인 조합 전부: 01/01/0만 PRIVATE_APT, 나머지 등록 조합은 UNKNOWN
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"0\"",
+                HousingType.PRIVATE_APT);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"1\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"2\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"09\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"0\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"03\",\"RENT_SECD\":\"0\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"03\",\"RENT_SECD\":\"1\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"03\",\"RENT_SECD\":\"2\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"10\",\"HOUSE_DTL_SECD\":\"03\",\"RENT_SECD\":\"0\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"10\",\"HOUSE_DTL_SECD\":\"03\",\"RENT_SECD\":\"1\"",
+                HousingType.UNKNOWN);
+        assertMainHousingType("\"HOUSE_SECD\":\"10\",\"HOUSE_DTL_SECD\":\"03\",\"RENT_SECD\":\"2\"",
+                HousingType.UNKNOWN);
+
+        // 비문자열(불리언·숫자) 및 미등록 코드·빈 값·누락 → null(기존 확인 값 보존)
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":true", null);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":2", null);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":0", null);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"9\"", null);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"\"", null);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"01\"", null);
+        assertMainHousingType("\"HOUSE_SECD\":\"99\",\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"0\"", null);
+        assertMainHousingType("\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":\"99\",\"RENT_SECD\":\"0\"", null);
+        assertMainHousingType("\"HOUSE_SECD\":1,\"HOUSE_DTL_SECD\":\"01\",\"RENT_SECD\":\"0\"", null);
+
+        // HOUSE_DTL_SECD가 비문자열이면 housingClassification도 UNKNOWN, housingType도 null
+        Notice nonStringDtl = new CheongyakHomeMapper().toNotice(
+                new ObjectMapper().readTree("{\"HOUSE_SECD\":\"01\",\"HOUSE_DTL_SECD\":1,\"RENT_SECD\":\"0\"}"),
+                List.of());
+        assertEquals("UNKNOWN", nonStringDtl.housingClassification());
+        assertNull(nonStringDtl.housingType());
+    }
+
+    private static void assertMainHousingType(String fields, HousingType expected) {
+        Notice notice = new CheongyakHomeMapper().toNotice(new ObjectMapper().readTree("{" + fields + "}"), List.of());
+
+        assertEquals(expected, notice.housingType());
         assertTrue(notice.missingFields().isEmpty());
     }
 }

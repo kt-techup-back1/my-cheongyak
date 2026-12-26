@@ -1,5 +1,7 @@
 package kr.co.mycheongyak;
 
+import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.AnalysisGroupType;
+import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultStatus;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult;
 import kr.co.mycheongyak.eligibility.application.MemberEligibilityService;
 import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
@@ -11,6 +13,11 @@ import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeMapper;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryQuery;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryScope;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemAnalysisState;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemEligibilityStatus;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -110,6 +117,9 @@ class MunraeOfficialImportEligibilityIntegrationTest {
     @Autowired
     MemberEligibilityService eligibility;
 
+    @Autowired
+    PersonalizationMvpService personalization;
+
     @BeforeEach
     void resetDatabase() {
         jdbc.execute("""
@@ -183,6 +193,57 @@ class MunraeOfficialImportEligibilityIntegrationTest {
                     .startsWith("NOTICE:CHEONGYAKHOME:2026000560:2026000560:");
         }
         assertThat(selections.get("INSTITUTION_RECOMMENDATION").noticeRuleSetKey()).isNull();
+    }
+
+    @Test
+    void importingOfficialMunraeWithSourceCodesIntoEmptyDatabaseEvaluatesVerifiedEligibility() {
+        var member = insertEligibleMember();
+        ObjectNode detail = officialMunraeDetail()
+                .put("HOUSE_SECD", "01")
+                .put("HOUSE_DTL_SECD", "01")
+                .put("RENT_SECD", "0");
+
+        syncNotice(detail, officialMunraeModels());
+
+        Long noticeId = jdbc.queryForObject(
+                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000560'",
+                Long.class);
+        assertThat(noticeId).isNotNull();
+        assertThat(jdbc.queryForObject("select housing_type from announcement where id = ?", String.class, noticeId))
+                .isEqualTo("PRIVATE_APT");
+        assertThat(jdbc.queryForObject("select notice_fingerprint from announcement where id = ?", String.class, noticeId))
+                .isEqualTo(OFFICIAL_FINGERPRINT);
+
+        Map<String, EligibilityResult> results = analyzeAllSupplies(member, noticeId);
+        assertThat(results).containsOnlyKeys(ALL_SUPPLY_TYPES);
+        for (String type : VERIFIED_SUPPLY_TYPES) {
+            EligibilityResult result = results.get(type);
+            assertThat(result.reason()).as(type + " reason").isNotIn("UNSUPPORTED_SUPPLY", "RULE_NOT_VERIFIED");
+            assertThat(result.noticeRuleSetKey()).as(type + " noticeRuleSetKey")
+                    .startsWith("NOTICE:CHEONGYAKHOME:2026000560:2026000560:");
+        }
+
+        long generalSupplyId = jdbc.queryForObject(
+                "select id from announcement_supply where announcement_id = ? and type = 'GENERAL'",
+                Long.class, noticeId);
+        var score = eligibility.score(member, noticeId, generalSupplyId);
+        assertThat(score.status()).isEqualTo(ScoreResultStatus.AVAILABLE);
+        assertThat(score.ruleVersion()).isNotBlank();
+
+        var summary = eligibility.summarize(member);
+        var mainGroup = summary.groups().stream()
+                .filter(g -> g.type() == AnalysisGroupType.MAIN).findFirst().orElseThrow();
+        assertThat(mainGroup.total()).isEqualTo(1);
+        assertThat(mainGroup.met()).isEqualTo(1);
+        assertThat(mainGroup.notMet()).isZero();
+        assertThat(mainGroup.needsReview()).isZero();
+
+        var recommendation = personalization.search(member, new DiscoveryQuery(
+                DiscoveryScope.ALL, null, null, null, null, null, null, null, null, null, null, null, 0, 20));
+        assertThat(recommendation.items()).singleElement().satisfies(item -> {
+            assertThat(item.eligibilityStatus()).isEqualTo(MatchItemEligibilityStatus.MET);
+            assertThat(item.analysisState()).isEqualTo(MatchItemAnalysisState.ELIGIBLE);
+        });
     }
 
     @ParameterizedTest
