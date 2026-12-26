@@ -12,9 +12,11 @@ import kr.co.mycheongyak.housing.application.EligibilitySource.Model;
 import kr.co.mycheongyak.housing.application.EligibilitySource.Schedule;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
+import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
@@ -28,6 +30,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -233,6 +236,89 @@ class MemberEligibilityServiceTest {
         assertThat(check(result, "SUBSCRIPTION_ACCOUNT_AVAILABLE").status()).isEqualTo("NOT_MET");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void passesMembershipToEvaluatorForIdenticalAnswers(boolean member) {
+        var evaluator = spy(new EligibilityEvaluator(rules));
+        var analysis = new MemberEligibilityService(announcements, profiles, rules, evaluator,
+                Clock.fixed(Instant.parse("2026-12-17T00:00:00Z"), ZoneOffset.UTC));
+        var source = source(NOTICE, HousingType.PRIVATE_APT);
+        var input = profile(NOTICE.minusDays(1));
+        when(announcements.requireEligibilitySource(1, 2, 3L)).thenReturn(source);
+        var identity = identityWithAnswers(member, input);
+
+        analysis.analyzeSupply(identity, 1, 2, 3L);
+
+        verify(evaluator).evaluate(source, ApplicantRole.SELF.personal(input), rules.selectMember(source), member);
+    }
+
+    private AnalysisIdentity identityWithAnswers(boolean member, ProfileAnswersSnapshot input) {
+        if (member) {
+            when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(input));
+            return MEMBER;
+        }
+        var answers = mock(GuestAnswers.class);
+        when(profiles.fromGuestAnswers(answers)).thenReturn(input);
+        return new AnalysisIdentity.Guest(answers);
+    }
+
+    @ParameterizedTest(name = "시도 {0}, 회원 {1}, 해외 체류 초과 {2} → {3}")
+    @CsvSource({
+            "11, true,  NO,  NOT_ANSWERED,",
+            "41, true,  NO,  NOT_ANSWERED,",
+            "28, false, NO,  NOT_ANSWERED,",
+            "28, true,  YES, UNKNOWN, RULE_NOT_VERIFIED",
+            "28, true,     , NOT_ANSWERED,"
+    })
+    void doesNotAssumeResidenceWhenStartDateExceptionIsUnavailable(
+            String sido, boolean member, ProfileAnswersSnapshot.OverseasStay overseas,
+            String expectedStatus, String expectedCause) {
+        var base = profile(NOTICE.minusDays(1));
+        var area = new ProfileAnswersSnapshot.Residence(sido, null, overseas, null, true, null, null, null, null);
+        var input = new ProfileAnswersSnapshot(base.applyingWith(), base.maritalStatus(), base.applicant(),
+                base.confirmationDates(), area, null, null, List.of(), List.of(), List.of());
+        var identity = identityWithAnswers(member, input);
+        when(announcements.requireEligibilitySource(1, 2, 3L)).thenReturn(source(NOTICE, HousingType.PRIVATE_APT));
+
+        var result = service.analyzeSupply(identity, 1, 2, 3L);
+
+        for (String code : List.of("APPLICATION_RESIDENCE", "REGIONAL_RESIDENCE_PRIORITY")) {
+            var condition = check(result, code);
+            assertThat(condition.status()).as(code).isEqualTo(expectedStatus);
+            assertThat(condition.unknownCause()).as(code).isEqualTo(expectedCause);
+            assertThat(condition.assumedCurrentState()).as(code).isNull();
+            assertThat(condition.reason()).as(code).doesNotContain("추정");
+        }
+        assertThat(result.priorityGroup()).isEqualTo("UNKNOWN");
+        assertThat(result.assumedCurrentStateGroups()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void assumesMetropolitanOtherForIncheonMemberWithoutResidenceStartDate(boolean withSubscription) {
+        var base = profile(NOTICE.minusDays(1));
+        var area = new ProfileAnswersSnapshot.Residence("28", null, ProfileAnswersSnapshot.OverseasStay.NO,
+                null, true, null, null, null, null);
+        var input = new ProfileAnswersSnapshot(base.applyingWith(), base.maritalStatus(), base.applicant(),
+                base.confirmationDates(), area, withSubscription ? base.subscription() : null,
+                null, List.of(), List.of(), List.of());
+        when(announcements.requireEligibilitySource(1, 2, 3L)).thenReturn(source(NOTICE, HousingType.PRIVATE_APT));
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(input));
+
+        var result = service.analyzeSupply(MEMBER, 1, 2, 3L);
+
+        var application = check(result, "APPLICATION_RESIDENCE");
+        var priority = check(result, "REGIONAL_RESIDENCE_PRIORITY");
+        assertThat(application.status()).isEqualTo("MET");
+        assertThat(priority.status()).isEqualTo("NOT_MET");
+        assertThat(result.priorityGroup()).isEqualTo("METROPOLITAN_OTHER");
+        assertThat(application.assumedCurrentState()).isTrue();
+        assertThat(priority.assumedCurrentState()).isTrue();
+        assertThat(result.assumedCurrentStateGroups()).containsExactly(EligibilityResult.AssumedGroup.SUBSCRIPTION);
+        assertThat(application.reason()).contains("현재 인천", "공고일", "신청 대상 지역", "추정");
+        assertThat(priority.reason()).contains("현재 인천", "공고일", "수도권 기타지역", "추정");
+    }
+
     @Test
     void usesApplicantsProvinceForDeposit() {
         assertThat(rankWith(NOTICE.minusYears(2), 1_999_999L, "41").rankGroup()).isEqualTo("SECOND");
@@ -264,10 +350,26 @@ class MemberEligibilityServiceTest {
         return service.analyzeSupply(MEMBER, 1, 2, 3L);
     }
 
+    @ParameterizedTest
+    @CsvSource({"2499999, NOT_MET", "2500000, MET"})
+    void checksIncheonDepositWithoutResidenceStartDate(long amount, String expectedStatus) {
+        var area = new ProfileAnswersSnapshot.Residence("28", null, ProfileAnswersSnapshot.OverseasStay.NO,
+                null, true, null, null, null, null);
+
+        var result = rankWithResidence(NOTICE.minusYears(2), amount, area);
+
+        assertThat(check(result, "APPLICATION_RESIDENCE").assumedCurrentState()).isTrue();
+        assertThat(check(result, "SUBSCRIPTION_ACCOUNT_AMOUNT").status()).isEqualTo(expectedStatus);
+    }
+
     private EligibilityResult rankWith(LocalDate joined, Long amount, String sido) {
-        var base = profile(NOTICE.minusDays(1));
         var area = new ProfileAnswersSnapshot.Residence(sido, null, ProfileAnswersSnapshot.OverseasStay.NO,
                 null, true, sido, NOTICE.minusYears(3), null, null);
+        return rankWithResidence(joined, amount, area);
+    }
+
+    private EligibilityResult rankWithResidence(LocalDate joined, Long amount, ProfileAnswersSnapshot.Residence area) {
+        var base = profile(NOTICE.minusDays(1));
         var account = new ProfileAnswersSnapshot.Subscription(true,
                 ProfileAnswersSnapshot.AccountType.HOUSING_SUBSCRIPTION_SAVINGS, joined, null, joined,
                 null, null, amount, false);
