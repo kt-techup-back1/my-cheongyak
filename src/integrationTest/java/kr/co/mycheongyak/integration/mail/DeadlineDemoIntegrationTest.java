@@ -119,6 +119,16 @@ class DeadlineDemoIntegrationTest {
                 values (?, 'PENDING', 0, now() - interval '1 hour')
                 """, match);
         var before = reservation(match);
+        long expired = jdbc.queryForObject("""
+                insert into notification (member_id, announcement_id, type, event_key, created_at, in_app_visible)
+                values (?, ?, 'NEW_MATCH', 'expired', now(), false) returning id
+                """, Long.class, allowed, id);
+        jdbc.update("""
+                insert into notification_email_delivery (notification_id, status, attempt_count, next_attempt_at,
+                    first_attempted_at, last_attempt_at)
+                values (?, 'PENDING', 1, now() - interval '1 hour', now() - interval '21 hours', now() - interval '21 hours')
+                """, expired);
+        var expiredBefore = reservation(expired);
         long blocked = subscribe(id, UUID.randomUUID() + "@example.invalid");
         assertThat(deadlines.generate()).isEqualTo(2);
         assertThat(deadlines.generate()).isZero();
@@ -135,6 +145,9 @@ class DeadlineDemoIntegrationTest {
         assertThat(status(allowed)).isEqualTo("SENT");
         assertThat(status(blocked)).isEqualTo("FAILED");
         assertThat(reservation(match)).isEqualTo(before);
+        assertThat(reservation(expired)).isEqualTo(expiredBefore);
+        assertThat(queue.claimNextDue().orElseThrow().notificationId()).isEqualTo(match);
+        assertThat(reservation(expired)).containsEntry("status", "FAILED");
     }
 
     private java.util.Map<String, Object> reservation(long notificationId) {
@@ -154,9 +167,14 @@ class DeadlineDemoIntegrationTest {
         assertThat(generator(d3).generate()).isOne();
         assertThat(status(member)).isEqualTo("PENDING");
         var current = generator(d1);
+        var delayedWorker = new DeadlineMailWorker(queue, current, sender, d1, false);
+        long original = jdbc.queryForObject("select id from notification where member_id = ?", Long.class, member);
+        var pending = reservation(original);
+        delayedWorker.deliver();
+        assertThat(reservation(original)).isEqualTo(pending);
+        assertThat(calls.get()).isZero();
         assertThat(current.generate()).isOne();
         assertThat(current.generate()).isZero();
-        var delayedWorker = new DeadlineMailWorker(queue, current, sender, d1, false);
         delayedWorker.deliver();
         delayedWorker.deliver();
         assertThat(calls.get()).isOne();

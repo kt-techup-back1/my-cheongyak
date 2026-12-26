@@ -1,6 +1,7 @@
 package kr.co.mycheongyak;
 
 import kr.co.mycheongyak.personalization.application.DeadlineMailWorker;
+import kr.co.mycheongyak.personalization.application.DeadlineNotifications;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -148,10 +149,12 @@ class AlertApiProfileIntegrationTest {
         }
     }
 
-    @Test
-    void mixedDemoNeverClaimsAnExistingReservationEvenWithMailSwitchOn() throws Exception {
-        try (var app = start("development,demo", "--DEMO_MAIL_ENABLED=true",
-                "--DEMO_DEADLINE_ENABLED=false", "--my-cheongyak.resend.api-key=")) {
+    @ParameterizedTest
+    @ValueSource(strings = {"development,demo", "shared-dev,demo"})
+    void mixedDemoNeverCreatesOrClaimsEvenWithBothSwitchesOn(String profiles) throws Exception {
+        try (var app = start(profiles, "--DEMO_MAIL_ENABLED=true", "--DEMO_DEADLINE_ENABLED=true",
+                "--my-cheongyak.resend.api-key=", "--spring.flyway.url=" + POSTGRES.getJdbcUrl(),
+                "--spring.flyway.user=" + POSTGRES.getUsername(), "--spring.flyway.password=" + POSTGRES.getPassword())) {
             var jdbc = app.getBean(JdbcTemplate.class);
             long member = jdbc.queryForObject("""
                     insert into member (created_at, updated_at) values (now(), now()) returning id
@@ -164,6 +167,10 @@ class AlertApiProfileIntegrationTest {
                     insert into notification_email_delivery (notification_id, status, attempt_count, next_attempt_at)
                     values (?, 'PENDING', 0, now() - interval '1 minute')
                     """, notification);
+            var generators = app.getBeanProvider(DeadlineNotifications.class);
+            assertThat(generators.getIfAvailable()).isNull();
+            assertThat(jdbc.queryForObject("select count(*) from notification where member_id = ?", Long.class, member))
+                    .isOne();
             var workers = app.getBeanProvider(DeadlineMailWorker.class);
             workers.ifAvailable(DeadlineMailWorker::scheduled);
             assertThat(workers.getIfAvailable()).isNull();

@@ -55,19 +55,19 @@ public class NotificationEmailQueue {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<Claim> claimNextDue() {
-        return claim(false);
+        return claim(false, "");
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public Optional<Claim> claimDeadline() {
-        return claim(true);
+    public Optional<Claim> claimDeadline(String deferredKey) {
+        return claim(true, deferredKey);
     }
 
-    private Optional<Claim> claim(boolean deadlineOnly) {
+    private Optional<Claim> claim(boolean deadlineOnly, String deferredKey) {
         var now = deliveries.databaseTime();
         var cutoff = now.minus(RETRY_WINDOW);
         deliveries.expireDue(now, cutoff, MAX_ATTEMPTS, deadlineOnly);
-        return deliveries.lockClaimable(now, cutoff, MAX_ATTEMPTS, deadlineOnly).map(row -> {
+        return deliveries.lockClaimable(now, cutoff, MAX_ATTEMPTS, deadlineOnly, deferredKey).map(row -> {
             var token = UUID.randomUUID();
             var expiresAt = row.claim(token, now, LEASE_DURATION, RETRY_WINDOW);
             return new Claim(row.id(), row.notificationId(), token, expiresAt, row.attemptCount());

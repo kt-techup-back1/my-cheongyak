@@ -11,7 +11,8 @@ import kr.co.mycheongyak.member.notification.application.NotificationEmailQueue.
 import kr.co.mycheongyak.member.notification.application.NotificationEmailQueue.Message;
 import kr.co.mycheongyak.member.notification.application.NotificationEmailQueue.Notice;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Profile;
+import org.springframework.context.annotation.Conditional;
+import kr.co.mycheongyak.common.integration.DemoMailProfile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -24,7 +25,7 @@ import java.util.List;
 import java.util.Set;
 
 @Service
-@Profile("demo")
+@Conditional(DemoMailProfile.class)
 public class DeadlineNotifications {
     private static final Set<String> RECEIPT = Set.of(
             "RECEIPT", "SPECIAL_RECEIPT", "PRIORITY_1_RECEIPT", "PRIORITY_2_RECEIPT");
@@ -98,8 +99,15 @@ public class DeadlineNotifications {
         return new DeliveryDraft(new Message(scope, "", ""), new Eligibility(false, Set.of()));
     }
 
+    // D-1 생성보다 워커가 먼저 실행되면 기존 D-3을 선점하지 않는다.
+    String deferredKey() {
+        var now = ZonedDateTime.now(clock);
+        return Deadline.dueThrough(now).equals(now.toLocalDate())
+                ? Deadline.d3Key(now.toLocalDate().plusDays(1)) : "";
+    }
+
     record Deadline(long id, LocalDate date) {
-        private LocalDate dueThrough(ZonedDateTime now) {
+        private static LocalDate dueThrough(ZonedDateTime now) {
             return now.toLocalTime().isBefore(LocalTime.of(9, 0)) ? now.toLocalDate().minusDays(1) : now.toLocalDate();
         }
 
@@ -109,7 +117,11 @@ public class DeadlineNotifications {
 
         // D-2 지연 실행은 D-3 키를 유지하고 D-1 오전 9시부터는 D-1만 생성한다.
         String key(ZonedDateTime now) {
-            return "deadline:" + date + (date.minusDays(1).equals(dueThrough(now)) ? ":D1" : ":D3");
+            return date.minusDays(1).equals(dueThrough(now)) ? "deadline:" + date + ":D1" : d3Key(date);
+        }
+
+        private static String d3Key(LocalDate date) {
+            return "deadline:" + date + ":D3";
         }
     }
 }
