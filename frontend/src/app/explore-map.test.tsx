@@ -1164,3 +1164,117 @@ it('마침표가 든 도로명 대표 주소의 다중 단지는 두 단지가 �
   expect(shown()).toHaveLength(1);
   expect(shown()[0]!.options.position.latitude).toBe(37.114);
 });
+
+it('나열 주소 대표 공고는 단지별 검색으로 넘어가 모든 단지가 같은 좌표일 때만 핀을 표시하고 다르거나 미확인이면 표시하지 않는다', async () => {
+  addressResponder = (query) => {
+    if (query === '서울특별시 영등포구 문래로 10') {
+      return [
+        {
+          road_address: {
+            address_name: query,
+            region_1depth_name: '서울',
+            main_building_no: '10',
+          },
+          x: '126.895',
+          y: '37.517',
+        },
+      ];
+    }
+    if (query === '서울특별시 영등포구 문래로 20') {
+      return [
+        {
+          road_address: {
+            address_name: query,
+            region_1depth_name: '서울',
+            main_building_no: '20',
+          },
+          x: '126.901',
+          y: '37.521',
+        },
+      ];
+    }
+    return [];
+  };
+  keywordResponder = (query) => {
+    if (query === '서울특별시 영등포구 문래2단지') {
+      return {
+        results: [
+          {
+            place_name: '문래2단지',
+            road_address_name: '서울특별시 영등포구 문래로 10',
+            address_name: '서울특별시 영등포구 문래동3가 27-1',
+            x: '126.895',
+            y: '37.517',
+          },
+        ],
+        pagination: { hasNextPage: false },
+      };
+    }
+    return { results: [] };
+  };
+  details = (id) => {
+    if (id === '1') {
+      // 공백 없는 가운뎃점 나열 주소: 1단지(주소)와 2단지(장소 검색)가 같은 좌표로 수렴 -> 표시
+      return HttpResponse.json(
+        detailOf(id, '서울특별시 영등포구 문래로 1·문래로 2', {
+          complexes: [
+            {
+              id: '11',
+              name: '문래1단지',
+              address: '서울특별시 영등포구 문래로 10',
+              housingModels: [],
+            },
+            { id: '12', name: '문래2단지', address: null, housingModels: [] },
+          ],
+        }),
+      );
+    }
+    if (id === '2') {
+      // 공백 없는 마침표 나열 주소: 두 단지가 서로 다른 좌표 -> 미표시
+      return HttpResponse.json(
+        detailOf(id, '서울특별시 영등포구 문래로 1.문래로 2', {
+          complexes: [
+            {
+              id: '21',
+              name: '다른1단지',
+              address: '서울특별시 영등포구 문래로 10',
+              housingModels: [],
+            },
+            {
+              id: '22',
+              name: '다른2단지',
+              address: '서울특별시 영등포구 문래로 20',
+              housingModels: [],
+            },
+          ],
+        }),
+      );
+    }
+    // 공백이 있는 가운뎃점 나열 주소: 한 단지가 미확인 -> 미표시
+    return HttpResponse.json(
+      detailOf(id, '서울특별시 영등포구 문래로 1 · 문래로 2', {
+        complexes: [
+          {
+            id: '31',
+            name: '확인단지',
+            address: '서울특별시 영등포구 문래로 10',
+            housingModels: [],
+          },
+          { id: '32', name: '미확인단지', address: null, housingModels: [] },
+        ],
+      }),
+    );
+  };
+
+  open(
+    announcement('1', '나열 주소 동일좌표 공고'),
+    announcement('2', '나열 주소 서로다른좌표 공고'),
+    announcement('3', '나열 주소 미확인 공고'),
+  );
+  await status('표시 1건 · 위치를 못 찾은 2건');
+  expect(shown()).toHaveLength(1);
+  expect(shown()[0]!.options.position.latitude).toBe(37.517);
+  expect(addressQueries).not.toContain('서울특별시 영등포구 문래로 1·문래로 2');
+  expect(addressQueries).not.toContain('서울특별시 영등포구 문래로 1.문래로 2');
+  expect(addressQueries).not.toContain('서울특별시 영등포구 문래로 1 · 문래로 2');
+});
