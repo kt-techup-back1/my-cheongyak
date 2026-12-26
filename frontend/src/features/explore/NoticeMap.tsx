@@ -17,8 +17,26 @@ import {
 import { RetryButton } from './RetryButton';
 import { useNoticeLocations, type NoticeLocationEntry } from './useNoticeLocations';
 
-const OVERLAP_X = 72;
-const OVERLAP_Y = 44;
+const OVERLAP_Y = 48;
+const MIN_PIN_WIDTH = 64;
+const MAX_PIN_WIDTH = 176;
+const PIN_HORIZONTAL_CHROME = 20;
+
+function estimateLineWidth(text: string, cjkPx: number, asciiPx: number): number {
+  let width = 0;
+  for (const ch of text) {
+    width += /[\uAC00-\uD7A3\u3131-\u318E]/.test(ch) ? cjkPx : asciiPx;
+  }
+  return width;
+}
+
+/** 실제 `.notice-pin` 텍스트 폭과 패딩을 반영해 픽셀 겹침 판정용 폭을 추정합니다. */
+function estimatePinWidth(display: PinDisplay): number {
+  const areaWidth = display.areaText ? estimateLineWidth(display.areaText, 11.5, 6.8) : 0;
+  const priceWidth = estimateLineWidth(display.priceText, 13.5, 8);
+  const raw = Math.ceil(Math.max(areaWidth, priceWidth)) + PIN_HORIZONTAL_CHROME;
+  return Math.min(MAX_PIN_WIDTH, Math.max(MIN_PIN_WIDTH, raw));
+}
 
 interface Notice {
   id: string;
@@ -105,36 +123,44 @@ function groupByLocation(
     point: KakaoPoint | null;
     ids: string[];
     entries: Array<{ title: string; metrics: NoticeLocationEntry['metrics'] }>;
+    display: PinDisplay;
+    width: number;
   }> = [];
 
   for (const group of exact.values()) {
     const point = projectPoint(mounted, group.location);
+    const groupDisplay = buildPinDisplay(group.entries);
+    const groupWidth = estimatePinWidth(groupDisplay);
     const overlapping =
       point &&
       clusters.find(
         (cluster) =>
           cluster.point &&
-          Math.abs(cluster.point.x - point.x) < OVERLAP_X &&
+          Math.abs(cluster.point.x - point.x) < (cluster.width + groupWidth) / 2 &&
           Math.abs(cluster.point.y - point.y) < OVERLAP_Y,
       );
     if (overlapping) {
       overlapping.ids.push(...group.ids);
       overlapping.entries.push(...group.entries);
+      overlapping.display = buildPinDisplay(overlapping.entries);
+      overlapping.width = estimatePinWidth(overlapping.display);
     } else {
       clusters.push({
         location: group.location,
         point,
         ids: [...group.ids],
         entries: [...group.entries],
+        display: groupDisplay,
+        width: groupWidth,
       });
     }
   }
 
-  return clusters.map(({ location, ids, entries }) => ({
+  return clusters.map(({ location, ids, display }) => ({
     key: `${location.latitude},${location.longitude}:${ids.join(',')}`,
     location,
     ids,
-    display: buildPinDisplay(entries),
+    display,
   }));
 }
 
@@ -151,6 +177,7 @@ export function NoticeMap({ notices, onSelect }: Props) {
   const controllerRef = useRef<NoticePinController | undefined>(undefined);
   const selectionRef = useRef<HTMLDivElement>(null);
   const focusSelectionRef = useRef(false);
+  const focusedNoticeIdsRef = useRef<string[] | undefined>(undefined);
   const selectedKeyRef = useRef<string | undefined>(undefined);
   const lastFittedLocationsRef = useRef<string>('');
   const [mounted, setMounted] = useState<MountedMap>();
@@ -228,6 +255,11 @@ export function NoticeMap({ notices, onSelect }: Props) {
     const pins = JSON.parse(signature) as PinGroup[];
     const fitViewport = locationSignature !== lastFittedLocationsRef.current;
     lastFittedLocationsRef.current = locationSignature;
+    const pendingFocusIds = focusedNoticeIdsRef.current;
+    focusedNoticeIdsRef.current = undefined;
+    const initialFocusedId = pendingFocusIds?.length
+      ? pins.find(({ ids: pinIds }) => pendingFocusIds.some((id) => pinIds.includes(id)))?.key
+      : undefined;
     const controller = showNoticePins(
       mounted,
       viewport.current,
@@ -240,10 +272,14 @@ export function NoticeMap({ notices, onSelect }: Props) {
           setSelection(pinIds);
         },
       })),
-      { initialSelectedId: selectedKeyRef.current, fitViewport },
+      { initialSelectedId: selectedKeyRef.current, initialFocusedId, fitViewport },
     );
     controllerRef.current = controller;
     return () => {
+      const focusedKey = controller.getFocusedPinId();
+      focusedNoticeIdsRef.current = focusedKey
+        ? pins.find(({ key }) => key === focusedKey)?.ids
+        : undefined;
       controller.clear();
       if (controllerRef.current === controller) controllerRef.current = undefined;
     };

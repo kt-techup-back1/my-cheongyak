@@ -17,6 +17,8 @@ export interface NoticePin {
 export interface ShowNoticePinsOptions {
   /** 오버레이 재생성 시 기존 선택 핀의 aria-pressed·data-selected·zIndex를 즉시 복원합니다. */
   initialSelectedId?: string;
+  /** 오버레이 재생성 직전에 포커스돼 있던 핀의 키보드 포커스를 선택 없이 복원합니다. */
+  initialFocusedId?: string;
   /** 기본값 true. 축척 재묶음처럼 좌표 집합이 같을 때는 false로 지도 범위를 유지합니다. */
   fitViewport?: boolean;
 }
@@ -24,6 +26,7 @@ export interface ShowNoticePinsOptions {
 export interface NoticePinController {
   setSelected(id: string | undefined): void;
   focusPin(id: string): void;
+  getFocusedPinId(): string | undefined;
   clear(): void;
 }
 
@@ -127,6 +130,12 @@ export function showNoticePins(
     };
   });
 
+  if (options.initialFocusedId) {
+    shown
+      .find((item) => item.id === options.initialFocusedId)
+      ?.button.focus({ preventScroll: true });
+  }
+
   const [first, ...rest] = shown;
   let observer: ResizeObserver | undefined;
   if (fitViewport) {
@@ -157,7 +166,11 @@ export function showNoticePins(
       }
     },
     focusPin(id: string) {
-      shown.find((item) => item.id === id)?.button.focus();
+      shown.find((item) => item.id === id)?.button.focus({ preventScroll: true });
+    },
+    getFocusedPinId() {
+      const active = document.activeElement;
+      return shown.find((item) => item.button === active)?.id;
     },
     clear() {
       observer?.disconnect();

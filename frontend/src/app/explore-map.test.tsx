@@ -908,3 +908,108 @@ it('공고 상세에서 대표 주소 없이 서로 다른 단지 주소가 여�
   );
   expect(screen.queryByRole('link', { name: /카카오맵에서 주소 검색/ })).not.toBeInTheDocument();
 });
+
+it('공고 대표 주소가 검색돼도 서로 다른 구체 주소의 다중 단지는 미표시하고, 같은 좌표로 수렴하면 중복 주소 검색 없이 1회만 조회한다', async () => {
+  details = (id) => {
+    if (id === '1') {
+      return HttpResponse.json(
+        detailOf(id, '서울특별시 중구 시험로 1', {
+          complexes: [
+            { id: '11', name: '1단지', address: '서울특별시 중구 시험로 1', housingModels: [] },
+            { id: '12', name: '2단지', address: '서울특별시 중구 시험로 2', housingModels: [] },
+          ],
+        }),
+      );
+    }
+    return HttpResponse.json(
+      detailOf(id, '서울특별시 중구 시험로 5', {
+        complexes: [
+          { id: '21', name: '동일1단지', address: '서울특별시 중구 시험로 5', housingModels: [] },
+          { id: '22', name: '동일2단지', address: null, housingModels: [] },
+        ],
+      }),
+    );
+  };
+
+  open(
+    announcement('1', '대표주소 서로다른 다중단지'),
+    announcement('2', '대표주소 동일 다중단지'),
+  );
+  await status('표시 1건 · 위치를 못 찾은 1건');
+  expect(shown()).toHaveLength(1);
+  expect(shown()[0]!.options.position.latitude).toBe(37.005);
+  expect(addressQueries.filter((q) => q === '서울특별시 중구 시험로 5')).toHaveLength(1);
+});
+
+it('후속 공고 조회로 오버레이가 재생성돼도 선택 전 키보드 포커스만 둔 핀의 포커스를 유지하고 상세 패널은 열지 않는다', async () => {
+  const gate = deferred();
+  details = async (id) => {
+    if (id === '2') await gate.promise;
+    return found(id);
+  };
+
+  open(announcement('1', '가람 공고'), announcement('2', '나루 공고'));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '가람 공고, 미확인' })).toBeInTheDocument(),
+  );
+
+  const pin1 = screen.getByRole('button', { name: '가람 공고, 미확인' });
+  pin1.focus();
+  expect(pin1).toHaveFocus();
+  expect(pin1).toHaveAttribute('aria-pressed', 'false');
+
+  gate.release();
+  await status('표시 2건');
+
+  const rebuiltPin1 = screen.getByRole('button', { name: '가람 공고, 미확인' });
+  expect(rebuiltPin1).toHaveFocus();
+  expect(rebuiltPin1).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.queryByRole('link', { name: '가람 공고 상세 보기' })).not.toBeInTheDocument();
+});
+
+it('폭이 긴 가격 핀 2개는 가로 100px 간격에서 겹침 핀으로 묶이고, 220px 간격에서는 분리된다', async () => {
+  let gap = 100;
+  projectionFn = ({ latitude }) => ({
+    x: latitude > 37.0015 ? 100 + gap : 100,
+    y: 100,
+  });
+  const pricedComplex = (id: string) => [
+    {
+      id,
+      name: `단지${id}`,
+      address: null,
+      associationStatus: 'VERIFIED',
+      housingModels: [
+        {
+          id: `${id}1`,
+          name: '59A',
+          exclusiveAreaM2: 59.92,
+          topPriceWon: 520_000_000,
+          specialHouseholdTotal: null,
+          supplyQuantities: [],
+        },
+        {
+          id: `${id}2`,
+          name: '114A',
+          exclusiveAreaM2: 114.8,
+          topPriceWon: 980_000_000,
+          specialHouseholdTotal: null,
+          supplyQuantities: [],
+        },
+      ],
+    },
+  ];
+  details = (id) =>
+    HttpResponse.json(
+      detailOf(id, `서울특별시 중구 시험로 ${id}`, { complexes: pricedComplex(id) }),
+    );
+
+  open(announcement('1', '긴핀 공고 1'), announcement('2', '긴핀 공고 2'));
+  await status('표시 2건');
+  expect(shown()).toHaveLength(1);
+  expect(screen.getByRole('button', { name: /긴핀 공고 1 외 1건, 2건/ })).toBeInTheDocument();
+
+  gap = 220;
+  act(() => maps[0]!.emit('zoom_changed'));
+  await waitFor(() => expect(shown()).toHaveLength(2));
+});

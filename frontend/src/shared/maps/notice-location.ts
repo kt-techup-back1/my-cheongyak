@@ -513,10 +513,15 @@ function searchKeyword(maps: KakaoMaps, query: string, signal: AbortSignal) {
   );
 }
 
+type AddressSearchFn = (
+  query: string,
+) => Promise<{ results: KakaoAddressResult[]; pagination?: KakaoPlacePagination }>;
+
 async function resolveSingleInput(
   input: NoticeLocationInput,
   maps: KakaoMaps,
   signal: AbortSignal,
+  searchAddressOnce: AddressSearchFn,
 ): Promise<Coordinates | null> {
   const expectedSido = input.region ? REGION_SIDO[input.region] : undefined;
   const rawAddresses = [
@@ -531,7 +536,7 @@ async function resolveSingleInput(
   }
 
   for (const query of addressQueries) {
-    const { results, pagination } = await searchAddress(maps, query, signal);
+    const { results, pagination } = await searchAddressOnce(query);
     const matched = matchKakaoAddress(query, results, expectedSido, pagination);
     if (matched) return matched;
   }
@@ -572,8 +577,7 @@ function hasResolvableCandidates(input: NoticeLocationInput): boolean {
 
 /**
  * 1) 공고·단지 행정구역(시·도, 시군구, 읍·면, 동·리) 충돌이 있으면 단일 핀을 만들지 않습니다.
- * 2) 공고 대표 주소의 구체적 주소 검색으로 직접 확정된 경우를 제외하고 여러 단지가 있으면
- *    모든 단지가 하나의 동일 좌표로 검증될 때만 채택합니다.
+ * 2) 여러 단지가 있으면 공고 대표 주소(있는 경우)와 모든 단지가 하나의 동일 좌표로 검증될 때만 채택합니다.
  * 3) 정규화 원문 주소로 EXACT addressSearch를 호출하고, 블록·동 주소에 한해 검증된 keywordSearch를 사용합니다.
  */
 export async function resolveNoticeLocationWithPlaces(
@@ -596,24 +600,34 @@ export async function resolveNoticeLocationWithPlaces(
       noticeAddress: complex.address?.trim() ? complex.address : input.noticeAddress,
       complexes: [complex],
     }));
-    const canVerifyAllComplexes = complexInputs.every(hasResolvableCandidates);
-    if (!noticeAddressQuery && !canVerifyAllComplexes) return null;
+    if (!complexInputs.every(hasResolvableCandidates)) return null;
 
     const maps = await loadKakaoMaps(appKey);
     signal.throwIfAborted();
     const expectedSido = input.region ? REGION_SIDO[input.region] : undefined;
-
-    if (noticeAddressQuery) {
-      const { results, pagination } = await searchAddress(maps, noticeAddressQuery, signal);
-      const direct = matchKakaoAddress(noticeAddressQuery, results, expectedSido, pagination);
-      if (direct) return direct;
-    }
-
-    if (!canVerifyAllComplexes) return null;
+    const addressCache = new Map<
+      string,
+      Promise<{ results: KakaoAddressResult[]; pagination?: KakaoPlacePagination }>
+    >();
+    const searchAddressOnce: AddressSearchFn = (query) => {
+      let pending = addressCache.get(query);
+      if (!pending) {
+        pending = searchAddress(maps, query, signal);
+        addressCache.set(query, pending);
+      }
+      return pending;
+    };
 
     const resolved = new Map<string, Coordinates>();
+    if (noticeAddressQuery) {
+      const { results, pagination } = await searchAddressOnce(noticeAddressQuery);
+      const direct = matchKakaoAddress(noticeAddressQuery, results, expectedSido, pagination);
+      if (!direct) return null;
+      resolved.set(`${direct.latitude},${direct.longitude}`, direct);
+    }
+
     for (const complexInput of complexInputs) {
-      const coords = await resolveSingleInput(complexInput, maps, signal);
+      const coords = await resolveSingleInput(complexInput, maps, signal, searchAddressOnce);
       if (!coords) return null;
       resolved.set(`${coords.latitude},${coords.longitude}`, coords);
       if (resolved.size > 1) return null;
@@ -626,5 +640,17 @@ export async function resolveNoticeLocationWithPlaces(
 
   const maps = await loadKakaoMaps(appKey);
   signal.throwIfAborted();
-  return resolveSingleInput(input, maps, signal);
+  const addressCache = new Map<
+    string,
+    Promise<{ results: KakaoAddressResult[]; pagination?: KakaoPlacePagination }>
+  >();
+  const searchAddressOnce: AddressSearchFn = (query) => {
+    let pending = addressCache.get(query);
+    if (!pending) {
+      pending = searchAddress(maps, query, signal);
+      addressCache.set(query, pending);
+    }
+    return pending;
+  };
+  return resolveSingleInput(input, maps, signal, searchAddressOnce);
 }
