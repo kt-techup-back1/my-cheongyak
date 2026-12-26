@@ -89,6 +89,8 @@ tasks.named('bootRun') {
 // EnvExampleContractTest가 읽는 파일입니다. 이 파일만 바꿔도 테스트가 다시 실행되게 등록합니다.
 tasks.named('test') {
     inputs.file('.env.example')
+    // DeployDefaultsTest가 읽는 공개 배포 기본값입니다.
+    inputs.files('deploy/app-defaults.env', 'deploy/app.env.example')
     // FrontendControllerTest가 읽는 화면 원본입니다.
     inputs.file('frontend/index.html')
 }
@@ -101,7 +103,7 @@ tasks.named('processResources') {
     }
 }
 
-// local 프로필의 SampleDataLoader가 시작할 때 읽는 표본 SQL입니다. 원본은 fixtures/에만 둡니다.
+// SampleDataLoader(local)와 DemoSampleDataLoader(demo)가 시작할 때 읽는 표본 SQL입니다. 원본은 fixtures/에만 둡니다.
 tasks.named('processResources') {
     from('fixtures') {
         include 'munrae.sql', 'local-samples.sql'
@@ -136,6 +138,9 @@ def integration = tasks.register('integrationTest', Test) {
     inputs.dir('scripts/prod')
     testClassesDirs = sourceSets.integrationTest.output.classesDirs
     classpath = sourceSets.integrationTest.runtimeClasspath
+    // 테스트 클래스마다 DB 컨테이너가 달라 Spring 컨텍스트가 따로 만들어지고 캐시(최대 32개)에 남습니다.
+    // Gradle 기본 힙 512MB는 27개에서 가득 차 OutOfMemoryError나 멈춤이 생겼습니다(#342).
+    maxHeapSize = '1g'
     systemProperty 'my-cheongyak.expected-boot-version',
             org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES.tokenize(':').last()
     shouldRunAfter test

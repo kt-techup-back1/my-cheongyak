@@ -1,3 +1,4 @@
+import { isUnbornEnabled } from '../../shared/config/runtime';
 import { asksSubscriptionDetails, hasSido, type ProfileValues } from './answers';
 
 interface QuestionBase {
@@ -13,7 +14,8 @@ export type Question = QuestionBase &
   (
     | { kind: 'date'; name: DateName; label: string }
     | { kind: 'choice'; name: ChoiceName; options: [value: string, label: string][] }
-    | { kind: 'amount'; name: 'recognizedAmount' }
+    | { kind: 'amount'; name: 'deposit' }
+    | { kind: 'unborn'; name: 'unbornChildCount' }
   );
 
 const questions: Question[] = [
@@ -63,6 +65,12 @@ const questions: Question[] = [
     ],
   },
   {
+    kind: 'unborn',
+    name: 'unbornChildCount',
+    title: '뱃속의 아이가 있나요?',
+    tip: '답하지 않아도 돼요. 다자녀·신생아 특별공급처럼 태아를 자녀로 세는 조건의 분석에 써요. 추가 정보에서 가구 정보도 답해야 확인할 수 있어요.',
+  },
+  {
     kind: 'choice',
     name: 'accountType',
     title: '어떤 청약통장을 가지고 계신가요?',
@@ -85,9 +93,9 @@ const questions: Question[] = [
   },
   {
     kind: 'amount',
-    name: 'recognizedAmount',
-    title: '청약통장에 인정된 납입 금액은 얼마인가요?',
-    tip: '은행 앱이나 청약홈에서 확인한 인정 금액을 만원 단위로 입력해 주세요. (예: 300만원 → 300)',
+    name: 'deposit',
+    title: '청약통장에 지금까지 넣은 금액은 얼마인가요?',
+    tip: '민영주택 청약에 필요한 예치금을 확인할 때 써요. 은행 앱에서 확인한 금액을 만원 단위로 입력해 주세요. (예: 300만원 → 300)',
   },
 ];
 
@@ -98,16 +106,13 @@ export function visibleQuestions({
 }: Pick<ProfileValues, 'sidoCode' | 'accountType'>): Question[] {
   return questions.filter(({ name }) => {
     if (name === 'sidoSince') return hasSido(sidoCode);
-    if (name === 'qualifyingJoinedOn' || name === 'recognizedAmount') {
+    if (name === 'unbornChildCount') return isUnbornEnabled();
+    if (name === 'qualifyingJoinedOn' || name === 'deposit') {
       return asksSubscriptionDetails(accountType);
     }
     return true;
   });
 }
 
-const accountQuestions: Question['name'][] = [
-  'accountType',
-  'qualifyingJoinedOn',
-  'recognizedAmount',
-];
+const accountQuestions: Question['name'][] = ['accountType', 'qualifyingJoinedOn', 'deposit'];
 export const isAccountQuestion = ({ name }: Question) => accountQuestions.includes(name);

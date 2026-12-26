@@ -3,7 +3,6 @@ import {
   expect,
   expectNoOverflow,
   fillDate,
-  LIST_API,
   nextQuestion,
   test,
   waitForDraft,
@@ -61,10 +60,10 @@ test('질문을 오가며 답변을 저장하고 복원한다', async ({ page })
   await expect(joined).toBeVisible();
   await nextQuestion(page);
   // 0원은 답하지 않은 것과 다른 답변이므로 그대로 저장합니다.
-  await page.getByLabel('인정 금액').fill('0');
+  await page.getByLabel('예치금').fill('0');
   await page.getByRole('button', { name: 'API 검증', exact: true }).click();
   await page.getByRole('button', { name: '서비스 모드', exact: true }).click();
-  await expect(page.getByLabel('인정 금액')).toHaveValue('0');
+  await expect(page.getByLabel('예치금')).toHaveValue('0');
 
   const saved = waitForDraft(page, 'POST');
   await save(page);
@@ -72,7 +71,7 @@ test('질문을 오가며 답변을 저장하고 복원한다', async ({ page })
   expect(response.status()).toBe(201);
   expect(response.request().postDataJSON()).toMatchObject({
     birthDate: '1999-04-20',
-    subscriptionAccount: { recognizedAmountWon: 0 },
+    subscriptionAccount: { depositWon: 0 },
   });
   // 저장 직후에는 공고 탐색의 후보 탭으로 이동합니다.
   await expect(page).toHaveURL('/explore');
@@ -120,14 +119,14 @@ test('답변 없음 → 저장 → 분석 → 수정 → 재분석', async ({ pa
   await nextQuestion(page);
   await fillDate(page, '청약통장 가입일 (가입기간 산정 시작일)', ['2020', '01', '01']);
   await nextQuestion(page);
-  await page.getByLabel('인정 금액').fill('300');
+  await page.getByLabel('예치금').fill('300');
   const created = waitForDraft(page, 'POST');
   await save(page);
   const response = await created;
   expect(response.status()).toBe(201);
-  // 인정 금액은 만원 단위로 입력받아 원 단위로 전송합니다.
+  // 예치금은 만원 단위로 입력받아 원 단위로 전송합니다.
   expect(response.request().postDataJSON()).toMatchObject({
-    subscriptionAccount: { recognizedAmountWon: 3_000_000 },
+    subscriptionAccount: { depositWon: 3_000_000 },
   });
   // 자격 분석에서 답변을 입력하러 왔다면 저장 후 보던 분석으로 돌아갑니다.
   await expect(page).toHaveURL('/analysis/1024/2050/3101');
@@ -135,8 +134,27 @@ test('답변 없음 → 저장 → 분석 → 수정 → 재분석', async ({ pa
   const result = page.getByRole('region', { name: '분석 결과' });
   const condition = (code: string) => result.locator(`[data-condition="${code}"]`);
   await expect(result.getByText('추가 확인 필요')).toBeVisible();
-  await expect(result.locator('[data-condition]')).toHaveCount(6);
-  await expect(result.locator('[data-status="MET"]')).toHaveCount(6);
+  for (const code of ['MINIMUM_ADULT_AGE', 'APPLICATION_RESIDENCE', 'SUBSCRIPTION_ACCOUNT_TYPE']) {
+    await expect(condition(code).getByText('충족', { exact: true })).toBeVisible();
+  }
+  // 회원과 같은 판정이라, 확인일이 없는 예치금은 추정하지 않고 확인할 질문으로 보냅니다.
+  const amount = condition('SUBSCRIPTION_ACCOUNT_AMOUNT');
+  const confirmAccount = async (fill?: () => Promise<void>) => {
+    await expect(amount.getByText('답변 없음', { exact: true })).toBeVisible();
+    await amount.getByRole('link', { name: '청약통장 예치금 확인일 남기기' }).click();
+    await expect(page.getByLabel('예치금')).toBeVisible();
+    await fill?.();
+    await page.getByLabel(/오늘 기준으로 모두 확인했어요/).check();
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(page).toHaveURL('/analysis/1024/2050/3101');
+  };
+  await confirmAccount(async () => {
+    await page.getByLabel('시·군·구').selectOption({ label: '영등포구' });
+    await page.getByLabel('통장 가입일').fill('2020-01-01');
+    await page.getByLabel('인정 납입 회차').fill('60');
+    await page.getByLabel('인정 납입 금액').fill('600');
+  });
+  await expect(amount.getByText('충족', { exact: true })).toBeVisible();
   await expect(result.getByText('해당지역', { exact: true })).toBeVisible();
   await expect(
     condition('SUBSCRIPTION_ACCOUNT_AMOUNT').getByRole('link', { name: /근거 공고문/ }),
@@ -146,15 +164,15 @@ test('답변 없음 → 저장 → 분석 → 수정 → 재분석', async ({ pa
   await expect(page.getByText(/복원했습니다/)).toBeVisible();
   await expect(page.getByLabel('생년월일 년', { exact: true })).toHaveValue('1990');
   await skip(page, 6);
-  await expect(page.getByLabel('인정 금액')).toHaveValue('300');
-  await page.getByLabel('인정 금액').fill('299');
+  await expect(page.getByLabel('예치금')).toHaveValue('300');
+  await page.getByLabel('예치금').fill('299');
   const replaced = waitForDraft(page, 'PUT');
   await save(page);
   expect((await replaced).status()).toBe(200);
   await expect(page).toHaveURL('/analysis/1024/2050/3101');
-  await expect(
-    condition('SUBSCRIPTION_ACCOUNT_AMOUNT').getByText('미충족', { exact: true }),
-  ).toBeVisible();
+  // 금액을 바꾸면 전에 남긴 확인일이 맞지 않으므로 다시 확인한 뒤 판정합니다.
+  await confirmAccount();
+  await expect(amount.getByText('미충족', { exact: true })).toBeVisible();
 
   // 선택을 바꾸면 이전 결과를 지웁니다.
   await model.selectOption('');
@@ -163,14 +181,15 @@ test('답변 없음 → 저장 → 분석 → 수정 → 재분석', async ({ pa
   await expect(
     result.getByText('주택형을 선택하지 않아 청약통장 조건을 확인하지 않았습니다.'),
   ).toBeVisible();
-  await expect(result.locator('[data-status="NOT_ANSWERED"]')).toHaveCount(3);
+  for (const code of ['TYPE', 'PERIOD', 'AMOUNT']) {
+    await expect(
+      condition(`SUBSCRIPTION_ACCOUNT_${code}`).getByText('답변 없음', { exact: true }),
+    ).toBeVisible();
+  }
   await supply.selectOption({ label: '다자녀' });
   await model.selectOption('3101');
   await run.click();
-  await expect(
-    result.getByText('이 공급 유형은 아직 조건별 분석을 지원하지 않습니다.'),
-  ).toBeVisible();
-  await expect(result.locator('[data-condition]')).toHaveCount(0);
+  await expect(condition('SP-MULTI').getByText('답변 없음', { exact: true })).toBeVisible();
   await supply.selectOption({ label: '일반공급' });
   await run.click();
   await expect(condition('MINIMUM_ADULT_AGE')).toBeVisible();
@@ -197,12 +216,7 @@ test('답변을 고쳐 저장하면 탐색에서 공고를 분류한다', async 
     expect((await replaced).status()).toBe(200);
     await expect(page).toHaveURL('/explore');
     await expect(page.locator('[data-group="candidate"][aria-pressed="true"]')).toBeVisible();
-    // 로컬 표본의 첫 페이지에는 후보가 없을 수 있어 전체 탭에서 분류 배지를 확인합니다.
-    await page.locator('[data-group="all"]').click();
-    const badges = page.locator('.notice-eligibility-badge');
-    await expect(badges.first()).toBeVisible();
-    await expect(page.locator('.notice-eligibility-badge[data-bucket="pending"]')).toHaveCount(0);
-    await expect(badges.filter({ hasText: '분석 실패' })).toHaveCount(0);
+    await expect(page.locator('.notice-eligibility-badge').first()).toBeVisible();
   };
   await saveDraft(page, baseURL);
   await page.goto('/notice/1024');
@@ -220,21 +234,10 @@ test('답변을 고쳐 저장하면 탐색에서 공고를 분류한다', async 
   await expect(page).toHaveURL('/explore');
 });
 
-test('해당지역 우선이 아니어도 신청할 수 있는 공고는 후보로 보여준다', async ({
+test('판단이 보류된 공고는 미충족으로 표시하지 않고 이유와 확인할 항목을 보여준다', async ({
   page,
   baseURL,
 }) => {
-  // 목록만 한 건으로 줄이고, 답변과 자격 분석은 실제 서버를 씁니다.
-  const item = {
-    id: '1024',
-    title: '해링턴 플레이스 문래',
-    region: 'SEOUL',
-    supplyTypes: ['GENERAL'],
-    noticeDate: '2026-11-13',
-  };
-  await page.route(LIST_API, (route) =>
-    route.fulfill({ json: { items: [item], page: 0, size: 20, totalElements: 1 } }),
-  );
   await saveDraft(page, baseURL, {
     birthDate: '1990-01-01',
     residence: {
@@ -243,19 +246,26 @@ test('해당지역 우선이 아니어도 신청할 수 있는 공고는 후보�
       continuousSince: [{ level: 'SIDO', regionCode: '41', since: '2015-01-01' }],
     },
   });
-  await page.goto('/explore');
-  await page.locator('[data-group="candidate"]').click();
-  const row = page.locator('.notice-row');
-  await expect(row.locator('.notice-eligibility-badge')).toHaveText('충족 2건 · 확인 필요');
-  await expect(row.locator('.notice-priority-badge')).toHaveText('수도권 기타지역');
-  await page.locator('[data-group="excluded"]').click();
-  await expect(row).toHaveCount(0);
+  await page.goto('/');
+  await page.getByRole('searchbox', { name: '지역 검색' }).fill('문래');
+  await page.getByRole('button', { name: '공고 검색', exact: true }).click();
+  const results = page.locator('#results');
+  await expect(results.locator('.notice-row')).toHaveCount(1);
+  await expect(results.locator('.notice-eligibility-badge')).toHaveText('추가 정보 필요');
+  await expect(results.getByText('내 청약 정보에 답하지 않은 항목이 있습니다.')).toBeVisible();
+  await results.getByText(/^확인할 항목 \d+건/).click();
+  await expect(results.locator('.notice-checks li').first()).toBeVisible();
+  // 시설 데이터가 없는 동안에는 없다고 하지 않고 확인 전이라고 알립니다.
+  await expect(results.getByText(/생활시설까지의 거리는 아직 확인하지 않았습니다/)).toBeVisible();
+  await expect(results).not.toContainText('선호 시설 없음');
+  await expect(results.locator('.notice-row')).toHaveAttribute('href', /^\/analysis\/1024\//);
 });
 
 test('답변을 열지 않는 환경에서는 개인 API를 부르지 않는다', async ({ page }) => {
   const personal: string[] = [];
   page.on('request', (request) => {
-    if (/\/guest\/draft|\/eligibility/.test(request.url())) personal.push(request.url());
+    if (/\/guest\/draft|\/eligibility|\/recommendations/.test(request.url()))
+      personal.push(request.url());
   });
   await setServerSetting(page, 'data-draft="on"', 'data-draft="off"');
   await page.goto('/analysis/1024/2050/3101');
@@ -266,4 +276,62 @@ test('답변을 열지 않는 환경에서는 개인 API를 부르지 않는다'
   await page.goto('/explore');
   await expect(page.locator('.notice-row').first()).toBeVisible();
   expect(personal).toEqual([]);
+});
+
+test('입력하던 답변을 잃지 않고 처리방침을 새 창에서 확인한다', async ({ page }) => {
+  await page.goto('/profile');
+  await fillDate(page, '생년월일', ['1999', '04', '20']);
+  for (const place of [page.getByRole('main'), page.getByRole('contentinfo')]) {
+    const opened = page.waitForEvent('popup');
+    await place.getByRole('link', { name: '개인정보 처리방침(새 창)' }).press('Enter');
+    const policy = await opened;
+    await expect(policy).toHaveURL('/privacy');
+    await expect(
+      policy.getByRole('heading', { level: 1, name: '개인정보 처리방침' }),
+    ).toBeVisible();
+    await policy.close();
+  }
+  await expect(page.getByLabel('생년월일 년', { exact: true })).toHaveValue('1999');
+});
+
+test('비회원이 가구·주택까지 답하면 로그인하지 않아도 특별공급 조건이 확정된다', async ({
+  page,
+}) => {
+  const save = async () => {
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(page.getByText('저장했습니다.')).toBeVisible();
+    await expect(page).toHaveURL('/profile/details');
+  };
+  const answer = (name: string, value: string) =>
+    page.getByRole('radiogroup', { name }).getByLabel(value, { exact: true }).check();
+  await page.goto('/profile');
+  await page.getByRole('link', { name: '추가 정보 입력하기' }).click();
+  await page.getByRole('link', { name: '가구 수정' }).click();
+  await answer('현재 혼인 상태', '이혼');
+  await page.getByLabel('세대원 수').fill('3');
+  await page.getByLabel('자녀 수').fill('2');
+  for (const [index, birthDate] of ['2020-05-05', '2022-05-05'].entries()) {
+    await page.getByRole('button', { name: '가족 추가' }).click();
+    const child = page.getByRole('group', { name: `가족 ${index + 1}`, exact: true });
+    await child.getByLabel('가족 생년월일').fill(birthDate);
+    for (const [name, value] of [
+      ['나와 같은 주민등록등본에 있나요?', '예'],
+      ['입양한 자녀인가요?', '아니요'],
+    ] as const) {
+      await child.getByRole('radiogroup', { name }).getByLabel(value, { exact: true }).check();
+    }
+  }
+  await answer('등본에 있는 가족을 모두 적었나요?', '예');
+  await page.getByLabel(/오늘 기준으로 모두 확인했어요/).check();
+  await save();
+  await page.goto('/analysis/1024/2052/3101');
+  const children = page.locator('[data-condition="SP-MULTI"]');
+  await expect(children.getByText('충족', { exact: true })).toBeVisible();
+  await expectNoOverflow(page, [320, 390]);
+  // 브라우저를 닫지 않고 지우면 가족 정보도 함께 사라집니다.
+  await page.goto('/profile');
+  await page.getByRole('button', { name: '저장 답변 삭제' }).click();
+  await expect(page.getByText('저장한 답변을 삭제했습니다.')).toBeVisible();
+  await page.goto('/profile/details');
+  await expect(page.getByRole('region', { name: '가구' })).not.toContainText('2명');
 });

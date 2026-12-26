@@ -13,14 +13,9 @@ x-scaffolding-contract:
     after: applicable-input-and-security-guards
     response: {$ref: '#/components/responses/ScaffoldingNotImplemented'}
     operationIds:
-    - startKakaoLogin
-    - completeKakaoLogin
-    - completeKakaoLink
-    - withdrawMember
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
-    - searchRecommendations
     - getDashboard
     - estimateFinances
   demo:
@@ -32,6 +27,11 @@ x-scaffolding-contract:
     - replaceGuestDraft
     - deleteGuestDraft
     - analyzeGuestEligibility
+    - searchRecommendations
+    - summarizeEligibility
+    - analyzeScore
+    - listNearbyFacilities
+    - getWalkingRoute
 tags:
 - {name: 공고}
 - {name: 비회원 입력}
@@ -314,6 +314,7 @@ paths:
       summary: 공급 방식의 자격 확인
       description: >
         Authorization 헤더 없이 유효한 임시 입력 쿠키를 제출하면 저장된 비회원 답변으로 계산합니다.
+        회원과 비회원은 같은 판정을 사용하므로 답변·공고·날짜가 같으면 결과도 같습니다. 아래 회원 설명은 비회원에게도 적용됩니다.
         공고에 존재하는 공급의 근거가 부족하면 200과 보류 이유를 반환합니다.
         유효한 회원 Bearer 토큰을 제출하면 쿠키 유무와 관계없이 회원 분기를 선택합니다.
         회원은 본인 프로필로 분석하며 프로필이 없으면 USER_INPUT_MISSING을 포함해 보류합니다. 문래 민영 일반공급 및 특별공급의 검증된 조건을 판정합니다.
@@ -332,10 +333,10 @@ paths:
         required: false
         schema: {type: string, enum: [SELF, SPOUSE], default: SELF}
         description: >
-          회원 전용 신청 명의입니다. 생략하면 SELF입니다. SPOUSE는 인증된 회원의 프로필에 저장된 배우자 개인 답변으로 평가합니다.
+          신청 명의입니다. 생략하면 SELF입니다. SPOUSE는 회원 프로필 또는 비회원 임시 답변에 저장된 배우자 개인 답변으로 평가합니다.
           배우자 미입력 시 본인 답변으로 대체하지 않고 해당 조건을 NOT_ANSWERED로 둡니다.
           법적 세대의 주택 귀속은 보존하며 재혼 자녀의 법적 관계·분리세대 동거 이력이 불명확하면 해당 조건은 UNKNOWN입니다.
-          비회원 요청에서 이 매개변수를 지정하거나 알 수 없는 명의 또는 중복 값을 보내면 400입니다.
+          알 수 없는 명의 또는 중복 값을 보내면 400입니다.
       - name: housingModelId
         in: query
         required: false
@@ -699,7 +700,7 @@ paths:
       x-requirements:
       - FR-01
       summary: 카카오 로그인 결과 처리
-      description: 공급자와 서버가 확인한 state 및 거래 쿠키를 검증하고 거래를 한 번만 소비합니다. 토큰을 URL에 포함하지 않습니다. 결과는 세 가지입니다. (1) 이미 연결된 카카오 계정이면 로그인하고 Refresh 쿠키를 발행합니다. (2) 연결된 계정이 없고 같은 이메일의 회원도 없으면 mode=SIGNUP 거래에서만 새 회원을 만들고 로그인합니다. (3) 같은 이메일의 회원이 있으면 이메일이 같다는 이유만으로 자동 연결하지 않습니다. 거래를 LINK_PENDING으로 바꾸고 회원 세션 없이 "기존 계정으로 로그인한 뒤 연결" 안내 화면으로 보냅니다. 연결은 completeKakaoLink로만 완료합니다.
+      description: 공급자와 서버가 확인한 state 및 거래 쿠키를 검증하고 거래를 한 번만 소비합니다. 토큰을 URL에 포함하지 않습니다. 결과는 이동 주소의 결과 코드로 알립니다. (1) 이미 연결된 카카오 계정이면 로그인하고 Refresh 쿠키를 발행합니다. (2) 연결된 계정이 없고 같은 이메일의 회원도 없으면 mode=SIGNUP 거래에서만 새 회원을 만들고 로그인합니다. (3) 같은 이메일의 회원이 있으면 이메일이 같다는 이유만으로 자동 연결하지 않습니다. 거래를 LINK_PENDING으로 바꾸고 회원 세션 없이 "기존 계정으로 로그인한 뒤 연결" 안내 화면으로 보냅니다. 연결은 completeKakaoLink로만 완료합니다. (4) 연결된 계정도 같은 이메일의 회원도 없는 mode=LOGIN 거래는 가입 화면으로 보냅니다. (5) 사용자가 취소했거나 카카오와의 토큰 교환·사용자 확인에 실패하면 로그인하지 않고 실패로 돌려보냅니다. 모든 결과에서 거래는 다시 쓸 수 없습니다. state와 거래 쿠키가 같은 거래를 가리키지 않으면 403이며 다른 거래를 바꾸지 않습니다. 만료됐거나 이미 처리한 거래는 409입니다. 503은 서버에 카카오 키가 없는 경우입니다. 카카오가 확인하지 않은 이메일은 새 회원에 저장하지 않으며, 저장할 이메일이 없으면 이메일 알림을 켜도 꺼진 상태로 만듭니다.
       security: []
       parameters:
       - name: code
@@ -721,10 +722,10 @@ paths:
           headers:
             Cache-Control: {$ref: '#/components/headers/NoStore'}
             Location:
-              description: 서비스 출처(SERVICE_ORIGIN)의 화면 주소입니다. 결과(로그인 완료·가입 필요·연결 대기·실패)는 주소의 결과 코드로만 알리고 토큰·이메일·카카오 회원번호는 넣지 않습니다. 화면 경로와 결과 코드 값은 카카오 로그인 구현(#180)에서 화면과 함께 확정해 이 계약에 적습니다.
+              description: 서비스 출처(SERVICE_ORIGIN)의 고정 화면 주소이며 쿼리 kakao가 결과 코드입니다. 로그인 완료 `/account?kakao=signed-in`, 가입 필요 `/signup?kakao=signup-required`, 연결 대기 `/account?kakao=link-required`, 취소·실패 `/account?kakao=failed`. 토큰·이메일·카카오 회원번호·공급자 오류 원문은 넣지 않으며, 요청 값으로 이동 주소를 바꿀 수 없습니다. 로그인 완료 화면은 reissue로 Access를 받습니다.
               schema: {type: string, format: uri}
             Set-Cookie:
-              description: 성공 시 Refresh 쿠키 발행
+              description: 로그인 완료면 Refresh 쿠키를 발행하고 카카오 거래 쿠키를 만료시킵니다. 연결 대기면 거래 쿠키를 10분 연장하고, 가입 필요·실패면 만료시킵니다.
               schema: {type: string}
         '400': {$ref: '#/components/responses/BadRequest'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -772,7 +773,7 @@ paths:
       x-requirements:
       - FR-01
       summary: 회원 탈퇴
-      description: 최근 재인증을 요구합니다(보안 요구사항 "재인증"). 회원 행을 실제로 삭제(Hard Delete)하며 프로필·선호·관심·알림·수신 설정·세션·일회성 토큰·카카오 연결 정보를 같은 트랜잭션에서 함께 지웁니다. 공고·시설 등 공공 데이터는 그대로 둡니다. 커밋 뒤 카카오 연결 해제를 요청하고, 실패해도 탈퇴는 되돌리지 않습니다. 탈퇴 완료 시 모든 브라우저 세션의 Access와 Refresh 사용을 즉시 종료하며, 같은 이메일로 다시 가입할 수 있습니다.
+      description: 최근 재인증을 요구합니다(보안 요구사항 "재인증"). 회원 행을 실제로 삭제(Hard Delete)하며 프로필·선호·관심·알림·수신 설정·세션·일회성 토큰·서비스에 저장된 카카오 연결 정보를 같은 트랜잭션에서 함께 지웁니다. 공고·시설 등 공공 데이터는 그대로 둡니다. 카카오로 연결된 회원은 삭제를 커밋한 뒤 카카오에 연결 해제를 요청하며, 이 요청이 실패해도 탈퇴는 완료됩니다. 탈퇴 완료 시 모든 브라우저 세션의 Access와 Refresh 사용을 즉시 종료하며, 같은 이메일로 다시 가입할 수 있습니다.
       security:
       - bearerAuth: []
       requestBody:
@@ -1551,7 +1552,7 @@ paths:
       x-requirements:
       - FR-07
       summary: 내 관심 공고 등록 또는 신청 상태 갱신
-      description: 동일 회원·공고는 한 건입니다. 즐겨찾기 여부와 사용자가 기록한 신청 상태를 구분해 갱신합니다.
+      description: 동일 회원·공고는 한 건입니다. 즐겨찾기 여부와 사용자가 기록한 신청 상태를 구분해 갱신합니다. 인증을 통과한 뒤 회원 탈퇴로 관심 공고를 저장할 수 없으면 401을 반환합니다.
       security:
       - bearerAuth: []
       parameters:
@@ -2025,6 +2026,15 @@ components:
         ownedHomePreviously: {type: boolean, nullable: true}
         disposedHomeOn: {type: string, nullable: true, format: date, description: '가장 최근 주택 처분일(두 번 이상 소유했으면 마지막으로 무주택이 된 날, 제27조③2). 기준일 무주택 재구성에 사용합니다.'}
         hasWinningHistory: {type: boolean, nullable: true}
+        hasDisqualifiedWinCancellation:
+          type: boolean
+          nullable: true
+          description: '본인의 제58조 부적격 당첨 취소 이력 여부입니다. 단순 계약 포기·미계약만 있는 경우는 제외하며 일반 당첨 이력과 별도로 판단합니다. null은 미입력, false는 이력 없음입니다. 확인일은 기존 당첨 이력과 같은 factConfirmationDates.housingConfirmedOn을 사용합니다.'
+        disqualifiedWonOn:
+          type: string
+          format: date
+          nullable: true
+          description: '부적격으로 취소된 가장 최근 건의 최초 당첨자 발표일입니다. 취소 통보일을 사용하지 않습니다. hasDisqualifiedWinCancellation이 true일 때만 입력할 수 있으며, 날짜를 모르면 null로 둡니다.'
         winningHistory:
           type: array
           nullable: true
@@ -2099,6 +2109,15 @@ components:
             ownedHomePreviously: {type: boolean, nullable: true, description: 배우자의 과거 주택 소유 여부(무주택 기간·생애최초 판정용).}
             disposedHomeOn: {type: string, nullable: true, format: date, description: 배우자의 최근 주택 처분일(혼인 전 처분 여부는 marriedOn과 비교해 계산).}
             hasWinningHistory: {type: boolean, nullable: true, description: 배우자의 과거 청약 당첨 이력 여부.}
+            hasDisqualifiedWinCancellation:
+              type: boolean
+              nullable: true
+              description: '배우자·예비 배우자의 제58조 부적격 당첨 취소 이력 여부입니다. 단순 계약 포기·미계약만 있는 경우는 제외하며 일반 당첨 이력과 별도로 판단합니다. null은 미입력, false는 이력 없음입니다. 확인일은 기존 당첨 이력과 같은 factConfirmationDates.housingConfirmedOn을 사용합니다. 최종 applyingWith가 SPOUSE 또는 FIANCE일 때만 수집합니다. ALONE에서 null이 아닌 값을 보내면 400입니다.'
+            disqualifiedWonOn:
+              type: string
+              format: date
+              nullable: true
+              description: '부적격으로 취소된 가장 최근 건의 최초 당첨자 발표일입니다. 취소 통보일을 사용하지 않습니다. hasDisqualifiedWinCancellation이 true일 때만 입력할 수 있으며, 날짜를 모르면 null로 둡니다.'
             winningHistory:
               type: array
               nullable: true
@@ -2152,7 +2171,7 @@ components:
               minimum: 0
               nullable: true
               deprecated: true
-      description: 후속 MVP 입력입니다. 질문 유형(필수 선택형·사실형 선택형·선택 입력형)과 항목별 규칙은 서비스 기획서 "프로필 질문 정책"을 따릅니다. 키 생략과 null은 모두 미입력이며 0·false와 구분합니다. '잘 모르겠어요' 선택지는 두지 않습니다. 첫 통합 v1 계약(openapi-first-integration.yaml)의 null=USER_UNSURE 해석은 v1 호환을 위해 유지하다가 후속 입력 구현 시 미입력으로 바꿉니다(청약 규칙 "미입력과 하위 호환").
+      description: 후속 MVP 입력입니다. 질문 유형(필수 선택형·사실형 선택형·선택 입력형)과 항목별 규칙은 서비스 기획서 "프로필 질문 정책"을 따릅니다. 키 생략과 null은 모두 미입력이며 0·false와 구분합니다. '잘 모르겠어요' 선택지는 두지 않습니다. 첫 통합 v1 형식으로 저장한 답변의 null도 미입력으로 분석합니다(청약 규칙 "미입력과 하위 호환"). v1 답변의 통장은 종류로 보유 여부를 정하고, recognizedAmountWon은 예치금(depositWon)으로 바꾸지 않습니다.
     GuestDraft:
       type: object
       required:
@@ -2180,7 +2199,7 @@ components:
       - priorityGroup
       - score
       properties:
-        applicant: {type: string, enum: [SELF, SPOUSE], description: 회원 응답에만 포함되는 실제 분석 명의입니다.}
+        applicant: {type: string, enum: [SELF, SPOUSE], description: 실제 분석 명의입니다. 회원과 비회원 응답에 모두 포함됩니다.}
         announcementId: {$ref: '#/components/schemas/ResourceId'}
         supplyId: {$ref: '#/components/schemas/ResourceId'}
         housingModelId: {type: string, pattern: '^[1-9][0-9]{0,18}$', nullable: true, description: 분석 요청에서 선택한 주택형 ID입니다.}
@@ -2242,7 +2261,7 @@ components:
           description: >
             공고일(referenceDate) 이후 변동 정보가 없어 현재 입력 상태를 공고일 상태로 가정해 판정한 정보 묶음입니다(세대주·세대 구성, 주택 보유, 예치금·납입 인정 회차).
             추정은 표시 정보이며 status·reason·후보 수를 바꾸지 않습니다. 화면은 "현재 정보 기준 판정"과 공고일 이후 바뀐 점이 있으면 프로필에서 날짜와 함께 고치라는 안내를 보여 줍니다.
-            해당 조건은 checks에서 assumedCurrentState=true입니다. 없으면 null 또는 빈 배열이며, 첫 통합 v1 비회원 분석은 이 필드를 만들지 않습니다.
+            해당 조건은 checks에서 assumedCurrentState=true입니다. 없으면 null 또는 빈 배열입니다.
         checks:
           type: array
           items: {$ref: '#/components/schemas/ConditionCheck'}
@@ -2843,10 +2862,12 @@ components:
       properties:
         source:
           type: string
-          description: "수집 대상 원천. #258에서 LH 원천을 분리하기 전까지 MYHOME 요청은 임시로 LH 일반 공고(LH_NEW) 수집을 실행합니다."
+          description: "수집 대상 원천. LH는 LH 일반 공고, LH_PRESUBSCRIPTION은 LH 사전청약 공고를 수집합니다. MYHOME은 기존 요청 호환용이며 LH와 같은 수집을 실행하므로, 둘 중 하나가 진행 중이면 다른 하나도 409입니다."
           enum:
           - APPLYHOME
           - MYHOME
+          - LH
+          - LH_PRESUBSCRIPTION
       additionalProperties: false
     AnalysisCounts:
       type: object
@@ -2959,7 +2980,7 @@ components:
           enum:
           - SEOUL
           - GYEONGGI
-        districtCode: {type: string, pattern: '^[0-9]{5}$'}
+        districtCode: {type: string, pattern: '^[0-9]{5}$', description: '공고의 시군구 코드가 확보될 때까지(#354) 값을 보내면 501 NOT_IMPLEMENTED를 반환합니다.'}
         housingType: {$ref: '#/components/schemas/HousingType'}
         recruitmentType: {$ref: '#/components/schemas/RecruitmentType'}
         supplyType: {$ref: '#/components/schemas/SupplyType'}

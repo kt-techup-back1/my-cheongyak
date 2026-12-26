@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer;
 import kr.co.mycheongyak.member.account.application.MemberAuthService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -48,11 +49,11 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// TODO(김한욱, #295): MemberAuthController의 미실행 분기를 테스트로 보강합니다.
 /** 이메일 가입·로그인과 재발급·로그아웃을 실제 서버와 PostgreSQL로 확인합니다(#81·#82). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @Testcontainers
+@ExtendWith(AwaitStartupRecovery.class)
 class MemberAuthIntegrationTest {
     private static final String ORIGIN = "http://localhost:8080";
     private static final String PASSWORD = "fixture-password";
@@ -108,7 +109,7 @@ class MemberAuthIntegrationTest {
         properties.add("my-cheongyak.jwt.audience", () -> "mycheongyak-integration");
         properties.add("my-cheongyak.jwt.secret-base64", () -> Base64.getEncoder().encodeToString(ACCESS_TEST_KEY));
         for (String policy : List.of("signup", "account", "auth", "reissue", "write", "global", "admin-service")) {
-            properties.add("mycheongyak.rate-limit.policies." + policy + ".requests", () -> 1000);
+            properties.add("my-cheongyak.rate-limit.policies." + policy + ".requests", () -> 1000);
         }
     }
 
@@ -318,13 +319,21 @@ class MemberAuthIntegrationTest {
 
         assertThat(withBearer("GET", "/announcements", user).statusCode()).isEqualTo(200);
         assertThat(withBearer("GET", "/interests", user).statusCode()).isEqualTo(200);
-        verifyError(syncRequest(user), 403, "ACCESS_DENIED");
+        for (String source : List.of("APPLYHOME", "MYHOME", "LH", "LH_PRESUBSCRIPTION")) {
+            verifyError(syncRequest(user, source), 403, "ACCESS_DENIED");
+        }
 
         jdbc.update("update member set role = 'ADMIN' where email = 'role-check@example.test'");
         verifyError(withBearer("GET", "/interests", user), 401, "AUTHENTICATION_REQUIRED");
         String admin = accessToken("role-check@example.test");
-        assertThat(syncRequest(admin).statusCode()).isEqualTo(202);
-        assertThat(awaitSyncStatus()).isEqualTo("COMPLETED");
+        verifyError(syncRequest(admin, "UNKNOWN"), 400, "INVALID_REQUEST");
+        for (String source : List.of("MYHOME", "LH", "LH_PRESUBSCRIPTION")) {
+            jdbc.update("delete from announcement_import_batch");
+            jdbc.update("delete from announcement_sync_stage");
+            jdbc.update("delete from announcement_sync_request");
+            assertThat(syncRequest(admin, source).statusCode()).as(source).isEqualTo(202);
+            assertThat(awaitSyncStatus()).as(source).isEqualTo("COMPLETED");
+        }
         assertThat(LH_LIST_CALLS.get()).isGreaterThanOrEqualTo(1);
 
         jdbc.update("""
@@ -596,10 +605,10 @@ class MemberAuthIntegrationTest {
                 .method(method, HttpRequest.BodyPublishers.noBody()).build());
     }
 
-    private HttpResponse<String> syncRequest(String token) throws Exception {
+    private HttpResponse<String> syncRequest(String token, String source) throws Exception {
         return send(request("/admin/announcements/sync").header("Authorization", "Bearer " + token)
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"MYHOME\"}")).build());
+                .POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"" + source + "\"}")).build());
     }
 
     @AfterAll
@@ -614,7 +623,9 @@ class MemberAuthIntegrationTest {
                 String path = exchange.getRequestURI().getPath();
                 String query = exchange.getRequestURI().getQuery();
                 String body;
-                if (path.endsWith("lhLeaseNoticeInfo1")) {
+                if (path.endsWith("lhLeaseNoticeBfhInfo1")) {
+                    body = LH_EMPTY_LIST;
+                } else if (path.endsWith("lhLeaseNoticeInfo1")) {
                     LH_LIST_CALLS.incrementAndGet();
                     body = query != null && query.contains("CNP_CD=41") ? LH_EMPTY_LIST : LH_LIST;
                 } else if (path.contains("Dtl")) {

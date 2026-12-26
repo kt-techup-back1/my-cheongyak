@@ -66,6 +66,10 @@ export const describeProfile = (profile: Profile): Record<ProfileSection, Row[]>
     ['혼인 상태', named(maritalNames, profile.maritalStatus)],
     ['세대원 수', count(profile.householdSize, '명')],
     ['자녀 수', count(profile.childCount, '명')],
+    // 동의하지 않은 사람에게 "미입력"으로 재촉하지 않습니다.
+    ...(profile.unbornChildCount == null
+      ? []
+      : [['태아 수', count(profile.unbornChildCount, '명')] satisfies Row]),
     [
       '등본의 가족',
       profile.household?.length || profile.householdMembersComplete

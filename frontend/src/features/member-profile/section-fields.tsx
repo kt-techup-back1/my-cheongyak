@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import type { HouseholdMember, OwnedHome, Profile } from '../../shared/api/types';
+import { isUnbornEnabled } from '../../shared/config/runtime';
+import { PrivacyLink } from '../../shared/ui/Links';
 import { bind, ChoiceInput, DateInput, NumberInput, SelectInput, YesNoInput } from './inputs';
 import { analyzesPartner, asksPartner, hasPartnerStatus, isAscendant, type Spouse } from './model';
 import {
@@ -21,6 +23,8 @@ import type { ProfileSection } from './sections';
 
 interface SectionProps {
   profile: Profile;
+  /** 가족 정보를 보관하는 기간의 안내입니다. */
+  retention: string;
   onChange: (next: Profile) => void;
 }
 
@@ -48,8 +52,16 @@ function BasicFields({ profile, onChange }: SectionProps) {
   );
 }
 
+// 안내에 적는 항목입니다. 입력이 늘거나 줄면 처리방침(PrivacyPage)과 함께 고칩니다.
+const householdItems =
+  '혼인 상태, 혼인 예정일, 누구 이름으로 청약할지, 세대원 수, 자녀 수, 한부모가족 여부, 가족을 모두 적었는지를 저장합니다. 가족마다 나와의 관계, 생년월일, 같은 등본인지, 전입일, 실제로 함께 사는지, 미혼 여부, 입양 여부와 입양 신고일, 주택 소유·처분 여부와 처분일, 부모·조부모는 그 배우자의 주택 소유 여부를 저장합니다.';
+const spouseItems =
+  '배우자의 혼인신고일, 같은 등본인지, 주택 소유·처분 여부와 처분일, 당첨 여부와 당첨자 발표일·공급 유형·재당첨 제한 종료일, 월평균 소득, 청약통장의 종류·가입일·가입기간 계산 시작일·예치금·인정 납입 회차와 금액·당첨에 쓴 적이 있는지를 저장합니다. 배우자 이름으로도 비교할 때는 생년월일, 세대주 여부, 사는 시·도와 시·군·구, 거주 시작일, 해외 장기 체류 여부와 이유, 현재 국내 거주 여부, 5년 이상 소득세 납부 여부, 부적격 당첨 취소 여부와 발표일을 더 받습니다.';
+const housingItems =
+  '이 화면에서 가족에 대해 받는 것은 ‘세대가 가진 주택’입니다. 세대가 가진 주택 수와, 주택마다 소유자, 형태, 주택 유형, 전용면적, 취득일, 공동 소유자끼리 지분이나 취득 이유가 다른지를 저장합니다. 소유 관계를 다시 확인할 때는 지금 소유 관계와 지분이나 처분일도 받습니다. 그 밖의 주택·당첨 이력 질문은 나에 대한 답입니다.';
+
 /** 가족의 동의 없이 대신 입력하므로 목적·항목·기간을 먼저 알립니다(보안 요구사항 6절). */
-function FamilyNotice({ items }: { items: string }) {
+function FamilyNotice({ items, retention }: { items: string; retention: string }) {
   return (
     <div className="note">
       <p>
@@ -57,8 +69,8 @@ function FamilyNotice({ items }: { items: string }) {
         연락처는 받지 않습니다.
       </p>
       <p>
-        계정에 저장하며 이 화면에서 언제든 고치거나 지울 수 있습니다. 가족에게 입력 사실을 알려
-        주세요.
+        {retention} 이 화면에서 언제든 고치거나 지울 수 있습니다. 가족에게 입력 사실을 알려 주세요.{' '}
+        <PrivacyLink />
       </p>
     </div>
   );
@@ -108,12 +120,16 @@ function MemberFields({
   );
 }
 
-function HouseholdFields({ profile, onChange }: SectionProps) {
+function HouseholdFields({ profile, retention, onChange }: SectionProps) {
   const field = bind(profile, onChange);
   const members = profile.household ?? [];
   const setMembers = (household: HouseholdMember[]) => onChange({ ...profile, household });
   return (
     <>
+      <FamilyNotice
+        retention={retention}
+        items={householdItems + (isUnbornEnabled() ? ' 태아 수는 아래에서 따로 동의받습니다.' : '')}
+      />
       <ChoiceInput
         {...field('applyingWith')}
         value={profile.applyingWith ?? 'ALONE'}
@@ -140,7 +156,6 @@ function HouseholdFields({ profile, onChange }: SectionProps) {
       <YesNoInput {...field('isSingleParentHousehold')} label="한부모가족인가요?" />
       <h2>함께 등본에 있는 가족</h2>
       <p>배우자는 빼고 적어 주세요. 배우자는 배우자 정보에서 따로 묻습니다.</p>
-      <FamilyNotice items="관계, 생년월일, 전입일, 함께 사는지, 주택 소유 여부만 저장합니다." />
       {members.map((member, index) => (
         <fieldset key={member.memberKey ?? `new-${index}`} className="answer-item">
           <legend>가족 {index + 1}</legend>
@@ -170,7 +185,7 @@ function HouseholdFields({ profile, onChange }: SectionProps) {
   );
 }
 
-function SpouseFields({ profile, onChange }: SectionProps) {
+function SpouseFields({ profile, retention, onChange }: SectionProps) {
   if (!asksPartner(profile)) {
     return (
       <p className="note">
@@ -184,7 +199,7 @@ function SpouseFields({ profile, onChange }: SectionProps) {
   const shared = { value: spouse, onChange: setSpouse, prefix: 'spouse.' };
   return (
     <>
-      <FamilyNotice items="혼인신고일, 주택 소유와 당첨 이력, 소득, 청약통장만 저장하고, 배우자 이름으로도 비교할 때는 생년월일과 사는 곳을 더 묻습니다." />
+      <FamilyNotice retention={retention} items={spouseItems} />
       {profile.maritalStatus === 'MARRIED' && (
         <DateInput {...field('marriedOn')} label="혼인신고일" />
       )}
@@ -363,7 +378,7 @@ function PendingHomeFields({
   );
 }
 
-function HousingFields({ profile, onChange }: SectionProps) {
+function HousingFields({ profile, retention, onChange }: SectionProps) {
   const field = bind(profile, onChange);
   const homes = profile.ownedHomes ?? [];
   const setHomes = (ownedHomes: OwnedHome[]) => onChange({ ...profile, ownedHomes });
@@ -373,6 +388,7 @@ function HousingFields({ profile, onChange }: SectionProps) {
     <>
       <HomeHistoryFields value={profile} onChange={onChange} />
       <h2>세대가 가진 주택</h2>
+      <FamilyNotice retention={retention} items={housingItems} />
       <NumberInput
         {...field('householdOwnedHomeCount')}
         label="세대가 가진 주택 수"

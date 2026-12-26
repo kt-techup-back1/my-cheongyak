@@ -1,11 +1,12 @@
 package kr.co.mycheongyak.personalization.application;
 
 import kr.co.mycheongyak.common.config.SchedulingConfig;
+import kr.co.mycheongyak.common.integration.DemoMailProfile;
 import kr.co.mycheongyak.common.integration.TransactionalMailSender;
 import kr.co.mycheongyak.common.integration.TransactionalMailSender.Failure;
 import kr.co.mycheongyak.member.notification.application.NotificationEmailQueue;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Profile;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -15,7 +16,7 @@ import java.time.Clock;
 import java.time.Duration;
 
 @Service
-@Profile("demo")
+@Conditional(DemoMailProfile.class)
 public class DeadlineMailWorker {
     private final NotificationEmailQueue queue;
     private final DeadlineNotifications deadlines;

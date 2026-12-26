@@ -1,5 +1,6 @@
 package kr.co.mycheongyak;
 
+import kr.co.mycheongyak.personalization.application.DeadlineMailWorker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -97,6 +98,18 @@ class AlertApiProfileIntegrationTest {
     void switchClosesInterestApisOutsideProductionToo(String profiles) throws Exception {
         try (var app = start(profiles, "--ALERT_API_ENABLED=false"); var client = HttpClient.newHttpClient()) {
             String token = signUpAndLogIn(client, app);
+            if (profiles.equals("demo")) {
+                var request = HttpRequest.newBuilder(uri(app, "/").resolve("/dev/openapi")).GET().build();
+                var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+                assertThat(response.statusCode()).isEqualTo(200);
+                var paths = new JsonMapper().readTree(response.body()).path("paths").propertyNames();
+                assertThat(paths).isNotEmpty().noneMatch(path -> path.startsWith("/notifications"));
+                for (Call call : STILL_CLOSED) {
+                    if (call.path().startsWith("/notifications")) {
+                        assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(403);
+                    }
+                }
+            }
             for (Call call : interestCalls(1)) {
                 assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(403);
             }
@@ -132,6 +145,33 @@ class AlertApiProfileIntegrationTest {
             var response = send(client, app, calls.get(i), token);
             assertThat(response.statusCode()).as("%s", calls.get(i)).isEqualTo(expected.get(i));
             assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        }
+    }
+
+    @Test
+    void mixedDemoNeverClaimsAnExistingReservationEvenWithMailSwitchOn() throws Exception {
+        try (var app = start("development,demo", "--DEMO_MAIL_ENABLED=true",
+                "--DEMO_DEADLINE_ENABLED=false", "--my-cheongyak.resend.api-key=")) {
+            var jdbc = app.getBean(JdbcTemplate.class);
+            long member = jdbc.queryForObject("""
+                    insert into member (created_at, updated_at) values (now(), now()) returning id
+                    """, Long.class);
+            long notification = jdbc.queryForObject("""
+                    insert into notification (member_id, announcement_id, type, event_key, created_at)
+                    values (?, ?, 'RECEIPT_DEADLINE', 'deadline:2025-12-25:D3', now()) returning id
+                    """, Long.class, member, insertAnnouncement(app));
+            jdbc.update("""
+                    insert into notification_email_delivery (notification_id, status, attempt_count, next_attempt_at)
+                    values (?, 'PENDING', 0, now() - interval '1 minute')
+                    """, notification);
+            var workers = app.getBeanProvider(DeadlineMailWorker.class);
+            workers.ifAvailable(DeadlineMailWorker::scheduled);
+            assertThat(workers.getIfAvailable()).isNull();
+            assertThat(jdbc.queryForObject("""
+                    select status = 'PENDING' and attempt_count = 0 and first_attempted_at is null
+                           and lease_token is null and lease_until is null
+                    from notification_email_delivery where notification_id = ?
+                    """, Boolean.class, notification)).isTrue();
         }
     }
 

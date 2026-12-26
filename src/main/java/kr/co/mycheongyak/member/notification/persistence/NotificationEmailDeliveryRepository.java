@@ -34,8 +34,19 @@ public interface NotificationEmailDeliveryRepository extends Repository<Notifica
                 or (status = 'SENDING' and lease_until <= :now))
             """;
 
+    // 종류를 먼저 좁혀 다른 알림의 예약을 잠그거나 만료시키지 않는다.
+    String KIND_FILTER = """
+              and (not :deadlineOnly or exists (
+                  select 1 from notification n
+                  where n.id = notification_email_delivery.notification_id and n.type = 'RECEIPT_DEADLINE'))
+            """;
+
+    default int expireDue(OffsetDateTime now, OffsetDateTime cutoff, int maxAttempts) {
+        return expireDue(now, cutoff, maxAttempts, false);
+    }
+
     @Modifying
-    @Query(value = "with expired as (select id from notification_email_delivery where " + DUE + """
+    @Query(value = "with expired as (select id from notification_email_delivery where " + DUE + KIND_FILTER + """
               and (attempt_count >= :maxAttempts or first_attempted_at <= :cutoff)
               order by coalesce(next_attempt_at, lease_until), id limit 100 for update skip locked)
             update notification_email_delivery d
@@ -48,15 +59,19 @@ public interface NotificationEmailDeliveryRepository extends Repository<Notifica
             from expired where d.id = expired.id
             """, nativeQuery = true)
     int expireDue(@Param("now") OffsetDateTime now, @Param("cutoff") OffsetDateTime cutoff,
-                  @Param("maxAttempts") int maxAttempts);
+                  @Param("maxAttempts") int maxAttempts, @Param("deadlineOnly") boolean deadlineOnly);
 
-    @Query(value = "select * from notification_email_delivery where " + DUE + """
+    default Optional<NotificationEmailDelivery> lockClaimable(OffsetDateTime now, OffsetDateTime cutoff, int maxAttempts) {
+        return lockClaimable(now, cutoff, maxAttempts, false);
+    }
+
+    @Query(value = "select * from notification_email_delivery where " + DUE + KIND_FILTER + """
               and attempt_count < :maxAttempts
               and (first_attempted_at is null or first_attempted_at > :cutoff)
             order by coalesce(next_attempt_at, lease_until), id limit 1 for update skip locked
             """, nativeQuery = true)
     Optional<NotificationEmailDelivery> lockClaimable(@Param("now") OffsetDateTime now, @Param("cutoff") OffsetDateTime cutoff,
-                                                      @Param("maxAttempts") int maxAttempts);
+                                                      @Param("maxAttempts") int maxAttempts, @Param("deadlineOnly") boolean deadlineOnly);
 
     @Query(value = "select * from notification_email_delivery where id = :id for update", nativeQuery = true)
     Optional<NotificationEmailDelivery> lockById(@Param("id") long id);

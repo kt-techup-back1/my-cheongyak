@@ -36,6 +36,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -93,8 +94,8 @@ class GuestDraftImportIntegrationTest {
         properties.add("spring.datasource.username", POSTGRES::getUsername);
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("spring.flyway.enabled", () -> true);
-        properties.add("mycheongyak.privacy.family-profile-collection-enabled", () -> false);
-        properties.add("mycheongyak.privacy.sensitive-profile-collection-enabled", () -> false);
+        properties.add("my-cheongyak.privacy.family-profile-collection-enabled", () -> false);
+        properties.add("my-cheongyak.privacy.sensitive-profile-collection-enabled", () -> false);
         properties.add("my-cheongyak.origin", () -> ORIGIN);
         properties.add("my-cheongyak.jwt.issuer", () -> ISSUER);
         properties.add("my-cheongyak.jwt.audience", () -> AUDIENCE);
@@ -579,6 +580,41 @@ class GuestDraftImportIntegrationTest {
         assertThat(status(analysis, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("NOT_ANSWERED");
         assertThat(jdbc.queryForObject("select account_recognized_amount_won from member_profile where member_id = ?",
                 Long.class, member.id())).isEqualTo(3_000_000L);
+    }
+
+    /**
+     * 비회원 기본 질문에는 시·군·구와 통장 가입일이 없어 회원 프로필은 그 확인일을 받지 않습니다(#394).
+     * 그래서 화면은 옮기기 전에 확인일만 뺍니다. 빼지 않으면 거절되고, 빼면 답변은 그대로 옮겨집니다.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void basicAnswersImportOnlyWithoutTheirConfirmationDate(boolean existing) throws Exception {
+        var member = member();
+        if (existing) {
+            seedProfile(member, 0);
+        }
+        var answers = (ObjectNode) JSON.readTree("""
+                {"residence":{"current":{"sidoCode":"11"},"overseasStayExceeded":"NO",
+                    "continuousSince":[{"level":"SIDO","regionCode":"11","since":"2020-01-01"}]},
+                 "subscriptionAccount":{"type":"HOUSING_SUBSCRIPTION_SAVINGS","qualifyingJoinedOn":"2020-01-01",
+                    "depositWon":3000000},
+                 "factConfirmationDates":{"subscriptionConfirmedOn":"2026-11-13"}}
+                """);
+        validator.validateGuest(answers);
+        var confirmed = drafts.create(new GuestAnswers(answers), null).token();
+
+        var rejected = send(member, confirmed, existing ? OVERWRITE : CREATE);
+
+        assertThat(rejected.statusCode()).isEqualTo(400);
+        assertThat(draftCount()).isOne();
+
+        answers.remove("factConfirmationDates");
+        var response = send(member, drafts.create(new GuestAnswers(answers), null).token(), existing ? OVERWRITE : CREATE);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        var profile = JSON.readTree(response.body());
+        assertThat(profile.at("/subscriptionAccount/depositWon").longValue()).isEqualTo(3_000_000);
+        assertThat(profile.at("/factConfirmationDates/subscriptionConfirmedOn").isMissingNode()).isTrue();
     }
 
     private JsonNode analyze(Member member) throws Exception {

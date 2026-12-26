@@ -1,6 +1,8 @@
 package kr.co.mycheongyak.common.web;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -22,7 +24,8 @@ class FrontendControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).contains("data-inspection=\"off\"", "data-draft=\"off\"",
-                "data-naver-map-client-id=\"\"");
+                "data-naver-map-client-id=\"\"", "data-email=\"off\"", "data-unborn=\"off\"",
+                "data-family=\"off\"", "data-sign-in=\"off\"");
         assertThat(response.getHeaders().getFirst("Content-Security-Policy")).doesNotContain("naver");
         assertThat(response.getHeaders().getFirst("Referrer-Policy")).isEqualTo("no-referrer");
     }
@@ -34,6 +37,48 @@ class FrontendControllerTest {
 
         assertThat(new FrontendController(environment, PAGE).page().getBody())
                 .contains("data-inspection=\"on\"", "data-draft=\"on\"");
+    }
+
+    /** 메일 API Controller는 설정값이 true일 때만 등록되므로, 화면도 같은 값에서만 메일 버튼을 보여 줍니다. */
+    @ParameterizedTest
+    @CsvSource({"true, on", "TRUE, on", "false, off", "on, off", "1, off", "maybe, off", "'', off"})
+    void showsMailButtonsOnlyWhenEmailAuthIsExactlyEnabled(String value, String expected) throws IOException {
+        var environment = new MockEnvironment().withProperty("my-cheongyak.auth.email-enabled", value);
+
+        assertThat(new FrontendController(environment, PAGE).page().getBody())
+                .contains("data-email=\"" + expected + "\"");
+    }
+
+    /** 태아 수 수집 설정이 켜진 환경에서만 화면이 별도 동의와 입력란을 보여 줍니다(#376). */
+    @ParameterizedTest
+    @CsvSource({"true, on", "false, off"})
+    void asksUnbornChildCountOnlyWhenCollectionIsEnabled(String value, String expected) throws IOException {
+        var environment = new MockEnvironment()
+                .withProperty("my-cheongyak.privacy.sensitive-profile-collection-enabled", value);
+
+        assertThat(new FrontendController(environment, PAGE).page().getBody())
+                .contains("data-unborn=\"" + expected + "\"");
+    }
+
+    /** 비회원 화면은 서버가 가족 정보를 받는 환경에서만 가구·배우자·주택을 묻습니다(#384). */
+    @ParameterizedTest
+    @CsvSource({"true, on", "false, off"})
+    void asksGuestFamilyAnswersOnlyWhenCollectionIsEnabled(String value, String expected) throws IOException {
+        var environment = new MockEnvironment()
+                .withProperty("my-cheongyak.privacy.family-profile-collection-enabled", value);
+
+        assertThat(new FrontendController(environment, PAGE).page().getBody())
+                .contains("data-family=\"" + expected + "\"");
+    }
+
+    /** 가입·로그인 Controller의 등록 조건과 같은 값에서만 화면이 로그인·가입으로 가는 길을 보여 줍니다(#388). */
+    @ParameterizedTest
+    @CsvSource({"true, on", "TRUE, on", "false, off", "on, off", "1, off", "maybe, off", "'', off"})
+    void showsSignInLinksOnlyWhenSignInIsExactlyEnabled(String value, String expected) throws IOException {
+        var environment = new MockEnvironment().withProperty("my-cheongyak.auth.sign-in-enabled", value);
+
+        assertThat(new FrontendController(environment, PAGE).page().getBody())
+                .contains("data-sign-in=\"" + expected + "\"");
     }
 
     @Test

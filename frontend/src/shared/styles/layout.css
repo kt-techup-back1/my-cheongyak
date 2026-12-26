@@ -927,7 +927,7 @@
   margin-block: 0.25rem;
 }
 .notice-eligibility-badge,
-.notice-priority-badge {
+.notice-basis-badge {
   display: inline-flex;
   align-items: center;
   padding: 0.15rem 0.5rem;
@@ -946,16 +946,38 @@
   color: #b91c1c;
   border: 1px solid color-mix(in srgb, #dc2626 35%, transparent);
 }
-.notice-eligibility-badge[data-bucket='review'],
-.notice-eligibility-badge[data-bucket='pending'] {
+.notice-eligibility-badge[data-bucket='review'] {
   background: var(--panel-muted);
   color: var(--muted);
   border: 1px solid var(--line);
 }
-.notice-priority-badge {
+.notice-basis-badge {
   background: var(--panel-muted);
   color: var(--ink);
   border: 1px solid var(--line);
+}
+li:has(> .notice-checks) .notice-row {
+  border-bottom: 0;
+  padding-bottom: 0.4rem;
+}
+.notice-checks {
+  padding: 0 0.95rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.notice-checks summary {
+  width: fit-content;
+  padding-block: 0.3rem;
+  color: var(--primary);
+  font-weight: 650;
+  cursor: pointer;
+}
+.notice-checks ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
 }
 .profile-date-parts {
   display: flex;
@@ -1047,6 +1069,39 @@
   font-size: 0.8rem;
 }
 .map-provider a {
+  flex-shrink: 0;
+}
+.map-stage {
+  position: relative;
+}
+.map-selection {
+  position: absolute;
+  inset: auto 0.75rem 2rem;
+  z-index: 100;
+  display: flex;
+  align-items: start;
+  gap: 0.75rem;
+  max-height: 50%;
+  overflow: auto;
+  padding: 0.6rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.map-selection ul {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.map-selection a {
+  display: block;
+  padding-block: 0.3rem;
+}
+.map-selection button {
   flex-shrink: 0;
 }
 .naver-map {
@@ -1786,6 +1841,28 @@
   min-height: 0;
   margin: 0;
   accent-color: var(--primary);
+}
+.unborn-consent {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.unborn-consent > .note,
+.unborn-consent > .confirm-answers {
+  margin-block: 0;
+}
+.unborn-consent > .note {
+  font-size: 0.88rem;
+}
+.unborn-consent > [role='status']:empty {
+  display: none;
+}
+.unborn-stored {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
 }
 .answer-changes {
   width: 100%;

@@ -1,4 +1,4 @@
-<!-- PR 제목 예시: feat: 회원가입 API 추가. 허용 타입: feat, fix, docs, refactor, test, chore, ci -->
+<!-- PR 제목 형식: `타입: 한국어 요약` (예: feat: 회원가입 API 추가). 기술명·API·버전은 영문 가능. 허용 타입: feat, fix, docs, refactor, test, chore, ci -->
 <!-- 필수 제목과 체크리스트 문구는 그대로 두고 내용을 채우세요. 체크할 때 [ ]를 [x]로 변경하세요. -->
 
 ## 연결된 이슈 (필수)

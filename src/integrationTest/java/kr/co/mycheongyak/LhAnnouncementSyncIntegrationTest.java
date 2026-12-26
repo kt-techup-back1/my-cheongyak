@@ -15,15 +15,18 @@ import kr.co.mycheongyak.housing.application.AnnouncementLineageService;
 import kr.co.mycheongyak.housing.application.AnnouncementLineageService.PrimarySource;
 import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.ManualImportRun.Stage;
+import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
 import kr.co.mycheongyak.integration.lh.LhAnnouncementSyncJob;
 import kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue;
 import kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue.Completion;
+import kr.co.mycheongyak.integration.sync.application.LhPresubscriptionCollector;
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService;
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.Source;
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.SyncRequest;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
@@ -55,6 +58,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 /**
  * LH 공고 통합 수집과 계보·승격·수동 수집 큐의 PostgreSQL 통합 테스트(#189).
@@ -64,6 +68,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 @ActiveProfiles("test")
 @Testcontainers
+@ExtendWith(AwaitStartupRecovery.class)
 class LhAnnouncementSyncIntegrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
@@ -474,8 +479,7 @@ class LhAnnouncementSyncIntegrationTest {
         long adminId = createMember();
         OffsetDateTime startupAt = OffsetDateTime.parse("2026-12-18T00:00:00Z");
         AtomicReference<Instant> current = new AtomicReference<>(startupAt.toInstant());
-        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-                queue, null, lhSyncJob, mutableClock(current), Runnable::run);
+        ManualAnnouncementSyncService service = startupCleanupService(current);
 
         OffsetDateTime beforeStartup = startupAt.minusSeconds(1);
         long stuckId = queue.enqueue(Source.MYHOME, adminId, beforeStartup).orElseThrow();
@@ -507,8 +511,7 @@ class LhAnnouncementSyncIntegrationTest {
         long adminId = createMember();
         OffsetDateTime startupAt = OffsetDateTime.parse("2026-12-18T00:00:00Z");
         AtomicReference<Instant> current = new AtomicReference<>(startupAt.toInstant());
-        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-                queue, null, lhSyncJob, mutableClock(current), Runnable::run);
+        ManualAnnouncementSyncService service = startupCleanupService(current);
 
         OffsetDateTime afterStartup = startupAt.plusSeconds(1);
         long requestId = queue.enqueue(Source.MYHOME, adminId, afterStartup).orElseThrow();
@@ -527,8 +530,7 @@ class LhAnnouncementSyncIntegrationTest {
         long adminId = createMember();
         OffsetDateTime startupAt = OffsetDateTime.parse("2026-12-18T00:00:00Z");
         AtomicReference<Instant> current = new AtomicReference<>(startupAt.toInstant());
-        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
-                queue, null, lhSyncJob, mutableClock(current), Runnable::run);
+        ManualAnnouncementSyncService service = startupCleanupService(current);
 
         long requestId = queue.enqueue(Source.MYHOME, adminId, startupAt).orElseThrow();
         queue.start(requestId, Set.of(Stage.LH_NEW), startupAt).orElseThrow();
@@ -538,6 +540,13 @@ class LhAnnouncementSyncIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "select status from announcement_sync_request where id = ?", String.class, requestId))
                 .isEqualTo("RUNNING");
+    }
+
+    /** MYHOME 경로만 확인하므로 청약홈 job은 대역을 씁니다. */
+    private ManualAnnouncementSyncService startupCleanupService(AtomicReference<Instant> current) {
+        return new ManualAnnouncementSyncService(
+                queue, mock(AnnouncementSyncJob.class), lhSyncJob, mock(LhPresubscriptionCollector.class),
+                mutableClock(current), Runnable::run);
     }
 
     private static Clock mutableClock(AtomicReference<Instant> current) {

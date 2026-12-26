@@ -1,7 +1,12 @@
 package kr.co.mycheongyak.integration.mail;
 
 import kr.co.mycheongyak.common.integration.TransactionalMailSender;
+import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
+import kr.co.mycheongyak.member.interest.application.MemberInterestService;
 import kr.co.mycheongyak.member.notification.application.MemberNotificationService;
+import kr.co.mycheongyak.member.notification.application.NotificationDeliveryStore;
+import kr.co.mycheongyak.member.notification.application.NotificationEmailQueue;
+import org.junit.jupiter.api.BeforeEach;
 import kr.co.mycheongyak.personalization.application.DeadlineMailWorker;
 import kr.co.mycheongyak.personalization.application.DeadlineNotifications;
 import org.junit.jupiter.api.Test;
@@ -36,6 +41,7 @@ class DeadlineDemoIntegrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
     private static final String ALLOWED = UUID.randomUUID() + "@example.invalid";
+    private static final String DELAYED = UUID.randomUUID() + "@example.invalid";
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
@@ -43,7 +49,7 @@ class DeadlineDemoIntegrationTest {
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.flyway.enabled", () -> true);
-        registry.add("DEMO_MAIL_RECIPIENTS", () -> ALLOWED);
+        registry.add("DEMO_MAIL_RECIPIENTS", () -> ALLOWED + "," + DELAYED);
     }
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -61,7 +67,7 @@ class DeadlineDemoIntegrationTest {
                 TransactionalMailSender resend(Environment environment) {
                     return (key, recipient, subject, message) -> {
                         assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
-                        assertThat(ALLOWED.equals(recipient)).isTrue();
+                        assertThat(ALLOWED.equals(recipient) || DELAYED.equals(recipient)).isTrue();
                         calls.incrementAndGet();
                         return new TransactionalMailSender.Accepted("accepted-344");
                     };
@@ -76,20 +82,43 @@ class DeadlineDemoIntegrationTest {
     @Autowired Clock clock;
     @Autowired MemberNotificationService inbox;
     @Autowired AtomicInteger calls;
+    @Autowired AnnouncementQueryService announcements;
+    @Autowired MemberInterestService interests;
+    @Autowired NotificationDeliveryStore store;
+    @Autowired NotificationEmailQueue queue;
+    @Autowired TransactionalMailSender sender;
 
-    @Test
-    void onlyAllowedInboxReceivesOneDeadlineAndBothMembersSeeTheirOwnNotification() {
+    @BeforeEach
+    void resetCalls() {
+        calls.set(0);
+    }
+
+    private long announcement(LocalDate end) {
         long id = jdbc.queryForObject("""
                 insert into announcement (source, house_manage_no, notice_no, title, region,
                     source_status, revision, notice_fingerprint, updated_at, last_seen_at)
                 values ('MYHOME', ?, '1', '공고', 'SEOUL', 'ACTIVE', 1, repeat('a', 64), now(), now()) returning id
                 """, Long.class, UUID.randomUUID().toString());
-        var end = LocalDate.now(clock.withZone(ZoneId.of("Asia/Seoul"))).plusDays(2);
         jdbc.update("""
                 insert into announcement_schedule (announcement_id, event_key, type, starts_on, ends_on)
                 values (?, 'receipt', 'RECEIPT', ?, ?)
                 """, id, end.minusDays(5), end);
+        return id;
+    }
+
+    @Test
+    void earlierNewMatchRemainsPendingWhileOnlyAllowedDeadlineIsSent() {
+        long id = announcement(LocalDate.now(clock.withZone(ZoneId.of("Asia/Seoul"))).plusDays(2));
         long allowed = subscribe(id, ALLOWED);
+        long match = jdbc.queryForObject("""
+                insert into notification (member_id, announcement_id, type, event_key, created_at, in_app_visible)
+                values (?, ?, 'NEW_MATCH', 'match', now(), false) returning id
+                """, Long.class, allowed, id);
+        jdbc.update("""
+                insert into notification_email_delivery (notification_id, status, attempt_count, next_attempt_at)
+                values (?, 'PENDING', 0, now() - interval '1 hour')
+                """, match);
+        var before = reservation(match);
         long blocked = subscribe(id, UUID.randomUUID() + "@example.invalid");
         assertThat(deadlines.generate()).isEqualTo(2);
         assertThat(deadlines.generate()).isZero();
@@ -105,12 +134,47 @@ class DeadlineDemoIntegrationTest {
         assertThat(calls.get()).isOne();
         assertThat(status(allowed)).isEqualTo("SENT");
         assertThat(status(blocked)).isEqualTo("FAILED");
+        assertThat(reservation(match)).isEqualTo(before);
+    }
+
+    private java.util.Map<String, Object> reservation(long notificationId) {
+        return jdbc.queryForMap("""
+                select status, attempt_count, next_attempt_at, lease_token, lease_until, first_attempted_at
+                from notification_email_delivery where notification_id = ?
+                """, notificationId);
+    }
+
+    @Test
+    void delayedD3IsCanceledAndOnlyD1IsSentAfterNineInSeoul() {
+        var zone = ZoneId.of("Asia/Seoul");
+        var end = LocalDate.of(2025, 12, 25);
+        long member = subscribe(announcement(end), DELAYED);
+        var d3 = Clock.fixed(end.minusDays(3).atTime(9, 0).atZone(zone).toInstant(), zone);
+        var d1 = Clock.fixed(end.minusDays(1).atTime(9, 1).atZone(zone).toInstant(), zone);
+        assertThat(generator(d3).generate()).isOne();
+        assertThat(status(member)).isEqualTo("PENDING");
+        var current = generator(d1);
+        assertThat(current.generate()).isOne();
+        assertThat(current.generate()).isZero();
+        var delayedWorker = new DeadlineMailWorker(queue, current, sender, d1, false);
+        delayedWorker.deliver();
+        delayedWorker.deliver();
+        assertThat(calls.get()).isOne();
+        assertThat(jdbc.queryForList("""
+                select n.event_key || ':' || d.status from notification_email_delivery d
+                join notification n on n.id = d.notification_id where n.member_id = ? order by n.id
+                """, String.class, member)).containsExactly(
+                "deadline:2025-12-25:D3:CANCELED", "deadline:2025-12-25:D1:SENT");
+    }
+
+    private DeadlineNotifications generator(Clock fixed) {
+        return new DeadlineNotifications(announcements, interests, store, fixed, "fixture", false);
     }
 
     private String status(long member) {
         return jdbc.queryForObject("""
                 select d.status from notification_email_delivery d join notification n on n.id=d.notification_id
-                where n.member_id=?
+                where n.member_id=? and n.type = 'RECEIPT_DEADLINE'
                 """, String.class, member);
     }
 

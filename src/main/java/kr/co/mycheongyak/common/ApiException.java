@@ -117,6 +117,11 @@ public final class ApiException extends RuntimeException {
         return new ApiException(409, "EMAIL_NOT_VERIFIED", "이메일 주소가 없어 이메일 알림을 켤 수 없습니다.");
     }
 
+    /** 503 · 필수 외부 연동이 준비되지 않았거나 일시적으로 실패했습니다. 공급자의 오류 원문은 담지 않습니다. */
+    public static ApiException dependencyUnavailable() {
+        return new ApiException(503, "DEPENDENCY_UNAVAILABLE", "외부 서비스를 지금 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+    }
+
     public static ApiException notImplemented() {
         return new ApiException(501, "NOT_IMPLEMENTED", "아직 구현되지 않은 기능입니다.");
     }

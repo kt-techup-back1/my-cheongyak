@@ -105,6 +105,53 @@ class DevelopmentDocsControllerTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("analyzeGuestEligibility");
     }
 
+    /** 가입·로그인을 더한 시연 문서에 네 API와 그 요청·응답 정의가 빠짐없이 들어가는지 확인합니다. */
+    @Test
+    void signInOperationsBringEveryReferencedComponent() throws IOException {
+        JsonNode demo = DevelopmentDocsController.scaffold(contract(), true);
+        var before = operationIds(demo);
+
+        DevelopmentDocsController.addSignInOperations((ObjectNode) demo, contract("openapi.yaml"));
+
+        before.addAll(Set.of("signUp", "login", "reissue", "logout"));
+        assertThat(operationIds(demo)).isEqualTo(before);
+        assertThat(demo.findValuesAsString("$ref")).isNotEmpty().allSatisfy(reference ->
+                assertThat(demo.at(reference.substring(1)).isMissingNode()).as(reference).isFalse());
+        assertThat(demo.at("/components/securitySchemes/refreshToken").isMissingNode()).isFalse();
+    }
+
+    /** 전체 계약에서 승인한 추천·분석·시설 API만 더하고, 응답 정의는 전체 계약을 따르는지 확인합니다(#378). */
+    @Test
+    void approvedGuestAnalysisComesFromTheFullContract() throws IOException {
+        JsonNode demo = DevelopmentDocsController.scaffold(contract(), true);
+        var firstIntegration = demo.at("/paths/~1announcements").deepCopy();
+        var expected = operationIds(demo);
+
+        DevelopmentDocsController.addApprovedOperations((ObjectNode) demo, contract("openapi.yaml"));
+
+        expected.addAll(Set.of("searchRecommendations", "summarizeEligibility", "analyzeScore",
+                "listNearbyFacilities", "getWalkingRoute"));
+        assertThat(operationIds(demo)).isEqualTo(expected);
+        assertThat(demo.at("/paths/~1announcements")).isEqualTo(firstIntegration);
+        assertThat(demo.findValuesAsString("$ref")).isNotEmpty().allSatisfy(reference ->
+                assertThat(demo.at(reference.substring(1)).isMissingNode()).as(reference).isFalse());
+        assertThat(demo.at("/components/securitySchemes/bearerAuth").isMissingNode()).isFalse();
+        // 두 계약에서 내용이 다른 정의입니다. 추천은 임대 공급도 돌려줍니다.
+        assertThat(demo.at("/components/schemas/SupplyType/enum").toString()).contains("RENTAL");
+    }
+
+    /** 가입·로그인 중 미구현으로 표시된 API가 있으면 시연 문서에 넣지 않는지 확인합니다. */
+    @Test
+    void signInOperationsStayHiddenWhileNotImplemented() throws IOException {
+        JsonNode demo = DevelopmentDocsController.scaffold(contract(), true);
+        var full = contract("openapi.yaml");
+        ((ObjectNode) full.path("x-scaffolding-contract").path("notImplemented")).putArray("operationIds").add("reissue");
+
+        DevelopmentDocsController.addSignInOperations((ObjectNode) demo, full);
+
+        assertThat(operationIds(demo)).contains("signUp", "login", "logout").doesNotContain("reissue");
+    }
+
     /** 문서에 남은 모든 operationId를 모읍니다. */
     private static TreeSet<String> operationIds(JsonNode document) {
         var ids = new TreeSet<String>();
@@ -125,8 +172,11 @@ class DevelopmentDocsControllerTest {
     }
 
     private static ObjectNode contract() throws IOException {
-        try (var input = DevelopmentDocsControllerTest.class
-                .getResourceAsStream("/contracts/openapi-first-integration.yaml")) {
+        return contract("openapi-first-integration.yaml");
+    }
+
+    private static ObjectNode contract(String file) throws IOException {
+        try (var input = DevelopmentDocsControllerTest.class.getResourceAsStream("/contracts/" + file)) {
             return (ObjectNode) new YAMLMapper().readTree(input);
         }
     }

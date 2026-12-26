@@ -8,6 +8,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -148,13 +150,35 @@ class ProfileConfirmationPolicyTest {
                  "incomeAssetConfirmedOn":"2025-01-01","incomeReferenceYear":2024,"assetReferenceYear":2024}}
                 """);
         enabled.apply(json.createObjectNode(), input, input.deepCopy());
-        invalid(enabled, input.deepCopy().putNull("unbornChildCount"));
+        // 태아 수는 별도 동의를 거부할 수 있으므로 비어 있어도 확인일을 남기고, 0명으로 바꾸지 않습니다(#376).
+        var refused = input.deepCopy();
+        refused.remove("unbornChildCount");
+        var next = refused.deepCopy();
+        enabled.apply(json.createObjectNode(), refused, next);
+        assertThat(next).isEqualTo(refused);
         var missing = input.deepCopy();
         missing.withObject("spouse").remove("monthlyIncomeWon");
         invalid(enabled, missing);
         var years = input.deepCopy();
         years.withObject("factConfirmationDates").putNull("assetReferenceYear");
         invalid(enabled, years);
+    }
+
+    @Test
+    void withdrawingUnbornConsentKeepsHouseholdConfirmation() {
+        var before = original().put("unbornChildCount", 1);
+        var withdrawn = original().putNull("unbornChildCount");
+        var next = withdrawn.deepCopy();
+        confirmations.apply(before, withdrawn, next);
+        assertThat(next).isEqualTo(withdrawn);
+
+        // 다른 가구 사실이 함께 바뀌거나 태아 수가 다른 값이 되면 이전 확인일을 비웁니다.
+        for (var changed : List.of(original().putNull("unbornChildCount").put("childCount", 7),
+                original().put("unbornChildCount", 2))) {
+            var result = changed.deepCopy();
+            confirmations.apply(before, changed, result);
+            assertThat(result.path("factConfirmationDates").has("householdConfirmedOn")).isFalse();
+        }
     }
 
     private void invalid(ProfileConfirmationPolicy policy, ObjectNode input) {

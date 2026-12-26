@@ -211,7 +211,7 @@ class SupplyTypeAcceptanceTest {
         var source = noticeSource(1024, 2050, "GENERAL", 3101, false);
         var answers = role == ApplicantRole.SELF ? new DisqualifiedWinPolicy.Answers(input.history, null)
                 : new DisqualifiedWinPolicy.Answers(null, input.history);
-        return service.evaluate(source, profile(), role, LocalDate.now(clock), answers);
+        return service.evaluate(source, profile(), role, LocalDate.now(clock), answers, true);
     }
 
     @Test

@@ -24,12 +24,13 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-/** 인증된 회원의 동일 프로필에서 신청 명의에 맞는 개인 조건과 법적 세대 조건을 평가한다. */
+/** 회원 프로필 또는 비회원 임시 답변 하나에서 신청 명의에 맞는 개인 조건과 법적 세대 조건을 평가한다. */
 @Service
 public class MemberEligibilityService {
     private final AnnouncementQueryService announcements;
@@ -47,18 +48,18 @@ public class MemberEligibilityService {
         this.clock = clock;
     }
 
-    public EligibilityResult analyzeSupply(AnalysisIdentity.Member member, long announcementId, long supplyId,
+    public EligibilityResult analyzeSupply(AnalysisIdentity identity, long announcementId, long supplyId,
                                            Long housingModelId) {
-        return analyzeSupply(member, announcementId, supplyId, housingModelId, ApplicantRole.SELF);
+        return analyzeSupply(identity, announcementId, supplyId, housingModelId, ApplicantRole.SELF);
     }
 
-    public EligibilityResult analyzeSupply(AnalysisIdentity.Member member, long announcementId, long supplyId,
+    public EligibilityResult analyzeSupply(AnalysisIdentity identity, long announcementId, long supplyId,
                                            Long housingModelId, ApplicantRole role) {
-        Objects.requireNonNull(member, "member");
+        Objects.requireNonNull(identity, "member");
         Objects.requireNonNull(role, "role");
+        requireIdentity(identity);
         var source = announcements.requireEligibilitySource(announcementId, supplyId, housingModelId);
-        var profile = profiles.findMemberAnswers(member.memberId()).orElse(null);
-        return evaluate(source, profile, role, today());
+        return evaluate(source, readProfile(identity), role, today(), identity instanceof AnalysisIdentity.Member);
     }
 
     /** 동일한 공고 버전·프로필·한국 날짜로 두 명의의 조건을 각각 계산한다. */
@@ -68,8 +69,8 @@ public class MemberEligibilityService {
         var source = announcements.requireEligibilitySource(announcementId, supplyId, housingModelId);
         var profile = profiles.findMemberAnswers(member.memberId()).orElse(null);
         var today = today();
-        return Map.of(ApplicantRole.SELF, evaluate(source, profile, ApplicantRole.SELF, today),
-                ApplicantRole.SPOUSE, evaluate(source, profile, ApplicantRole.SPOUSE, today));
+        return Map.of(ApplicantRole.SELF, evaluate(source, profile, ApplicantRole.SELF, today, true),
+                ApplicantRole.SPOUSE, evaluate(source, profile, ApplicantRole.SPOUSE, today, true));
     }
 
     private LocalDate today() {
@@ -91,7 +92,7 @@ public class MemberEligibilityService {
     }
 
     EligibilityResult evaluate(EligibilitySource source, ProfileAnswersSnapshot profile,
-                                       ApplicantRole role, LocalDate today) {
+                                       ApplicantRole role, LocalDate today, boolean member) {
         var applicant = profile == null ? null : profile.applicant();
         var spouse = profile == null || profile.applyingWith() == ProfileAnswersSnapshot.ApplyingWith.ALONE
                 || profile.spouse() == null ? null : profile.spouse().facts();
@@ -100,11 +101,11 @@ public class MemberEligibilityService {
                 : new History(applicant.hasDisqualifiedWinCancellation(), applicant.disqualifiedWonOn());
         var partner = spouse == null ? new History(null, null)
                 : new History(spouse.hasDisqualifiedWinCancellation(), spouse.disqualifiedWonOn());
-        return evaluate(source, profile, role, today, new Answers(self, partner));
+        return evaluate(source, profile, role, today, new Answers(self, partner), member);
     }
 
     EligibilityResult evaluate(EligibilitySource source, ProfileAnswersSnapshot profile, ApplicantRole role,
-                               LocalDate today, Answers cancellations) {
+                               LocalDate today, Answers cancellations, boolean member) {
         var selection = new RuleSetCatalog.Selection(null, null);
         var checks = new ArrayList<ConditionCheck>();
         var dated = new ArrayList<ReferenceDatePolicy.Check>();
@@ -134,9 +135,16 @@ public class MemberEligibilityService {
                 reason = selection.noticeRuleSetKey() == null ? "RULE_NOT_VERIFIED" : "MORE_INPUT_REQUIRED";
             } else {
                 var personal = role.personal(profile);
-                var evaluation = evaluator.evaluateMember(source, personal, selection);
+                var evaluation = evaluator.evaluate(source, personal, selection, member);
                 priority = evaluation.priorityGroup();
-                checks.addAll(evaluation.checks());
+                for (var check : evaluation.checks()) {
+                    checks.add(check);
+                    if ("APPLICATION_RESIDENCE".equals(check.conditionCode())
+                            && Boolean.TRUE.equals(check.assumedCurrentState())) {
+                        dated.add(new ReferenceDatePolicy.Check(EligibilityResult.AssumedGroup.SUBSCRIPTION,
+                                check.status(), true, null));
+                    }
+                }
                 reason = evaluation.reason();
                 if (selection.noticeRuleSetKey() != null) {
                     applyDates(source, profile, checks, dated, rules.officialPriceBaseYear(source, selection),
@@ -325,6 +333,7 @@ public class MemberEligibilityService {
         requireIdentity(identity);
         var profile = readProfile(identity);
         LocalDate today = today();
+        boolean member = identity instanceof AnalysisIdentity.Member;
         var summary = new EligibilitySummary();
         long cursor = 0;
         int batchSize = 100;
@@ -332,7 +341,7 @@ public class MemberEligibilityService {
             var batch = announcements.findActiveCandidates(cursor, batchSize);
             for (var notice : batch) {
                 if (!notice.receiptsClosed(today)) {
-                    summary.add(notice, summarizeNotice(notice, profile, today));
+                    summary.add(notice, summarizeNotice(notice, profile, today, member));
                 }
             }
             if (batch.size() < batchSize) {
@@ -342,11 +351,63 @@ public class MemberEligibilityService {
         }
     }
 
-    private EligibilitySummary.Outcome summarizeNotice(CandidateNotice notice, ProfileAnswersSnapshot profile,
-                                                       LocalDate today) {
-        var roles = profile != null && profile.spouse() != null
+    /** 호출자가 조회한 공고 버전을 사용하며 첫 충족 이후에도 모든 조합을 반환한다. */
+    public Map<Long, List<SupplyEligibilityResult>> analyzeNotices(AnalysisIdentity identity,
+                                                                   List<CandidateNotice> notices) {
+        requireIdentity(identity);
+        if (notices.isEmpty()) {
+            return Map.of();
+        }
+        var profile = readProfile(identity);
+        var roles = applicantRoles(profile);
+        var today = today();
+        boolean member = identity instanceof AnalysisIdentity.Member;
+        var results = new LinkedHashMap<Long, List<SupplyEligibilityResult>>();
+        for (var notice : notices) {
+            if (results.containsKey(notice.announcementId())) {
+                continue;
+            }
+            var supplies = new ArrayList<SupplyEligibilityResult>();
+            for (var source : notice.eligibilitySources()) {
+                for (var role : roles) {
+                    supplies.add(analyzeCandidate(source, profile, role, today, member));
+                }
+            }
+            results.put(notice.announcementId(), List.copyOf(supplies));
+        }
+        return results;
+    }
+
+    private SupplyEligibilityResult analyzeCandidate(EligibilitySource source, ProfileAnswersSnapshot profile,
+                                                      ApplicantRole role, LocalDate today, boolean member) {
+        var applicant = SupplyEligibilityResult.Applicant.valueOf(role.name());
+        Long modelId = source.model() == null ? null : source.model().id();
+        if (!confirmedQuantity(source)) {
+            var date = source.noticeDate();
+            var basis = date == null ? null : date.isAfter(today)
+                    ? EligibilityResult.EvaluationBasis.PROJECTED_FUTURE : EligibilityResult.EvaluationBasis.CONFIRMED;
+            return new SupplyEligibilityResult(source.supplyId(), modelId, applicant, "NEEDS_REVIEW",
+                    "SUPPLY_QUANTITY_UNCONFIRMED", date, basis,
+                    List.of(EligibilityResult.DeferralCause.NOTICE_DATA_MISSING), List.of(), List.of());
+        }
+        var result = evaluate(source, profile, role, today, member);
+        var checks = result.checks().stream().map(check -> new SupplyEligibilityResult.Check(
+                check.conditionCode(), check.label(), check.scope(), check.status(), check.reason(),
+                check.unknownCause(), check.assumedCurrentState())).toList();
+        return new SupplyEligibilityResult(source.supplyId(), modelId, applicant, result.status(), result.reason(),
+                result.referenceDate(), result.evaluationBasis(), result.deferralCauses(),
+                result.assumedCurrentStateGroups(), checks);
+    }
+
+    private static List<ApplicantRole> applicantRoles(ProfileAnswersSnapshot profile) {
+        return profile != null && profile.spouse() != null
                 && profile.applyingWith() != ProfileAnswersSnapshot.ApplyingWith.ALONE
                 ? List.of(ApplicantRole.SELF, ApplicantRole.SPOUSE) : List.of(ApplicantRole.SELF);
+    }
+
+    private EligibilitySummary.Outcome summarizeNotice(CandidateNotice notice, ProfileAnswersSnapshot profile,
+                                                       LocalDate today, boolean member) {
+        var roles = applicantRoles(profile);
         var sources = notice.eligibilitySources();
         if (sources.isEmpty()) {
             return EligibilitySummary.Outcome.NEEDS_REVIEW;
@@ -358,7 +419,7 @@ public class MemberEligibilityService {
                 continue;
             }
             for (var role : roles) {
-                outcome = outcome.include(evaluate(source, profile, role, today));
+                outcome = outcome.include(evaluate(source, profile, role, today, member));
                 if (outcome == EligibilitySummary.Outcome.MET) {
                     return outcome;
                 }
@@ -380,7 +441,8 @@ public class MemberEligibilityService {
         var source = announcements.requireEligibilitySource(announcementId, supplyId, null);
         var profile = readProfile(identity);
         var today = today();
-        var eligibility = evaluate(source, profile, ApplicantRole.SELF, today);
+        boolean member = identity instanceof AnalysisIdentity.Member;
+        var eligibility = evaluate(source, profile, ApplicantRole.SELF, today, member);
         var dependentRules = RuleSetCatalog.dependentRulesOn(source.noticeDate());
         boolean generalOrElder = "GENERAL".equals(source.supplyType())
                 || FamilySupply.from(source.supplyType()) == FamilySupply.ELDERLY_PARENT_SUPPORT;
@@ -395,7 +457,7 @@ public class MemberEligibilityService {
                 models = List.of(source);
             }
             if (!models.isEmpty() && models.stream().allMatch(MemberEligibilityService::confirmedQuantity)) {
-                var results = models.stream().map(s -> evaluate(s, profile, ApplicantRole.SELF, today)).toList();
+                var results = models.stream().map(s -> evaluate(s, profile, ApplicantRole.SELF, today, member)).toList();
                 String rank = results.stream().map(EligibilityResult::rankGroup).distinct().count() == 1
                         ? results.getFirst().rankGroup() : "UNKNOWN";
                 var requirements = new AnnouncementScore.Requirements(commonDepositMinimum(profile, models, results),

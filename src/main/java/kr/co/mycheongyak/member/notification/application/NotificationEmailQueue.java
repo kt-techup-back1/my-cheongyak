@@ -55,22 +55,19 @@ public class NotificationEmailQueue {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<Claim> claimNextDue() {
-        return claim(null);
+        return claim(false);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<Claim> claimDeadline() {
-        return claim(MemberNotification.Type.RECEIPT_DEADLINE);
+        return claim(true);
     }
 
-    private Optional<Claim> claim(MemberNotification.Type required) {
+    private Optional<Claim> claim(boolean deadlineOnly) {
         var now = deliveries.databaseTime();
         var cutoff = now.minus(RETRY_WINDOW);
-        deliveries.expireDue(now, cutoff, MAX_ATTEMPTS);
-        return deliveries.lockClaimable(now, cutoff, MAX_ATTEMPTS)
-                .filter(row -> required == null || notifications.findInternalById(row.notificationId())
-                        .orElseThrow().type() == required)
-                .map(row -> {
+        deliveries.expireDue(now, cutoff, MAX_ATTEMPTS, deadlineOnly);
+        return deliveries.lockClaimable(now, cutoff, MAX_ATTEMPTS, deadlineOnly).map(row -> {
             var token = UUID.randomUUID();
             var expiresAt = row.claim(token, now, LEASE_DURATION, RETRY_WINDOW);
             return new Claim(row.id(), row.notificationId(), token, expiresAt, row.attemptCount());

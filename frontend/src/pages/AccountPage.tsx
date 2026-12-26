@@ -8,11 +8,12 @@ import { PasswordResetRequest } from '../features/account/PasswordResetRequest';
 import { SignUpForm } from '../features/account/SignUpForm';
 import { draftQuery } from '../shared/api/queries';
 import { useAuth } from '../shared/auth/AuthProvider';
-import { isDraftEnabled } from '../shared/config/runtime';
+import { isDraftEnabled, isEmailEnabled, isSignInEnabled } from '../shared/config/runtime';
 import { useInspectionContext } from '../shared/inspection/port';
 import { DraftConsent } from '../shared/ui/DraftConsent';
 import { AccountLink, type ReturnState } from '../shared/ui/Links';
 import { PageHeading } from '../shared/ui/PageHeading';
+import { SignInClosed } from '../shared/ui/SignInClosed';
 
 interface AccountState extends Partial<ReturnState> {
   /** 방금 마친 일입니다. 다음에 할 일과 함께 한 번 알립니다. */
@@ -32,7 +33,9 @@ function useDraftConsent() {
   const { signedIn } = useAuth();
   const [consented, setConsented] = useState(false);
   const { data } = useQuery({ ...draftQuery(), enabled: isDraftEnabled() && !signedIn });
-  const question = data ? <DraftConsent checked={consented} onChange={setConsented} /> : null;
+  const question = data ? (
+    <DraftConsent answers={data.answers} checked={consented} onChange={setConsented} />
+  ) : null;
   return { consented: consented && data !== undefined, question };
 }
 
@@ -58,15 +61,19 @@ function AccountHome({ returnTo, done }: AccountState) {
           <p>거주지, 가족, 청약통장 답변과 선호를 관리합니다.</p>
           <Link to="/profile">내 청약 정보 보기</Link>
         </section>
-        <section>
-          <h2>이메일 확인</h2>
-          <EmailVerification />
-        </section>
-        <section>
-          <h2>비밀번호</h2>
-          <p>메일로 받은 링크에서 바꿉니다. 바꾸면 모든 기기에서 로그아웃됩니다.</p>
-          <Link to="/account/password">비밀번호 바꾸기</Link>
-        </section>
+        {isEmailEnabled() && (
+          <>
+            <section>
+              <h2>이메일 확인</h2>
+              <EmailVerification />
+            </section>
+            <section>
+              <h2>비밀번호</h2>
+              <p>메일로 받은 링크에서 바꿉니다. 바꾸면 모든 기기에서 로그아웃됩니다.</p>
+              <Link to="/account/password">비밀번호 바꾸기</Link>
+            </section>
+          </>
+        )}
         <section>
           <h2>로그아웃</h2>
           <p>공용 기기라면 다 쓴 뒤 로그아웃해 주세요.</p>
@@ -78,6 +85,24 @@ function AccountHome({ returnTo, done }: AccountState) {
 }
 
 export function AccountPage() {
+  return isSignInEnabled() ? <SignInOrAccount /> : <ClosedAccountPage />;
+}
+
+/** 메일 링크에서 비밀번호 재설정·이메일 확인을 마치고 온 경우에는 그 결과도 알립니다. */
+function ClosedAccountPage() {
+  const { done } = useAccountState();
+  return (
+    <SignInClosed title="로그인">
+      {done && (
+        <p className="note" role="status">
+          {doneMessages[done]}
+        </p>
+      )}
+    </SignInClosed>
+  );
+}
+
+function SignInOrAccount() {
   const { status } = useAuth();
   const { returnTo, done } = useAccountState();
   const navigate = useNavigate();
@@ -111,13 +136,17 @@ export function AccountPage() {
       </section>
       <p className="links">
         <AccountLink to="/signup">회원가입</AccountLink>
-        <AccountLink to="/account/password">비밀번호를 잊었어요</AccountLink>
+        {isEmailEnabled() && <AccountLink to="/account/password">비밀번호를 잊었어요</AccountLink>}
       </p>
     </>
   );
 }
 
 export function SignUpPage() {
+  return isSignInEnabled() ? <SignUp /> : <SignInClosed title="회원가입" />;
+}
+
+function SignUp() {
   const { status } = useAuth();
   const { returnTo } = useAccountState();
   const navigate = useNavigate();
@@ -148,16 +177,27 @@ export function SignUpPage() {
 }
 
 export function PasswordResetRequestPage() {
+  return isSignInEnabled() ? <ResetRequest /> : <SignInClosed title="비밀번호 재설정" />;
+}
+
+function ResetRequest() {
   useInspectionContext(['requestPasswordReset']);
+  const enabled = isEmailEnabled();
   return (
     <>
       <PageHeading
         title="비밀번호 재설정"
-        description="가입한 이메일로 새 비밀번호를 정할 수 있는 링크를 보냅니다."
+        description={
+          enabled
+            ? '가입한 이메일로 새 비밀번호를 정할 수 있는 링크를 보냅니다.'
+            : '지금은 재설정 메일을 보낼 수 없습니다.'
+        }
       />
-      <section className="form-panel">
-        <PasswordResetRequest />
-      </section>
+      {enabled && (
+        <section className="form-panel">
+          <PasswordResetRequest />
+        </section>
+      )}
       <p className="links">
         <AccountLink>로그인으로 돌아가기</AccountLink>
       </p>

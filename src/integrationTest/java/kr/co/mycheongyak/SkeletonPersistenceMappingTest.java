@@ -67,6 +67,7 @@ import kr.co.mycheongyak.member.profile.persistence.MemberProfileSpouseRepositor
 import kr.co.mycheongyak.member.profile.persistence.ProfileResidence;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -111,6 +112,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 @ActiveProfiles("test")
 @Testcontainers
+@ExtendWith(AwaitStartupRecovery.class)
 class SkeletonPersistenceMappingTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
@@ -126,6 +128,7 @@ class SkeletonPersistenceMappingTest {
     @Autowired AnnouncementRepository announcements;
     @Autowired kr.co.mycheongyak.housing.application.AnnouncementImportService importer;
     @Autowired kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue syncQueue;
+    @Autowired kr.co.mycheongyak.integration.sync.persistence.AnnouncementSyncRequestRepository syncRequests;
     @Autowired AnnouncementImportBatchRepository batches;
     @Autowired NoticeComplexRepository complexes;
     @Autowired NoticeHousingModelRepository models;
@@ -961,10 +964,33 @@ class SkeletonPersistenceMappingTest {
                 """, member);
     }
 
+    /** 기동 정리 조회는 기준 시각과 같거나 늦게 시작한 RUNNING을 제외하는지 확인합니다. */
+    @Test
+    void findRunningStartedBeforeExcludesRequestsStartedAtOrAfterCutoff() {
+        // 다른 테스트가 남긴 행이 끼지 않도록 과거 시각을 씁니다. 간격은 timestamptz의 최소 단위입니다.
+        var cutoff = OffsetDateTime.parse("2000-01-01T00:00:00Z");
+        transaction.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            // 원천별 진행 중 요청은 하나라 3행을 함께 둘 수 없습니다. 롤백되는 이 트랜잭션에서만 제약을 내립니다.
+            jdbc.execute("drop index announcement_sync_request_active_source_key");
+            long before = insertRunningSyncRequest(cutoff.minusNanos(1_000));
+            insertRunningSyncRequest(cutoff);
+            insertRunningSyncRequest(cutoff.plusNanos(1_000));
+
+            assertThat(syncRequests.findRunningStartedBefore(cutoff, PageRequest.ofSize(10))).containsExactly(before);
+        });
+    }
+
+    private long insertRunningSyncRequest(OffsetDateTime startedAt) {
+        return jdbc.queryForObject("""
+                insert into announcement_sync_request (source, status, requested_at, started_at)
+                values ('MYHOME', 'RUNNING', ?, ?) returning id
+                """, Long.class, startedAt, startedAt);
+    }
+
     /** 같은 원천의 수집 요청은 하나만 받고, 실패 처리하면 다시 요청할 수 있는지 확인합니다. */
     @Test
     void syncQueueAllowsOneStartAndReleasesSourceAfterFailure() throws Exception {
-        // TODO(김한욱, #271): findRunningStartedBefore의 기준 시각 직전·동일·직후 경계를 직접 확인하고 findLongRunning 유지 여부를 정합니다.
         var now = sessions.databaseTime();
         long admin = members.save(new MemberAccount(null, null, now)).id();
         var source = kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.Source.MYHOME;
@@ -989,7 +1015,6 @@ class SkeletonPersistenceMappingTest {
                     .containsExactlyInAnyOrder(true, false);
         }
         assertThat(syncQueue.findQueued(10)).noneMatch(row -> row.requestId() == requestId);
-        assertThat(syncQueue.findLongRunning(now, 10)).contains(requestId);
         assertThat(syncQueue.fail(requestId, now)).isTrue();
         assertThat(syncQueue.fail(requestId, now)).isFalse();
         long second = syncQueue.enqueue(source, admin, now).orElseThrow();

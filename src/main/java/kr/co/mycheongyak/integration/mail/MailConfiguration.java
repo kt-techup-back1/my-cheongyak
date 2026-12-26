@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.UUID;
 
+import kr.co.mycheongyak.common.integration.DemoMailProfile;
 import kr.co.mycheongyak.common.integration.TransactionalMailSender;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,7 +30,7 @@ class MailConfiguration {
         if (profiles.length > 0 && FAKE_PROFILES.containsAll(Arrays.asList(profiles))) {
             return new FakeMailSender();
         }
-        if (active.length == 1 && "demo".equals(active[0])) {
+        if (DemoMailProfile.isActive(environment)) {
             return demoSender(environment.getProperty("my-cheongyak.notifications.mail.recipients", ""), resend(environment));
         }
         if (active.length != 0 || profiles.length != 1 || !"default".equals(profiles[0])) {

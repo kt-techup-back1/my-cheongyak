@@ -23,6 +23,20 @@ public interface KakaoLoginTransactionRepository extends Repository<KakaoLoginTr
     Optional<KakaoLoginTransaction> consumeCallback(@Param("stateHash") byte[] stateHash,
                                                     @Param("bindingHash") byte[] bindingHash);
 
+    /** 소비하지 못한 콜백이 이 브라우저의 만료·소비된 거래인지 구분합니다. */
+    boolean existsByStateHashAndBrowserBindingHash(byte[] stateHash, byte[] bindingHash);
+
+    /** 연결하지 못한 요청이 이 회원과 브라우저의 만료·소비된 거래인지 구분합니다. */
+    boolean existsByBrowserBindingHashAndLinkMemberId(byte[] bindingHash, long memberId);
+
+    /** 소비한 콜백의 결과를 확정합니다. 연결 대기로 바뀐 거래는 {@link #finishLink}가 끝냅니다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            update kakao_login_transaction set status = case when :signedIn then 'COMPLETED' else 'FAILED' end
+            where id = :id and status = 'PENDING' and consumed_at is not null
+            """, nativeQuery = true)
+    int finishCallback(@Param("id") long id, @Param("signedIn") boolean signedIn);
+
     /** 콜백을 소비한 거래에만 계정 연결 대기 상태를 기록합니다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
@@ -58,4 +72,16 @@ public interface KakaoLoginTransactionRepository extends Repository<KakaoLoginTr
             where id = :id and status = 'LINK_PENDING'
             """, nativeQuery = true)
     int finishLink(@Param("id") long id, @Param("linked") boolean linked);
+
+    /**
+     * DB 시각으로 만료됐거나 결과가 확정된 거래를 지웁니다. 잠긴 행은 기다리지 않고 건너뜁니다.
+     * {@code consumed_at}은 콜백을 받은 시점에 찍혀 토큰 교환·계정 연결이 남아 있을 수 있으므로 삭제 조건으로 쓰지 않습니다.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            delete from kakao_login_transaction where id in (
+                select id from kakao_login_transaction
+                where expires_at <= now() or status in ('COMPLETED', 'FAILED') for update skip locked)
+            """, nativeQuery = true)
+    int deleteExpiredOrFinished();
 }

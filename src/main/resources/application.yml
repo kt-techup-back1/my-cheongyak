@@ -47,6 +47,27 @@ server:
   error:
     include-message: never
     include-stacktrace: never
+  # 방문자 IP를 전달 헤더로 구분할지 정합니다. 기본(none)은 헤더를 믿지 않고 실제 접속 IP만 씁니다.
+  # 앱이 cloudflared 같은 신뢰하는 프록시 뒤에만 있을 때 FORWARD_HEADERS_STRATEGY=native로 켭니다(Tomcat RemoteIpValve).
+  # 사설·루프백 주소에서 온 요청만 X-Forwarded-For를 읽고, 오른쪽(Cloudflare가 붙인 실제 방문자)부터 고릅니다.
+  # framework는 누가 보냈는지 확인하지 않고 맨 왼쪽 값을 믿어 요청 제한을 피할 수 있으므로 쓰지 않습니다.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+  tomcat:
+    remoteip:
+      # Cloudflare가 덮어쓰지 않는 헤더라 방문자가 꾸밀 수 있어 읽지 않습니다.
+      host-header: ""
+      port-header: ""
+  # 2KB(기본값) 이상인 JSON·HTML·JS·CSS 응답을 압축합니다.
+  compression:
+    enabled: true
+# 상태 확인(GET /actuator/health)은 상태만 답합니다. 구성 요소·상세·하위 그룹 이름을 응답에 넣지 않습니다.
+management:
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: false
 logging:
   level:
     # 아래 두 로그는 예외 메시지를 그대로 실어서 SQL 문장 전체(Tomcat)와 DB 오류 메시지(Hibernate)가 서버 로그에 남으므로 끕니다(#104).
@@ -63,7 +84,7 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
-mycheongyak:
+my-cheongyak:
   rate-limit:
     maximum-buckets: 10000
     bucket-expiry: 2h
@@ -79,6 +100,8 @@ mycheongyak:
       email-target: {requests: 3, period: 1h}
       token: {requests: 10, period: 10m}
       compute: {requests: 60, period: 1m}
+      # 추천 검색은 공고 전체를 판정합니다. 3,000건 실측에서 서버 한 대가 초당 약 2.4건이라 한 명이 약 14%까지만 쓰게 합니다(#195).
+      recommendation: {requests: 20, period: 1m}
       external: {requests: 20, period: 1m}
       walking-service: {requests: 1000, period: 1d}
       kakao-service: {requests: 120, period: 1m}
@@ -86,8 +109,10 @@ mycheongyak:
     overrides:
       # 재발급은 로그인보다 자주 호출되므로 보안 요구사항의 별도 IP 한도를 적용합니다.
       "[reissue]": reissue
-
-my-cheongyak:
+    # 추천·자격 요약이 함께 쓰는 서버 전체 동시 처리 상한(#387). 자리가 없으면 최대 1초 기다린 뒤 429입니다.
+    # 4코어·앱 1GB·공고 3,000건 실측: 12명이 계속 호출할 때 공고 상세 p95는 상한 3에서 60~90ms, 상한 없음 약 200ms였습니다.
+    # 상한 없이 12건이 한꺼번에 들어오면 힙 부족으로 앱이 종료됐으므로, 올릴 때는 메모리를 함께 확인하세요.
+    max-concurrent-analyses: 3
   # 프로필 미지정 또는 demo 단독에서 두 설정이 모두 필요합니다. demo는 수신함도 제한합니다.
   resend:
     api-key: ${RESEND_API_KEY:}
@@ -100,15 +125,23 @@ my-cheongyak:
     # 이메일 확인·비밀번호 재설정 공개 여부. 운영은 발신 도메인 인증과 링크를 받는 화면이 준비된 뒤 켭니다(#181).
     # demo에서 메일을 보내려면 수신함 허용 목록에도 등록해야 합니다.
     email-enabled: ${EMAIL_AUTH_ENABLED:false}
+  # 아래 GUEST_API_ENABLED는 맞춤 추천·자격 요약·가점·주변 시설·도보 경로에도 적용됩니다. 단 이 5개는 프로필 없는 운영에서 켜도 열리지 않습니다(#378).
   # 비회원 임시 답변·자격 분석 API 공개 여부. 개인정보를 받으므로 문제가 생기면 GUEST_API_ENABLED=false로 바로 닫습니다.
   # 운영은 demo 검증을 마친 뒤 GUEST_API_ENABLED=true로 켭니다. 개발·demo는 아래 문서에서 켭니다.
-  # 가족·태아 정보 수집은 이 값과 별개로 mycheongyak.privacy.*가 정합니다.
+  # 가족·태아 정보 수집은 이 값과 별개로 my-cheongyak.privacy.*가 정합니다.
   guest:
     api-enabled: ${GUEST_API_ENABLED:false}
   # 관심 공고 API와 demo 알림 API 공개 여부. 운영 알림 API는 계속 닫혀 있습니다.
   # 운영은 demo 검증을 마친 뒤 ALERT_API_ENABLED=true로 켭니다. 개발·demo는 아래 문서에서 켭니다.
   alerts:
     api-enabled: ${ALERT_API_ENABLED:false}
+  # 만료된 비회원 입력·일회성 토큰·카카오 거래의 하루 1회 파기(#226). 공용 개발 DB를 각자 PC에서 지우지 않도록 기본은 끕니다.
+  # 실제 사용자 데이터를 받는 배포 환경은 서버 환경변수 EXPIRED_DATA_PURGE_ENABLED=true로 반드시 켭니다.
+  purge:
+    enabled: ${EXPIRED_DATA_PURGE_ENABLED:false}
+  # 새 demo DB에 문래 표본 공고 1건을 넣습니다(DemoSampleDataLoader). demo 프로필에서 true일 때만 동작합니다.
+  demo-sample-data:
+    enabled: ${DEMO_SAMPLE_DATA_ENABLED:false}
   # 환경별 Access 발급·검증 설정. 셋 다 비우면 개발 프로필은 임의 키를 만들고, demo는 가입·로그인이 켜져 있을 때만
   # 임의 키를 만들며(꺼져 있으면 토큰을 쓰지 않음), 그 밖(프로필 없음 = 운영)은 시작에 실패합니다(AccessTokenSettings).
   jwt:
@@ -129,10 +162,23 @@ my-cheongyak:
   kakao:
     base-url: https://dapi.kakao.com
     rest-api-key: ${KAKAO_REST_API_KEY:}
+    # 카카오 로그인(KakaoOAuthClient, #180). REST 키·Client Secret·Redirect URI 중 하나라도 비면 카카오 로그인 API만 503입니다.
+    # Redirect URI는 카카오 콘솔에 등록한 값과 글자까지 같아야 합니다. 어드민 키는 탈퇴 뒤 연결 해제에만 씁니다.
+    login:
+      auth-base-url: https://kauth.kakao.com
+      api-base-url: https://kapi.kakao.com
+      client-secret: ${KAKAO_CLIENT_SECRET:}
+      admin-key: ${KAKAO_ADMIN_KEY:}
+      redirect-uri: ${KAKAO_LOGIN_REDIRECT_URI:}
   # 도보 경로 DB 캐시(walking_route_cache). 대국민 실서비스 공개 전에는 카카오맵 약관을 다시 확인하거나 끕니다(#275).
   walking:
     cache-enabled: true
     cache-ttl: 30d
+    # 맞춤 추천 검색 한 번의 도보 평가 상한(#195). 넘으면 미충족이 아니라 일부 평가로 표시합니다.
+    prefilter-straight-meters: 1000
+    max-complexes-per-search: 20
+    max-routes-per-search: 30
+    search-time-budget: 3s
   # LH 일반·사전청약 Client가 같은 호스트(B552555)를 씁니다. 오퍼레이션만 패키지로 분리합니다.
   lh:
     base-url: https://apis.data.go.kr/B552555
@@ -166,6 +212,9 @@ server:
   address: 127.0.0.1
 my-cheongyak:
   origin: ${SERVICE_ORIGIN:http://localhost:8080}
+  kakao:
+    login:
+      redirect-uri: ${KAKAO_LOGIN_REDIRECT_URI:http://localhost:8080/api/v1/auth/kakao/callback}
   # 시작할 때 표본 공고 60건을 넣습니다(SampleDataLoader). 빈 DB로 확인하려면 false로 덮어씁니다.
   sample-data:
     enabled: true
@@ -209,7 +258,7 @@ spring:
   config:
     activate:
       on-profile: (test | demo) & !shared-dev
-mycheongyak:
+my-cheongyak:
   privacy:
     family-profile-collection-enabled: true
 

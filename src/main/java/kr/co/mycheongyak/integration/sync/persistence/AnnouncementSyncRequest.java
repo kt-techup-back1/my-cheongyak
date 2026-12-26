@@ -43,7 +43,7 @@ public class AnnouncementSyncRequest {
     }
 
     public enum Source {
-        APPLYHOME, MYHOME
+        APPLYHOME, MYHOME, LH, LH_PRESUBSCRIPTION
     }
 
     public enum Status {

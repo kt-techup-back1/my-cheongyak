@@ -1,10 +1,15 @@
 import { queryOptions } from '@tanstack/react-query';
+import { toProfile } from '../domain/guest-answers';
 import { request } from './client';
-import type { AnnouncementPage, Interest } from './types';
+import { isMissingDraft } from './errors';
+import type { AnnouncementPage, DiscoveryPage, DiscoveryQuery, Interest, Profile } from './types';
 
 export type Region = 'SEOUL' | 'GYEONGGI';
 
-function isNoticePage(data: AnnouncementPage | null, page: number): data is AnnouncementPage {
+function isNoticePage<T extends AnnouncementPage | DiscoveryPage>(
+  data: T | null | undefined,
+  page: number,
+): data is T {
   return (
     Array.isArray(data?.items) &&
     data.page === page &&
@@ -23,6 +28,21 @@ function isNoticePage(data: AnnouncementPage | null, page: number): data is Anno
   );
 }
 
+/** 조회지만 조건을 본문에 담아 보냅니다. 요청 한도가 작으므로 조건이 확정된 뒤에만 부르세요. */
+export async function fetchRecommendations(
+  query: DiscoveryQuery & { page: number },
+  signal: AbortSignal,
+): Promise<DiscoveryPage> {
+  const data = await request('recommendations', { body: query, signal });
+  if (
+    !isNoticePage(data, query.page) ||
+    !data.items.every(({ confirmationItems }) => Array.isArray(confirmationItems))
+  ) {
+    throw new Error('맞춤 추천 응답 형식이 다릅니다.');
+  }
+  return data;
+}
+
 /** attempt는 같은 조건을 다시 조회할 때 올립니다. */
 export const noticeListQuery = (filter: { region?: Region; page: number; attempt: number }) =>
   queryOptions({
@@ -35,28 +55,44 @@ export const noticeListQuery = (filter: { region?: Region; page: number; attempt
     },
   });
 
+export async function fetchNoticeDetail(id: string, signal: AbortSignal) {
+  const data = await request('detail', { params: { announcementId: id }, signal });
+  if (
+    data?.id !== id.replace(/^0+(?=\d)/, '') ||
+    typeof data.title !== 'string' ||
+    !Array.isArray(data.complexes) ||
+    !Array.isArray(data.schedules) ||
+    !Array.isArray(data.supplies)
+  ) {
+    throw new Error('공고 응답 형식이 다릅니다.');
+  }
+  return data;
+}
+
 export const noticeDetailQuery = (id: string) =>
   queryOptions({
     queryKey: ['notice', id],
-    queryFn: async ({ signal }) => {
-      const data = await request('detail', { params: { announcementId: id }, signal });
-      if (
-        data?.id !== id.replace(/^0+(?=\d)/, '') ||
-        typeof data.title !== 'string' ||
-        !Array.isArray(data.complexes) ||
-        !Array.isArray(data.schedules) ||
-        !Array.isArray(data.supplies)
-      ) {
-        throw new Error('공고 응답 형식이 다릅니다.');
-      }
-      return data;
-    },
+    queryFn: ({ signal }) => fetchNoticeDetail(id, signal),
   });
 
 export const draftQuery = () =>
   queryOptions({
     queryKey: ['guest-draft'],
     queryFn: ({ signal }) => request('draft', { signal }),
+  });
+
+/** 비회원 답변을 회원 청약 정보와 같은 모양으로 읽습니다. 저장한 답변이 없으면 빈 정보입니다. */
+export const guestProfileQuery = () =>
+  queryOptions({
+    queryKey: ['guest-draft', 'profile'],
+    queryFn: async ({ signal }): Promise<Profile> => {
+      try {
+        return toProfile((await request('draft', { signal })).answers);
+      } catch (error) {
+        if (isMissingDraft(error)) return {};
+        throw error;
+      }
+    },
   });
 
 export const profileQuery = () =>

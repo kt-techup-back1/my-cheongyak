@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useController, type Control } from 'react-hook-form';
+import { guestUnbornRetention } from '../../shared/domain/guest-answers';
+import { UnbornChildField } from '../../shared/ui/UnbornChildField';
 import { isEmptyDate, toIsoDate, type ProfileValues } from './answers';
 import type { Question } from './questions';
 
@@ -81,7 +83,7 @@ function AmountField({ question, control, disabled }: FieldProps<'amount'>) {
   const { field } = useController({ control, name: question.name });
   return (
     <label>
-      인정 금액{' '}
+      예치금{' '}
       <span className="amount-input-row">
         <input
           type="number"
@@ -99,9 +101,37 @@ function AmountField({ question, control, disabled }: FieldProps<'amount'>) {
   );
 }
 
-type QuestionFieldProps = Omit<ChoiceFieldProps, 'question'> & { question: Question };
+interface UnbornFieldProps extends FieldProps<'unborn'> {
+  unbornStored: boolean;
+  onWithdraw: () => Promise<string | undefined>;
+}
 
-export function QuestionField({ question, headingId, onChoose, ...props }: QuestionFieldProps) {
+function UnbornField({ question, control, disabled, unbornStored, onWithdraw }: UnbornFieldProps) {
+  const { field } = useController({ control, name: question.name });
+  return (
+    <UnbornChildField
+      value={field.value === '' ? null : Number(field.value)}
+      stored={unbornStored}
+      disabled={disabled}
+      retention={guestUnbornRetention}
+      onChange={(count) => field.onChange(count === null ? '' : String(count))}
+      onWithdraw={onWithdraw}
+    />
+  );
+}
+
+type QuestionFieldProps = Omit<ChoiceFieldProps & UnbornFieldProps, 'question'> & {
+  question: Question;
+};
+
+export function QuestionField({
+  question,
+  headingId,
+  onChoose,
+  unbornStored,
+  onWithdraw,
+  ...props
+}: QuestionFieldProps) {
   switch (question.kind) {
     case 'date':
       return <DateField {...props} question={question} />;
@@ -111,5 +141,14 @@ export function QuestionField({ question, headingId, onChoose, ...props }: Quest
       );
     case 'amount':
       return <AmountField {...props} question={question} />;
+    case 'unborn':
+      return (
+        <UnbornField
+          {...props}
+          question={question}
+          unbornStored={unbornStored}
+          onWithdraw={onWithdraw}
+        />
+      );
   }
 }

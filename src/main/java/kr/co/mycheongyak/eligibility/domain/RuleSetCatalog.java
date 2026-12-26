@@ -114,31 +114,24 @@ public class RuleSetCatalog {
 
     LawRules lawRules(EligibilitySource source, Selection selection) {
         var family = FamilySupply.from(source.supplyType());
-        if (family == null ? !supports(source) : memberNotice(source, selection) == null) {
+        if (family == null ? !supports(source) : verifiedNotice(source, selection) == null) {
             return null;
         }
         LawRules law = applicableLaw(source);
         return law != null && law.keyFor(family).equals(selection.lawRuleSetKey()) ? law : null;
     }
 
-    NoticeRules memberNotice(EligibilitySource source, Selection selection) {
+    NoticeRules verifiedNotice(EligibilitySource source, Selection selection) {
         return selection.noticeRuleSetKey() != null && selection.equals(selectMember(source)) ? notice : null;
     }
 
-    NoticeRules noticeRules(EligibilitySource source, Selection selection) {
-        if (!notice.matches(source) || !notice.noticeKey().equals(selection.noticeRuleSetKey())) {
-            return null;
-        }
-        return notice;
-    }
-
     public IncomeRules incomeRules(EligibilitySource source, Selection selection) {
-        var verified = memberNotice(source, selection);
+        var verified = verifiedNotice(source, selection);
         return verified == null ? null : verified.income();
     }
 
     public LocalDate generalResidenceMetOn(EligibilitySource source, String sido, LocalDate since) {
-        var verified = memberNotice(source, selectMember(source));
+        var verified = verifiedNotice(source, selectMember(source));
         if (verified == null || !"GENERAL".equals(source.supplyType()) || !verified.isLocalSido(sido)
                 || since == null || since.isAfter(source.noticeDate())) {
             return null;
@@ -148,7 +141,7 @@ public class RuleSetCatalog {
     }
 
     public LocalDate generalAccountPeriodMetOn(EligibilitySource source, LocalDate joinedOn) {
-        var verified = memberNotice(source, selectMember(source));
+        var verified = verifiedNotice(source, selectMember(source));
         if (verified == null || joinedOn == null
                 || joinedOn.isAfter(source.noticeDate())) {
             return null;
@@ -160,20 +153,20 @@ public class RuleSetCatalog {
     }
 
     public Long memberDepositMinimum(EligibilitySource source, String sido) {
-        var verified = memberNotice(source, selectMember(source));
+        var verified = verifiedNotice(source, selectMember(source));
         if (verified == null || source.model() == null || source.model().exclusiveAreaM2() == null) {
             return null;
         }
-        return verified.deposit().minimumFor(sido, source.model().exclusiveAreaM2(), true);
+        return verified.deposit().minimumFor(sido, source.model().exclusiveAreaM2());
     }
 
     public boolean isRegulatedArea(EligibilitySource source) {
-        var verified = memberNotice(source, selectMember(source));
+        var verified = verifiedNotice(source, selectMember(source));
         return verified != null && verified.familyNoticePrefix() != null;
     }
 
     public Integer officialPriceBaseYear(EligibilitySource source, Selection selection) {
-        return memberNotice(source, selection) != null ? notice.priceYear() : null;
+        return verifiedNotice(source, selection) != null ? notice.priceYear() : null;
     }
 
     private static NoticeRules loadMunrae() {
@@ -189,13 +182,13 @@ public class RuleSetCatalog {
         String local = fields.getProperty("localSido");
         String gyeonggi = fields.getProperty("gyeonggiSido");
         String incheon = fields.getProperty("incheonSido");
-        var regions = new ResidenceRules(local, Set.of(local, gyeonggi), Set.of(incheon));
-        var deposit = new DepositRule(new BigDecimal(fields.getProperty("depositAreaLimit")), local,
+        var regions = new ResidenceRules(local, Set.of(local, gyeonggi, incheon));
+        var deposit = new DepositRule(new BigDecimal(fields.getProperty("depositAreaLimit")),
                 Map.of(local, Long.parseLong(fields.getProperty("depositAmountWon")),
                         gyeonggi, Long.parseLong(fields.getProperty("gyeonggiDepositAmountWon")),
                         incheon, Long.parseLong(fields.getProperty("incheonDepositAmountWon"))));
         return new NoticeRules(LocalDate.parse(fields.getProperty("noticeDate")),
-                fields.getProperty("noticeKey"), fields.getProperty("fingerprint"), fields.getProperty("region"),
+                fields.getProperty("noticeKey"), loadFingerprints(fields), fields.getProperty("region"),
                 Integer.parseInt(fields.getProperty("localYears")), regions, deposit,
                 new AccountPeriodRule(fields.getProperty("accountType"), Integer.parseInt(fields.getProperty("accountMonths"))),
                 Integer.valueOf(fields.getProperty("officialPriceBaseYear")), fields.getProperty("familyNoticePrefix"),
@@ -203,6 +196,24 @@ public class RuleSetCatalog {
                         Long.parseLong(fields.getProperty("incomeUpToThree")), Long.parseLong(fields.getProperty("incomeFour")),
                         Long.parseLong(fields.getProperty("incomeFive")), Long.parseLong(fields.getProperty("incomeAdditionalPerson")),
                         Integer.parseInt(fields.getProperty("assetYear")), Long.parseLong(fields.getProperty("realEstateLimitWon"))));
+    }
+
+    static Set<String> loadFingerprints(Properties fields) {
+        var values = new HashSet<String>();
+        for (String key : fields.stringPropertyNames()) {
+            if (!"fingerprint".equals(key) && !key.startsWith("fingerprint.")) {
+                continue;
+            }
+            String value = fields.getProperty(key);
+            if (value == null || value.isBlank()) {
+                throw new IllegalArgumentException("공고 지문이 비어 있습니다: " + key);
+            }
+            values.add(value.trim());
+        }
+        if (values.isEmpty()) {
+            throw new IllegalArgumentException("등록된 공고 지문이 없습니다.");
+        }
+        return Set.copyOf(values);
     }
 
     public record DependentRules(int adultChildRegistrationYears, boolean overseasStayRestriction) {
@@ -233,16 +244,15 @@ public class RuleSetCatalog {
         }
     }
 
-    record ResidenceRules(String localSido, Set<String> commonSidos, Set<String> memberOnlySidos) {
-        boolean supports(String sido, boolean member) {
-            return commonSidos.contains(sido) || member && memberOnlySidos.contains(sido);
+    record ResidenceRules(String localSido, Set<String> supportedSidos) {
+        boolean supports(String sido) {
+            return supportedSidos.contains(sido);
         }
     }
 
-    record DepositRule(BigDecimal maxAreaInclusive, String guestSido, Map<String, Long> minimumBySido) {
-        Long minimumFor(String residenceSido, BigDecimal area, boolean member) {
-            if (residenceSido == null || area == null || area.compareTo(maxAreaInclusive) > 0
-                    || !member && !guestSido.equals(residenceSido)) {
+    record DepositRule(BigDecimal maxAreaInclusive, Map<String, Long> minimumBySido) {
+        Long minimumFor(String residenceSido, BigDecimal area) {
+            if (residenceSido == null || area == null || area.compareTo(maxAreaInclusive) > 0) {
                 return null;
             }
             return minimumBySido.get(residenceSido);
@@ -271,16 +281,35 @@ public class RuleSetCatalog {
         }
     }
 
-    record NoticeRules(LocalDate noticeDate, String noticeKey, String fingerprint, String region,
+    record NoticeRules(LocalDate noticeDate, String noticeKey, Set<String> fingerprints, String region,
                        int localYears, ResidenceRules residence, DepositRule deposit,
                        AccountPeriodRule accountPeriod, Integer priceYear,
                        String familyNoticePrefix, IncomeRules income) {
+        NoticeRules {
+            if (fingerprints == null || fingerprints.isEmpty()
+                    || fingerprints.stream().anyMatch(v -> v == null || v.isBlank())) {
+                throw new IllegalArgumentException("공고 지문이 필요합니다: " + noticeKey);
+            }
+            fingerprints = Set.copyOf(fingerprints);
+        }
+
+        NoticeRules(LocalDate noticeDate, String noticeKey, String fingerprint, String region,
+                    int localYears, ResidenceRules residence, DepositRule deposit,
+                    AccountPeriodRule accountPeriod, Integer priceYear,
+                    String familyNoticePrefix, IncomeRules income) {
+            this(noticeDate, noticeKey,
+                    fingerprint == null || fingerprint.isBlank() ? Set.of() : Set.of(fingerprint),
+                    region, localYears, residence, deposit, accountPeriod, priceYear, familyNoticePrefix, income);
+        }
+
         boolean isLocalSido(String sido) {
             return residence.localSido().equals(sido);
         }
 
         boolean matches(EligibilitySource source) {
-            return noticeDate.equals(source.noticeDate()) && fingerprint.equals(source.noticeFingerprint())
+            return noticeDate.equals(source.noticeDate())
+                    && source.noticeFingerprint() != null
+                    && fingerprints.contains(source.noticeFingerprint())
                     && region.equals(source.region());
         }
     }

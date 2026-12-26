@@ -6,6 +6,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.core.JsonPointer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
@@ -29,7 +30,8 @@ import java.util.Set;
  *   <li>개발 환경: 아직 구현되지 않은 API(목록 {@code notImplemented.operationIds})에 "현재는 501을 반환한다"는 응답을 덧붙여
  *       보여 줍니다.</li>
  *   <li>demo(시연): 승인 목록({@code demo.operationIds})에 있는 operation만 남기고 모두 지웁니다. 구현 완료 여부와 시연 승인
- *       여부를 따로 관리하므로, 구현이 끝난 API도 목록에 넣기 전에는 시연 화면에 나오지 않습니다.</li>
+ *       여부를 따로 관리하므로, 구현이 끝난 API도 목록에 넣기 전에는 시연 화면에 나오지 않습니다.
+ *       가입·로그인·재발급·로그아웃은 {@code SIGN_IN_ENABLED}로 열려 있을 때만 전체 계약에서 가져와 더합니다.</li>
  *   <li>프로필 없음(운영 기본값): {@code @Profile} 때문에 이 Controller 자체가 만들어지지 않습니다.</li>
  * </ul>
  * 미구현 API 목록은 명세의 {@code x-scaffolding-contract.notImplemented.operationIds}에 적혀 있습니다.
@@ -44,6 +46,10 @@ import java.util.Set;
 @Profile(ScaffoldingProfiles.DOCUMENTATION)
 class DevelopmentDocsController {
     private static final Set<String> METHODS = Set.of("get", "post", "put", "delete");
+    /** {@code my-cheongyak.auth.sign-in-enabled}가 여는 API. {@code ApiSecurity}의 signIn 경로와 같아야 합니다. */
+    private static final Set<String> SIGN_IN = Set.of("signUp", "login", "reissue", "logout");
+    private static final Set<String> NOTIFICATIONS = Set.of("listMyNotifications", "markMyNotificationRead",
+            "getMyNotificationSettings", "replaceMyNotificationSettings");
     private final JsonNode contract;
 
     /**
@@ -51,14 +57,27 @@ class DevelopmentDocsController {
      * {@code Environment}는 Spring이 생성자 주입으로 넘겨 주는 "현재 설정·프로필 조회 도구"입니다.
      */
     DevelopmentDocsController(Environment environment) throws IOException {
-        // TODO(김한욱, #213): 가입·로그인이 켜진 demo에서는 Swagger에도 signUp·login을 보여 줍니다.
-        //   - 지금 demo는 첫 통합 계약만 읽어 가입·로그인이 호출은 되지만 문서에는 없습니다(05 문서 "demo Swagger와 가입·로그인").
-        //   - my-cheongyak.auth.sign-in-enabled가 꺼져 있으면 보이지 않아야 하고, 미구현(501) API는 계속 숨깁니다.
         boolean demo = environment.matchesProfiles("demo");
-        var resource = new ClassPathResource(demo ? "contracts/openapi-first-integration.yaml" : "contracts/openapi.yaml");
-        try (var input = resource.getInputStream()) {
-            var document = (ObjectNode) new YAMLMapper().readTree(input);
-            contract = scaffold(document, demo);
+        var document = read(demo ? "contracts/openapi-first-integration.yaml" : "contracts/openapi.yaml");
+        contract = scaffold(document, demo);
+        // ApiSecurity가 API를 여는 조건과 같은 설정을 봅니다. 문서와 실제 접근 범위를 맞추기 위해서입니다.
+        if (demo) {
+            var full = read("contracts/openapi.yaml");
+            if (environment.getProperty("my-cheongyak.guest.api-enabled", Boolean.class, false)) {
+                addApprovedOperations(document, full);
+            }
+            if (environment.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class, false)) {
+                addSignInOperations(document, full);
+            }
+            if (environment.getProperty("my-cheongyak.alerts.api-enabled", Boolean.class, false)) {
+                addImplementedOperations(document, full, NOTIFICATIONS);
+            }
+        }
+    }
+
+    private static ObjectNode read(String path) throws IOException {
+        try (var input = new ClassPathResource(path).getInputStream()) {
+            return (ObjectNode) new YAMLMapper().readTree(input);
         }
     }
 
@@ -135,6 +154,54 @@ class DevelopmentDocsController {
             }
         }
         return approved;
+    }
+
+    /** 전체 계약의 승인 목록 중 첫 통합 계약에 없는 API(추천·분석·시설)를 시연 문서에 더합니다(#378). */
+    static void addApprovedOperations(ObjectNode document, ObjectNode full) {
+        var ids = approvedForDemo(full, operationIds(full.path("x-scaffolding-contract").path("notImplemented")));
+        document.path("paths").forEach(path -> path.forEach(operation ->
+                ids.remove(operation.path("operationId").asString(""))));
+        addOperations(document, full, ids);
+    }
+
+    /**
+     * 가입·로그인 API는 전체 계약에만 있으므로, 시연 문서에 해당 operation과 그것이 참조하는 정의를 옮깁니다.
+     * 전체 계약에서 미구현(501)으로 표시된 API는 넣지 않습니다.
+     */
+    static void addSignInOperations(ObjectNode document, ObjectNode full) {
+        addImplementedOperations(document, full, SIGN_IN);
+    }
+
+    private static void addImplementedOperations(ObjectNode document, ObjectNode full, Set<String> enabled) {
+        var ids = new HashSet<>(enabled);
+        ids.removeAll(operationIds(full.path("x-scaffolding-contract").path("notImplemented")));
+        addOperations(document, full, ids);
+    }
+
+    private static void addOperations(ObjectNode document, ObjectNode full, Set<String> ids) {
+        full.path("paths").properties().forEach(path -> METHODS.forEach(method -> {
+            JsonNode operation = path.getValue().path(method);
+            if (ids.contains(operation.path("operationId").asString(""))) {
+                document.withObject("/paths").withObjectProperty(path.getKey()).set(method, operation);
+                copyReferences(operation, document, full);
+            }
+        }));
+        document.withObject("/components").set("securitySchemes", full.at("/components/securitySchemes"));
+    }
+
+    /**
+     * {@code $ref}가 가리키는 정의를 따라가며 옮깁니다. 이름이 같고 내용이 다르면 전체 계약의 정의를 씁니다.
+     * 첫 통합 계약의 {@code SupplyType}에는 추천이 돌려주는 {@code RENTAL}이 없기 때문입니다.
+     */
+    private static void copyReferences(JsonNode node, ObjectNode document, ObjectNode full) {
+        for (String reference : node.findValuesAsString("$ref")) {
+            var target = JsonPointer.compile(reference.substring(1));
+            JsonNode definition = full.at(target);
+            if (!definition.equals(document.at(target))) {
+                document.withObject(target.head()).set(target.last().getMatchingProperty(), definition);
+                copyReferences(definition, document, full);
+            }
+        }
     }
 
     /** {@code operationIds} 배열을 집합으로 읽습니다. 배열이 없으면 빈 집합입니다. */

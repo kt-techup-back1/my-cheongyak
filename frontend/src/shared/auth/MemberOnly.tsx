@@ -1,6 +1,8 @@
 import { Fragment, type ReactNode } from 'react';
+import { isSignInEnabled } from '../config/runtime';
 import { AccountLink } from '../ui/Links';
 import { PageHeading } from '../ui/PageHeading';
+import { SignInClosed } from '../ui/SignInClosed';
 import { useAuth } from './AuthProvider';
 
 interface Props {
@@ -11,6 +13,7 @@ interface Props {
 /** 회원 화면입니다. 비회원에게는 로그인한 뒤 이 화면으로 돌아오는 길을 안내합니다. */
 export function MemberOnly({ title, children }: Props) {
   const { status, session } = useAuth();
+  if (!isSignInEnabled()) return <SignInClosed title={title} />;
   if (status === 'signedIn') return <Fragment key={session}>{children}</Fragment>;
   return (
     <>

@@ -23,7 +23,14 @@ const screens = {
     expect(page.getByText('저장한 답변이 없거나 만료됐습니다.')).toBeVisible(),
   ),
   '답변 입력': open('/profile'),
+  '비회원 추가 정보': open('/profile/details', (page) =>
+    expect(page.getByRole('region', { name: '기본 정보' })).toBeVisible(),
+  ),
+  '비회원 가구 정보': open('/profile/edit/household', (page) =>
+    page.getByRole('button', { name: '가족 추가' }).click(),
+  ),
   '신청 안내': open('/guide'),
+  '개인정보 처리방침': open('/privacy'),
   '내 청약 준비': open('/dashboard'),
   로그인: open('/account'),
   '로그인 입력 오류': open('/account?invalid', async (page) => {
@@ -55,6 +62,17 @@ const screens = {
   '회원의 공고 상세': openAsMember('/notice/1024', (page) =>
     page.getByRole('button', { name: '즐겨찾기', exact: true }).click(),
   ),
+  '맞춤 공고 탐색': openAsMember('/profile/edit/basic', async (page) => {
+    // 답변이 하나는 있어야 서버가 공고별 확인 항목을 알려 줍니다.
+    await page.getByLabel('시·도', { exact: true }).selectOption({ label: '경기도' });
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(page).toHaveURL('/profile');
+    await page.getByRole('link', { name: '공고 탐색', exact: true }).first().click();
+    await page.getByRole('searchbox').fill('문래');
+    await page.getByRole('searchbox').press('Enter');
+    await expect(page.locator('.notice-row')).toHaveCount(1);
+    await page.getByText(/^확인할 항목 \d+건/).click();
+  }),
   '관심 공고': openAsMember('/notice/1024', async (page) => {
     await page.getByRole('button', { name: '즐겨찾기', exact: true }).click();
     await page.getByRole('link', { name: '관심 공고 모아보기' }).click();

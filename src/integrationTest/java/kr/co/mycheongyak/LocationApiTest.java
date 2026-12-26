@@ -44,8 +44,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "mycheongyak.rate-limit.policies.external.requests=1000",
-        "mycheongyak.rate-limit.policies.compute.requests=1000"})
+        "my-cheongyak.rate-limit.policies.external.requests=1000",
+        "my-cheongyak.rate-limit.policies.compute.requests=1000"})
 @ActiveProfiles("test")
 @Import(LocationApiTest.FakeRoutes.class)
 class LocationApiTest {
@@ -329,7 +329,7 @@ class LocationApiTest {
     }
 
     @Nested
-    @TestPropertySource(properties = "mycheongyak.rate-limit.policies.walking-service.requests=1")
+    @TestPropertySource(properties = "my-cheongyak.rate-limit.policies.walking-service.requests=1")
     class DailyProviderQuota {
         @Test
         void onlyProviderCallsUseTheDailyQuota() throws Exception {
@@ -350,6 +350,26 @@ class LocationApiTest {
             assertThat(exhausted.path("evaluationState").asString()).isEqualTo("QUOTA_PARTIAL");
             assertUnconfirmed(exhausted);
             assertThat(routes.calls).hasSize(1);
+        }
+    }
+
+    /** 공개 배포는 약관 때문에 캐시를 끕니다. 같은 시설을 다시 물어도 매번 하루 상한을 써야 합니다(#378). */
+    @Nested
+    @TestPropertySource(properties = {"my-cheongyak.walking.cache-enabled=false",
+            "my-cheongyak.rate-limit.policies.walking-service.requests=2"})
+    class DailyProviderQuotaWithoutCache {
+        @Test
+        void repeatedRequestsStopAtTheDailyQuota() throws Exception {
+            long id = facility("PARK", LAT + 0.001);
+
+            assertThat(get(routePath(id)).path("evaluationState").asString()).isEqualTo("MET");
+            assertThat(get(routePath(id)).path("evaluationState").asString()).isEqualTo("MET");
+            var exhausted = get(routePath(id));
+
+            assertThat(exhausted.path("evaluationState").asString()).isEqualTo("QUOTA_PARTIAL");
+            assertUnconfirmed(exhausted);
+            assertThat(routes.calls).hasSize(2);
+            assertThat(cacheRows()).isZero();
         }
     }
 
