@@ -52,6 +52,10 @@ describe('formatPinPrice / formatPinPriceSummary', () => {
       short: '최고가 5.2억~',
       range: '5.2억~9.8억',
     });
+    expect(formatPinPriceSummary([520_000_000, 980_000_000, null], { partial: true })).toEqual({
+      short: '최고가 5.2억~(일부)',
+      range: '5.2억~9.8억',
+    });
     expect(formatPinPriceSummary([701_000_000, 702_000_000])).toEqual({
       short: '최고가 7억~',
       range: '7억 이상',
@@ -138,6 +142,20 @@ describe('extractNoticePinMetrics / buildPinDisplay', () => {
       count: 1,
       ariaLabel:
         '부분 공고, 18~26평 최고가 5.2억(일부) (주택형별 최고가 5.2억, 일부 주택형 가격 확인)',
+    });
+
+    const multiPartial = {
+      modelCount: 3,
+      areas: [59.92, 84.94, 114.8],
+      prices: [520_000_000, 980_000_000],
+    };
+    expect(buildPinDisplay([{ title: '다중 부분 공고', metrics: multiPartial }])).toEqual({
+      areaText: '18~35평',
+      priceText: '최고가 5.2억~(일부)',
+      hasData: true,
+      count: 1,
+      ariaLabel:
+        '다중 부분 공고, 18~35평 최고가 5.2억~(일부) (주택형별 최고가 5.2억~9.8억, 일부 주택형 가격 확인)',
     });
   });
 

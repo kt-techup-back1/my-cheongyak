@@ -37,7 +37,7 @@ describe('normalizeNoticeAddress', () => {
 });
 
 describe('matchKakaoAddress', () => {
-  it('도로명·지번이 정확히 일치하는 단일 좌표만 채택한다', () => {
+  it('도로명·지번이 정확히 일치하는 단일 좌표만 채택하고 부번 0은 부번 없음과 같게 처리한다', () => {
     const query = '경기도 성남시 분당구 불정로 6';
     expect(
       matchKakaoAddress(
@@ -48,6 +48,7 @@ describe('matchKakaoAddress', () => {
               address_name: `${query}6`,
               region_1depth_name: '경기',
               main_building_no: '66',
+              sub_building_no: '0',
             },
             x: '127.1',
             y: '37.4',
@@ -57,6 +58,7 @@ describe('matchKakaoAddress', () => {
               address_name: `${query} 그린팩토리`,
               region_1depth_name: '경기',
               main_building_no: '6',
+              sub_building_no: '0',
             },
             x: '127.104',
             y: '37.36',
@@ -65,6 +67,25 @@ describe('matchKakaoAddress', () => {
         '경기도',
       ),
     ).toEqual({ latitude: 37.36, longitude: 127.104 });
+
+    expect(
+      matchKakaoAddress(
+        '경기도 김포시 고촌읍 신곡리 1068',
+        [
+          {
+            address: {
+              address_name: '경기도 김포시 고촌읍 신곡리 1068',
+              region_1depth_name: '경기',
+              main_address_no: '1068',
+              sub_address_no: '0',
+            },
+            x: '126.768',
+            y: '37.601',
+          },
+        ],
+        '경기도',
+      ),
+    ).toEqual({ latitude: 37.601, longitude: 126.768 });
   });
 
   it('다른 시·도, 숫자 접미사, 구조화 번호 불일치, 모호한 페이지, 지번 없는 동 중심, 복수 좌표는 거부한다', () => {
@@ -172,13 +193,53 @@ describe('matchKakaoAddress', () => {
 });
 
 describe('extractAdminArea / buildKeywordCandidates', () => {
-  it('시·도, 시군구, 읍·면·동·리를 추출하고 지역 충돌을 막는다', () => {
+  it('시·도, 시군구, 읍·면, 동·리를 구분해 추출하고 지역 충돌을 막는다', () => {
     expect(extractAdminArea('경기도 김포시 고촌읍 신곡리 김포신곡6지구 A3BL', 'GYEONGGI')).toEqual({
       sido: '경기도',
       sigungu: '김포시',
+      eupMyeon: '고촌읍',
       locality: '신곡리',
     });
+    expect(extractAdminArea('경기도 김포시 고촌읍 일원', 'GYEONGGI')).toEqual({
+      sido: '경기도',
+      sigungu: '김포시',
+      eupMyeon: '고촌읍',
+    });
     expect(extractAdminArea('부산광역시 강서구 명지동 123', 'SEOUL')).toEqual({});
+  });
+
+  it('읍·면과 리의 포함 관계는 허용하고, 서로 다른 읍·면, 리, 읍·면 대 동 충돌은 차단한다', () => {
+    expect(
+      hasConflictingAdminArea({
+        region: 'GYEONGGI',
+        noticeAddress: '경기도 김포시 고촌읍 일원',
+        complexes: [{ name: '고촌센트럴자이', address: '경기도 김포시 고촌읍 신곡리 1068' }],
+      }),
+    ).toBe(false);
+
+    expect(
+      hasConflictingAdminArea({
+        region: 'GYEONGGI',
+        noticeAddress: '경기도 김포시 고촌읍 일원',
+        complexes: [{ name: '양촌단지', address: '경기도 김포시 양촌읍 학운리 10' }],
+      }),
+    ).toBe(true);
+
+    expect(
+      hasConflictingAdminArea({
+        region: 'GYEONGGI',
+        noticeAddress: '경기도 김포시 고촌읍 신곡리 A3BL',
+        complexes: [{ name: '풍곡단지', address: '경기도 김포시 고촌읍 풍곡리 10' }],
+      }),
+    ).toBe(true);
+
+    expect(
+      hasConflictingAdminArea({
+        region: 'GYEONGGI',
+        noticeAddress: '경기도 김포시 고촌읍 일원',
+        complexes: [{ name: '풍무단지', address: '경기도 김포시 풍무동 10' }],
+      }),
+    ).toBe(true);
   });
 
   it('다중 단지의 시·도·시군구·동·리가 충돌하면 단일 공고 핀 후보를 만들지 않는다', () => {

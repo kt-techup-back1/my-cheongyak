@@ -95,7 +95,7 @@ export function formatPinPriceSummary(
   }
   const maxText = formatPinPrice(max);
   return {
-    short: `최고가 ${minText}~`,
+    short: options.partial ? `최고가 ${minText}~(일부)` : `최고가 ${minText}~`,
     range: minText === maxText ? `${minText} 이상` : `${minText}~${maxText}`,
   };
 }

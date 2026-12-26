@@ -12,7 +12,9 @@ export type NoticeRegionCode = 'SEOUL' | 'GYEONGGI';
 export interface AdminArea {
   sido: string;
   sigungu: string;
-  /** 주소에 확인된 읍·면·동·리입니다. 존재하면 장소 검색 결과의 지번과 대조합니다. */
+  /** 주소에 확인된 읍·면입니다. */
+  eupMyeon?: string;
+  /** 주소에 확인된 동·가·리입니다. 존재하면 장소 검색 결과의 지번과 대조합니다. */
   locality?: string;
 }
 
@@ -114,25 +116,28 @@ export function parseRawAdminArea(address: string | null | undefined): Partial<A
     sigungu = /^([가-힣]+시\s+[가-힣]+구|[가-힣]+[시군구])(?:\s|$)/.exec(rest)?.[1];
   }
 
+  let eupMyeon: string | undefined;
   let locality: string | undefined;
   if (sigungu) {
     const afterSigungu = rest.slice(sigungu.length).trim();
-    const eupMyeonRi = /^([가-힣0-9]+[읍면])\s+([가-힣0-9]+리)(?:\s|$)/.exec(afterSigungu);
-    if (eupMyeonRi) {
-      locality = eupMyeonRi[2];
+    const eupMyeonMatch = /^([가-힣0-9]+[읍면])(?:\s+([가-힣0-9]+리))?(?:\s|$)/.exec(afterSigungu);
+    if (eupMyeonMatch) {
+      eupMyeon = eupMyeonMatch[1];
+      locality = eupMyeonMatch[2];
     } else {
-      locality = /^([가-힣0-9]+(?:동\d*가?|가|읍|면|리))(?:\s|$)/.exec(afterSigungu)?.[1];
+      locality = /^([가-힣0-9]+(?:동\d*가?|가|리))(?:\s|$)/.exec(afterSigungu)?.[1];
     }
   }
 
   return {
     ...(sido ? { sido } : {}),
     ...(sigungu ? { sigungu } : {}),
+    ...(eupMyeon ? { eupMyeon } : {}),
     ...(locality ? { locality } : {}),
   };
 }
 
-/** 주소 문자열에서 시·도, 시·군·구, 선택적 읍·면·동·리를 추출합니다. 공고 지역과 충돌하면 빈 객체를 돌려줍니다. */
+/** 주소 문자열에서 시·도, 시·군·구, 선택적 읍·면과 동·리를 추출합니다. 공고 지역과 충돌하면 빈 객체를 돌려줍니다. */
 export function extractAdminArea(
   address: string | null | undefined,
   region?: NoticeRegionCode,
@@ -148,19 +153,22 @@ export function extractAdminArea(
   return {
     ...(sido ? { sido } : {}),
     ...(parsed.sigungu ? { sigungu: parsed.sigungu } : {}),
+    ...(parsed.eupMyeon ? { eupMyeon: parsed.eupMyeon } : {}),
     ...(parsed.locality ? { locality: parsed.locality } : {}),
   };
 }
 
 /**
  * 공고 지역(`region`), 공고 주소(`noticeAddress`), 단지 주소(`complexes[].address`) 간
- * 시·도, 시·군·구, 동·리(`locality`) 충돌 여부를 검사합니다.
+ * 시·도, 시·군·구, 읍·면, 동·리(`locality`) 충돌 여부를 검사합니다.
  */
 export function hasConflictingAdminArea(input: NoticeLocationInput): boolean {
   const expectedSido = input.region ? REGION_SIDO[input.region] : undefined;
   const sidos = new Set<string>();
   const sigungus = new Set<string>();
+  const eupMyeons = new Set<string>();
   const localities = new Set<string>();
+  let hasUrbanDong = false;
 
   if (expectedSido) sidos.add(expectedSido);
 
@@ -169,7 +177,12 @@ export function hasConflictingAdminArea(input: NoticeLocationInput): boolean {
     const raw = parseRawAdminArea(address);
     if (raw.sido) sidos.add(raw.sido.replace(/\s+/g, ''));
     if (raw.sigungu) sigungus.add(raw.sigungu.replace(/\s+/g, ''));
-    if (raw.locality) localities.add(raw.locality.replace(/\s+/g, ''));
+    if (raw.eupMyeon) eupMyeons.add(raw.eupMyeon.replace(/\s+/g, ''));
+    if (raw.locality) {
+      const normalized = raw.locality.replace(/\s+/g, '');
+      localities.add(normalized);
+      if (/(?:동\d*가?|가)$/.test(normalized)) hasUrbanDong = true;
+    }
   };
 
   inspect(input.noticeAddress);
@@ -177,7 +190,13 @@ export function hasConflictingAdminArea(input: NoticeLocationInput): boolean {
     inspect(complex.address);
   }
 
-  return sidos.size > 1 || sigungus.size > 1 || localities.size > 1;
+  return (
+    sidos.size > 1 ||
+    sigungus.size > 1 ||
+    eupMyeons.size > 1 ||
+    localities.size > 1 ||
+    (eupMyeons.size > 0 && hasUrbanDong)
+  );
 }
 
 /** 하위 호환용 별칭입니다. 시·도·시군구·동·리 충돌을 모두 검사합니다. */
@@ -206,13 +225,21 @@ function extractTrailingNumber(query: string): { main: string; sub: string } | n
   return { main: match[1]!, sub: match[2] ?? '' };
 }
 
+function normalizeSubNumber(value: string | undefined): string {
+  const trimmed = value?.trim() ?? '';
+  return trimmed === '0' ? '' : trimmed;
+}
+
 function matchesStructuredNumber(
   queryNum: { main: string; sub: string } | null,
   mainNo: string | undefined,
   subNo: string | undefined,
 ): boolean {
   if (!queryNum || !mainNo?.trim()) return false;
-  return mainNo.trim() === queryNum.main && (subNo?.trim() ?? '') === queryNum.sub;
+  return (
+    mainNo.trim() === queryNum.main &&
+    normalizeSubNumber(subNo) === normalizeSubNumber(queryNum.sub)
+  );
 }
 
 function extractAddressSido(entry: KakaoAddressResult): string | undefined {
@@ -307,10 +334,12 @@ function mergeAdminArea(
 ): Partial<AdminArea> {
   const sido = primary.sido ?? fallback.sido;
   const sigungu = primary.sigungu ?? fallback.sigungu;
+  const eupMyeon = primary.eupMyeon ?? fallback.eupMyeon;
   const locality = primary.locality ?? fallback.locality;
   return {
     ...(sido ? { sido } : {}),
     ...(sigungu ? { sigungu } : {}),
+    ...(eupMyeon ? { eupMyeon } : {}),
     ...(locality ? { locality } : {}),
   };
 }
@@ -343,6 +372,7 @@ export function buildKeywordCandidates(input: NoticeLocationInput): KeywordCandi
     const admin: AdminArea = {
       sido: parsed.sido,
       sigungu: parsed.sigungu,
+      ...(parsed.eupMyeon ? { eupMyeon: parsed.eupMyeon } : {}),
       ...(parsed.locality ? { locality: parsed.locality } : {}),
     };
     const query = candidateName.startsWith(admin.sido)
@@ -396,6 +426,9 @@ export function matchKakaoPlace(
     const actualSido = parsedAddress.sido ?? parsedRoad?.sido;
     const actualSigungu = parsedAddress.sigungu ?? parsedRoad?.sigungu;
     if (!sameText(actualSido, expected.sido) || !sameText(actualSigungu, expected.sigungu)) {
+      continue;
+    }
+    if (expected.eupMyeon && !sameText(parsedAddress.eupMyeon, expected.eupMyeon)) {
       continue;
     }
     if (expected.locality && !sameText(parsedAddress.locality, expected.locality)) {
@@ -526,9 +559,21 @@ export async function resolveNoticeLocation(
   );
 }
 
+function hasResolvableCandidates(input: NoticeLocationInput): boolean {
+  const rawAddresses = [
+    input.noticeAddress,
+    ...(input.complexes ?? []).map(({ address }) => address),
+  ];
+  const hasAddressQuery = rawAddresses.some(
+    (raw) => Boolean(raw?.trim()) && /\d$/.test(normalizeNoticeAddress(raw!)),
+  );
+  return hasAddressQuery || buildKeywordCandidates(input).length > 0;
+}
+
 /**
- * 1) 공고·단지 행정구역(시·도, 시군구, 동·리) 충돌이 있으면 단일 핀을 만들지 않습니다.
- * 2) 대표 주소 없이 여러 단지가 있으면 모든 단지가 하나의 동일 좌표로 검증될 때만 채택합니다.
+ * 1) 공고·단지 행정구역(시·도, 시군구, 읍·면, 동·리) 충돌이 있으면 단일 핀을 만들지 않습니다.
+ * 2) 공고 대표 주소의 구체적 주소 검색으로 직접 확정된 경우를 제외하고 여러 단지가 있으면
+ *    모든 단지가 하나의 동일 좌표로 검증될 때만 채택합니다.
  * 3) 정규화 원문 주소로 EXACT addressSearch를 호출하고, 블록·동 주소에 한해 검증된 keywordSearch를 사용합니다.
  */
 export async function resolveNoticeLocationWithPlaces(
@@ -540,18 +585,35 @@ export async function resolveNoticeLocationWithPlaces(
   if (hasConflictingAdminArea(input)) return null;
 
   const complexes = input.complexes ?? [];
-  const hasNoticeAddress = Boolean(input.noticeAddress?.trim());
+  const normalizedNotice = input.noticeAddress?.trim()
+    ? normalizeNoticeAddress(input.noticeAddress)
+    : '';
+  const noticeAddressQuery = /\d$/.test(normalizedNotice) ? normalizedNotice : null;
 
-  if (!hasNoticeAddress && complexes.length > 1) {
+  if (complexes.length > 1) {
+    const complexInputs = complexes.map((complex) => ({
+      region: input.region,
+      noticeAddress: complex.address?.trim() ? complex.address : input.noticeAddress,
+      complexes: [complex],
+    }));
+    const canVerifyAllComplexes = complexInputs.every(hasResolvableCandidates);
+    if (!noticeAddressQuery && !canVerifyAllComplexes) return null;
+
     const maps = await loadKakaoMaps(appKey);
     signal.throwIfAborted();
+    const expectedSido = input.region ? REGION_SIDO[input.region] : undefined;
+
+    if (noticeAddressQuery) {
+      const { results, pagination } = await searchAddress(maps, noticeAddressQuery, signal);
+      const direct = matchKakaoAddress(noticeAddressQuery, results, expectedSido, pagination);
+      if (direct) return direct;
+    }
+
+    if (!canVerifyAllComplexes) return null;
+
     const resolved = new Map<string, Coordinates>();
-    for (const complex of complexes) {
-      const coords = await resolveSingleInput(
-        { region: input.region, noticeAddress: complex.address, complexes: [complex] },
-        maps,
-        signal,
-      );
+    for (const complexInput of complexInputs) {
+      const coords = await resolveSingleInput(complexInput, maps, signal);
       if (!coords) return null;
       resolved.set(`${coords.latitude},${coords.longitude}`, coords);
       if (resolved.size > 1) return null;
@@ -560,11 +622,7 @@ export async function resolveNoticeLocationWithPlaces(
     return resolved.size === 1 && only ? only : null;
   }
 
-  const rawAddresses = [input.noticeAddress, ...complexes.map(({ address }) => address)];
-  const hasAddressQuery = rawAddresses.some(
-    (raw) => Boolean(raw?.trim()) && /\d$/.test(normalizeNoticeAddress(raw!)),
-  );
-  if (!hasAddressQuery && !buildKeywordCandidates(input).length) return null;
+  if (!hasResolvableCandidates(input)) return null;
 
   const maps = await loadKakaoMaps(appKey);
   signal.throwIfAborted();

@@ -721,7 +721,36 @@ it('커스텀 핀을 키보드로 선택하면 상세 링크로 초점이 옮겨
   expect(router.state.location.pathname).toBe('/notice/1');
 });
 
-it('대표 주소 없이 같은 시군구에 여러 단지가 있으면 단일 좌표가 검증되지 않으면 미표시한다', async () => {
+it('공고 대표 주소가 없거나 비구체 블록·동 주소인 다중 단지는 모든 단지가 동일 좌표로 검증될 때만 표시한다', async () => {
+  keywordResponder = (query) => {
+    if (query === '경기도 김포시 블록1단지') {
+      return {
+        results: [
+          {
+            place_name: '블록1단지',
+            address_name: '경기 김포시 고촌읍 신곡리 1068',
+            x: '126.768',
+            y: '37.601',
+          },
+        ],
+        pagination: { hasNextPage: false },
+      };
+    }
+    if (query === '경기도 김포시 블록2단지') {
+      return {
+        results: [
+          {
+            place_name: '블록2단지',
+            address_name: '경기 김포시 고촌읍 신곡리 1099',
+            x: '126.771',
+            y: '37.604',
+          },
+        ],
+        pagination: { hasNextPage: false },
+      };
+    }
+    return { results: [] };
+  };
   details = (id) => {
     if (id === '1') {
       return HttpResponse.json(
@@ -734,19 +763,34 @@ it('대표 주소 없이 같은 시군구에 여러 단지가 있으면 단일 �
         }),
       );
     }
+    if (id === '2') {
+      return HttpResponse.json(
+        detailOf(id, '경기도 김포시 고촌읍 신곡리 A3BL', {
+          region: 'GYEONGGI',
+          complexes: [
+            { id: '21', name: '블록1단지', address: null, housingModels: [] },
+            { id: '22', name: '블록2단지', address: null, housingModels: [] },
+          ],
+        }),
+      );
+    }
     return HttpResponse.json(
       detailOf(id, undefined, {
         noticeAddress: null,
         complexes: [
-          { id: '21', name: '같은좌표1', address: '서울특별시 중구 시험로 5', housingModels: [] },
-          { id: '22', name: '같은좌표2', address: '서울특별시 중구 시험로 5', housingModels: [] },
+          { id: '31', name: '같은좌표1', address: '서울특별시 중구 시험로 5', housingModels: [] },
+          { id: '32', name: '같은좌표2', address: '서울특별시 중구 시험로 5', housingModels: [] },
         ],
       }),
     );
   };
 
-  open(announcement('1', '서로다른 다중단지'), announcement('2', '동일좌표 다중단지'));
-  await status('표시 1건 · 위치를 못 찾은 1건');
+  open(
+    announcement('1', '서로다른 다중단지'),
+    { ...announcement('2', '비구체주소 서로다른 다중단지'), region: 'GYEONGGI' },
+    announcement('3', '동일좌표 다중단지'),
+  );
+  await status('표시 1건 · 위치를 못 찾은 2건');
   expect(shown()).toHaveLength(1);
   expect(shown()[0]!.options.position.latitude).toBe(37.005);
 });
@@ -832,4 +876,35 @@ it('공고 상세에서 공고 대표 주소가 비어 있어도 단지 주소�
     'href',
     'https://map.kakao.com/link/search/%EC%84%9C%EC%9A%B8%ED%8A%B9%EB%B3%84%EC%8B%9C%20%EC%A4%91%EA%B5%AC%20%EC%8B%9C%ED%97%98%EB%A1%9C%207',
   );
+});
+
+it('공고 상세에서 대표 주소 없이 서로 다른 단지 주소가 여러 개면 단일 검색 링크 대신 안내 문구를 표시한다', async () => {
+  details = (id) =>
+    HttpResponse.json(
+      detailOf(id, undefined, {
+        noticeAddress: null,
+        complexes: [
+          {
+            id: '101',
+            name: '1단지',
+            address: '서울특별시 중구 시험로 1',
+            associationStatus: 'VERIFIED',
+            housingModels: [],
+          },
+          {
+            id: '102',
+            name: '2단지',
+            address: '서울특별시 중구 시험로 2',
+            associationStatus: 'VERIFIED',
+            housingModels: [],
+          },
+        ],
+      }),
+    );
+
+  openScreen('/notice/1');
+  await waitFor(() =>
+    expect(screen.getByText('여러 단지 주소(하단 단지 목록 확인)')).toBeVisible(),
+  );
+  expect(screen.queryByRole('link', { name: /카카오맵에서 주소 검색/ })).not.toBeInTheDocument();
 });

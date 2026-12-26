@@ -28,15 +28,21 @@ interface Props {
 export function NoticeLocation({ address, region, title, complexes }: Props) {
   const appKey = kakaoMapsJsKey();
   const trimmedAddress = address.trim();
-  const complexAddresses = useMemo(
-    () =>
-      (complexes ?? [])
-        .map((complex) => complex.address?.trim())
-        .filter((value): value is string => Boolean(value)),
+  const uniqueComplexAddresses = useMemo(
+    () => [
+      ...new Set(
+        (complexes ?? [])
+          .map((complex) => complex.address?.trim())
+          .filter((value): value is string => Boolean(value)),
+      ),
+    ],
     [complexes],
   );
-  const displayAddress = trimmedAddress || complexAddresses[0] || '';
-  const hasLocationTarget = Boolean(trimmedAddress || complexAddresses.length > 0);
+  const singleComplexAddress =
+    uniqueComplexAddresses.length === 1 ? uniqueComplexAddresses[0]! : '';
+  const hasMultipleComplexAddresses = !trimmedAddress && uniqueComplexAddresses.length > 1;
+  const displayAddress = trimmedAddress || singleComplexAddress;
+  const hasLocationTarget = Boolean(trimmedAddress || uniqueComplexAddresses.length > 0);
   const enabled = Boolean(hasLocationTarget && appKey);
   const viewport = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapState>({ step: 'searching' });
@@ -105,7 +111,9 @@ export function NoticeLocation({ address, region, title, complexes }: Props) {
       <figcaption>
         <p role="status">{status}</p>
         <p>
-          <strong>{trimmedAddress ? '공고 주소' : '단지 주소'}</strong> {displayAddress || '미확인'}
+          <strong>{trimmedAddress ? '공고 주소' : '단지 주소'}</strong>{' '}
+          {displayAddress ||
+            (hasMultipleComplexAddresses ? '여러 단지 주소(하단 단지 목록 확인)' : '미확인')}
         </p>
         {displayAddress && (
           <ExternalLink url={kakaoMapSearchUrl(displayAddress)}>
