@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -36,6 +37,9 @@ import java.util.regex.Pattern;
 public class CheongyakHomeMapper {
     private static final Pattern HOUSE_TYPE_AREA_PATTERN = Pattern.compile("^(\\d+(?:\\.\\d+)?)[A-Za-z]?$");
     private static final long MAN_WON = 10_000L;
+    private static final Set<String> KNOWN_HOUSE_SECD = Set.of("01", "09", "10");
+    private static final Set<String> KNOWN_HOUSE_DTL_SECD = Set.of("01", "03");
+    private static final Set<String> KNOWN_RENT_SECD = Set.of("0", "1", "2");
     private static final List<String> SUPPLY_COUNT_FIELDS = List.of(
         "SUPLY_HSHLDCO",
         "LFE_FRST_HSHLDCO",
@@ -73,7 +77,7 @@ public class CheongyakHomeMapper {
         String officialUrl = textOrNull(announcement, "PBLANC_URL");
         // TODO(김동윤, #256): 주소 원문을 카카오 검색으로 검증한 좌표로 바꿉니다. 실패·모호하면 좌표를 null로 두고 임의 좌표를 만들지 않습니다.
         String sourceAddress = textOrNull(announcement, "HSSPLY_ADRES");
-        String housingClassification = mapHousingClassification(textOrNull(announcement, "HOUSE_DTL_SECD"));
+        String housingClassification = mapHousingClassification(stringTextOrNull(announcement, "HOUSE_DTL_SECD"));
         // housingAreaCodes: 청약홈 APT 목록·상세 응답에 검증된 주택건설지역 코드 필드가 없어 null 유지(#63).
         // SUBSCRPT_AREA_CODE_NM은 광역 지역명일 뿐 시·군 코드가 아니며, 지역명만으로 코드를 추론하지 않음.
 
@@ -116,9 +120,9 @@ public class CheongyakHomeMapper {
             "CNTRCT_CNCLS_BGNDE", "CNTRCT_CNCLS_ENDDE", schedules, missingFields);
 
         HousingType housingType = recruitment != null ? null : mapMainHousingType(
-            textOrNull(announcement, "HOUSE_SECD"),
-            textOrNull(announcement, "HOUSE_DTL_SECD"),
-            textOrNull(announcement, "RENT_SECD"));
+            stringTextOrNull(announcement, "HOUSE_SECD"),
+            stringTextOrNull(announcement, "HOUSE_DTL_SECD"),
+            stringTextOrNull(announcement, "RENT_SECD"));
 
         return new Notice(
             key,
@@ -143,14 +147,23 @@ public class CheongyakHomeMapper {
 
     /**
      * 청약홈 본청약(MAIN) 원천 코드로 주택 유형을 판별합니다(#404).
-     * HOUSE_SECD=01(APT), HOUSE_DTL_SECD=01(민영), RENT_SECD=0(분양주택)이 모두 맞을 때만 PRIVATE_APT입니다.
-     * 코드가 하나라도 누락·빈 값이면 null(기존 확인 값 보존), 모두 있는데 조건이 다르면 UNKNOWN입니다.
+     * 원천에서 확인된 등록 코드(HOUSE_SECD 01·09·10, HOUSE_DTL_SECD 01·03, RENT_SECD 0·1·2)만 판별 근거로 삼습니다.
+     * 01/01/0이면 PRIVATE_APT, 세 값이 모두 등록 코드이면서 01/01/0이 아니면 UNKNOWN(명시적 반증),
+     * 하나라도 누락·빈 값·미등록이면 null(기존 확인 값 보존)을 돌려줍니다.
      */
     static HousingType mapMainHousingType(String houseSecd, String houseDtlSecd, String rentSecd) {
         if (houseSecd == null || houseDtlSecd == null || rentSecd == null) {
             return null;
         }
-        if ("01".equals(houseSecd.trim()) && "01".equals(houseDtlSecd.trim()) && "0".equals(rentSecd.trim())) {
+        String house = houseSecd.trim();
+        String detail = houseDtlSecd.trim();
+        String rent = rentSecd.trim();
+        if (!KNOWN_HOUSE_SECD.contains(house)
+                || !KNOWN_HOUSE_DTL_SECD.contains(detail)
+                || !KNOWN_RENT_SECD.contains(rent)) {
+            return null;
+        }
+        if ("01".equals(house) && "01".equals(detail) && "0".equals(rent)) {
             return HousingType.PRIVATE_APT;
         }
         return HousingType.UNKNOWN;
@@ -360,6 +373,21 @@ public class CheongyakHomeMapper {
                 return null;
             }
         }
+    }
+
+    /**
+     * JSON 문자열 노드만 읽습니다. 불리언·숫자·객체·배열·공백뿐인 값은 null로 돌려줍니다(#404).
+     */
+    private String stringTextOrNull(JsonNode node, String field) {
+        if (node == null || !node.has(field)) {
+            return null;
+        }
+        JsonNode valueNode = node.get(field);
+        if (valueNode == null || !valueNode.isString()) {
+            return null;
+        }
+        String value = valueNode.asString();
+        return value == null || value.isBlank() ? null : value;
     }
 
     /**

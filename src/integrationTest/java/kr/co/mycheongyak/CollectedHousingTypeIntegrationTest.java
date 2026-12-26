@@ -220,22 +220,22 @@ class CollectedHousingTypeIntegrationTest {
                 new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
                 List.of(remainingNotice), List.of()));
 
-        // When 1: 문래 표본에 HOUSE_DTL_SECD까지 누락된 COMPLETE 응답을 재수집해도 PRIVATE_APT·PRIVATE가 유지된다.
-        JsonNode munraeMissingCodes = noticeRow("2026000560", "2026000560", "해링턴 플레이스 문래", null, null, null,
+        // When 1: fixture: 지문이 그대로인 문래 표본에 COMPLETE 01/01/2가 처음 들어오면 PRIVATE_APT·PRIVATE가 보존된다.
+        JsonNode munraeRentalCode = noticeRow("2026000560", "2026000560", "해링턴 플레이스 문래", "01", "01", "2",
                 "2026-11-13", "2026-11-23", "2026-11-25");
-        CheongyakHomeClient missingClient = stubMainClient(List.of(munraeMissingCodes),
+        CheongyakHomeClient rentalClient = stubMainClient(List.of(munraeRentalCode),
                 Map.of("2026000560", List.of(modelRow("2026000560", "2026000560", "01", 51))));
-        new AnnouncementSyncJob(missingClient, mapper, importService,
+        new AnnouncementSyncJob(rentalClient, mapper, importService,
                 Clock.fixed(Instant.parse("2026-12-15T00:00:00Z"), ZoneOffset.UTC)).sync(
                 new Scope("seoul-2026-11", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of("서울")),
                 List.of());
 
-        Map<String, Object> munraeAfterMissing = jdbc.queryForMap(
+        Map<String, Object> munraeAfterRental = jdbc.queryForMap(
                 "select housing_classification, housing_type, revision from announcement where id = 1024");
-        assertThat(munraeAfterMissing).containsEntry("housing_classification", "PRIVATE")
+        assertThat(munraeAfterRental).containsEntry("housing_classification", "PRIVATE")
                 .containsEntry("housing_type", "PRIVATE_APT");
-        long munraeAfterMissingRevision = ((Number) munraeAfterMissing.get("revision")).longValue();
-        assertThat(munraeAfterMissingRevision).isGreaterThanOrEqualTo(munraeBeforeRevision);
+        long munraeAfterRentalRevision = ((Number) munraeAfterRental.get("revision")).longValue();
+        assertThat(munraeAfterRentalRevision).isGreaterThanOrEqualTo(munraeBeforeRevision);
         long munraeSupplyId = jdbc.queryForObject(
                 "select id from announcement_supply where announcement_id = 1024 and type = 'GENERAL'", Long.class);
         long munraeModelId = jdbc.queryForObject(
@@ -243,12 +243,12 @@ class CollectedHousingTypeIntegrationTest {
         assertThat(eligibilityService.analyzeSupply(member, 1024L, munraeSupplyId, munraeModelId).reason())
                 .isNotEqualTo("UNSUPPORTED_SUPPLY");
 
-        // When 2: 문래 표본(VERIFIED 단지)에 COMPLETE 배치로 비분양 코드(01/01/2 → UNKNOWN)가 재수집돼도 PRIVATE_APT·PRIVATE가 보존된다.
-        JsonNode munraeRentalCode = noticeRow("2026000560", "2026000560", "해링턴 플레이스 문래", "01", "01", "2",
+        // When 2: 이후 문래 표본에 HOUSE_DTL_SECD까지 누락된 COMPLETE 응답을 재수집해도 PRIVATE_APT·PRIVATE가 유지된다.
+        JsonNode munraeMissingCodes = noticeRow("2026000560", "2026000560", "해링턴 플레이스 문래", null, null, null,
                 "2026-11-13", "2026-11-23", "2026-11-25");
-        CheongyakHomeClient rentalClient = stubMainClient(List.of(munraeRentalCode),
+        CheongyakHomeClient missingClient = stubMainClient(List.of(munraeMissingCodes),
                 Map.of("2026000560", List.of(modelRow("2026000560", "2026000560", "01", 51))));
-        new AnnouncementSyncJob(rentalClient, mapper, importService,
+        new AnnouncementSyncJob(missingClient, mapper, importService,
                 Clock.fixed(Instant.parse("2026-12-15T01:00:00Z"), ZoneOffset.UTC)).sync(
                 new Scope("seoul-2026-11", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of("서울")),
                 List.of());
@@ -256,7 +256,7 @@ class CollectedHousingTypeIntegrationTest {
         assertThat(jdbc.queryForMap("select housing_classification, housing_type, revision from announcement where id = 1024"))
                 .containsEntry("housing_classification", "PRIVATE")
                 .containsEntry("housing_type", "PRIVATE_APT")
-                .containsEntry("revision", munraeAfterMissingRevision);
+                .containsEntry("revision", munraeAfterRentalRevision);
         assertThat(eligibilityService.analyzeSupply(member, 1024L, munraeSupplyId, munraeModelId).reason())
                 .isNotEqualTo("UNSUPPORTED_SUPPLY");
 
@@ -390,6 +390,199 @@ class CollectedHousingTypeIntegrationTest {
                     assertThat(item.eligibilityStatus()).isNotEqualTo(MatchItemEligibilityStatus.MET);
                     assertThat(item.analysisState()).isNotEqualTo(MatchItemAnalysisState.ELIGIBLE);
                 });
+    }
+
+    /** 3-3. 단지가 VERIFIED로 확인된 일반 수집 공고도 COMPLETE 비분양 정정(01/01/2)은 정상 반영됩니다. */
+    @Test
+    void revisesVerifiedComplexCollectedNoticeOnCompleteNonSaleCorrection() {
+        var seoul = ZoneId.of("Asia/Seoul");
+        doReturn(Clock.fixed(Instant.parse("2026-11-12T15:00:00Z"), seoul)).when(clock).withZone(seoul);
+        var member = createEligibleMunraeMember();
+        Scope munraeScope = new Scope(
+                "seoul-2026-11", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울"));
+
+        ObjectNode officialDetail = officialMunraeDetail("01", "01", "0");
+        List<JsonNode> officialModels = officialMunraeModels();
+        new AnnouncementSyncJob(
+                stubMainClient(List.of(officialDetail), Map.of("2026000560", officialModels)),
+                mapper, importService, Clock.fixed(Instant.parse("2026-11-13T00:00:00Z"), ZoneOffset.UTC))
+                .sync(munraeScope, List.of());
+
+        long noticeId = jdbc.queryForObject(
+                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000560'",
+                Long.class);
+        long generalSupplyId = jdbc.queryForObject(
+                "select id from announcement_supply where announcement_id = ? and type = 'GENERAL'",
+                Long.class, noticeId);
+        long modelId = jdbc.queryForObject(
+                "select id from housing_model where announcement_id = ? and model_no = '01'",
+                Long.class, noticeId);
+        jdbc.update("update notice_complex set association_status = 'VERIFIED' where announcement_id = ?", noticeId);
+
+        assertThat(eligibilityService.analyzeSupply(member, noticeId, generalSupplyId, modelId).status())
+                .isEqualTo("MET");
+
+        ObjectNode rentalDetail = officialMunraeDetail("01", "01", "2");
+        new AnnouncementSyncJob(
+                stubMainClient(List.of(rentalDetail), Map.of("2026000560", officialModels)),
+                mapper, importService, Clock.fixed(Instant.parse("2026-11-13T01:00:00Z"), ZoneOffset.UTC))
+                .sync(munraeScope, List.of());
+
+        assertThat(storedAnnouncement("CHEONGYAKHOME", "2026000560", "2026000560"))
+                .containsEntry("housing_type", "UNKNOWN")
+                .containsEntry("revision", 2L);
+        assertThat(eligibilityService.analyzeSupply(member, noticeId, generalSupplyId, modelId).reason())
+                .isEqualTo("UNSUPPORTED_SUPPLY");
+    }
+
+    /** 3-4. 비문자열(RENT_SECD=true)이나 미등록 코드(RENT_SECD=9)는 COMPLETE에서도 기존 PRIVATE_APT와 자격을 덮지 않습니다. */
+    @Test
+    void ignoresNonStringAndUnregisteredCodesOnCollectedPrivateApt() {
+        var seoul = ZoneId.of("Asia/Seoul");
+        doReturn(Clock.fixed(Instant.parse("2026-11-12T15:00:00Z"), seoul)).when(clock).withZone(seoul);
+        var member = createEligibleMunraeMember();
+        Scope munraeScope = new Scope(
+                "seoul-2026-11", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울"));
+
+        ObjectNode officialDetail = officialMunraeDetail("01", "01", "0");
+        List<JsonNode> officialModels = officialMunraeModels();
+        new AnnouncementSyncJob(
+                stubMainClient(List.of(officialDetail), Map.of("2026000560", officialModels)),
+                mapper, importService, Clock.fixed(Instant.parse("2026-11-13T00:00:00Z"), ZoneOffset.UTC))
+                .sync(munraeScope, List.of());
+
+        long noticeId = jdbc.queryForObject(
+                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000560'",
+                Long.class);
+        long generalSupplyId = jdbc.queryForObject(
+                "select id from announcement_supply where announcement_id = ? and type = 'GENERAL'",
+                Long.class, noticeId);
+        long modelId = jdbc.queryForObject(
+                "select id from housing_model where announcement_id = ? and model_no = '01'",
+                Long.class, noticeId);
+
+        ObjectNode booleanRentDetail = officialMunraeDetail("01", "01", "0");
+        booleanRentDetail.put("RENT_SECD", true);
+        new AnnouncementSyncJob(
+                stubMainClient(List.of(booleanRentDetail), Map.of("2026000560", officialModels)),
+                mapper, importService, Clock.fixed(Instant.parse("2026-11-13T01:00:00Z"), ZoneOffset.UTC))
+                .sync(munraeScope, List.of());
+
+        assertThat(storedAnnouncement("CHEONGYAKHOME", "2026000560", "2026000560"))
+                .containsEntry("housing_type", "PRIVATE_APT")
+                .containsEntry("housing_classification", "PRIVATE")
+                .containsEntry("revision", 1L);
+        assertThat(eligibilityService.analyzeSupply(member, noticeId, generalSupplyId, modelId).status())
+                .isEqualTo("MET");
+
+        ObjectNode unregisteredRentDetail = officialMunraeDetail("01", "01", "9");
+        new AnnouncementSyncJob(
+                stubMainClient(List.of(unregisteredRentDetail), Map.of("2026000560", officialModels)),
+                mapper, importService, Clock.fixed(Instant.parse("2026-11-13T02:00:00Z"), ZoneOffset.UTC))
+                .sync(munraeScope, List.of());
+
+        assertThat(storedAnnouncement("CHEONGYAKHOME", "2026000560", "2026000560"))
+                .containsEntry("housing_type", "PRIVATE_APT")
+                .containsEntry("housing_classification", "PRIVATE")
+                .containsEntry("revision", 1L);
+        assertThat(eligibilityService.analyzeSupply(member, noticeId, generalSupplyId, modelId).status())
+                .isEqualTo("MET");
+
+        // 신규 공고에서 housingType이 null이어도 DB에는 UNKNOWN으로 저장되고 NULL 제약 오류가 발생하지 않는다.
+        JsonNode newUnregistered = noticeRow("2026000955", "2026000955", "미등록 코드 신규 공고", "01", "01", "9",
+                "2026-12-01", "2026-12-20", "2026-12-30");
+        JsonNode newModel = modelRow("2026000955", "2026000955", "01", 10);
+        new AnnouncementSyncJob(
+                stubMainClient(List.of(newUnregistered), Map.of("2026000955", List.of(newModel))),
+                mapper, importService, Clock.fixed(Instant.parse("2026-12-10T00:00:00Z"), ZoneOffset.UTC))
+                .sync(seoulScope(), List.of());
+        assertThat(storedAnnouncement("CHEONGYAKHOME", "2026000955", "2026000955"))
+                .containsEntry("housing_type", "UNKNOWN")
+                .containsEntry("revision", 1L);
+    }
+
+    /** 3-5. PARTIAL·미등록 코드에서는 유형과 분류를 함께 보존하고, COMPLETE 명시 반증에서만 함께 갱신합니다. */
+    @Test
+    void preservesBothHousingTypeAndClassificationUntilCompleteExplicitDisproof() {
+        var seoul = ZoneId.of("Asia/Seoul");
+        doReturn(Clock.fixed(Instant.parse("2026-11-12T15:00:00Z"), seoul)).when(clock).withZone(seoul);
+        var member = createEligibleMunraeMember();
+        Scope munraeScope = new Scope(
+                "seoul-2026-11", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울"));
+
+        ObjectNode officialDetail = officialMunraeDetail("01", "01", "0");
+        List<JsonNode> officialModels = officialMunraeModels();
+        new AnnouncementSyncJob(
+                stubMainClient(List.of(officialDetail), Map.of("2026000560", officialModels)),
+                mapper, importService, Clock.fixed(Instant.parse("2026-11-13T00:00:00Z"), ZoneOffset.UTC))
+                .sync(munraeScope, List.of());
+
+        long noticeId = jdbc.queryForObject(
+                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000560'",
+                Long.class);
+        long generalSupplyId = jdbc.queryForObject(
+                "select id from announcement_supply where announcement_id = ? and type = 'GENERAL'",
+                Long.class, noticeId);
+        long modelId = jdbc.queryForObject(
+                "select id from housing_model where announcement_id = ? and model_no = '01'",
+                Long.class, noticeId);
+
+        // 1) 모델 페이지 실패로 PARTIAL인 배치에 01/03/0 → PRIVATE_APT·PRIVATE·revision·자격 MET 유지
+        ObjectNode nationalDetail = officialMunraeDetail("01", "03", "0");
+        CheongyakHomeClient partialModelFailClient = mock(CheongyakHomeClient.class);
+        when(partialModelFailClient.fetchAnnouncements(any(), any(), eq("서울"), eq(1)))
+                .thenReturn(new RawPage(1, true, 1, List.of(nationalDetail)));
+        when(partialModelFailClient.fetchModels(eq("2026000560"), eq("2026000560"), eq(1)))
+                .thenReturn(new RawPage(1, false, 0, List.of()));
+        new AnnouncementSyncJob(
+                partialModelFailClient, mapper, importService,
+                Clock.fixed(Instant.parse("2026-11-13T01:00:00Z"), ZoneOffset.UTC))
+                .sync(munraeScope, List.of());
+
+        assertThat(storedAnnouncement("CHEONGYAKHOME", "2026000560", "2026000560"))
+                .containsEntry("housing_type", "PRIVATE_APT")
+                .containsEntry("housing_classification", "PRIVATE")
+                .containsEntry("revision", 1L);
+        assertThat(eligibilityService.analyzeSupply(member, noticeId, generalSupplyId, modelId).status())
+                .isEqualTo("MET");
+
+        // 2) COMPLETE 01/03 + 미등록 RENT_SECD("9") → 유형·분류·revision·자격 MET 유지
+        ObjectNode nationalUnregisteredRent = officialMunraeDetail("01", "03", "9");
+        new AnnouncementSyncJob(
+                stubMainClient(List.of(nationalUnregisteredRent), Map.of("2026000560", officialModels)),
+                mapper, importService, Clock.fixed(Instant.parse("2026-11-13T02:00:00Z"), ZoneOffset.UTC))
+                .sync(munraeScope, List.of());
+
+        assertThat(storedAnnouncement("CHEONGYAKHOME", "2026000560", "2026000560"))
+                .containsEntry("housing_type", "PRIVATE_APT")
+                .containsEntry("housing_classification", "PRIVATE")
+                .containsEntry("revision", 1L);
+        assertThat(eligibilityService.analyzeSupply(member, noticeId, generalSupplyId, modelId).status())
+                .isEqualTo("MET");
+
+        // 3) COMPLETE 01/03/0 → UNKNOWN·NATIONAL, revision 정확히 +1, 자격 UNSUPPORTED_SUPPLY
+        new AnnouncementSyncJob(
+                stubMainClient(List.of(nationalDetail), Map.of("2026000560", officialModels)),
+                mapper, importService, Clock.fixed(Instant.parse("2026-11-13T03:00:00Z"), ZoneOffset.UTC))
+                .sync(munraeScope, List.of());
+
+        assertThat(storedAnnouncement("CHEONGYAKHOME", "2026000560", "2026000560"))
+                .containsEntry("housing_type", "UNKNOWN")
+                .containsEntry("housing_classification", "NATIONAL")
+                .containsEntry("revision", 2L);
+        assertThat(eligibilityService.analyzeSupply(member, noticeId, generalSupplyId, modelId).reason())
+                .isEqualTo("UNSUPPORTED_SUPPLY");
+
+        // 4) 같은 COMPLETE 01/03/0 반복 수집 → revision 유지
+        new AnnouncementSyncJob(
+                stubMainClient(List.of(nationalDetail), Map.of("2026000560", officialModels)),
+                mapper, importService, Clock.fixed(Instant.parse("2026-11-13T04:00:00Z"), ZoneOffset.UTC))
+                .sync(munraeScope, List.of());
+
+        assertThat(storedAnnouncement("CHEONGYAKHOME", "2026000560", "2026000560"))
+                .containsEntry("housing_type", "UNKNOWN")
+                .containsEntry("housing_classification", "NATIONAL")
+                .containsEntry("revision", 2L);
     }
 
     /** 4. 등록 규칙이 없는 수집 민영 공고는 자격·가점·요약·추천 모두 확정 결과를 내지 않고 보류합니다. */
