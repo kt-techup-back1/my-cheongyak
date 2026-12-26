@@ -140,6 +140,10 @@ curl -i -X POST http://localhost:8080/api/v1/auth/login -H 'Origin: http://local
 
 비회원 임시 답변과 자격 분석은 `GUEST_API_ENABLED`로 여닫습니다. `local`·`shared-dev`·`development`·`test`·`demo`는 기본 켜짐, 프로필 없음(운영)은 기본 꺼짐입니다. 추천·자격 요약·가점·시설·도보 경로도 같은 설정을 따르지만 운영에서는 설정을 켜도 열리지 않습니다.
 
+### 카카오맵 화면 설정
+
+지도 표시와 주소·단지 검색에 `KAKAO_MAPS_JS_KEY`를 사용합니다. 카카오디벨로퍼스 앱에서 카카오맵을 활성화하고 JavaScript 키의 SDK 도메인에 실제 접속 주소(예: `http://localhost:8080`)를 등록합니다. 자세한 설정은 [프런트엔드 안내](../frontend/README.md#카카오맵-연결)를 참고하세요.
+
 ### 카카오 로그인 설정
 
 카카오 로그인 API는 개발 프로필에서만 열립니다. `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET`, Redirect URI 중 하나라도 비면 앱은 뜨고 카카오 로그인만 `503`을 반환합니다. `local` 프로필은 `.env` 파일을 읽지 않으므로 OS 환경변수나 IDE 실행 구성에 넣습니다.
