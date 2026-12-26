@@ -158,6 +158,9 @@ my-cheongyak:
     service-key: ${DATA_GO_SERVICE_KEY:}
     # #215 판정 가드 병합 전까지 잔여세대·임의공급 수동 수집 단계를 꺼 둡니다(#209).
     remaining-enabled: false
+  frontend:
+    # 웹 지도 렌더링에 쓰는 공개용 JavaScript 키입니다.
+    kakao-maps-js-key: ${KAKAO_MAPS_JS_KEY:}
   # 카카오 도보 길찾기(KakaoWalkingRouteProvider, #190). 키가 비어 있으면 경로는 ROUTE_FAILED입니다.
   kakao:
     base-url: https://dapi.kakao.com

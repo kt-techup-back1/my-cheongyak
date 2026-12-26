@@ -9,5 +9,5 @@ export function safeExternalUrl(url: string | null | undefined): string | null {
   }
 }
 
-export const naverSearchUrl = (query: string) =>
-  `https://map.naver.com/p/search/${encodeURIComponent(query)}`;
+export const kakaoMapSearchUrl = (query: string) =>
+  `https://map.kakao.com/link/search/${encodeURIComponent(query)}`;
