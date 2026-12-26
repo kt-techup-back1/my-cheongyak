@@ -1,6 +1,8 @@
 package kr.co.mycheongyak.eligibility.domain;
 
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.AccountType;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.OverseasStay;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Residence;
@@ -32,6 +34,65 @@ class EligibilityEvaluatorTest {
     private JsonNode fixture;
     private EligibilitySource.Model model;
     private EligibilitySource munrae;
+
+    @ParameterizedTest
+    @CsvSource({
+            "SEOUL, REGULATED, UNKNOWN, REGULATED",
+            "GYEONGGI, NOT_REGULATED, REGULATED, REGULATED",
+            "GYEONGGI, NOT_REGULATED, NOT_REGULATED, NOT_REGULATED",
+            "SEOUL, UNKNOWN, NOT_REGULATED, UNKNOWN",
+            "SEOUL, UNKNOWN, UNKNOWN, UNKNOWN",
+            "BUSAN, REGULATED, REGULATED, UNKNOWN"
+    })
+    void selectsCommonGeneralRules(String region, RegulationStatus speculative, RegulationStatus adjustment,
+                                   RegulationStatus expected) {
+        var source = new EligibilitySource(1, 1, "other", munrae.noticeDate(), OFFICIAL_URL, region, "ACTIVE",
+                "PRIVATE", null, 1, "GENERAL", model, List.of(),
+                new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null),
+                HousingType.PRIVATE_APT, new EligibilitySource.RegulatedArea(speculative, adjustment));
+
+        var selection = catalog.select(source);
+
+        assertThat(selection.lawRuleSetKey()).isEqualTo(catalog.select(munrae).lawRuleSetKey());
+        assertThat(selection.noticeRuleSetKey()).isNull();
+        assertThat(selection.commonGeneralRegulation()).isEqualTo(expected);
+        assertThat(catalog.verifiedNotice(source, selection)).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "REGULATED, 12, NOT_MET, 41131, UNKNOWN",
+            "NOT_REGULATED, 11, NOT_MET, 41131, UNKNOWN",
+            "NOT_REGULATED, 12, UNKNOWN, 41135, UNKNOWN",
+            "NOT_REGULATED, 23, UNKNOWN, 41111, NOT_MET",
+            "NOT_REGULATED, 24, MET, 41111, NOT_MET"
+    })
+    void evaluatesCommonRules(RegulationStatus status, int months, String period, String district, String priority) {
+        var date = munrae.noticeDate();
+        var source = new EligibilitySource(1, 1, "other", date, OFFICIAL_URL, "GYEONGGI", "ACTIVE",
+                "PRIVATE", List.of("41131"), 1, "GENERAL", model, List.of(),
+                new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null),
+                HousingType.PRIVATE_APT, new EligibilitySource.RegulatedArea(status, status));
+        var residence = new Residence("41", district, OverseasStay.NO, null, null, "41", date, null, null);
+        var account = new Subscription(true, AccountType.HOUSING_SUBSCRIPTION_SAVINGS, date.minusMonths(months),
+                null, null, null, null, 2_000_000L, null);
+        var answers = new ApplicantRole.Personal(date.minusYears(30), null, residence, account, null, null, null, null);
+
+        var result = evaluator.evaluate(source, answers, catalog.selectMember(source));
+
+        assertThat(check(result, REGIONAL_PRIORITY).status()).isEqualTo(priority);
+        assertThat(check(result, "SUBSCRIPTION_ACCOUNT_PERIOD").status()).isEqualTo(period);
+        assertThat(check(result, ACCOUNT_AMOUNT).status()).isEqualTo("MET");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "11, 85, 3000000", "11, 85.01, 6000000", "28, 102, 4000000",
+            "28, 102.01, 7000000", "41, 135, 4000000", "41, 135.01, 5000000"
+    })
+    void depositUsesResidenceAndInclusiveAreaLimits(String sido, BigDecimal area, long expected) {
+        assertThat(RuleSetCatalog.commonDepositMinimum(sido, area)).isEqualTo(expected);
+    }
 
     // 06-3 §7 공고표 원 단위 상한 30개를 계산식과 독립적으로 비교한다.
     @ParameterizedTest

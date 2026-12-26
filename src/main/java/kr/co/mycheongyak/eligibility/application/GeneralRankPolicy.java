@@ -3,6 +3,8 @@ package kr.co.mycheongyak.eligibility.application;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.AssumedGroup;
 import kr.co.mycheongyak.eligibility.application.ReferenceDatePolicy.Check;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
+import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.WinningOwner;
 
@@ -10,22 +12,31 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
-/** 문래 민영 일반공급 제28조. 지역 우선과 가점용 무주택 여부는 순위에서 제외한다. */
+/** 민영 일반공급 제28조. 지역 우선과 가점용 무주택 여부는 순위에서 제외한다. */
 record GeneralRankPolicy(LocalDate date) {
-    private static final List<String> FIRST_ONLY = List.of("SUBSCRIPTION_ACCOUNT_AMOUNT",
-            "SUBSCRIPTION_ACCOUNT_PERIOD", "HOUSEHOLDER", "HOUSEHOLD_UNDER_TWO_HOMES", "NO_RECENT_WIN");
+    private static final Set<String> ACCOUNT = Set.of("SUBSCRIPTION_ACCOUNT_AMOUNT", "SUBSCRIPTION_ACCOUNT_PERIOD");
+    private static final Set<String> REGULATED_ONLY = Set.of("HOUSEHOLDER", "HOUSEHOLD_UNDER_TWO_HOMES", "NO_RECENT_WIN");
 
-    String rank(List<ConditionCheck> checks) {
+    String rank(List<ConditionCheck> checks, RuleSetCatalog.Selection selection) {
+        var regulation = selection.commonGeneralRegulation();
+        // 문래는 기존처럼 순위와 신청 자격을 분리하고, 공통 규칙은 제58조 확인 후 순위를 낸다.
+        if (selection.noticeRuleSetKey() == null && (regulation == null || regulation == RegulationStatus.UNKNOWN
+                || !met(checks, "DISQUALIFIED_WIN"))) {
+            return "UNKNOWN";
+        }
+        boolean regulated = regulation != RegulationStatus.NOT_REGULATED;
         if (!met(checks, "MINIMUM_ADULT_AGE") || !met(checks, "APPLICATION_RESIDENCE")
                 || !met(checks, "SUBSCRIPTION_ACCOUNT_TYPE") || !met(checks, "SUBSCRIPTION_ACCOUNT_AVAILABLE")
                 || !met(checks, "REWINNING_RESTRICTION")) {
             return "UNKNOWN";
         }
-        if (FIRST_ONLY.stream().allMatch(code -> met(checks, code))) {
+        if (ACCOUNT.stream().allMatch(code -> met(checks, code))
+                && (!regulated || REGULATED_ONLY.stream().allMatch(code -> met(checks, code)))) {
             return "FIRST";
         }
         // 1순위 조건의 정보 부족만으로 2순위에 배정하지 않는다.
-        boolean failed = checks.stream().anyMatch(c -> FIRST_ONLY.contains(c.conditionCode())
+        boolean failed = checks.stream().anyMatch(c -> (ACCOUNT.contains(c.conditionCode())
+                || regulated && REGULATED_ONLY.contains(c.conditionCode()))
                 && "NOT_MET".equals(c.status()) && !Boolean.TRUE.equals(c.assumedCurrentState()));
         return failed ? "SECOND" : "UNKNOWN";
     }

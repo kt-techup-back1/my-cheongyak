@@ -23,6 +23,20 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
     private static final LocalDate CHILD_FROM = LocalDate.of(2024, 6, 19);
     private enum Decision { PASS, FAIL, MISSING, REVIEW, EXTRA }
 
+    List<ConditionCheck> unregulatedGeneral(DisqualifiedWinPolicy.Answers cancellations) {
+        // 제54조제1항의 비규제 민영주택 예외는 제58조 선정 제한에 적용되지 않는다.
+        var exempt = new ConditionCheck("REWINNING_RESTRICTION", "재당첨 제한", "APPLICATION", "MET",
+                "비규제지역 민영주택은 제54조 재당첨 제한 대상에서 제외됩니다.", url, null);
+        return List.of(exempt, disqualifiedWin(Optional.of(cancellations)));
+    }
+
+    private ConditionCheck disqualifiedWin(Optional<DisqualifiedWinPolicy.Answers> cancellations) {
+        var restriction = new DisqualifiedWinPolicy(policy.date(), url);
+        var housingDate = policy.effectiveConfirmationDate(policy.dates().housingConfirmedOn());
+        return cancellations.map(answers -> restriction.evaluate(role, answers.self(), answers.spouse(), housingDate))
+                .orElseGet(restriction::unavailable);
+    }
+
     List<ConditionCheck> evaluate(ProfileAnswersSnapshot profile, Optional<Set<String>> keys) {
         return evaluate(profile, keys, Optional.empty());
     }
@@ -109,10 +123,7 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
         }
         boolean assumed = complete.assumedCurrentState();
         checks.add(rewinningRestriction(effective, rewinning, assumed));
-        var restriction = new DisqualifiedWinPolicy(policy.date(), url);
-        var housingDate = policy.effectiveConfirmationDate(policy.dates().housingConfirmedOn());
-        checks.add(cancellations.map(answers -> restriction.evaluate(role, answers.self(), answers.spouse(), housingDate))
-                .orElseGet(restriction::unavailable));
+        checks.add(disqualifiedWin(cancellations));
         if (family == null) {
             return checks;
         }

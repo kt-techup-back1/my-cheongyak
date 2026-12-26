@@ -15,6 +15,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingTy
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateNotice;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
@@ -131,26 +132,28 @@ public class MemberEligibilityService {
             reason = "MISSING_NOTICE_EVIDENCE";
         } else {
             selection = rules.selectMember(source);
+            boolean verified = selection.hasVerifiedRules();
             if (profile == null) {
-                reason = selection.noticeRuleSetKey() == null ? "RULE_NOT_VERIFIED" : "MORE_INPUT_REQUIRED";
+                reason = verified ? "MORE_INPUT_REQUIRED" : "RULE_NOT_VERIFIED";
             } else {
                 var personal = role.personal(profile);
                 var evaluation = evaluator.evaluate(source, personal, selection);
                 priority = evaluation.priorityGroup();
                 checks.addAll(evaluation.checks());
                 reason = evaluation.reason();
-                if (selection.noticeRuleSetKey() != null) {
+                if (verified) {
                     applyDates(source, profile, checks, dated, rules.officialPriceBaseYear(source, selection),
-                            family, role, personal, cancellations);
+                            family, role, personal, cancellations,
+                            selection.commonGeneralRegulation() == RegulationStatus.NOT_REGULATED);
                     if (SpecialIncomePolicy.appliesTo(family)) {
                         var income = new SpecialIncomePolicy(rules.incomeRules(source, selection));
                         checks.add(income.evaluate(family, profile, source.noticeDate(), source.officialUrl()));
                     }
                     if (family == null && !source.noticeDate().isAfter(today)) {
-                        rank = new GeneralRankPolicy(source.noticeDate()).rank(checks);
+                        rank = new GeneralRankPolicy(source.noticeDate()).rank(checks, selection);
                     }
                 }
-                if (selection.noticeRuleSetKey() == null && !"MISSING_NOTICE_EVIDENCE".equals(reason)) {
+                if (!verified && !"MISSING_NOTICE_EVIDENCE".equals(reason)) {
                     reason = "RULE_NOT_VERIFIED";
                 }
             }
@@ -211,13 +214,13 @@ public class MemberEligibilityService {
                                    List<ConditionCheck> checks, List<ReferenceDatePolicy.Check> dated,
                                    Integer priceYear, FamilySupply family, ApplicantRole role,
                                    ApplicantRole.Personal personal,
-                                   Answers cancellations) {
+                                   Answers cancellations, boolean unregulatedGeneral) {
         var dates = profile.confirmationDates();
         var policy = new ReferenceDatePolicy(source.noticeDate(), dates == null
                 ? new ProfileAnswersSnapshot.ConfirmationDates(null, null, null, null, null, null, null) : dates);
         var applicant = profile.applicant();
         String scope = family == null ? "RANK" : "APPLICATION";
-        if (family == null || family.requiresHead()) {
+        if (!unregulatedGeneral && (family == null || family.requiresHead())) {
             var head = policy.householder(personal.householder());
             dated.add(head);
             checks.add(condition("HOUSEHOLDER", "세대주", scope, head, source.officialUrl()));
@@ -239,22 +242,21 @@ public class MemberEligibilityService {
         checks.add(condition("SUBSCRIPTION_ACCOUNT_AVAILABLE", "공고일 청약통장 가입",
                 "SUBSCRIPTION_ACCOUNT", available, source.officialUrl()));
         var restrictions = new SpecialWinningPolicy(policy, family, role, source.officialUrl());
-        var memberKeys = homes.winningMemberKeys(profile);
-        var winningChecks = restrictions.evaluate(profile, memberKeys, Optional.of(cancellations));
+        var memberKeys = unregulatedGeneral ? Optional.<java.util.Set<String>>empty() : homes.winningMemberKeys(profile);
+        var winningChecks = unregulatedGeneral ? restrictions.unregulatedGeneral(cancellations)
+                : restrictions.evaluate(profile, memberKeys, Optional.of(cancellations));
         checks.addAll(winningChecks);
         for (var check : winningChecks) {
             if ("DISQUALIFIED_WIN".equals(check.conditionCode()) && Boolean.TRUE.equals(check.assumedCurrentState())) {
                 dated.add(new ReferenceDatePolicy.Check(EligibilityResult.AssumedGroup.HOUSING, check.status(), true, null));
             }
         }
-        if (family == null) {
+        if (family == null && !unregulatedGeneral) {
             var wins = role.sharesHousehold(profile, source.noticeDate()) && memberKeys.isPresent()
                     ? new GeneralRankPolicy(source.noticeDate()).recentWins(profile, policy, memberKeys.get())
                     : policy.householdComplete(null);
             dated.add(wins);
             checks.add(condition("NO_RECENT_WIN", "세대 내 최근 5년 당첨 없음", scope, wins, source.officialUrl()));
-        }
-        if (family == null) {
             var count = homes.fewerThanTwo(profile, role);
             checks.add(condition("HOUSEHOLD_UNDER_TWO_HOMES", "세대 2주택 미만", scope, count, source.officialUrl()));
         }
@@ -436,7 +438,10 @@ public class MemberEligibilityService {
         var dependentRules = RuleSetCatalog.dependentRulesOn(source.noticeDate());
         boolean generalOrElder = "GENERAL".equals(source.supplyType())
                 || FamilySupply.from(source.supplyType()) == FamilySupply.ELDERLY_PARENT_SUPPORT;
-        if (profile != null && generalOrElder && eligibility.noticeRuleSetKey() != null
+        var selection = rules.selectMember(source);
+        boolean common = selection.hasVerifiedRules() && selection.noticeRuleSetKey() == null;
+        boolean regulated = rules.isRegulatedArea(source);
+        if (profile != null && generalOrElder && selection.hasVerifiedRules()
                 && eligibility.evaluationBasis() == EligibilityResult.EvaluationBasis.CONFIRMED) {
             // 주택형을 받지 않는 API이므로 같은 버전의 모든 공급 주택형에서 일치하는 순위만 노출한다.
             var models = announcements.findActiveCandidatesByIds(List.of(announcementId)).stream()
@@ -452,16 +457,17 @@ public class MemberEligibilityService {
                         ? results.getFirst().rankGroup() : "UNKNOWN";
                 var requirements = new AnnouncementScore.Requirements(commonDepositMinimum(profile, models, results),
                         accountPeriodMetOn(profile, models, results), residenceMetOn(profile, source, results),
-                        rules.isRegulatedArea(source), dependentRules);
+                        regulated, dependentRules, common);
                 return AnnouncementScore.calculate(source, profile, eligibility, rank, requirements);
             }
         }
-        var requirements = profile == null
-                ? new AnnouncementScore.Requirements(null, null, null, rules.isRegulatedArea(source), dependentRules)
+        var requirements = profile == null || common
+                ? new AnnouncementScore.Requirements(null, null, null, regulated, dependentRules, common)
                 : new AnnouncementScore.Requirements(commonDepositMinimum(profile, List.of(source), List.of(eligibility)),
                 accountPeriodMetOn(profile, List.of(source), List.of(eligibility)),
-                residenceMetOn(profile, source, List.of(eligibility)), rules.isRegulatedArea(source), dependentRules);
-        return AnnouncementScore.calculate(source, profile, eligibility, eligibility.rankGroup(), requirements);
+                residenceMetOn(profile, source, List.of(eligibility)), regulated, dependentRules);
+        return AnnouncementScore.calculate(source, profile, eligibility, common ? "UNKNOWN" : eligibility.rankGroup(),
+                requirements);
     }
 
     private static boolean confirmedQuantity(EligibilitySource source) {
@@ -489,7 +495,8 @@ public class MemberEligibilityService {
 
     private LocalDate accountPeriodMetOn(ProfileAnswersSnapshot profile, List<EligibilitySource> models,
                                         List<EligibilityResult> results) {
-        if (profile.subscription() == null) {
+        if (profile.subscription() == null || (results.getFirst().noticeRuleSetKey() == null
+                && !allConfirmedNotMet(results, "SUBSCRIPTION_ACCOUNT_PERIOD"))) {
             return null;
         }
         var joined = profile.subscription().accountQualifyingJoinedOn();
@@ -499,7 +506,8 @@ public class MemberEligibilityService {
 
     private Long commonDepositMinimum(ProfileAnswersSnapshot profile, List<EligibilitySource> models,
                                       List<EligibilityResult> results) {
-        if (profile.residence() == null) {
+        if (profile.residence() == null || (results.getFirst().noticeRuleSetKey() == null
+                && !allConfirmedNotMet(results, "SUBSCRIPTION_ACCOUNT_AMOUNT"))) {
             return null;
         }
         var minimums = models.stream().map(model -> rules.memberDepositMinimum(model, profile.residence().currentSidoCode()))
