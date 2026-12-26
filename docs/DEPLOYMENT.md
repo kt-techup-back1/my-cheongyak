@@ -256,6 +256,84 @@ docker exec mc-deploy-db-1 psql -U postgres -c 'DROP DATABASE "mycheongyak_befor
 
 방문자 IP는 `FORWARD_HEADERS_STRATEGY=native`(#373)로 구분합니다. 이 터널 말고 다른 프록시를 앞에 두면 다시 확인합니다.
 
+## 재부팅 복구 검증
+
+실제 맥미니 재부팅은 운영자가 직접 수행합니다.
+
+### 무인 복구에 필요한 조건 확인
+
+```bash
+fdesetup status                                                       # 무인 자동 로그인을 쓰려면 FileVault 해제 필요
+defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser # 자동 로그인 계정 설정 여부 확인
+pmset -g | grep -E 'autorestart |^ sleep '                            # 정전 자동 기동(autorestart 1)·잠자기 방지(sleep 0) 확인
+mc-deploy status                                                      # 현재 커밋·컨테이너 healthy 확인
+```
+
+> FileVault 해제와 자동 로그인은 기기를 직접 만질 수 있는 사람에게 보안이 약해지는 절충이므로, 물리적 접근이 통제되는 환경에서만 사용합니다.
+
+### 로그인 전후로 켜지는 것
+
+- **로그인 전**: `sh.brew.colima.plist`와 `kr.co.mycheongyak.deploy.plist`는 모두 사용자 `~/Library/LaunchAgents/`에 등록돼 있어, macOS 로그인 화면 단계에서는 Docker·앱·터널·자동 배포가 시작되지 않습니다. 즉 이슈 #213의 "로그인하지 않은 상태" 조건은 시스템 `LaunchDaemon` 수준으로는 충족하지 않습니다.
+- **자동 로그인으로 보완**: FileVault 해제와 자동 로그인 조건을 충족하면 재부팅 직후 사용자 세션이 자동으로 열립니다. 세션이 열리면 `sh.brew.colima`(Colima VM·Docker 데몬) → `restart: unless-stopped` 정책의 `mc-deploy-db-1`·`mc-deploy-app-1`·`mc-deploy-tunnel-1` → `kr.co.mycheongyak.deploy`(5분 주기 자동 배포) 순으로 자동 복구됩니다. 두 조건 중 하나라도 빠져 있으면 사람이 로그인할 때까지 서비스가 열리지 않습니다.
+
+### 재부팅 뒤 확인 명령과 기대 결과
+
+재부팅이 끝나고 1~2분 뒤 아래 명령으로 확인합니다.
+
+```bash
+colima status                                                         # colima is running
+docker ps --filter name=mc-deploy --format 'table {{.Names}}\t{{.Status}}'
+mc-deploy status                                                      # 상태 확인: 정상
+curl -s http://127.0.0.1:24180/actuator/health                        # {"status":"UP"}
+launchctl print gui/$(id -u)/kr.co.mycheongyak.deploy | grep -E 'state|last exit'
+```
+
+- **기대 결과**: `mc-deploy-db-1`, `mc-deploy-app-1`, `mc-deploy-tunnel-1` 모두 `Up ... (healthy)`, 로컬 `/actuator/health` 200 `{"status":"UP"}`, 공개 주소 화면(`/`)과 공고 목록(`/api/v1/announcements`) 200 응답, launchd 작업 활성(`last exit code = 0`).
+
+### 실패 시 복구
+
+- Colima가 꺼져 있으면: `colima start` 실행 후 컨테이너가 자동으로 켜지는지 확인합니다.
+- 앱이나 DB가 꺼져 있으면: `mc-deploy deploy <현재 40자리 커밋 SHA>`로 재기동합니다.
+- 터널만 꺼져 있으면: `mc-deploy tunnel up`으로 켭니다.
+- 자동 배포가 등록되지 않았으면: 위 "자동 배포 켜기"의 `launchctl bootstrap` 명령을 다시 실행합니다.
+
+## 공개 서버 롤백 연습
+
+실제 공개 서버에서의 롤백 연습은 운영자가 직접 수행합니다.
+
+1. **현재·이전 이미지와 DB 버전 확인**
+   ```bash
+   mc-deploy status
+   ```
+   현재 커밋 SHA(복귀용으로 기록), 이전 이미지 존재 여부, 두 이미지의 DB 버전(`V<숫자>`)을 확인합니다. DB 버전이 다르면 위 "DB가 바뀐 뒤의 롤백" 표로 하위 호환 여부를 먼저 판단합니다.
+2. **자동 배포 일시 중지**
+   ```bash
+   mc-deploy pause 롤백 연습
+   ```
+3. **롤백 실행**
+   ```bash
+   mc-deploy rollback
+   # DB 버전이 다르고 호환이 확인된 경우에만: mc-deploy rollback --schema-confirmed
+   ```
+4. **롤백 결과 확인**
+   ```bash
+   mc-deploy status
+   curl -s http://127.0.0.1:24180/actuator/health
+   ```
+   현재 이미지가 이전 이미지로 바뀌었는지, 로컬 `/actuator/health`가 `{"status":"UP"}`인지, 공개 주소 화면(`/`)과 공고 목록(`/api/v1/announcements`)이 정상 응답하는지, `~/.config/mc-deploy/state/history.log`에 `manual-rollback`이 기록됐는지 확인합니다.
+5. **원래 버전 복귀**
+   ```bash
+   mc-deploy deploy <1단계에서 기록한 원래 40자리 커밋 SHA>
+   mc-deploy status
+   ```
+   로컬 상태 확인과 공개 주소 응답을 다시 확인합니다.
+6. **자동 배포 재개**
+   ```bash
+   mc-deploy resume
+   mc-deploy status    # "자동 배포: 멈추지 않음" 확인
+   ```
+- **예상 중단 시간**: 앱 교체 1회당 약 5~15초(`auto.log` 실측 기준 앱 기동·상태 확인 5~6초), 롤백과 복귀 2회 합계 약 10~30초입니다. DB와 터널 컨테이너는 유지되므로 중단은 앱 재기동 구간에 한정됩니다.
+
 ## 절차 시험
 
 배포 스크립트나 compose를 바꾸면 실행합니다. 1~2분 걸리고, 자기가 만든 이름(`mc-deploy-test-<PID>`)만 쓰고 지웁니다. CI에서는 실행하지 않습니다.
