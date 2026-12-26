@@ -4,6 +4,7 @@ import {
   extractAdminArea,
   hasConflictingAdminArea,
   hasConflictingSigungu,
+  isSpecificAddressQuery,
   matchKakaoAddress,
   matchKakaoPlace,
   normalizeNoticeAddress,
@@ -33,6 +34,18 @@ describe('normalizeNoticeAddress', () => {
     expect(normalizeNoticeAddress('경기도 화성시 동탄2신도시 A104BL')).toBe(
       '경기도 화성시 동탄2신도시 A104BL',
     );
+  });
+
+  it('숫자로 끝나는 블록·지구 주소는 구체적 도로명·지번 주소로 오인하지 않는다', () => {
+    expect(isSpecificAddressQuery('서울특별시 영등포구 문래동3가 27-1')).toBe(true);
+    expect(isSpecificAddressQuery('경기도 성남시 분당구 불정로 6')).toBe(true);
+    expect(isSpecificAddressQuery('경기도 김포시 고촌읍 신곡리 산 12-3')).toBe(true);
+    expect(isSpecificAddressQuery('서울특별시 영등포구 문래동3가 블록 3')).toBe(false);
+    expect(isSpecificAddressQuery('경기도 화성시 동탄2신도시 A-10')).toBe(false);
+    expect(
+      isSpecificAddressQuery('경기도 김포시 고촌읍 신곡리 김포신곡6지구 도시개발사업구역 A3BL'),
+    ).toBe(false);
+    expect(isSpecificAddressQuery('서울특별시 영등포구 문래동3가')).toBe(false);
   });
 });
 

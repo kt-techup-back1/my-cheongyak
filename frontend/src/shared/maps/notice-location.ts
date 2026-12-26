@@ -211,6 +211,15 @@ function toCoordinates(x: string, y: string): Coordinates | null {
   return null;
 }
 
+const ROAD_NUMBER_END_PATTERN = /(?:^|\s)[가-힣0-9]+(?:로|길)\s+\d+(?:-\d+)?$/;
+const JIBUN_NUMBER_END_PATTERN = /(?:^|\s)[가-힣0-9]+(?:동\d*가?|가|리)\s+(?:산\s*)?\d+(?:-\d+)?$/;
+
+/** 도로명 건물번호 또는 지번으로 끝나는 구체적 주소 문자열인지 판별합니다. */
+export function isSpecificAddressQuery(normalized: string): boolean {
+  const trimmed = normalized.trim();
+  return ROAD_NUMBER_END_PATTERN.test(trimmed) || JIBUN_NUMBER_END_PATTERN.test(trimmed);
+}
+
 function hasSpecificAddressNumber(roadAddress: string, jibunAddress: string): boolean {
   const road = normalizeNoticeAddress(roadAddress);
   const jibun = normalizeNoticeAddress(jibunAddress);
@@ -348,10 +357,16 @@ function mergeAdminArea(
  * 블록·동 주소만 있는 공고에 대해 `{ 시도 시군구 단지명 }` 키워드 검색 후보를 만듭니다.
  * 공고·단지 간 시·도, 시군구, 동·리가 충돌하면 단일 공고 핀 후보를 만들지 않습니다.
  */
-export function buildKeywordCandidates(input: NoticeLocationInput): KeywordCandidate[] {
+export function buildKeywordCandidates(
+  input: NoticeLocationInput,
+  fallbackAdmin?: Partial<AdminArea>,
+): KeywordCandidate[] {
   if (hasConflictingAdminArea(input)) return [];
 
-  const noticeAdmin = extractAdminArea(input.noticeAddress, input.region);
+  const noticeAdmin = mergeAdminArea(
+    extractAdminArea(input.noticeAddress, input.region),
+    fallbackAdmin ?? {},
+  );
   const complexes = input.complexes ?? [];
   const complexAdmins = complexes.map((complex) => ({
     name: complex.name,
@@ -522,6 +537,7 @@ async function resolveSingleInput(
   maps: KakaoMaps,
   signal: AbortSignal,
   searchAddressOnce: AddressSearchFn,
+  fallbackAdmin?: Partial<AdminArea>,
 ): Promise<Coordinates | null> {
   const expectedSido = input.region ? REGION_SIDO[input.region] : undefined;
   const rawAddresses = [
@@ -532,7 +548,7 @@ async function resolveSingleInput(
   for (const raw of rawAddresses) {
     if (!raw?.trim()) continue;
     const normalized = normalizeNoticeAddress(raw);
-    if (/\d$/.test(normalized)) addressQueries.add(normalized);
+    if (isSpecificAddressQuery(normalized)) addressQueries.add(normalized);
   }
 
   for (const query of addressQueries) {
@@ -541,7 +557,7 @@ async function resolveSingleInput(
     if (matched) return matched;
   }
 
-  for (const { query, candidateName, admin } of buildKeywordCandidates(input)) {
+  for (const { query, candidateName, admin } of buildKeywordCandidates(input, fallbackAdmin)) {
     const { results, pagination } = await searchKeyword(maps, query, signal);
     const matched = matchKakaoPlace(admin, candidateName, results, pagination);
     if (matched) return matched;
@@ -564,20 +580,24 @@ export async function resolveNoticeLocation(
   );
 }
 
-function hasResolvableCandidates(input: NoticeLocationInput): boolean {
+function hasResolvableCandidates(
+  input: NoticeLocationInput,
+  fallbackAdmin?: Partial<AdminArea>,
+): boolean {
   const rawAddresses = [
     input.noticeAddress,
     ...(input.complexes ?? []).map(({ address }) => address),
   ];
   const hasAddressQuery = rawAddresses.some(
-    (raw) => Boolean(raw?.trim()) && /\d$/.test(normalizeNoticeAddress(raw!)),
+    (raw) => Boolean(raw?.trim()) && isSpecificAddressQuery(normalizeNoticeAddress(raw!)),
   );
-  return hasAddressQuery || buildKeywordCandidates(input).length > 0;
+  return hasAddressQuery || buildKeywordCandidates(input, fallbackAdmin).length > 0;
 }
 
 /**
  * 1) 공고·단지 행정구역(시·도, 시군구, 읍·면, 동·리) 충돌이 있으면 단일 핀을 만들지 않습니다.
- * 2) 여러 단지가 있으면 공고 대표 주소(있는 경우)와 모든 단지가 하나의 동일 좌표로 검증될 때만 채택합니다.
+ * 2) 여러 단지가 있으면 공고 대표 주소(구체 주소인 경우)와 모든 단지가 각자 자기 주소 또는
+ *    자기 단지명 장소 검색으로 독립 검증되어 하나의 동일 좌표로 수렴할 때만 채택합니다.
  * 3) 정규화 원문 주소로 EXACT addressSearch를 호출하고, 블록·동 주소에 한해 검증된 keywordSearch를 사용합니다.
  */
 export async function resolveNoticeLocationWithPlaces(
@@ -592,15 +612,18 @@ export async function resolveNoticeLocationWithPlaces(
   const normalizedNotice = input.noticeAddress?.trim()
     ? normalizeNoticeAddress(input.noticeAddress)
     : '';
-  const noticeAddressQuery = /\d$/.test(normalizedNotice) ? normalizedNotice : null;
+  const noticeAddressQuery = isSpecificAddressQuery(normalizedNotice) ? normalizedNotice : null;
 
   if (complexes.length > 1) {
-    const complexInputs = complexes.map((complex) => ({
+    const noticeAdmin = extractAdminArea(input.noticeAddress, input.region);
+    // 주소가 없는 단지는 공고 대표 주소를 addressSearch용으로 상속하지 않고, 행정구역만 참고해 단지명 장소 검색으로 독립 검증합니다.
+    const complexInputs: NoticeLocationInput[] = complexes.map((complex) => ({
       region: input.region,
-      noticeAddress: complex.address?.trim() ? complex.address : input.noticeAddress,
+      noticeAddress: null,
       complexes: [complex],
+      title: null,
     }));
-    if (!complexInputs.every(hasResolvableCandidates)) return null;
+    if (!complexInputs.every((item) => hasResolvableCandidates(item, noticeAdmin))) return null;
 
     const maps = await loadKakaoMaps(appKey);
     signal.throwIfAborted();
@@ -627,7 +650,13 @@ export async function resolveNoticeLocationWithPlaces(
     }
 
     for (const complexInput of complexInputs) {
-      const coords = await resolveSingleInput(complexInput, maps, signal, searchAddressOnce);
+      const coords = await resolveSingleInput(
+        complexInput,
+        maps,
+        signal,
+        searchAddressOnce,
+        noticeAdmin,
+      );
       if (!coords) return null;
       resolved.set(`${coords.latitude},${coords.longitude}`, coords);
       if (resolved.size > 1) return null;

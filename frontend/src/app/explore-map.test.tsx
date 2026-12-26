@@ -909,9 +909,27 @@ it('공고 상세에서 대표 주소 없이 서로 다른 단지 주소가 여�
   expect(screen.queryByRole('link', { name: /카카오맵에서 주소 검색/ })).not.toBeInTheDocument();
 });
 
-it('공고 대표 주소가 검색돼도 서로 다른 구체 주소의 다중 단지는 미표시하고, 같은 좌표로 수렴하면 중복 주소 검색 없이 1회만 조회한다', async () => {
+it('공고 대표 주소가 검색돼도 다중 단지에서 주소 없는 단지는 대표 주소를 상속하지 않고 독립 검증하며, 동일 구체 주소는 1회만 조회한다', async () => {
+  keywordResponder = (query) => {
+    if (query === '서울특별시 중구 독립검증B단지') {
+      return {
+        results: [
+          {
+            place_name: '독립검증B단지',
+            road_address_name: '서울특별시 중구 시험로 6',
+            address_name: '서울특별시 중구 을지로1가 6',
+            x: '127',
+            y: '37.006',
+          },
+        ],
+        pagination: { hasNextPage: false },
+      };
+    }
+    return { results: [] };
+  };
   details = (id) => {
     if (id === '1') {
+      // 서로 다른 구체 주소의 2개 단지 -> 미표시
       return HttpResponse.json(
         detailOf(id, '서울특별시 중구 시험로 1', {
           complexes: [
@@ -921,24 +939,105 @@ it('공고 대표 주소가 검색돼도 서로 다른 구체 주소의 다중 �
         }),
       );
     }
+    if (id === '2') {
+      // B단지 address=null이고 keywordSearch도 미확인 -> 대표 주소 상속 금지, 미표시
+      return HttpResponse.json(
+        detailOf(id, '서울특별시 중구 시험로 5', {
+          complexes: [
+            { id: '21', name: 'A단지', address: '서울특별시 중구 시험로 5', housingModels: [] },
+            { id: '22', name: '미확인B단지', address: null, housingModels: [] },
+          ],
+        }),
+      );
+    }
+    if (id === '3') {
+      // B단지 address=null이지만 keywordSearch가 독립적으로 같은 좌표로 검증 -> 수렴 표시
+      return HttpResponse.json(
+        detailOf(id, '서울특별시 중구 시험로 6', {
+          complexes: [
+            { id: '31', name: 'A단지', address: '서울특별시 중구 시험로 6', housingModels: [] },
+            { id: '32', name: '독립검증B단지', address: null, housingModels: [] },
+          ],
+        }),
+      );
+    }
+    // 모든 단지가 대표 주소와 동일한 구체 주소 -> 수렴 표시 & searchAddress 1회만 호출
     return HttpResponse.json(
-      detailOf(id, '서울특별시 중구 시험로 5', {
+      detailOf(id, '서울특별시 중구 시험로 7', {
         complexes: [
-          { id: '21', name: '동일1단지', address: '서울특별시 중구 시험로 5', housingModels: [] },
-          { id: '22', name: '동일2단지', address: null, housingModels: [] },
+          { id: '41', name: '동일1단지', address: '서울특별시 중구 시험로 7', housingModels: [] },
+          { id: '42', name: '동일2단지', address: '서울특별시 중구 시험로 7', housingModels: [] },
         ],
       }),
     );
   };
 
   open(
-    announcement('1', '대표주소 서로다른 다중단지'),
-    announcement('2', '대표주소 동일 다중단지'),
+    announcement('1', '서로다른 구체주소 다중단지'),
+    announcement('2', '주소없는 미확인 B단지'),
+    announcement('3', '장소검색 독립수렴 B단지'),
+    announcement('4', '동일 구체주소 다중단지'),
   );
-  await status('표시 1건 · 위치를 못 찾은 1건');
-  expect(shown()).toHaveLength(1);
-  expect(shown()[0]!.options.position.latitude).toBe(37.005);
-  expect(addressQueries.filter((q) => q === '서울특별시 중구 시험로 5')).toHaveLength(1);
+  await status('표시 2건 · 위치를 못 찾은 2건');
+  expect(shown()).toHaveLength(2);
+  expect(shown().map((overlay) => overlay.options.position.latitude)).toEqual([37.006, 37.007]);
+  expect(addressQueries.filter((q) => q === '서울특별시 중구 시험로 7')).toHaveLength(1);
+});
+
+it('숫자로 끝나는 블록 주소는 addressSearch로 중단되지 않고 단일·다중 단지 모두 단지 주소와 장소 검색으로 정상 조회한다', async () => {
+  keywordResponder = (query) => {
+    if (
+      query === '서울특별시 영등포구 문래블록1단지' ||
+      query === '서울특별시 영등포구 문래블록2단지'
+    ) {
+      return {
+        results: [
+          {
+            place_name: query.replace('서울특별시 영등포구 ', ''),
+            address_name: '서울특별시 영등포구 문래동3가 27-1',
+            x: '126.895',
+            y: '37.517',
+          },
+        ],
+        pagination: { hasNextPage: false },
+      };
+    }
+    return { results: [] };
+  };
+  details = (id) => {
+    if (id === '1') {
+      // 단일 단지: 공고 주소가 '블록 3'이지만 단지 주소로 정상 조회
+      return HttpResponse.json(
+        detailOf(id, '서울특별시 영등포구 문래동3가 블록 3', {
+          complexes: [
+            {
+              id: '11',
+              name: '문래단일단',
+              address: '서울특별시 영등포구 문래로 10',
+              housingModels: [],
+            },
+          ],
+        }),
+      );
+    }
+    // 다중 단지: 공고 주소가 '블록 3'이지만 두 단지가 장소 검색으로 동일 좌표에 수렴
+    return HttpResponse.json(
+      detailOf(id, '서울특별시 영등포구 문래동3가 블록 3', {
+        complexes: [
+          { id: '21', name: '문래블록1단지', address: null, housingModels: [] },
+          { id: '22', name: '문래블록2단지', address: null, housingModels: [] },
+        ],
+      }),
+    );
+  };
+
+  open(announcement('1', '블록 단일단지'), announcement('2', '블록 다중단지'));
+  await status('표시 2건');
+  expect(shown()).toHaveLength(2);
+  expect(addressQueries).not.toContain('서울특별시 영등포구 문래동3가 블록 3');
+  expect(addressQueries).toContain('서울특별시 영등포구 문래로 10');
+  expect(keywordQueries).toContain('서울특별시 영등포구 문래블록1단지');
+  expect(keywordQueries).toContain('서울특별시 영등포구 문래블록2단지');
 });
 
 it('후속 공고 조회로 오버레이가 재생성돼도 선택 전 키보드 포커스만 둔 핀의 포커스를 유지하고 상세 패널은 열지 않는다', async () => {
