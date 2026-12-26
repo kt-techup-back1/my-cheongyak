@@ -58,6 +58,29 @@ describe('normalizeNoticeAddress', () => {
     expect(isSpecificAddressQuery('서울특별시 강북구 .19로 114')).toBe(false);
     expect(isSpecificAddressQuery('서울특별시 강북구 4..19로 114')).toBe(false);
   });
+
+  it('건물번호가 붙은 도로명이나 지번이 둘 이상 나열된 주소는 구체적 주소로 보지 않는다', () => {
+    expect(isSpecificAddressQuery('서울특별시 영등포구 문래로 1·문래로 2')).toBe(false);
+    expect(isSpecificAddressQuery('서울특별시 영등포구 문래로 1.문래로 2')).toBe(false);
+    expect(isSpecificAddressQuery('서울특별시 영등포구 문래로 1 · 문래로 2')).toBe(false);
+    expect(isSpecificAddressQuery('서울특별시 영등포구 문래로1길 1·문래로2길 2')).toBe(false);
+    expect(isSpecificAddressQuery('서울특별시 영등포구 문래로1길 1 · 문래로2길 2')).toBe(false);
+    expect(isSpecificAddressQuery('서울특별시 영등포구 문래로 1-2 · 문래로 3-4')).toBe(false);
+    expect(isSpecificAddressQuery('서울특별시 영등포구 문래동3가 27-1·문래동3가 27-2')).toBe(false);
+    expect(isSpecificAddressQuery('서울특별시 영등포구 문래동3가 27-1 · 문래동3가 27-2')).toBe(
+      false,
+    );
+    expect(isSpecificAddressQuery('경기도 김포시 고촌읍 신곡리 1068, 신곡리 1069')).toBe(false);
+
+    expect(isSpecificAddressQuery('서울특별시 영등포구 문래로 1-2')).toBe(true);
+    expect(isSpecificAddressQuery('서울특별시 강북구 수유동 4.19로 114')).toBe(true);
+    expect(
+      isSpecificAddressQuery(normalizeNoticeAddress('서울특별시 영등포구 문래로 1 (문래동3가)')),
+    ).toBe(true);
+    expect(
+      isSpecificAddressQuery(normalizeNoticeAddress('서울특별시 강북구 4.19로 114 (수유동)')),
+    ).toBe(true);
+  });
 });
 
 describe('matchKakaoAddress', () => {
