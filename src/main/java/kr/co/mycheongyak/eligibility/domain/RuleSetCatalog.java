@@ -188,7 +188,7 @@ public class RuleSetCatalog {
                         gyeonggi, Long.parseLong(fields.getProperty("gyeonggiDepositAmountWon")),
                         incheon, Long.parseLong(fields.getProperty("incheonDepositAmountWon"))));
         return new NoticeRules(LocalDate.parse(fields.getProperty("noticeDate")),
-                fields.getProperty("noticeKey"), fields.getProperty("fingerprint"), fields.getProperty("region"),
+                fields.getProperty("noticeKey"), loadFingerprints(fields), fields.getProperty("region"),
                 Integer.parseInt(fields.getProperty("localYears")), regions, deposit,
                 new AccountPeriodRule(fields.getProperty("accountType"), Integer.parseInt(fields.getProperty("accountMonths"))),
                 Integer.valueOf(fields.getProperty("officialPriceBaseYear")), fields.getProperty("familyNoticePrefix"),
@@ -196,6 +196,24 @@ public class RuleSetCatalog {
                         Long.parseLong(fields.getProperty("incomeUpToThree")), Long.parseLong(fields.getProperty("incomeFour")),
                         Long.parseLong(fields.getProperty("incomeFive")), Long.parseLong(fields.getProperty("incomeAdditionalPerson")),
                         Integer.parseInt(fields.getProperty("assetYear")), Long.parseLong(fields.getProperty("realEstateLimitWon"))));
+    }
+
+    static Set<String> loadFingerprints(Properties fields) {
+        var values = new HashSet<String>();
+        for (String key : fields.stringPropertyNames()) {
+            if (!"fingerprint".equals(key) && !key.startsWith("fingerprint.")) {
+                continue;
+            }
+            String value = fields.getProperty(key);
+            if (value == null || value.isBlank()) {
+                throw new IllegalArgumentException("공고 지문이 비어 있습니다: " + key);
+            }
+            values.add(value.trim());
+        }
+        if (values.isEmpty()) {
+            throw new IllegalArgumentException("등록된 공고 지문이 없습니다.");
+        }
+        return Set.copyOf(values);
     }
 
     public record DependentRules(int adultChildRegistrationYears, boolean overseasStayRestriction) {
@@ -263,16 +281,35 @@ public class RuleSetCatalog {
         }
     }
 
-    record NoticeRules(LocalDate noticeDate, String noticeKey, String fingerprint, String region,
+    record NoticeRules(LocalDate noticeDate, String noticeKey, Set<String> fingerprints, String region,
                        int localYears, ResidenceRules residence, DepositRule deposit,
                        AccountPeriodRule accountPeriod, Integer priceYear,
                        String familyNoticePrefix, IncomeRules income) {
+        NoticeRules {
+            if (fingerprints == null || fingerprints.isEmpty()
+                    || fingerprints.stream().anyMatch(v -> v == null || v.isBlank())) {
+                throw new IllegalArgumentException("공고 지문이 필요합니다: " + noticeKey);
+            }
+            fingerprints = Set.copyOf(fingerprints);
+        }
+
+        NoticeRules(LocalDate noticeDate, String noticeKey, String fingerprint, String region,
+                    int localYears, ResidenceRules residence, DepositRule deposit,
+                    AccountPeriodRule accountPeriod, Integer priceYear,
+                    String familyNoticePrefix, IncomeRules income) {
+            this(noticeDate, noticeKey,
+                    fingerprint == null || fingerprint.isBlank() ? Set.of() : Set.of(fingerprint),
+                    region, localYears, residence, deposit, accountPeriod, priceYear, familyNoticePrefix, income);
+        }
+
         boolean isLocalSido(String sido) {
             return residence.localSido().equals(sido);
         }
 
         boolean matches(EligibilitySource source) {
-            return noticeDate.equals(source.noticeDate()) && fingerprint.equals(source.noticeFingerprint())
+            return noticeDate.equals(source.noticeDate())
+                    && source.noticeFingerprint() != null
+                    && fingerprints.contains(source.noticeFingerprint())
                     && region.equals(source.region());
         }
     }

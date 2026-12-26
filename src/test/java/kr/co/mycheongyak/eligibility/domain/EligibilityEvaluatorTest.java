@@ -70,6 +70,8 @@ class EligibilityEvaluatorTest {
             var result = evaluate(scenario);
             assertThat(check(result, REGIONAL_PRIORITY).status()).as("%s 지역 우선", name)
                     .isEqualTo(scenario.path("expectedRegionalResidencePriority").asString());
+            assertThat(check(result, "APPLICATION_RESIDENCE").assumedCurrentState()).isNull();
+            assertThat(check(result, REGIONAL_PRIORITY).assumedCurrentState()).isNull();
             assertThat(result.priorityGroup()).as("%s 지역 그룹", name)
                     .isEqualTo(scenario.path("priorityGroup").asString());
             assertThat(check(result, "APPLICATION_RESIDENCE").status()).as("%s 신청 대상 지역", name)
@@ -144,13 +146,24 @@ class EligibilityEvaluatorTest {
         for (String name : List.of("overseasStayExceeded", "overseasStayUnknown", "overseasStayNotAnswered",
                 "incheonCurrentOnly")) {
             JsonNode scenario = scenario(name);
+            boolean incheonCurrentOnly = "incheonCurrentOnly".equals(name);
             var result = evaluate(scenario);
+            if (incheonCurrentOnly) {
+                assertThat(check(result, "APPLICATION_RESIDENCE").status()).isEqualTo("MET");
+                assertThat(check(result, REGIONAL_PRIORITY).status()).isEqualTo("NOT_MET");
+                assertThat(result.priorityGroup()).isEqualTo("METROPOLITAN_OTHER");
+
+                // 기존 표본의 미입력 기대값은 비회원에게 그대로 적용된다.
+                result = evaluator.evaluate(munrae, personal(scenario.path("answers")), catalog.select(munrae), false);
+            }
             assertDeposit(result, scenario);
+            assertThat(check(result, "APPLICATION_RESIDENCE").assumedCurrentState()).isNull();
+            assertThat(check(result, REGIONAL_PRIORITY).assumedCurrentState()).isNull();
             assertThat(result.priorityGroup()).as("%s 지역 그룹", name)
                     .isEqualTo(scenario.path("priorityGroup").asString());
             assertThat(check(result, REGIONAL_PRIORITY).status()).as("%s 지역 우선", name)
                     .isEqualTo(scenario.path("expectedRegionalResidencePriority").asString());
-            if ("incheonCurrentOnly".equals(name)) {
+            if (incheonCurrentOnly) {
                 assertThat(check(result, "APPLICATION_RESIDENCE").status()).isEqualTo("NOT_ANSWERED");
             }
 
@@ -174,14 +187,14 @@ class EligibilityEvaluatorTest {
 
         for (String classification : List.of("NATIONAL", "UNKNOWN")) {
             var unsupported = source(classification, model, OFFICIAL_URL);
-            assertHeld(evaluator.evaluate(unsupported, answers, selectedRules), "UNSUPPORTED_SUPPLY");
+            assertHeld(evaluator.evaluate(unsupported, answers, selectedRules, true), "UNSUPPORTED_SUPPLY");
         }
-        assertHeld(evaluator.evaluate(munrae, answers, noRules), "RULE_NOT_VERIFIED");
-        assertHeld(evaluator.evaluate(source("NATIONAL", model, null), answers, noRules), "UNSUPPORTED_SUPPLY");
-        assertHeld(evaluator.evaluate(source("PRIVATE", model, null), answers, noRules), "MISSING_NOTICE_EVIDENCE");
+        assertHeld(evaluator.evaluate(munrae, answers, noRules, true), "RULE_NOT_VERIFIED");
+        assertHeld(evaluator.evaluate(source("NATIONAL", model, null), answers, noRules, true), "UNSUPPORTED_SUPPLY");
+        assertHeld(evaluator.evaluate(source("PRIVATE", model, null), answers, noRules, true), "MISSING_NOTICE_EVIDENCE");
 
         var withoutModel = source("PRIVATE", null, OFFICIAL_URL);
-        assertHeld(evaluator.evaluate(withoutModel, answers, noRules), "RULE_NOT_VERIFIED");
+        assertHeld(evaluator.evaluate(withoutModel, answers, noRules, true), "RULE_NOT_VERIFIED");
     }
 
     /** 주택형을 안 골랐으면 통장 조건을 임의로 판정하지 않고 "입력 필요"로 두는지 확인합니다. */
@@ -190,7 +203,7 @@ class EligibilityEvaluatorTest {
         var source = source("PRIVATE", null, OFFICIAL_URL);
         var answers = personal(scenario("seoulAtBoundary").path("answers"));
 
-        var result = evaluator.evaluate(source, answers, catalog.select(source));
+        var result = evaluator.evaluate(source, answers, catalog.select(source), true);
 
         assertThat(result.reason()).isEqualTo("MORE_INPUT_REQUIRED");
         assertThat(check(result, "SUBSCRIPTION_ACCOUNT_TYPE").status()).isEqualTo("NOT_ANSWERED");
@@ -206,7 +219,7 @@ class EligibilityEvaluatorTest {
         var source = source("PRIVATE", modelWithoutArea, OFFICIAL_URL);
         var answers = personal(scenario("overseasStayNotAnswered").path("answers"));
 
-        var result = evaluator.evaluate(source, answers, catalog.select(source));
+        var result = evaluator.evaluate(source, answers, catalog.select(source), true);
 
         assertThat(result.reason()).isEqualTo("MISSING_NOTICE_EVIDENCE");
         assertThat(check(result, ACCOUNT_AMOUNT).status()).isEqualTo("UNKNOWN");
@@ -223,8 +236,8 @@ class EligibilityEvaluatorTest {
         var answers = personal(scenario("seoulAtBoundary").path("answers"));
         var noRules = new RuleSetCatalog.Selection(null, null);
 
-        assertHeld(evaluator.evaluate(source, answers, noRules), "MISSING_NOTICE_EVIDENCE");
-        var withLawOnly = evaluator.evaluate(source, answers, catalog.select(source));
+        assertHeld(evaluator.evaluate(source, answers, noRules, true), "MISSING_NOTICE_EVIDENCE");
+        var withLawOnly = evaluator.evaluate(source, answers, catalog.select(source), true);
         assertThat(withLawOnly.reason()).isEqualTo("MISSING_NOTICE_EVIDENCE");
         assertThat(check(withLawOnly, "MINIMUM_ADULT_AGE").status()).isEqualTo("MET");
     }
@@ -240,12 +253,12 @@ class EligibilityEvaluatorTest {
         assertThat(originalRules.noticeRuleSetKey()).isNotNull();
         assertThat(revisedRules.lawRuleSetKey()).isEqualTo("LAW:HSR:MOLIT-1592:PRIVATE_GENERAL");
         assertThat(revisedRules.noticeRuleSetKey()).isNull();
-        var result = evaluator.evaluate(revised, answers, revisedRules);
+        var result = evaluator.evaluate(revised, answers, revisedRules, true);
         assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
         assertThat(result.priorityGroup()).isEqualTo("UNKNOWN");
         assertThat(result.checks()).extracting(ConditionCheck::conditionCode).containsExactly("MINIMUM_ADULT_AGE");
         assertThat(check(result, "MINIMUM_ADULT_AGE").status()).isEqualTo("MET");
-        assertThat(evaluator.evaluate(revised, answers, originalRules)).isEqualTo(result);
+        assertThat(evaluator.evaluate(revised, answers, originalRules, true)).isEqualTo(result);
     }
 
     @ParameterizedTest
@@ -267,7 +280,7 @@ class EligibilityEvaluatorTest {
 
         assertThat(rules.lawRuleSetKey()).isEqualTo(expectedKey);
         assertThat(rules.noticeRuleSetKey()).isNull();
-        var result = evaluator.evaluate(dated, answers, rules);
+        var result = evaluator.evaluate(dated, answers, rules, true);
         if (expectedKey == null) {
             assertHeld(result, "RULE_NOT_VERIFIED");
         } else {
@@ -322,9 +335,9 @@ class EligibilityEvaluatorTest {
         var rules = registered.select(dated);
 
         assertThat(rules.noticeRuleSetKey()).isEqualTo("test:notice");
-        var result = new EligibilityEvaluator(registered).evaluate(dated, answers, rules);
+        var result = new EligibilityEvaluator(registered).evaluate(dated, answers, rules, true);
         assertThat(check(result, ACCOUNT_AMOUNT).status()).isEqualTo("MET");
-        var unregistered = evaluator.evaluate(dated, answers, catalog.select(dated));
+        var unregistered = evaluator.evaluate(dated, answers, catalog.select(dated), true);
         assertThat(unregistered.reason()).isEqualTo("PARTIAL_RULES");
         assertThat(unregistered.checks()).extracting(ConditionCheck::conditionCode).containsExactly("MINIMUM_ADULT_AGE");
     }
@@ -335,7 +348,7 @@ class EligibilityEvaluatorTest {
                 null, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());
         var answers = personal(scenario("seoulAtBoundary").path("answers"));
         assertThat(catalog.select(dated)).isEqualTo(new RuleSetCatalog.Selection(null, null));
-        assertHeld(evaluator.evaluate(dated, answers, catalog.select(dated)), "MISSING_NOTICE_EVIDENCE");
+        assertHeld(evaluator.evaluate(dated, answers, catalog.select(dated), true), "MISSING_NOTICE_EVIDENCE");
     }
 
     @Test
@@ -344,7 +357,7 @@ class EligibilityEvaluatorTest {
         var answers = personal(scenario("seoulAtBoundary").path("answers"));
 
         assertThat(catalog.select(undated)).isEqualTo(new RuleSetCatalog.Selection(null, null));
-        assertHeld(evaluator.evaluate(undated, answers, catalog.select(munrae)), "MISSING_NOTICE_EVIDENCE");
+        assertHeld(evaluator.evaluate(undated, answers, catalog.select(munrae), true), "MISSING_NOTICE_EVIDENCE");
     }
 
     @Test
@@ -352,7 +365,7 @@ class EligibilityEvaluatorTest {
         var amended = withNoticeDate(LocalDate.of(2026, 11, 24));
         var answers = personal(scenario("seoulAtBoundary").path("answers"));
 
-        assertHeld(evaluator.evaluate(amended, answers, catalog.select(munrae)), "RULE_NOT_VERIFIED");
+        assertHeld(evaluator.evaluate(amended, answers, catalog.select(munrae), true), "RULE_NOT_VERIFIED");
     }
 
     private EligibilitySource withNoticeDate(LocalDate date) {
@@ -423,7 +436,7 @@ class EligibilityEvaluatorTest {
     }
 
     private EligibilityEvaluator.Evaluation evaluateAnswers(EligibilitySource source, JsonNode answers) {
-        return evaluator.evaluate(source, personal(answers), catalog.select(source));
+        return evaluator.evaluate(source, personal(answers), catalog.select(source), true);
     }
 
     /** 회원·비회원 답변이 분석 직전에 바뀌는 모양으로 표본을 읽습니다. 생략과 null은 모두 미입력입니다. */
