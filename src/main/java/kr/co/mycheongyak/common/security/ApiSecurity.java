@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.common.security;
 
+import kr.co.mycheongyak.common.integration.DemoMailProfile;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import kr.co.mycheongyak.common.ApiException;
@@ -53,6 +54,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  *   <tr><td>비회원 임시 답변, 자격 분석({@code GUEST_API_ENABLED})</td><td>기본 허용</td><td>기본 허용</td><td>기본 403</td></tr>
  *   <tr><td>맞춤 추천, 자격 요약, 가점, 주변 시설, 도보 경로({@code GUEST_API_ENABLED})</td><td>기본 허용</td><td>기본 허용</td><td>403(설정과 무관)</td></tr>
  *   <tr><td>관심 공고({@code ALERT_API_ENABLED})</td><td>기본 허용</td><td>기본 허용</td><td>기본 403</td></tr>
+ *   <tr><td>알림 API</td><td>허용</td><td>ALERT_API_ENABLED 기본 허용</td><td>403</td></tr>
  *   <tr><td>Swagger, 검증 화면</td><td>허용</td><td>허용</td><td>403</td></tr>
  *   <tr><td>화면 주소와 빌드 자산({@code /assets/**} 등)</td><td>허용</td><td>허용</td><td>허용(API 검증 패널은 404)</td></tr>
  *   <tr><td>GET /actuator/health(정상·중단 상태만, 요청 제한 없음)</td><td>허용</td><td>허용</td><td>허용</td></tr>
@@ -131,6 +133,12 @@ class ApiSecurity {
                 paths.matcher(HttpMethod.PUT, "/api/v1/interests/{announcementId}"),
                 paths.matcher(HttpMethod.DELETE, "/api/v1/interests/{announcementId}"));
         boolean alertOpen = environment.getProperty("my-cheongyak.alerts.api-enabled", Boolean.class, false);
+        boolean demoAlerts = alertOpen && DemoMailProfile.isActive(environment);
+        RequestMatcher notifications = new OrRequestMatcher(
+                paths.matcher(HttpMethod.GET, "/api/v1/notifications"),
+                paths.matcher(HttpMethod.GET, "/api/v1/notifications/settings"),
+                paths.matcher(HttpMethod.PUT, "/api/v1/notifications/{notificationId}/read"),
+                paths.matcher(HttpMethod.PUT, "/api/v1/notifications/settings"));
         // signIn: 구현이 끝난 가입·로그인·재발급·로그아웃. 개발·demo에서는 열고, 운영은 demo 검증 뒤 설정으로 켭니다.
         // 재발급·로그아웃은 Refresh 쿠키가 인증 수단입니다. 만료된 Access가 헤더에 남아도 막지 않도록 Bearer 검사에서 뺍니다.
         RequestMatcher refreshCookieApi = new OrRequestMatcher(
@@ -197,6 +205,7 @@ class ApiSecurity {
                         .authenticationEntryPoint((request, response, failure) -> {
                             if (development && (memberApi.matches(request) || adminApi.matches(request))
                                     || alertOpen && interestApi.matches(request)
+                                    || demoAlerts && notifications.matches(request)
                                     || emailOpen && verificationRequest.matches(request)) {
                                 ApiException required = ApiException.authenticationRequired();
                                 response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
@@ -224,6 +233,7 @@ class ApiSecurity {
                                 request -> development && !interestApi.matches(request) && !guestAnalysis.matches(request)
                                         || guestAnalysisOpen && guestAnalysis.matches(request)
                                         || alertOpen && interestApi.matches(request)
+                                        || demoAlerts && notifications.matches(request)
                                         || signInOpen && signIn.matches(request)
                                         || emailOpen && emailAuth.matches(request),
                                 originRequired, cookieFreeWrites, origin, errors),
@@ -267,6 +277,9 @@ class ApiSecurity {
                     }
                     if (signInOpen) {
                         authorize.requestMatchers(signIn).permitAll();
+                    }
+                    if (demoAlerts) {
+                        authorize.requestMatchers(notifications).authenticated();
                     }
                     if (alertOpen) {
                         authorize.requestMatchers(interestApi).authenticated();
