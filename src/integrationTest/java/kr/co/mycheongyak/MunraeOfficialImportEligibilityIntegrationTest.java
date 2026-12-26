@@ -187,7 +187,7 @@ class MunraeOfficialImportEligibilityIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"schedule", "area", "supplyCount"})
-    void alteredOfficialResponseUsesOnlyCommonRulesUntilReverified(String mutation) {
+    void alteredOfficialResponseDefersRulesUntilReverified(String mutation) {
         loadMunraeFixture();
         var member = insertEligibleMember();
         ObjectNode detail = officialMunraeDetail();
