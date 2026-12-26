@@ -3309,6 +3309,175 @@ class AnnouncementSyncTest {
     }
 
     /**
+     * 문래가 아닌 국민주택·경기 PROVINCE 공고(수원당수지구 B-3블록, 2026000648) 위에서도
+     * 재수집 불변 → PROVINCE 일정 정정(가상 변경일) → 전체 취소 확정(가상 URL) 및 재등장 차단이 동작하는지 확인합니다(#239).
+     */
+    @Test
+    void nonMunraeNationalProvinceNoticeSupportsSyntheticCorrectionAndCancellation() {
+        clearAnnouncementTables();
+        Notice initial = suwonDangsuNotice(LocalDate.of(2026, 12, 28), LocalDate.of(2026, 12, 29));
+        Scope gyeonggiScope = new Scope(
+                "청약홈-수원당수-239", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), Set.of("경기"));
+
+        SyncResult first = importService.apply(completeBatch("CHEONGYAKHOME", gyeonggiScope, initial,
+                Instant.parse("2026-12-26T00:00:00Z")));
+        SyncResult repeat = importService.apply(completeBatch("CHEONGYAKHOME", gyeonggiScope, initial,
+                Instant.parse("2026-12-26T01:00:00Z")));
+        assertThat(first).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        assertThat(repeat).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+
+        Long id = jdbc.queryForObject(
+                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000648'",
+                Long.class);
+        assertThat(jdbc.queryForObject(
+                "select housing_classification from announcement where id = ?", String.class, id))
+                .isEqualTo("NATIONAL");
+        assertThat(jdbc.queryForList(
+                "select event_key from announcement_schedule where announcement_id = ? order by event_key",
+                String.class, id))
+                .contains("GENERAL_RANK1_PROVINCE");
+
+        // 가상 정정 입력: 1순위 기타경기(PROVINCE) 접수 종료일이 하루 연장된 정정 배치를 적용한다.
+        Notice corrected = suwonDangsuNotice(LocalDate.of(2026, 12, 28), LocalDate.of(2026, 12, 30));
+        SyncResult revised = importService.apply(completeBatch("CHEONGYAKHOME", gyeonggiScope, corrected,
+                Instant.parse("2026-12-26T02:00:00Z")));
+        assertThat(revised).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, id))
+                .isEqualTo(2L);
+        assertThat(jdbc.queryForObject("""
+                select ends_on from announcement_schedule
+                where announcement_id = ? and event_key = 'GENERAL_RANK1_PROVINCE'""",
+                LocalDate.class, id))
+                .isEqualTo(LocalDate.of(2026, 12, 30));
+
+        // 가상 전체 취소 입력(실제 전체 취소 공고문 미확보로 example.org 사용): 취소 확정 후 재등장해도 복구되지 않는다.
+        Cancellation cancel = new Cancellation(
+                new SourceKey("2026000648", "2026000648"),
+                "https://example.org/fixtures/synthetic-cancellation/2026000648",
+                LocalDate.of(2026, 12, 26),
+                Instant.parse("2026-12-26T03:00:00Z"),
+                true);
+        SyncResult canceled = importService.apply(new AnnouncementBatch(
+                "CHEONGYAKHOME", gyeonggiScope, Instant.parse("2026-12-26T03:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(corrected), List.of(cancel)));
+        assertThat(canceled).isEqualTo(new SyncResult(0, 0, 1, 0, 1));
+        assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
+                .isEqualTo("CANCELED_CONFIRMED");
+
+        SyncResult afterCancel = importService.apply(completeBatch("CHEONGYAKHOME", gyeonggiScope, corrected,
+                Instant.parse("2026-12-26T04:00:00Z")));
+        assertThat(afterCancel).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+        assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
+                .isEqualTo("CANCELED_CONFIRMED");
+    }
+
+    /**
+     * 문래가 아닌 임의공급 공고(고촌센트럴자이 15차, 2026940275) 위에서도
+     * 접수일 정정(가상 변경일)과 전체 취소 확정(가상 URL)이 동작하는지 확인합니다(#239).
+     */
+    @Test
+    void nonMunraeOptionalSupplyNoticeSupportsSyntheticCorrectionAndCancellation() {
+        clearAnnouncementTables();
+        Notice initial = gochonOptionalNotice(LocalDate.of(2026, 12, 23));
+        Scope optionalScope = new Scope(
+                "청약홈-고촌임의-239", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), Set.of("경기"));
+
+        SyncResult first = importService.apply(completeBatch("CHEONGYAKHOME_OPTIONAL", optionalScope, initial,
+                Instant.parse("2026-12-23T00:00:00Z")));
+        assertThat(first).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = '2026940275'""", Long.class);
+
+        // 가상 정정 입력: 1일 접수일이 하루 뒤로 바뀐 배치를 적용한다.
+        Notice corrected = gochonOptionalNotice(LocalDate.of(2026, 12, 24));
+        SyncResult revised = importService.apply(completeBatch("CHEONGYAKHOME_OPTIONAL", optionalScope, corrected,
+                Instant.parse("2026-12-23T01:00:00Z")));
+        assertThat(revised).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, id))
+                .isEqualTo(2L);
+        assertThat(jdbc.queryForObject("""
+                select starts_on from announcement_schedule
+                where announcement_id = ? and event_key = 'RECEIPT'""",
+                LocalDate.class, id))
+                .isEqualTo(LocalDate.of(2026, 12, 24));
+
+        // 가상 전체 취소 입력: 취소 확정 시 CANCELED_CONFIRMED로 전환되고 재수집 시 유지된다.
+        Cancellation cancel = new Cancellation(
+                new SourceKey("2026940275", "2026940275"),
+                "https://example.org/fixtures/synthetic-cancellation/2026940275",
+                LocalDate.of(2026, 12, 23),
+                Instant.parse("2026-12-23T02:00:00Z"),
+                true);
+        SyncResult canceled = importService.apply(new AnnouncementBatch(
+                "CHEONGYAKHOME_OPTIONAL", optionalScope, Instant.parse("2026-12-23T02:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(corrected), List.of(cancel)));
+        assertThat(canceled).isEqualTo(new SyncResult(0, 0, 1, 0, 1));
+        assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
+                .isEqualTo("CANCELED_CONFIRMED");
+    }
+
+    /** 수원당수지구 B-3블록 공공분양주택(2026000648, 국민·경기·PROVINCE) 테스트 빌더(#239). */
+    private static Notice suwonDangsuNotice(LocalDate rank1StartsOn, LocalDate rank1EndsOn) {
+        return new Notice(
+                new SourceKey("2026000648", "2026000648"),
+                "수원당수지구 B-3블록 공공분양주택",
+                "GYEONGGI",
+                LocalDate.of(2026, 12, 18),
+                "https://www.applyhome.co.kr/ai/aia/selectAPTLttotPblancDetail.do?houseManageNo=2026000648&pblancNo=2026000648",
+                "경기도 수원시 권선구 금곡동, 당수동 일원 수원당수 공공주택지구 내 B-3블록",
+                "NATIONAL",
+                null,
+                List.of(new Model("01", "059.0000A", new BigDecimal("59.0000"), 508_010_000L, 109,
+                        Map.of("SUPLY_HSHLDCO", 37))),
+                List.of(
+                        new ScheduleSlot("GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                                rank1StartsOn, rank1EndsOn),
+                        new ScheduleSlot("GENERAL_RANK1_PROVINCE", "GENERAL", "PRIORITY_1_RECEIPT", "PROVINCE",
+                                rank1StartsOn, rank1EndsOn),
+                        new ScheduleSlot("GENERAL_RANK1_OTHER_AREA", "GENERAL", "PRIORITY_1_RECEIPT", "OTHER_AREA",
+                                rank1StartsOn, rank1EndsOn),
+                        new ScheduleSlot("WINNER", null, "WINNER", null,
+                                LocalDate.of(2027, 1, 14), LocalDate.of(2027, 1, 14))),
+                List.of());
+    }
+
+    /** 고촌센트럴자이(15차)(2026940275, 임의공급·경기 김포·1일 접수) 테스트 빌더(#239). */
+    private static Notice gochonOptionalNotice(LocalDate receiptOn) {
+        return new Notice(
+                new SourceKey("2026940275", "2026940275"),
+                "고촌센트럴자이(15차)",
+                "GYEONGGI",
+                LocalDate.of(2026, 12, 21),
+                "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026940275&pblancNo=2026940275",
+                "경기도 김포시 고촌읍 신곡리 김포신곡6지구 도시개발사업구역 A3BL",
+                "UNKNOWN",
+                null,
+                List.of(new Model("01", "084.9109A", new BigDecimal("84.9109"), 758_400_000L, null,
+                        Map.of("SUPLY_HSHLDCO", 4))),
+                List.of(
+                        new ScheduleSlot("RECEIPT", null, "RECEIPT", null, receiptOn, receiptOn),
+                        new ScheduleSlot("WINNER", null, "WINNER", null,
+                                LocalDate.of(2026, 12, 29), LocalDate.of(2026, 12, 29))),
+                List.of(),
+                new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
+                        RemainingSupplyKind.OPTIONAL_SUPPLY, null, null));
+    }
+
+    private static AnnouncementBatch completeBatch(String source, Scope scope, Notice notice, Instant observedAt) {
+        return new AnnouncementBatch(
+                source,
+                scope,
+                observedAt,
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(notice),
+                List.of());
+    }
+
+    /**
      * 테스트끼리 DB를 공유하므로 공고 그래프와 수집 실행 증거를 비움.
      * FK 때문에 하위 테이블부터 지움.
      */
