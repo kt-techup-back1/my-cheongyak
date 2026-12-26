@@ -75,7 +75,6 @@ class ScaffoldingProfileIntegrationTest {
                         "/announcements/{announcementId}/supplies/{supplyId}/score",
                         "/announcements/{announcementId}/complexes/{complexId}/facilities",
                         "/announcements/{announcementId}/complexes/{complexId}/facilities/{facilityId}/walking-route",
-                        "/notifications", "/notifications/settings", "/notifications/{notificationId}/read",
                         "/auth/signup", "/auth/login", "/auth/reissue", "/auth/logout");
                 assertThat(get(client, port, "/swagger-ui/index.html").statusCode()).isEqualTo(200);
             }
@@ -160,7 +159,9 @@ class ScaffoldingProfileIntegrationTest {
         var notifications = List.of("GET /notifications", "PUT /notifications/{notificationId}/read",
                 "GET /notifications/settings", "PUT /notifications/settings");
         assertThat(all).containsAll(notifications);
-        approved.addAll(notifications);
+        if (profiles.equals("demo")) {
+            approved.addAll(notifications);
+        }
 
         try (var app = new SpringApplicationBuilder(MyCheongyakApplication.class).run(
                 "--spring.profiles.active=" + profiles, "--server.port=0",

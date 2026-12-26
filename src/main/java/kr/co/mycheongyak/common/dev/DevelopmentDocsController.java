@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.common.dev;
 
+import kr.co.mycheongyak.common.integration.DemoMailProfile;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.ClassPathResource;
@@ -69,7 +70,8 @@ class DevelopmentDocsController {
             if (environment.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class, false)) {
                 addSignInOperations(document, full);
             }
-            if (environment.getProperty("my-cheongyak.alerts.api-enabled", Boolean.class, false)) {
+            if (DemoMailProfile.isActive(environment)
+                    && environment.getProperty("my-cheongyak.alerts.api-enabled", Boolean.class, false)) {
                 addImplementedOperations(document, full, NOTIFICATIONS);
             }
         }

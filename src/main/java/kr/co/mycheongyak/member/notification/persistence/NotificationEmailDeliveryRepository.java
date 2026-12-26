@@ -62,29 +62,30 @@ public interface NotificationEmailDeliveryRepository extends Repository<Notifica
                   @Param("maxAttempts") int maxAttempts, @Param("deadlineOnly") boolean deadlineOnly);
 
     default Optional<NotificationEmailDelivery> lockClaimable(OffsetDateTime now, OffsetDateTime cutoff, int maxAttempts) {
-        return lockClaimable(now, cutoff, maxAttempts, false, "");
+        return lockClaimable(now, cutoff, maxAttempts, false);
     }
 
-    // D-1이 같은 회원·공고·마감일에 저장될 때까지 D-3은 건너뛰고 다른 예약을 처리한다.
+    // 선점은 모든 마감 예약에 허용하고 대체 여부는 발송 승인 트랜잭션에서 확인한다.
     @Query(value = "select * from notification_email_delivery where " + DUE + KIND_FILTER + """
-              and (:deferredKey = '' or not exists (
-                  select 1 from notification old_notice
-                  where old_notice.id = notification_email_delivery.notification_id
-                    and old_notice.event_key = :deferredKey
-                    and not exists (
-                        select 1 from notification replacement
-                        where replacement.member_id = old_notice.member_id
-                          and replacement.announcement_id = old_notice.announcement_id
-                          and replacement.type = old_notice.type
-                          and replacement.event_key = replace(old_notice.event_key, ':D3', ':D1'))))
               and attempt_count < :maxAttempts
               and (first_attempted_at is null or first_attempted_at > :cutoff)
             order by coalesce(next_attempt_at, lease_until), id limit 1 for update skip locked
             """, nativeQuery = true)
     Optional<NotificationEmailDelivery> lockClaimable(@Param("now") OffsetDateTime now, @Param("cutoff") OffsetDateTime cutoff,
                                                       @Param("maxAttempts") int maxAttempts,
-                                                      @Param("deadlineOnly") boolean deadlineOnly,
-                                                      @Param("deferredKey") String deferredKey);
+                                                      @Param("deadlineOnly") boolean deadlineOnly);
+
+    @Query(value = """
+            select exists (
+                select 1 from notification original
+                join notification replacement on replacement.member_id = original.member_id
+                    and replacement.announcement_id = original.announcement_id
+                    and replacement.type = original.type
+                    and replacement.event_key = replace(original.event_key, ':D3', ':D1')
+                where original.id = :id and original.type = 'RECEIPT_DEADLINE'
+                    and right(original.event_key, 3) = ':D3')
+            """, nativeQuery = true)
+    boolean hasDeadlineReplacement(@Param("id") long id);
 
     @Query(value = "select * from notification_email_delivery where id = :id for update", nativeQuery = true)
     Optional<NotificationEmailDelivery> lockById(@Param("id") long id);

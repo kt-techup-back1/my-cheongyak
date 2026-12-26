@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.member.notification.web;
 
+import kr.co.mycheongyak.common.integration.DemoMailProfile;
 import jakarta.servlet.http.HttpServletRequest;
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
@@ -13,7 +14,10 @@ import kr.co.mycheongyak.member.notification.application.MemberNotificationServi
 import kr.co.mycheongyak.member.notification.application.MemberNotificationService.Setting;
 import kr.co.mycheongyak.member.notification.application.MemberNotificationService.Settings;
 import kr.co.mycheongyak.member.notification.application.MemberNotificationService.Type;
-import org.springframework.context.annotation.Profile;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,8 +33,18 @@ import java.util.List;
 /** 인증된 회원의 알림 조회·읽음·설정 요청을 검증합니다. */
 @RestController
 @RequestMapping("/api/v1/notifications")
-@Profile({ScaffoldingProfiles.DEVELOPMENT, "demo"})
+@Conditional(MemberNotificationController.Available.class)
 class MemberNotificationController {
+    static final class Available implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            var environment = context.getEnvironment();
+            return environment.matchesProfiles(ScaffoldingProfiles.DEVELOPMENT)
+                    || DemoMailProfile.isActive(environment)
+                    && environment.getProperty("my-cheongyak.alerts.api-enabled", Boolean.class, false);
+        }
+    }
+
     private final MemberNotificationService notifications;
     private final StrictJsonRequest json;
 

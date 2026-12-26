@@ -55,19 +55,19 @@ public class NotificationEmailQueue {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<Claim> claimNextDue() {
-        return claim(false, "");
+        return claim(false);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public Optional<Claim> claimDeadline(String deferredKey) {
-        return claim(true, deferredKey);
+    public Optional<Claim> claimDeadline() {
+        return claim(true);
     }
 
-    private Optional<Claim> claim(boolean deadlineOnly, String deferredKey) {
+    private Optional<Claim> claim(boolean deadlineOnly) {
         var now = deliveries.databaseTime();
         var cutoff = now.minus(RETRY_WINDOW);
         deliveries.expireDue(now, cutoff, MAX_ATTEMPTS, deadlineOnly);
-        return deliveries.lockClaimable(now, cutoff, MAX_ATTEMPTS, deadlineOnly, deferredKey).map(row -> {
+        return deliveries.lockClaimable(now, cutoff, MAX_ATTEMPTS, deadlineOnly).map(row -> {
             var token = UUID.randomUUID();
             var expiresAt = row.claim(token, now, LEASE_DURATION, RETRY_WINDOW);
             return new Claim(row.id(), row.notificationId(), token, expiresAt, row.attemptCount());
@@ -88,7 +88,9 @@ public class NotificationEmailQueue {
         var notice = notifications.findInternalById(row.notificationId()).orElseThrow();
         var email = currentRecipient(notice);
         var draft = email.map(ignored -> Objects.requireNonNull(renderer.apply(publicNotice(notice))));
-        boolean eligible = draft.isPresent() && isEligible(notice, draft.get().eligibility());
+        boolean eligible = draft.isPresent() && isEligible(notice, draft.get().eligibility())
+                && (notice.type() != MemberNotification.Type.RECEIPT_DEADLINE
+                    || !deliveries.hasDeadlineReplacement(row.notificationId()));
         // 조회나 잠금 대기가 길어졌다면 승인 직전 DB 시각으로 실행권을 다시 확인합니다.
         if (!validLease(row, claim)) {
             return Optional.empty();
@@ -102,8 +104,10 @@ public class NotificationEmailQueue {
         if (!row.authorize(fingerprint(address, message))) {
             return Optional.empty();
         }
+        var deadline = draft.orElseThrow().deadline();
+        var sendBefore = deadline != null && deadline.isBefore(row.leaseUntil()) ? deadline : row.leaseUntil();
         return Optional.of(new PreparedMail(row.deliveryKey(), address, message.subject(), message.body(),
-                message.providerScope(), row.leaseUntil()));
+                message.providerScope(), sendBefore));
     }
 
     /** 늦게 도착한 결과나 승인되지 않은 실행권으로는 상태를 변경할 수 없습니다. */
@@ -234,7 +238,11 @@ public class NotificationEmailQueue {
                          List<ChangeCategory> categories, String changeSummary, String eventKey) {
     }
 
-    public record DeliveryDraft(Message message, Eligibility eligibility) {
+    public record DeliveryDraft(Message message, Eligibility eligibility, OffsetDateTime deadline) {
+        public DeliveryDraft(Message message, Eligibility eligibility) {
+            this(message, eligibility, null);
+        }
+
         public DeliveryDraft {
             Objects.requireNonNull(message);
             Objects.requireNonNull(eligibility);

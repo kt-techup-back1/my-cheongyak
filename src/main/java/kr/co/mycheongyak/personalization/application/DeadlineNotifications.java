@@ -89,21 +89,15 @@ public class DeadlineNotifications {
             for (OfficialSchedule schedule : row.schedules()) {
                 var event = new Deadline(row.announcementId(),
                         schedule.endsOn() == null ? schedule.startsOn() : schedule.endsOn());
-                if (RECEIPT.contains(schedule.eventType()) && event.due(now) && event.key(now).equals(notice.eventKey())) {
+                if (RECEIPT.contains(schedule.eventType()) && event.due(now) && event.matches(notice.eventKey(), now)) {
                     String subject = "접수 마감일 " + event.date();
                     String body = row.title() + "\n" + subject + "\n자세한 내용은 공식 공고에서 확인해 주세요.";
-                    return new DeliveryDraft(new Message(scope, subject, body), new Eligibility(true, Set.of(row.announcementId())));
+                    return new DeliveryDraft(new Message(scope, subject, body),
+                            new Eligibility(true, Set.of(row.announcementId())), event.date().atStartOfDay(SEOUL).toOffsetDateTime());
                 }
             }
         }
         return new DeliveryDraft(new Message(scope, "", ""), new Eligibility(false, Set.of()));
-    }
-
-    // D-1 생성보다 워커가 먼저 실행되면 기존 D-3을 선점하지 않는다.
-    String deferredKey() {
-        var now = ZonedDateTime.now(clock);
-        return Deadline.dueThrough(now).equals(now.toLocalDate())
-                ? Deadline.d3Key(now.toLocalDate().plusDays(1)) : "";
     }
 
     record Deadline(long id, LocalDate date) {
@@ -118,6 +112,11 @@ public class DeadlineNotifications {
         // D-2 지연 실행은 D-3 키를 유지하고 D-1 오전 9시부터는 D-1만 생성한다.
         String key(ZonedDateTime now) {
             return date.minusDays(1).equals(dueThrough(now)) ? "deadline:" + date + ":D1" : d3Key(date);
+        }
+
+        // D-3은 D-1이 실제 저장되었는지 큐에서 확인하기 전까지 유효하다.
+        boolean matches(String eventKey, ZonedDateTime now) {
+            return d3Key(date).equals(eventKey) || key(now).equals(eventKey);
         }
 
         private static String d3Key(LocalDate date) {

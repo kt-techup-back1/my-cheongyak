@@ -74,7 +74,7 @@ class AlertApiProfileIntegrationTest {
         }
     }
 
-    /** Given demo 기본 설정 · When 관심 API 호출 · Then 관심과 알림 API를 인증한 회원에게만 공개합니다. */
+    /** Given demo 기본 설정 · When 관심 API 호출 · Then 관심 API를 열고 알림은 단독 demo에서만 공개합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"demo", "development,demo"})
     void demoOpensInterestApisForVerificationBeforeProduction(String profiles) throws Exception {
@@ -82,7 +82,7 @@ class AlertApiProfileIntegrationTest {
             verifyInterestApisOpen(client, app);
             String token = signUpAndLogIn(client, app);
             for (Call call : STILL_CLOSED) {
-                if (call.path().startsWith("/notifications")) {
+                if (profiles.equals("demo") && call.path().startsWith("/notifications")) {
                     assertThat(send(client, app, call, null).statusCode()).as("%s", call).isEqualTo(401);
                     int expected = call.path().endsWith("/read") ? 404 : 200;
                     assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(expected);
@@ -150,11 +150,24 @@ class AlertApiProfileIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"development,demo", "shared-dev,demo"})
+    @ValueSource(strings = {"development,demo", "shared-dev,demo", "demo,prod"})
     void mixedDemoNeverCreatesOrClaimsEvenWithBothSwitchesOn(String profiles) throws Exception {
-        try (var app = start(profiles, "--DEMO_MAIL_ENABLED=true", "--DEMO_DEADLINE_ENABLED=true",
+        try (var app = start(profiles, "--my-cheongyak.alerts.api-enabled=true",
+                "--DEMO_MAIL_ENABLED=true", "--DEMO_DEADLINE_ENABLED=true",
                 "--my-cheongyak.resend.api-key=", "--spring.flyway.url=" + POSTGRES.getJdbcUrl(),
-                "--spring.flyway.user=" + POSTGRES.getUsername(), "--spring.flyway.password=" + POSTGRES.getPassword())) {
+                "--spring.flyway.user=" + POSTGRES.getUsername(), "--spring.flyway.password=" + POSTGRES.getPassword());
+             var client = HttpClient.newHttpClient()) {
+            String token = signUpAndLogIn(client, app);
+            for (Call call : STILL_CLOSED) {
+                if (call.path().startsWith("/notifications")) {
+                    assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(403);
+                }
+            }
+            var request = HttpRequest.newBuilder(uri(app, "/").resolve("/dev/openapi")).GET().build();
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(200);
+            var paths = new JsonMapper().readTree(response.body()).path("paths").propertyNames();
+            assertThat(paths).isNotEmpty().noneMatch(path -> path.startsWith("/notifications"));
             var jdbc = app.getBean(JdbcTemplate.class);
             long member = jdbc.queryForObject("""
                     insert into member (created_at, updated_at) values (now(), now()) returning id

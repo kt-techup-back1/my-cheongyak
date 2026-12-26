@@ -44,7 +44,7 @@ public class DeadlineMailWorker {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void deliver() {
         for (int i = 0; i < 50; i++) {
-            var claim = queue.claimDeadline(deadlines.deferredKey());
+            var claim = queue.claimDeadline();
             if (claim.isEmpty()) {
                 return;
             }

@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.common.security;
 
+import kr.co.mycheongyak.common.integration.DemoMailProfile;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import kr.co.mycheongyak.common.ApiException;
@@ -132,7 +133,7 @@ class ApiSecurity {
                 paths.matcher(HttpMethod.PUT, "/api/v1/interests/{announcementId}"),
                 paths.matcher(HttpMethod.DELETE, "/api/v1/interests/{announcementId}"));
         boolean alertOpen = environment.getProperty("my-cheongyak.alerts.api-enabled", Boolean.class, false);
-        boolean demoAlerts = alertOpen && environment.matchesProfiles("demo");
+        boolean demoAlerts = alertOpen && DemoMailProfile.isActive(environment);
         RequestMatcher notifications = new OrRequestMatcher(
                 paths.matcher(HttpMethod.GET, "/api/v1/notifications"),
                 paths.matcher(HttpMethod.GET, "/api/v1/notifications/settings"),

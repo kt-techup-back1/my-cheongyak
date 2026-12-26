@@ -10,6 +10,8 @@ import org.junit.jupiter.api.BeforeEach;
 import kr.co.mycheongyak.personalization.application.DeadlineMailWorker;
 import kr.co.mycheongyak.personalization.application.DeadlineNotifications;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -91,6 +93,7 @@ class DeadlineDemoIntegrationTest {
     @BeforeEach
     void resetCalls() {
         calls.set(0);
+        jdbc.execute("truncate table member, announcement cascade");
     }
 
     private long announcement(LocalDate end) {
@@ -168,12 +171,10 @@ class DeadlineDemoIntegrationTest {
         assertThat(status(member)).isEqualTo("PENDING");
         var current = generator(d1);
         var delayedWorker = new DeadlineMailWorker(queue, current, sender, d1, false);
-        long original = jdbc.queryForObject("select id from notification where member_id = ?", Long.class, member);
-        var pending = reservation(original);
-        delayedWorker.deliver();
-        assertThat(reservation(original)).isEqualTo(pending);
-        assertThat(calls.get()).isZero();
+        var original = queue.claimDeadline().orElseThrow();
         assertThat(current.generate()).isOne();
+        assertThat(queue.prepareSend(original, current::render)).isEmpty();
+        assertThat(calls.get()).isZero();
         assertThat(current.generate()).isZero();
         delayedWorker.deliver();
         delayedWorker.deliver();
@@ -183,6 +184,58 @@ class DeadlineDemoIntegrationTest {
                 join notification n on n.id = d.notification_id where n.member_id = ? order by n.id
                 """, String.class, member)).containsExactly(
                 "deadline:2025-12-25:D3:CANCELED", "deadline:2025-12-25:D1:SENT");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"09:00", "23:59:59"})
+    void missingD1KeepsClaimedD3SendableUntilMidnight(String time) {
+        var zone = ZoneId.of("Asia/Seoul");
+        var end = LocalDate.of(2025, 12, 25);
+        long member = subscribe(announcement(end), DELAYED);
+        var d3 = Clock.fixed(end.minusDays(3).atTime(9, 0).atZone(zone).toInstant(), zone);
+        var now = Clock.fixed(end.minusDays(1).atTime(java.time.LocalTime.parse(time)).atZone(zone).toInstant(), zone);
+        assertThat(generator(d3).generate()).isOne();
+        var delayed = new DeadlineMailWorker(queue, generator(now), sender, now, false);
+        delayed.deliver();
+        delayed.deliver();
+        assertThat(status(member)).isEqualTo("SENT");
+        assertThat(calls.get()).isOne();
+    }
+
+    @Test
+    void claimBeforeNineCanRenderAtNineWithoutReplacement() {
+        var zone = ZoneId.of("Asia/Seoul");
+        var end = LocalDate.of(2025, 12, 25);
+        subscribe(announcement(end), DELAYED);
+        var nine = end.minusDays(1).atTime(9, 0).atZone(zone).toInstant();
+        assertThat(generator(Clock.fixed(nine.minusNanos(1), zone)).generate()).isOne();
+        var claim = queue.claimDeadline().orElseThrow();
+        var prepared = queue.prepareSend(claim, generator(Clock.fixed(nine, zone))::render).orElseThrow();
+        assertThat(prepared.sendBefore().toInstant()).isEqualTo(end.atStartOfDay(zone).toInstant());
+    }
+
+    @Test
+    void leaseLimitsDispatchWhenItEndsBeforeTheDeadline() {
+        var zone = ZoneId.of("Asia/Seoul");
+        var today = LocalDate.now(clock.withZone(zone));
+        subscribe(announcement(today.plusDays(2)), DELAYED);
+        var fixed = generator(Clock.fixed(today.atStartOfDay(zone).toInstant(), zone));
+        assertThat(fixed.generate()).isOne();
+        var claim = queue.claimDeadline().orElseThrow();
+        var prepared = queue.prepareSend(claim, fixed::render).orElseThrow();
+        assertThat(prepared.sendBefore().toInstant()).isEqualTo(claim.expiresAt().toInstant());
+    }
+
+    @Test
+    void midnightBetweenPreparationAndDispatchBlocksSender() {
+        var zone = ZoneId.of("Asia/Seoul");
+        var end = LocalDate.of(2025, 12, 25);
+        subscribe(announcement(end), DELAYED);
+        var midnight = end.atStartOfDay(zone).toInstant();
+        var before = generator(Clock.fixed(midnight.minusNanos(1), zone));
+        assertThat(before.generate()).isOne();
+        new DeadlineMailWorker(queue, before, sender, Clock.fixed(midnight, zone), false).deliver();
+        assertThat(calls.get()).isZero();
     }
 
     private DeadlineNotifications generator(Clock fixed) {
