@@ -1,0 +1,143 @@
+=== [A-12000] EXPLAIN (ANALYZE, BUFFERS) ===
+Pager usage is off.
+=== 1. countVisible(NULL) ===
+                                                                            QUERY PLAN                                                                             
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=535.94..535.95 rows=1 width=8) (actual time=1.568..1.568 rows=1 loops=1)
+   Buffers: shared hit=323
+   ->  Index Only Scan using announcement_latest_visible_idx on announcement  (cost=0.29..506.85 rows=11638 width=0) (actual time=0.040..1.089 rows=11638 loops=1)
+         Heap Fetches: 292
+         Buffers: shared hit=323
+ Planning:
+   Buffers: shared hit=188
+ Planning Time: 0.710 ms
+ Execution Time: 1.621 ms
+(9 rows)
+
+=== 2. countVisible(SEOUL) ===
+                                                                QUERY PLAN                                                                
+------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=716.07..716.08 rows=1 width=8) (actual time=2.164..2.164 rows=1 loops=1)
+   Buffers: shared hit=526
+   ->  Seq Scan on announcement  (cost=0.00..706.00 rows=4026 width=0) (actual time=0.005..2.005 rows=4016 loops=1)
+         Filter: ((superseded_by_announcement_id IS NULL) AND (source_status <> 'CANCELED_CONFIRMED'::text) AND (region = 'SEOUL'::text))
+         Rows Removed by Filter: 7984
+         Buffers: shared hit=526
+ Planning:
+   Buffers: shared hit=11
+ Planning Time: 0.063 ms
+ Execution Time: 2.174 ms
+(10 rows)
+
+=== 3. findVisiblePage(NULL, 20, 0) ===
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..4.67 rows=20 width=680) (actual time=0.008..0.013 rows=20 loops=1)
+   Buffers: shared hit=15
+   ->  Index Scan using announcement_latest_visible_idx on announcement  (cost=0.29..2554.48 rows=11638 width=680) (actual time=0.008..0.012 rows=20 loops=1)
+         Buffers: shared hit=15
+ Planning:
+   Buffers: shared hit=128
+ Planning Time: 0.253 ms
+ Execution Time: 0.036 ms
+(8 rows)
+
+=== 4. findVisiblePage(SEOUL, 20, 0) ===
+                                                                         QUERY PLAN                                                                         
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..10.06 rows=20 width=680) (actual time=0.009..0.016 rows=20 loops=1)
+   Buffers: shared hit=17
+   ->  Index Scan using announcement_latest_region_idx on announcement  (cost=0.29..1968.58 rows=4026 width=680) (actual time=0.009..0.015 rows=20 loops=1)
+         Index Cond: (region = 'SEOUL'::text)
+         Filter: (source_status <> 'CANCELED_CONFIRMED'::text)
+         Buffers: shared hit=17
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.043 ms
+ Execution Time: 0.028 ms
+(10 rows)
+
+=== 5. findVisiblePage(NULL, 20, deep offset) ===
+                                                                           QUERY PLAN                                                                           
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1756.05..1760.44 rows=20 width=680) (actual time=1.975..1.981 rows=20 loops=1)
+   Buffers: shared hit=6891
+   ->  Index Scan using announcement_latest_visible_idx on announcement  (cost=0.29..2554.48 rows=11638 width=680) (actual time=0.005..1.774 rows=8020 loops=1)
+         Buffers: shared hit=6891
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.024 ms
+ Execution Time: 1.992 ms
+(8 rows)
+
+=== 6. findActiveAfter(0, 200) ===
+                                                                   QUERY PLAN                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..16.77 rows=200 width=680) (actual time=0.018..0.058 rows=200 loops=1)
+   Buffers: shared hit=15
+   ->  Index Scan using announcement_pkey on announcement  (cost=0.29..909.28 rows=11026 width=680) (actual time=0.018..0.049 rows=200 loops=1)
+         Index Cond: (id > 0)
+         Filter: ((superseded_by_announcement_id IS NULL) AND (source_status = 'ACTIVE'::text))
+         Rows Removed by Filter: 23
+         Buffers: shared hit=15
+ Planning:
+   Buffers: shared hit=15
+ Planning Time: 0.090 ms
+ Execution Time: 0.069 ms
+(11 rows)
+
+=== 7. findQuantitiesForNotices (200 ids) ===
+                                                                                  QUERY PLAN                                                                                  
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=5231.28..5242.87 rows=4636 width=38) (actual time=1.153..1.280 rows=4033 loops=1)
+   Sort Key: housing_model_supply.supply_id
+   Sort Method: quicksort  Memory: 317kB
+   Buffers: shared hit=1117
+   ->  Nested Loop  (cost=17.15..4948.98 rows=4636 width=38) (actual time=0.064..0.774 rows=4033 loops=1)
+         Buffers: shared hit=1114
+         ->  HashAggregate  (cost=16.73..18.73 rows=200 width=8) (actual time=0.046..0.056 rows=200 loops=1)
+               Group Key: announcement.id
+               Batches: 1  Memory Usage: 48kB
+               Buffers: shared hit=12
+               ->  Limit  (cost=0.29..16.23 rows=200 width=8) (actual time=0.005..0.031 rows=200 loops=1)
+                     Buffers: shared hit=12
+                     ->  Index Scan using announcement_pkey on announcement  (cost=0.29..879.28 rows=11026 width=8) (actual time=0.005..0.022 rows=200 loops=1)
+                           Filter: (source_status = 'ACTIVE'::text)
+                           Rows Removed by Filter: 23
+                           Buffers: shared hit=12
+         ->  Index Scan using housing_model_supply_announcement_idx on housing_model_supply  (cost=0.42..24.42 rows=23 width=38) (actual time=0.001..0.002 rows=20 loops=200)
+               Index Cond: (announcement_id = announcement.id)
+               Buffers: shared hit=1102
+ Planning:
+   Buffers: shared hit=75
+ Planning Time: 0.298 ms
+ Execution Time: 1.436 ms
+(23 rows)
+
+=== 8. findSchedulesForNotices (200 ids) ===
+                                                                           QUERY PLAN                                                                           
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=2539.75..2543.75 rows=1601 width=74) (actual time=13.599..13.642 rows=1600 loops=1)
+   Sort Key: announcement_schedule.id
+   Sort Method: quicksort  Memory: 189kB
+   Buffers: shared hit=1218
+   ->  Hash Semi Join  (cost=18.73..2454.54 rows=1601 width=74) (actual time=0.057..13.380 rows=1600 loops=1)
+         Hash Cond: (announcement_schedule.announcement_id = announcement.id)
+         Buffers: shared hit=1218
+         ->  Seq Scan on announcement_schedule  (cost=0.00..2166.00 rows=96000 width=74) (actual time=0.004..7.370 rows=96000 loops=1)
+               Buffers: shared hit=1206
+         ->  Hash  (cost=16.23..16.23 rows=200 width=8) (actual time=0.046..0.046 rows=200 loops=1)
+               Buckets: 1024  Batches: 1  Memory Usage: 16kB
+               Buffers: shared hit=12
+               ->  Limit  (cost=0.29..16.23 rows=200 width=8) (actual time=0.007..0.034 rows=200 loops=1)
+                     Buffers: shared hit=12
+                     ->  Index Scan using announcement_pkey on announcement  (cost=0.29..879.28 rows=11026 width=8) (actual time=0.007..0.025 rows=200 loops=1)
+                           Filter: (source_status = 'ACTIVE'::text)
+                           Rows Removed by Filter: 23
+                           Buffers: shared hit=12
+ Planning:
+   Buffers: shared hit=70
+ Planning Time: 0.300 ms
+ Execution Time: 13.700 ms
+(22 rows)
+
