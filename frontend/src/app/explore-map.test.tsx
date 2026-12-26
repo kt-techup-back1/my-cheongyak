@@ -1112,3 +1112,55 @@ it('폭이 긴 가격 핀 2개는 가로 100px 간격에서 겹침 핀으로 묶
   act(() => maps[0]!.emit('zoom_changed'));
   await waitFor(() => expect(shown()).toHaveLength(2));
 });
+
+it('마침표가 든 도로명 단건 공고는 해당 주소로 addressSearch를 호출해 핀을 표시한다', async () => {
+  details = (id) => HttpResponse.json(detailOf(id, '서울특별시 강북구 4.19로 114'));
+
+  open(announcement('1', '강북 4.19로 단건 공고'));
+  await status('표시 1건');
+  expect(addressQueries).toEqual(['서울특별시 강북구 4.19로 114']);
+  expect(shown()).toHaveLength(1);
+});
+
+it('마침표가 든 도로명 대표 주소의 다중 단지는 두 단지가 대표 주소와 다른 좌표면 미표시하고, 대표 주소와 같으면 표시한다', async () => {
+  details = (id) => {
+    if (id === '1') {
+      // 대표 주소(114 -> 37.114)와 두 단지(200 -> 37.200)가 서로 다른 좌표 -> 미표시
+      return HttpResponse.json(
+        detailOf(id, '서울특별시 강북구 4.19로 114', {
+          complexes: [
+            { id: '11', name: '1단지', address: '서울특별시 강북구 4.19로 200', housingModels: [] },
+            { id: '12', name: '2단지', address: '서울특별시 강북구 4.19로 200', housingModels: [] },
+          ],
+        }),
+      );
+    }
+    // 대표 주소와 두 단지가 모두 114(37.114)로 일치 -> 표시
+    return HttpResponse.json(
+      detailOf(id, '서울특별시 강북구 4.19로 114', {
+        complexes: [
+          {
+            id: '21',
+            name: '일치1단지',
+            address: '서울특별시 강북구 4.19로 114',
+            housingModels: [],
+          },
+          {
+            id: '22',
+            name: '일치2단지',
+            address: '서울특별시 강북구 4.19로 114',
+            housingModels: [],
+          },
+        ],
+      }),
+    );
+  };
+
+  open(
+    announcement('1', '4.19로 대표주소 불일치 다중단지'),
+    announcement('2', '4.19로 대표주소 일치 다중단지'),
+  );
+  await status('표시 1건 · 위치를 못 찾은 1건');
+  expect(shown()).toHaveLength(1);
+  expect(shown()[0]!.options.position.latitude).toBe(37.114);
+});

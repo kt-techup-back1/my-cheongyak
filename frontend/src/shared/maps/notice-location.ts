@@ -211,7 +211,11 @@ function toCoordinates(x: string, y: string): Coordinates | null {
   return null;
 }
 
-const ROAD_NUMBER_END_PATTERN = /(?:^|\s)[가-힣0-9]+(?:로|길)\s+\d+(?:-\d+)?$/;
+const ROAD_NAME_TOKEN = '[가-힣0-9]+(?:[.·][가-힣0-9]+)*(?:로|길)';
+const ROAD_NUMBER_END_PATTERN = new RegExp(`(?:^|\\s)${ROAD_NAME_TOKEN}\\s+\\d+(?:-\\d+)?$`);
+const ROAD_NUMBER_CONTAINS_PATTERN = new RegExp(
+  `(?:^|\\s)${ROAD_NAME_TOKEN}\\s+\\d+(?:-\\d+)?(?:\\s|$)`,
+);
 const JIBUN_NUMBER_END_PATTERN = /(?:^|\s)[가-힣0-9]+(?:동\d*가?|가|리)\s+(?:산\s*)?\d+(?:-\d+)?$/;
 
 /** 도로명 건물번호 또는 지번으로 끝나는 구체적 주소 문자열인지 판별합니다. */
@@ -223,7 +227,7 @@ export function isSpecificAddressQuery(normalized: string): boolean {
 function hasSpecificAddressNumber(roadAddress: string, jibunAddress: string): boolean {
   const road = normalizeNoticeAddress(roadAddress);
   const jibun = normalizeNoticeAddress(jibunAddress);
-  const hasRoadNumber = /[가-힣0-9]+(?:로|길)\s+\d+(?:-\d+)?(?:\s|$)/.test(road);
+  const hasRoadNumber = ROAD_NUMBER_CONTAINS_PATTERN.test(road);
   const hasJibunNumber = /[가-힣0-9]+(?:동|가|리)\s+(?:산\s*)?\d+(?:-\d+)?(?:\s|$)/.test(jibun);
   return hasRoadNumber || hasJibunNumber;
 }

@@ -47,6 +47,17 @@ describe('normalizeNoticeAddress', () => {
     ).toBe(false);
     expect(isSpecificAddressQuery('서울특별시 영등포구 문래동3가')).toBe(false);
   });
+
+  it('마침표·가운뎃점이 든 도로명은 구체적 주소로 인정하고 번호나 로·길이 없으면 제외한다', () => {
+    expect(isSpecificAddressQuery('서울특별시 강북구 4.19로 114')).toBe(true);
+    expect(isSpecificAddressQuery('서울특별시 강북구 4.19로 114-2')).toBe(true);
+    expect(isSpecificAddressQuery('서울특별시 강북구 4.19로12길 3')).toBe(true);
+    expect(isSpecificAddressQuery('경기도 수원시 팔달구 3·15대로 5')).toBe(true);
+    expect(isSpecificAddressQuery('서울특별시 강북구 4.19로')).toBe(false);
+    expect(isSpecificAddressQuery('서울특별시 강북구 4.19 114')).toBe(false);
+    expect(isSpecificAddressQuery('서울특별시 강북구 .19로 114')).toBe(false);
+    expect(isSpecificAddressQuery('서울특별시 강북구 4..19로 114')).toBe(false);
+  });
 });
 
 describe('matchKakaoAddress', () => {
