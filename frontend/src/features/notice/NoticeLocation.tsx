@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { kakaoMapsJsKey } from '../../shared/config/runtime';
 import { kakaoMapSearchUrl } from '../../shared/lib/links';
 import { mountKakaoMap, type Coordinates } from '../../shared/maps/kakao-map';
@@ -24,10 +24,20 @@ interface Props {
   complexes?: readonly NoticeComplexLocationInput[];
 }
 
-/** 주소를 찾은 뒤에만 지도를 보여줍니다. 실패하면 이유와 카카오맵 검색 링크를 남깁니다. */
+/** 주소를 찾은 뒤에만 지도를 보여줍니다. 공고 주소가 비어 있으면 단지 주소로 찾고, 실패하면 이유와 카카오맵 검색 링크를 남깁니다. */
 export function NoticeLocation({ address, region, title, complexes }: Props) {
   const appKey = kakaoMapsJsKey();
-  const enabled = Boolean(address && appKey);
+  const trimmedAddress = address.trim();
+  const complexAddresses = useMemo(
+    () =>
+      (complexes ?? [])
+        .map((complex) => complex.address?.trim())
+        .filter((value): value is string => Boolean(value)),
+    [complexes],
+  );
+  const displayAddress = trimmedAddress || complexAddresses[0] || '';
+  const hasLocationTarget = Boolean(trimmedAddress || complexAddresses.length > 0);
+  const enabled = Boolean(hasLocationTarget && appKey);
   const viewport = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapState>({ step: 'searching' });
 
@@ -36,7 +46,7 @@ export function NoticeLocation({ address, region, title, complexes }: Props) {
     const controller = new AbortController();
     const { signal } = controller;
     resolveNoticeLocationWithPlaces(
-      { noticeAddress: address, region, title, complexes },
+      { noticeAddress: trimmedAddress || null, region, title, complexes },
       appKey,
       signal,
     ).then(
@@ -53,7 +63,7 @@ export function NoticeLocation({ address, region, title, complexes }: Props) {
       },
     );
     return () => controller.abort();
-  }, [address, appKey, complexes, enabled, region, title]);
+  }, [appKey, complexes, enabled, region, title, trimmedAddress]);
 
   const location = map.step === 'found' ? map.location : undefined;
   useEffect(() => {
@@ -72,14 +82,16 @@ export function NoticeLocation({ address, region, title, complexes }: Props) {
     return () => controller.abort();
   }, [appKey, location]);
 
-  const status = !address
+  const status = !hasLocationTarget
     ? '공고에 확인된 주소가 없습니다.'
     : !appKey
       ? '카카오맵 연결이 준비 중입니다.'
       : map.step === 'failed'
         ? map.message
         : map.step === 'found' && map.ready
-          ? '카카오맵 · 공고 주소 기준 위치'
+          ? trimmedAddress
+            ? '카카오맵 · 공고 주소 기준 위치'
+            : '카카오맵 · 단지 주소 기준 위치'
           : '카카오맵에서 공고 위치를 찾고 있습니다.';
   return (
     <figure className="neighborhood-map notice-location">
@@ -93,10 +105,12 @@ export function NoticeLocation({ address, region, title, complexes }: Props) {
       <figcaption>
         <p role="status">{status}</p>
         <p>
-          <strong>공고 주소</strong> {address || '미확인'}
+          <strong>{trimmedAddress ? '공고 주소' : '단지 주소'}</strong> {displayAddress || '미확인'}
         </p>
-        {address && (
-          <ExternalLink url={kakaoMapSearchUrl(address)}>카카오맵에서 주소 검색 ↗</ExternalLink>
+        {displayAddress && (
+          <ExternalLink url={kakaoMapSearchUrl(displayAddress)}>
+            카카오맵에서 주소 검색 ↗
+          </ExternalLink>
         )}
       </figcaption>
     </figure>

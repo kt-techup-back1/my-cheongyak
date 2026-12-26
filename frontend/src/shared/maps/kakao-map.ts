@@ -48,6 +48,16 @@ export interface KakaoPlacePagination {
   last?: number;
 }
 
+export interface KakaoPoint {
+  x: number;
+  y: number;
+}
+
+export interface KakaoProjection {
+  containerPointFromCoords?(latlng: object): KakaoPoint;
+  pointFromCoords?(latlng: object): KakaoPoint;
+}
+
 export interface KakaoMap {
   relayout(): void;
   setCenter(center: object): void;
@@ -61,6 +71,7 @@ export interface KakaoMap {
   ): void;
   setZoomable?(zoomable: boolean): void;
   addControl?(control: object, position: unknown): void;
+  getProjection?(): KakaoProjection;
 }
 
 export interface KakaoOverlay {
@@ -88,10 +99,16 @@ export interface KakaoMaps {
   };
   services?: {
     Status: { OK: unknown; ZERO_RESULT: unknown; ERROR: unknown };
+    AnalyzeType?: { EXACT: unknown; SIMILAR?: unknown };
     Geocoder: new () => {
       addressSearch(
         address: string,
-        callback: (result: KakaoAddressResult[], status: unknown) => void,
+        callback: (
+          result: KakaoAddressResult[],
+          status: unknown,
+          pagination?: KakaoPlacePagination,
+        ) => void,
+        options?: { analyze_type?: unknown },
       ): void;
     };
     Places: new () => {

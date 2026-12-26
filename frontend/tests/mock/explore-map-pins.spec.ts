@@ -58,6 +58,7 @@ async function setupKakaoMapStub(page: Page) {
               },
               services: {
                 Status: { OK: 'OK', ZERO_RESULT: 'ZERO_RESULT', ERROR: 'ERROR' },
+                AnalyzeType: { EXACT: 'EXACT', SIMILAR: 'SIMILAR' },
                 Geocoder: class {
                   addressSearch(query, cb) {
                     const table = {
@@ -67,6 +68,7 @@ async function setupKakaoMapStub(page: Page) {
                             address_name: '서울특별시 영등포구 문래동3가 27-1',
                             region_1depth_name: '서울',
                             main_address_no: '27',
+                            sub_address_no: '1',
                           },
                           x: '126.895',
                           y: '37.517',
@@ -74,7 +76,7 @@ async function setupKakaoMapStub(page: Page) {
                       ],
                     };
                     const hit = table[query] ?? [];
-                    cb(hit, hit.length ? 'OK' : 'ZERO_RESULT');
+                    cb(hit, hit.length ? 'OK' : 'ZERO_RESULT', { hasNextPage: false });
                   }
                 },
                 Places: class {
@@ -113,10 +115,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.getByText('카카오맵 · 표시 1건')).toBeVisible();
 
     const pin = page.getByRole('button', {
-      name: '해링턴 플레이스 문래, 26평 최저 17.8억 (분양가 17.8억~18.3억)',
+      name: '해링턴 플레이스 문래, 26평 최고가 17.8억~ (주택형별 최고가 17.8억~18.3억)',
     });
     await expect(pin).toContainText('26평');
-    await expect(pin).toContainText('최저 17.8억');
+    await expect(pin).toContainText('최고가 17.8억~');
 
     await pin.hover();
     await pin.focus();
@@ -125,7 +127,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const detailLink = page.getByRole('link', { name: '해링턴 플레이스 문래 상세 보기' });
     await expect(detailLink).toBeFocused();
     await expect(page.locator('.map-selection-meta')).toHaveText(
-      '전용 26평 · 최고가 17.8억~18.3억',
+      '전용 26평 · 주택형별 최고가 17.8억~18.3억',
     );
     await expect(pin).toHaveCSS('background-color', 'rgb(28, 45, 37)');
 
@@ -153,7 +155,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.getByText('카카오맵 · 표시 1건')).toBeVisible();
 
     const pin = page.getByRole('button', {
-      name: '해링턴 플레이스 문래, 26평 최저 17.8억 (분양가 17.8억~18.3억)',
+      name: '해링턴 플레이스 문래, 26평 최고가 17.8억~ (주택형별 최고가 17.8억~18.3억)',
     });
     const box = await pin.boundingBox();
     expect(box).not.toBeNull();

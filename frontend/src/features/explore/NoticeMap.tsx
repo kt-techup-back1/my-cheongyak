@@ -2,7 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { kakaoMapsJsKey } from '../../shared/config/runtime';
 import { kakaoMapSearchUrl } from '../../shared/lib/links';
-import { mountKakaoMap, type Coordinates, type MountedMap } from '../../shared/maps/kakao-map';
+import {
+  mountKakaoMap,
+  type Coordinates,
+  type KakaoPoint,
+  type MountedMap,
+} from '../../shared/maps/kakao-map';
 import { showNoticePins, type NoticePinController } from '../../shared/maps/notice-pins';
 import {
   buildPinDisplay,
@@ -11,6 +16,9 @@ import {
 } from '../../shared/maps/pin-summary';
 import { RetryButton } from './RetryButton';
 import { useNoticeLocations, type NoticeLocationEntry } from './useNoticeLocations';
+
+const OVERLAP_X = 72;
+const OVERLAP_Y = 44;
 
 interface Notice {
   id: string;
@@ -53,31 +61,77 @@ function ReferenceMap() {
   );
 }
 
-/** 좌표가 같은 공고는 핀 하나에 모읍니다. */
+function projectPoint(mounted: MountedMap | undefined, location: Coordinates): KakaoPoint | null {
+  if (!mounted) return null;
+  const projection = mounted.map.getProjection?.();
+  if (!projection) return null;
+  const latlng = new mounted.maps.LatLng(location.latitude, location.longitude);
+  const point =
+    projection.containerPointFromCoords?.(latlng) ?? projection.pointFromCoords?.(latlng);
+  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+  return point;
+}
+
+/**
+ * 좌표가 같은 공고를 먼저 묶고, 현재 축척의 픽셀 투영이 가능하면 화면상 겹치는 핀도
+ * 하나의 겹침 핀으로 묶어 선택 패널에서 모든 공고에 접근할 수 있게 합니다.
+ */
 function groupByLocation(
   results: ReadonlyMap<string, NoticeLocationEntry>,
   notices: readonly Notice[],
+  mounted: MountedMap | undefined,
 ): PinGroup[] {
-  const titleById = new Map(notices.map(({ id, title }) => [id, title]));
-  const groups = new Map<
+  const exact = new Map<
     string,
     {
-      key: string;
       location: Coordinates;
       ids: string[];
       entries: Array<{ title: string; metrics: NoticeLocationEntry['metrics'] }>;
     }
   >();
-  for (const [id, { location, metrics }] of results) {
-    if (!location) continue;
+  for (const { id, title } of notices) {
+    const entry = results.get(id);
+    if (!entry?.location) continue;
+    const { location, metrics } = entry;
     const key = `${location.latitude},${location.longitude}`;
-    const group = groups.get(key) ?? { key, location, ids: [], entries: [] };
+    const group = exact.get(key) ?? { location, ids: [], entries: [] };
     group.ids.push(id);
-    group.entries.push({ title: titleById.get(id) ?? '공고', metrics });
-    groups.set(key, group);
+    group.entries.push({ title, metrics });
+    exact.set(key, group);
   }
-  return [...groups.values()].map(({ key, location, ids, entries }) => ({
-    key,
+
+  const clusters: Array<{
+    location: Coordinates;
+    point: KakaoPoint | null;
+    ids: string[];
+    entries: Array<{ title: string; metrics: NoticeLocationEntry['metrics'] }>;
+  }> = [];
+
+  for (const group of exact.values()) {
+    const point = projectPoint(mounted, group.location);
+    const overlapping =
+      point &&
+      clusters.find(
+        (cluster) =>
+          cluster.point &&
+          Math.abs(cluster.point.x - point.x) < OVERLAP_X &&
+          Math.abs(cluster.point.y - point.y) < OVERLAP_Y,
+      );
+    if (overlapping) {
+      overlapping.ids.push(...group.ids);
+      overlapping.entries.push(...group.entries);
+    } else {
+      clusters.push({
+        location: group.location,
+        point,
+        ids: [...group.ids],
+        entries: [...group.entries],
+      });
+    }
+  }
+
+  return clusters.map(({ location, ids, entries }) => ({
+    key: `${location.latitude},${location.longitude}:${ids.join(',')}`,
     location,
     ids,
     display: buildPinDisplay(entries),
@@ -97,8 +151,11 @@ export function NoticeMap({ notices, onSelect }: Props) {
   const controllerRef = useRef<NoticePinController | undefined>(undefined);
   const selectionRef = useRef<HTMLDivElement>(null);
   const focusSelectionRef = useRef(false);
+  const selectedKeyRef = useRef<string | undefined>(undefined);
+  const lastFittedLocationsRef = useRef<string>('');
   const [mounted, setMounted] = useState<MountedMap>();
   const [failure, setFailure] = useState<string>();
+  const [clusterVersion, setClusterVersion] = useState(0);
 
   useEffect(() => {
     if (!appKey || !viewport.current) return;
@@ -116,51 +173,90 @@ export function NoticeMap({ notices, onSelect }: Props) {
     return () => controller.abort();
   }, [appKey]);
 
+  useEffect(() => {
+    if (!mounted) return;
+    const onViewportChange = () => setClusterVersion((version) => version + 1);
+    mounted.maps.event.addListener(mounted.map, 'zoom_changed', onViewportChange);
+    mounted.maps.event.addListener(mounted.map, 'idle', onViewportChange);
+    return () => {
+      mounted.maps.event.removeListener(mounted.map, 'zoom_changed', onViewportChange);
+      mounted.maps.event.removeListener(mounted.map, 'idle', onViewportChange);
+    };
+  }, [mounted]);
+
   const live = Boolean(appKey) && !failure;
   const ids = useMemo(() => (notices ?? []).map(({ id }) => id), [notices]);
+  const idList = ids.join(',');
   const { lookup, retry } = useNoticeLocations(ids, appKey, live && Boolean(mounted));
   const results = lookup?.results;
-  const groups = useMemo(
-    () => (results && notices ? groupByLocation(results, notices) : []),
-    [results, notices],
-  );
-  // 검색 조건이 바뀌어 핀이 사라지면 같은 객체가 아니므로 선택도 함께 풀립니다.
+  const groups = useMemo(() => {
+    void clusterVersion;
+    return results && notices ? groupByLocation(results, notices, mounted) : [];
+  }, [results, notices, mounted, clusterVersion]);
+
   const [selection, setSelection] = useState<string[]>();
-  const selected = groups.find(({ ids }) => ids.join() === selection?.join());
+
+  // 필터·검색·페이지 변경으로 공고 목록이 바뀌어 선택 공고가 사라지면 상태를 비워 재오픈을 막습니다.
+  useEffect(() => {
+    const visible = new Set(idList ? idList.split(',') : []);
+    setSelection((current) => {
+      if (!current?.length) return current;
+      const next = current.filter((id) => visible.has(id));
+      if (next.length) return next.length === current.length ? current : next;
+      focusSelectionRef.current = false;
+      return undefined;
+    });
+  }, [idList]);
+
+  const selected = selection?.length
+    ? groups.find(({ ids: groupIds }) => selection.some((id) => groupIds.includes(id)))
+    : undefined;
+  const selectedKey = selected?.key;
+
+  const locationSignature = useMemo(() => {
+    if (!results) return '';
+    return [...results.entries()]
+      .filter(([, entry]) => entry.location !== null)
+      .map(([id, entry]) => `${id}:${entry.location!.latitude},${entry.location!.longitude}`)
+      .join('|');
+  }, [results]);
 
   /* 핀 위치와 표시 문구가 같으면 다시 그리지 않아, 사용자가 옮긴 지도 범위를 유지합니다. */
   const signature = JSON.stringify(groups);
   useEffect(() => {
     if (!live || !mounted || !viewport.current) return;
     const pins = JSON.parse(signature) as PinGroup[];
+    const fitViewport = locationSignature !== lastFittedLocationsRef.current;
+    lastFittedLocationsRef.current = locationSignature;
     const controller = showNoticePins(
       mounted,
       viewport.current,
-      pins.map(({ key, location, ids, display }) => ({
+      pins.map(({ key, location, ids: pinIds, display }) => ({
         id: key,
         location,
         display,
         onSelect: (viaKeyboard) => {
           focusSelectionRef.current = viaKeyboard;
-          setSelection(ids);
+          setSelection(pinIds);
         },
       })),
+      { initialSelectedId: selectedKeyRef.current, fitViewport },
     );
     controllerRef.current = controller;
     return () => {
       controller.clear();
       if (controllerRef.current === controller) controllerRef.current = undefined;
     };
-  }, [live, mounted, signature]);
+  }, [live, mounted, signature, locationSignature]);
 
-  const selectedKey = selected?.key;
   useEffect(() => {
+    selectedKeyRef.current = selectedKey;
     controllerRef.current?.setSelected(selectedKey);
     if (selectedKey && focusSelectionRef.current) {
       focusSelectionRef.current = false;
       selectionRef.current?.querySelector<HTMLAnchorElement>('a')?.focus();
     }
-  }, [selectedKey]);
+  }, [selectedKey, signature]);
 
   const selectedId = selected?.ids[0];
   useEffect(() => onSelect(selectedId), [selectedId, onSelect]);
@@ -182,6 +278,7 @@ export function NoticeMap({ notices, onSelect }: Props) {
   }
 
   const closeSelection = (pinKey: string) => {
+    focusSelectionRef.current = false;
     setSelection(undefined);
     controllerRef.current?.focusPin(pinKey);
   };

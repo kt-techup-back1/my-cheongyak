@@ -19,9 +19,20 @@ class FakeMap {
   addControl = vi.fn();
   relayout = vi.fn();
   readonly element: HTMLElement;
+  readonly listeners = new Map<string, Set<() => void>>();
   constructor(element: HTMLElement) {
     this.element = element;
     maps.push(this);
+  }
+  getProjection() {
+    if (!projectionFn) return undefined as never;
+    const fn = projectionFn;
+    return {
+      containerPointFromCoords: (latlng: { latitude: number; longitude: number }) => fn(latlng),
+    };
+  }
+  emit(event: string) {
+    for (const listener of this.listeners.get(event) ?? []) listener();
   }
 }
 class FakeLatLngBounds {
@@ -62,12 +73,15 @@ class FakeCustomOverlay {
 const maps: FakeMap[] = [];
 const overlays: FakeCustomOverlay[] = [];
 const addressQueries: string[] = [];
+const addressOptions: Array<{ analyze_type?: unknown } | undefined> = [];
 const keywordQueries: string[] = [];
 
 let addressResponder: ((query: string) => KakaoAddressResult[]) | undefined;
 let keywordResponder:
   | ((query: string) => { results: KakaoPlaceResult[]; pagination?: KakaoPlacePagination })
   | undefined;
+let projectionFn:
+  ((latlng: { latitude: number; longitude: number }) => { x: number; y: number }) | undefined;
 let failScriptLoad = false;
 
 const sdk = {
@@ -82,22 +96,37 @@ const sdk = {
   ZoomControl: class {},
   ControlPosition: { TOPRIGHT: 'TOPRIGHT' },
   event: {
-    addListener: (_target: object, event: string, listener: () => void) => {
-      if (event === 'tilesloaded') queueMicrotask(listener);
+    addListener: (target: FakeMap, event: string, listener: () => void) => {
+      if (event === 'tilesloaded') {
+        queueMicrotask(listener);
+        return;
+      }
+      const set = target.listeners.get(event) ?? new Set<() => void>();
+      set.add(listener);
+      target.listeners.set(event, set);
     },
-    removeListener: () => {},
+    removeListener: (target: FakeMap, event: string, listener: () => void) => {
+      target.listeners.get(event)?.delete(listener);
+    },
   },
   services: {
     Status: { OK: 'OK', ZERO_RESULT: 'ZERO_RESULT', ERROR: 'ERROR' },
+    AnalyzeType: { EXACT: 'EXACT', SIMILAR: 'SIMILAR' },
     Geocoder: class {
       addressSearch(
         query: string,
-        callback: (results: KakaoAddressResult[], status: string) => void,
+        callback: (
+          results: KakaoAddressResult[],
+          status: string,
+          pagination?: KakaoPlacePagination,
+        ) => void,
+        options?: { analyze_type?: unknown },
       ): void {
         addressQueries.push(query);
+        addressOptions.push(options);
         if (addressResponder) {
           const results = addressResponder(query);
-          callback(results, results.length ? 'OK' : 'ZERO_RESULT');
+          callback(results, results.length ? 'OK' : 'ZERO_RESULT', { hasNextPage: false });
           return;
         }
         const number = Number(/\d+$/.exec(query)?.[0]);
@@ -118,6 +147,7 @@ const sdk = {
             },
           ],
           'OK',
+          { hasNextPage: false },
         );
       }
     },
@@ -201,11 +231,13 @@ beforeEach(() => {
   maps.length =
     overlays.length =
     addressQueries.length =
+    addressOptions.length =
     keywordQueries.length =
     requested.length =
       0;
   addressResponder = undefined;
   keywordResponder = undefined;
+  projectionFn = undefined;
   failScriptLoad = false;
   observers.clear();
   details = (id) => found(id);
@@ -495,19 +527,22 @@ it('단일·다중 주택형과 미확인 공고를 정해진 가격·평수 규
   );
   await status('표시 3건');
 
-  const pin1 = screen.getByRole('button', { name: '단일 공고, 26평 7억' });
-  expect(pin1).toHaveTextContent('26평 7억');
+  const pin1 = screen.getByRole('button', {
+    name: '단일 공고, 26평 최고가 7억 (주택형별 최고가 7억)',
+  });
+  expect(pin1).toHaveTextContent('26평 최고가 7억');
   expect(pin1).toHaveAttribute('data-state', 'priced');
 
   const pin2 = screen.getByRole('button', {
-    name: '다중 공고, 18~35평 최저 5.2억 (분양가 5.2억~9.8억)',
+    name: '다중 공고, 18~35평 최고가 5.2억~ (주택형별 최고가 5.2억~9.8억)',
   });
-  expect(pin2).toHaveTextContent('18~35평 최저 5.2억');
+  expect(pin2).toHaveTextContent('18~35평 최고가 5.2억~');
   expect(pin2).toHaveAttribute('data-state', 'priced');
 
   const pin3 = screen.getByRole('button', { name: '미확인 공고, 미확인' });
   expect(pin3).toHaveTextContent('미확인');
   expect(pin3).toHaveAttribute('data-state', 'unknown');
+  expect(addressOptions).toContainEqual({ analyze_type: 'EXACT' });
 });
 
 it('블록·동 주소 공고는 카카오 Places.keywordSearch로 검증된 단지만 표시하고, 모델하우스·타지역·모호한 결과는 거부한다', async () => {
@@ -684,4 +719,117 @@ it('커스텀 핀을 키보드로 선택하면 상세 링크로 초점이 옮겨
   await user.keyboard('{Enter}');
   await user.keyboard('{Enter}');
   expect(router.state.location.pathname).toBe('/notice/1');
+});
+
+it('대표 주소 없이 같은 시군구에 여러 단지가 있으면 단일 좌표가 검증되지 않으면 미표시한다', async () => {
+  details = (id) => {
+    if (id === '1') {
+      return HttpResponse.json(
+        detailOf(id, undefined, {
+          noticeAddress: null,
+          complexes: [
+            { id: '11', name: '1단지', address: '서울특별시 중구 시험로 1', housingModels: [] },
+            { id: '12', name: '2단지', address: '서울특별시 중구 시험로 2', housingModels: [] },
+          ],
+        }),
+      );
+    }
+    return HttpResponse.json(
+      detailOf(id, undefined, {
+        noticeAddress: null,
+        complexes: [
+          { id: '21', name: '같은좌표1', address: '서울특별시 중구 시험로 5', housingModels: [] },
+          { id: '22', name: '같은좌표2', address: '서울특별시 중구 시험로 5', housingModels: [] },
+        ],
+      }),
+    );
+  };
+
+  open(announcement('1', '서로다른 다중단지'), announcement('2', '동일좌표 다중단지'));
+  await status('표시 1건 · 위치를 못 찾은 1건');
+  expect(shown()).toHaveLength(1);
+  expect(shown()[0]!.options.position.latitude).toBe(37.005);
+});
+
+it('조회 진행 중 먼저 선택한 핀의 강조 상태를 오버레이 재생성 뒤에도 유지하고, 필터로 숨겼다 복귀하면 이전 상세 패널을 다시 열지 않는다', async () => {
+  const gate = deferred();
+  details = async (id) => {
+    if (id === '2') await gate.promise;
+    return found(id);
+  };
+
+  const { user } = open(announcement('1', '가람 공고'), announcement('2', '나루 공고'));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '가람 공고, 미확인' })).toBeInTheDocument(),
+  );
+
+  const pin1 = screen.getByRole('button', { name: '가람 공고, 미확인' });
+  await user.click(pin1);
+  expect(screen.getByRole('link', { name: '가람 공고 상세 보기' })).toBeVisible();
+
+  const searchBox = screen.getByRole('searchbox', { name: '공고 검색' });
+  searchBox.focus();
+  gate.release();
+  await status('표시 2건');
+
+  const rebuiltPin1 = screen.getByRole('button', { name: '가람 공고, 미확인' });
+  expect(rebuiltPin1).toHaveAttribute('aria-pressed', 'true');
+  expect(rebuiltPin1).toHaveAttribute('data-selected', 'true');
+  expect(screen.getByRole('link', { name: '가람 공고 상세 보기' })).toBeVisible();
+  expect(searchBox).toHaveFocus();
+
+  await user.type(searchBox, '없음');
+  await status('표시할 공고가 없습니다');
+  expect(screen.queryByRole('link', { name: '가람 공고 상세 보기' })).not.toBeInTheDocument();
+
+  await user.clear(searchBox);
+  await status('표시 2건');
+  expect(screen.queryByRole('link', { name: '가람 공고 상세 보기' })).not.toBeInTheDocument();
+});
+
+it('현재 축척에서 픽셀이 겹치는 서로 다른 좌표 핀은 겹침 핀으로 묶고, 줌 변경으로 떨어지면 분리한다', async () => {
+  let spread = false;
+  projectionFn = ({ latitude }) =>
+    spread
+      ? { x: latitude > 37.0015 ? 300 : 100, y: 100 }
+      : { x: latitude > 37.0015 ? 120 : 100, y: 105 };
+
+  const { user } = open(announcement('1', '가까운 공고 1'), announcement('2', '가까운 공고 2'));
+  await status('표시 2건');
+  expect(shown()).toHaveLength(1);
+  const clusteredPin = screen.getByRole('button', { name: /가까운 공고 1 외 1건, 2건/ });
+  await user.click(clusteredPin);
+  expect(screen.getByRole('link', { name: '가까운 공고 1 상세 보기' })).toBeVisible();
+  expect(screen.getByRole('link', { name: '가까운 공고 2 상세 보기' })).toBeVisible();
+
+  maps[0]!.setBounds.mockClear();
+  spread = true;
+  act(() => maps[0]!.emit('zoom_changed'));
+  await waitFor(() => expect(shown()).toHaveLength(2));
+  expect(maps[0]!.setBounds).not.toHaveBeenCalled();
+});
+
+it('공고 상세에서 공고 대표 주소가 비어 있어도 단지 주소로 위치를 찾아 지도를 표시한다', async () => {
+  details = (id) =>
+    HttpResponse.json(
+      detailOf(id, undefined, {
+        noticeAddress: null,
+        complexes: [
+          {
+            id: '101',
+            name: '문래단지',
+            address: '서울특별시 중구 시험로 7',
+            associationStatus: 'VERIFIED',
+            housingModels: [],
+          },
+        ],
+      }),
+    );
+
+  openScreen('/notice/1');
+  await waitFor(() => expect(screen.getByText('카카오맵 · 단지 주소 기준 위치')).toBeVisible());
+  expect(screen.getByRole('link', { name: /카카오맵에서 주소 검색/ })).toHaveAttribute(
+    'href',
+    'https://map.kakao.com/link/search/%EC%84%9C%EC%9A%B8%ED%8A%B9%EB%B3%84%EC%8B%9C%20%EC%A4%91%EA%B5%AC%20%EC%8B%9C%ED%97%98%EB%A1%9C%207',
+  );
 });

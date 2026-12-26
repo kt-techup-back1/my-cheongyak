@@ -42,18 +42,18 @@ describe('formatPinPrice / formatPinPriceSummary', () => {
     expect(formatPinPrice(-100)).toBe('미확인');
   });
 
-  it('여러 주택형 가격이면 단일 대표값으로 오해하지 않게 최저와 범위를 표기한다', () => {
-    expect(formatPinPriceSummary([700_000_000])).toEqual({ short: '7억', range: '7억' });
-    expect(formatPinPriceSummary([700_000_000, 700_000_000])).toEqual({
-      short: '7억',
+  it('주택형별 최고가(topPriceWon)를 실제 최저 분양가로 오해하지 않게 최고가 기준으로 표기한다', () => {
+    expect(formatPinPriceSummary([700_000_000])).toEqual({ short: '최고가 7억', range: '7억' });
+    expect(formatPinPriceSummary([700_000_000], { partial: true })).toEqual({
+      short: '최고가 7억(일부)',
       range: '7억',
     });
     expect(formatPinPriceSummary([520_000_000, 980_000_000])).toEqual({
-      short: '최저 5.2억',
+      short: '최고가 5.2억~',
       range: '5.2억~9.8억',
     });
     expect(formatPinPriceSummary([701_000_000, 702_000_000])).toEqual({
-      short: '최저 7억',
+      short: '최고가 7억~',
       range: '7억 이상',
     });
     expect(formatPinPriceSummary([null, 0, undefined])).toEqual({ short: null, range: null });
@@ -61,8 +61,8 @@ describe('formatPinPrice / formatPinPriceSummary', () => {
 });
 
 describe('extractNoticePinMetrics / buildPinDisplay', () => {
-  it('단지와 미배정 주택형에서 가격·면적을 모두 추출한다', () => {
-    const metrics = extractNoticePinMetrics({
+  it('단지와 미배정 주택형에서 전체 주택형 수와 가격·면적을 추출하고 부분 확인 여부를 표시한다', () => {
+    const full = extractNoticePinMetrics({
       complexes: [
         {
           id: '1',
@@ -92,23 +92,72 @@ describe('extractNoticePinMetrics / buildPinDisplay', () => {
         },
       ],
     });
-    expect(metrics).toEqual({ areas: [59.92, 84.94], prices: [520_000_000, 750_000_000] });
-    expect(formatNoticeSelectionMeta(metrics)).toBe('전용 18~26평 · 최고가 5.2억~7.5억');
+    expect(full).toEqual({
+      modelCount: 2,
+      areas: [59.92, 84.94],
+      prices: [520_000_000, 750_000_000],
+    });
+    expect(formatNoticeSelectionMeta(full)).toBe('전용 18~26평 · 주택형별 최고가 5.2억~7.5억');
+
+    const partial = extractNoticePinMetrics({
+      complexes: [
+        {
+          id: '1',
+          name: '부분단지',
+          address: null,
+          associationStatus: 'VERIFIED',
+          housingModels: [
+            {
+              id: '10',
+              name: '59A',
+              exclusiveAreaM2: 59.92,
+              topPriceWon: 520_000_000,
+              specialHouseholdTotal: null,
+              supplyQuantities: [],
+            },
+            {
+              id: '11',
+              name: '84A',
+              exclusiveAreaM2: 84.94,
+              topPriceWon: null,
+              specialHouseholdTotal: null,
+              supplyQuantities: [],
+            },
+          ],
+        },
+      ],
+      unassignedHousingModels: [],
+    });
+    expect(formatNoticeSelectionMeta(partial)).toBe(
+      '전용 18~26평 · 주택형별 최고가 5.2억(일부 주택형 확인)',
+    );
+    expect(buildPinDisplay([{ title: '부분 공고', metrics: partial }])).toEqual({
+      areaText: '18~26평',
+      priceText: '최고가 5.2억(일부)',
+      hasData: true,
+      count: 1,
+      ariaLabel:
+        '부분 공고, 18~26평 최고가 5.2억(일부) (주택형별 최고가 5.2억, 일부 주택형 가격 확인)',
+    });
   });
 
   it('가격·면적 유무와 다건 묶음에 따라 핀 표시와 접근성 이름을 만든다', () => {
     expect(
-      buildPinDisplay([{ title: '단일 공고', metrics: { areas: [84.94], prices: [700_000_000] } }]),
+      buildPinDisplay([
+        { title: '단일 공고', metrics: { modelCount: 1, areas: [84.94], prices: [700_000_000] } },
+      ]),
     ).toEqual({
       areaText: '26평',
-      priceText: '7억',
+      priceText: '최고가 7억',
       hasData: true,
       count: 1,
-      ariaLabel: '단일 공고, 26평 7억',
+      ariaLabel: '단일 공고, 26평 최고가 7억 (주택형별 최고가 7억)',
     });
 
     expect(
-      buildPinDisplay([{ title: '면적만 있음', metrics: { areas: [59.9], prices: [] } }]),
+      buildPinDisplay([
+        { title: '면적만 있음', metrics: { modelCount: 1, areas: [59.9], prices: [] } },
+      ]),
     ).toEqual({
       areaText: '18평',
       priceText: '미확인',
@@ -118,16 +167,20 @@ describe('extractNoticePinMetrics / buildPinDisplay', () => {
     });
 
     expect(
-      buildPinDisplay([{ title: '가격만 있음', metrics: { areas: [], prices: [650_000_000] } }]),
+      buildPinDisplay([
+        { title: '가격만 있음', metrics: { modelCount: 1, areas: [], prices: [650_000_000] } },
+      ]),
     ).toEqual({
       areaText: null,
-      priceText: '6.5억',
+      priceText: '최고가 6.5억',
       hasData: true,
       count: 1,
-      ariaLabel: '가격만 있음, 6.5억',
+      ariaLabel: '가격만 있음, 최고가 6.5억 (주택형별 최고가 6.5억)',
     });
 
-    expect(buildPinDisplay([{ title: '값 없음', metrics: { areas: [], prices: [] } }])).toEqual({
+    expect(
+      buildPinDisplay([{ title: '값 없음', metrics: { modelCount: 0, areas: [], prices: [] } }]),
+    ).toEqual({
       areaText: null,
       priceText: '미확인',
       hasData: false,
@@ -137,15 +190,15 @@ describe('extractNoticePinMetrics / buildPinDisplay', () => {
 
     expect(
       buildPinDisplay([
-        { title: 'A 공고', metrics: { areas: [59.9], prices: [500_000_000] } },
-        { title: 'B 공고', metrics: { areas: [84.9], prices: [800_000_000] } },
+        { title: 'A 공고', metrics: { modelCount: 1, areas: [59.9], prices: [500_000_000] } },
+        { title: 'B 공고', metrics: { modelCount: 1, areas: [84.9], prices: [800_000_000] } },
       ]),
     ).toEqual({
       areaText: '2건 · 18~26평',
-      priceText: '최저 5억',
+      priceText: '최고가 5억~',
       hasData: true,
       count: 2,
-      ariaLabel: 'A 공고 외 1건, 2건 · 18~26평 최저 5억 (분양가 5억~8억)',
+      ariaLabel: 'A 공고 외 1건, 2건 · 18~26평 최고가 5억~ (주택형별 최고가 5억~8억)',
     });
   });
 });

@@ -14,6 +14,13 @@ export interface NoticePin {
   onSelect: (viaKeyboard: boolean) => void;
 }
 
+export interface ShowNoticePinsOptions {
+  /** 오버레이 재생성 시 기존 선택 핀의 aria-pressed·data-selected·zIndex를 즉시 복원합니다. */
+  initialSelectedId?: string;
+  /** 기본값 true. 축척 재묶음처럼 좌표 집합이 같을 때는 false로 지도 범위를 유지합니다. */
+  fitViewport?: boolean;
+}
+
 export interface NoticePinController {
   setSelected(id: string | undefined): void;
   focusPin(id: string): void;
@@ -22,6 +29,7 @@ export interface NoticePinController {
 
 function createPinElement(
   pin: NoticePin,
+  initialSelected: boolean,
   onElevate: (elevated: boolean) => void,
 ): { anchor: HTMLDivElement; button: HTMLButtonElement; cleanup: () => void } {
   const anchor = document.createElement('div');
@@ -31,9 +39,9 @@ function createPinElement(
   button.type = 'button';
   button.className = 'notice-pin';
   button.dataset.state = pin.display.hasData ? 'priced' : 'unknown';
-  button.dataset.selected = 'false';
+  button.dataset.selected = initialSelected ? 'true' : 'false';
   if (pin.display.count > 1) button.dataset.grouped = 'true';
-  button.setAttribute('aria-pressed', 'false');
+  button.setAttribute('aria-pressed', initialSelected ? 'true' : 'false');
   button.setAttribute('aria-label', pin.display.ariaLabel);
 
   if (pin.display.areaText) {
@@ -83,8 +91,10 @@ export function showNoticePins(
   { maps, map }: MountedMap,
   viewport: HTMLElement,
   pins: NoticePin[],
+  options: ShowNoticePinsOptions = {},
 ): NoticePinController {
-  let selectedId: string | undefined;
+  let selectedId: string | undefined = options.initialSelectedId;
+  const fitViewport = options.fitViewport ?? true;
 
   const shown: Array<{
     id: string;
@@ -94,7 +104,8 @@ export function showNoticePins(
     cleanupDom: () => void;
   }> = pins.map((pin) => {
     const position = new maps.LatLng(pin.location.latitude, pin.location.longitude);
-    const { anchor, button, cleanup } = createPinElement(pin, (elevated) => {
+    const initiallySelected = selectedId === pin.id;
+    const { anchor, button, cleanup } = createPinElement(pin, initiallySelected, (elevated) => {
       const isSelected = selectedId === pin.id;
       overlay.setZIndex?.(isSelected ? Z_SELECTED : elevated ? Z_ACTIVE : Z_DEFAULT);
     });
@@ -105,7 +116,7 @@ export function showNoticePins(
       xAnchor: 0.5,
       yAnchor: 1,
       clickable: true,
-      zIndex: Z_DEFAULT,
+      zIndex: initiallySelected ? Z_SELECTED : Z_DEFAULT,
     });
     return {
       id: pin.id,
@@ -117,20 +128,23 @@ export function showNoticePins(
   });
 
   const [first, ...rest] = shown;
-  const observer = new ResizeObserver(([entry]) => {
-    if (!first || !entry?.contentRect.width || !entry.contentRect.height) return;
-    observer.disconnect();
-    map.relayout();
-    if (rest.length) {
-      const bounds = new maps.LatLngBounds();
-      for (const { position } of shown) bounds.extend(position);
-      map.setBounds(bounds, BOUNDS_PADDING, BOUNDS_PADDING, BOUNDS_PADDING, BOUNDS_PADDING);
-    } else {
-      map.setCenter(first.position);
-      map.setLevel(SINGLE_LEVEL);
-    }
-  });
-  observer.observe(viewport);
+  let observer: ResizeObserver | undefined;
+  if (fitViewport) {
+    observer = new ResizeObserver(([entry]) => {
+      if (!first || !entry?.contentRect.width || !entry.contentRect.height) return;
+      observer?.disconnect();
+      map.relayout();
+      if (rest.length) {
+        const bounds = new maps.LatLngBounds();
+        for (const { position } of shown) bounds.extend(position);
+        map.setBounds(bounds, BOUNDS_PADDING, BOUNDS_PADDING, BOUNDS_PADDING, BOUNDS_PADDING);
+      } else {
+        map.setCenter(first.position);
+        map.setLevel(SINGLE_LEVEL);
+      }
+    });
+    observer.observe(viewport);
+  }
 
   return {
     setSelected(id: string | undefined) {
@@ -146,7 +160,7 @@ export function showNoticePins(
       shown.find((item) => item.id === id)?.button.focus();
     },
     clear() {
-      observer.disconnect();
+      observer?.disconnect();
       for (const { overlay, cleanupDom } of shown) {
         cleanupDom();
         overlay.setMap(null);

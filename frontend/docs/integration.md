@@ -149,11 +149,11 @@ Chrome에서 기존 화면과 프로토타입 레이아웃 화면을 함께 검�
 
 ### 지도 배경과 공고 위치
 
-`/prototype-layout`은 Web Dynamic Map SDK를 사용합니다. 실제 공고 상세에서는 `noticeAddress`를 네이버 Geocoder에 전달합니다. 여러 위치가 일치하거나 정확한 주소를 찾지 못하면 핀 없이 주소 검색 링크를 제공합니다. 해링턴 플레이스 문래(1024)의 지번 주소 응답 200과 PC·모바일의 핀 표시를 확인했습니다. 예시 상세는 기존 시설 아이콘과 예시 위치도를 사용합니다. [Geocoder 공식 가이드](https://navermaps.github.io/maps.js.ncp/docs/tutorial-Geocoder-Geocoding.html)
+`/prototype-layout`과 현행 탐색·공고 상세 화면은 카카오맵 웹 SDK(`KAKAO_MAPS_JS_KEY`, `libraries=services`, `autoload=false`)를 사용합니다. 실제 공고 탐색과 상세에서는 정규화한 원문 주소를 카카오 `Geocoder.addressSearch`(`AnalyzeType.EXACT`)에 전달하고, 지번·건물번호가 없는 블록·동 주소 공고에 한해 `Places.keywordSearch` 결과를 도로명/지번·행정구역·단지명 기준으로 검증합니다. 여러 위치가 일치하거나 정확한 주소를 찾지 못하면 핀 없이 카카오맵 주소 검색 링크를 제공합니다. 예시 상세는 기존 시설 아이콘과 예시 위치도를 사용합니다. [카카오맵 웹 SDK 문서](https://apis.map.kakao.com/web/documentation/)
 
 ### 백엔드 좌표 전환
 
-- [`resolveNoticeLocation`](../src/shared/maps/notice-location.ts)은 현재 공고 주소를 임시로 변환하고, OpenAPI의 `Point`와 같은 숫자형 `{ latitude, longitude }` 또는 위치를 확인할 수 없을 때 `null`을 반환합니다. 조회 실패는 오류로 전달합니다.
-- 백엔드의 상세 좌표 계약이 확정되면 [공고 상세의 지도 호출](../src/features/notice/NoticeLocation.tsx)에서 해당 공고와 단지에 맞는 데이터를 전달하고, 위치 조회 모듈에서 확정된 좌표를 반환하도록 교체합니다. 별도 조회가 필요하면 기존 [API 등록 정보](../src/shared/api/endpoints.ts)에 실제 경로를 등록하고 같은 `AbortSignal`을 넘깁니다. 좌표가 없거나 API가 실패하면 핀이 없는 상태와 안내를 유지합니다.
-- [지도 렌더러](../src/shared/maps/naver-map.ts)는 받은 좌표로 지도 중심과 핀을 그립니다. 임시 변환을 제거할 때 SDK의 `geocoder` 서브모듈과 [미리보기 서버](../config/server-page.ts)와 서버 보안 헤더의 Geocoding 연결 허용 설정도 정리합니다.
+- [`resolveNoticeLocation` / `resolveNoticeLocationWithPlaces`](../src/shared/maps/notice-location.ts)은 현재 공고·단지 주소를 화면 표시용으로만 일시 조회해 OpenAPI의 `Point`와 같은 숫자형 `{ latitude, longitude }` 또는 위치를 확인할 수 없을 때 `null`을 반환합니다. 카카오 정책에 따라 좌표는 재사용 캐시나 브라우저 저장소에 보관하지 않으며, 조회 실패는 오류로 전달합니다.
+- 백엔드의 상세 좌표 계약(#256)이 확정되면 [공고 상세의 지도 호출](../src/features/notice/NoticeLocation.tsx)과 탐색 지도에서 확정된 좌표를 반환하도록 교체합니다. 별도 조회가 필요하면 기존 [API 등록 정보](../src/shared/api/endpoints.ts)에 실제 경로를 등록하고 같은 `AbortSignal`을 넘깁니다. 좌표가 없거나 API가 실패하면 핀이 없는 상태와 안내를 유지합니다.
+- [지도 렌더러](../src/shared/maps/kakao-map.ts)는 받은 좌표로 지도 중심과 마커·오버레이를 그립니다. 임시 주소 변환을 제거할 때 SDK의 `services` 라이브러리 의존과 [미리보기 서버](../config/server-page.ts)·서버 보안 헤더의 관련 연결 허용 설정도 정리합니다.
 - 주변 시설은 [단지별 시설 API 계약](../../산출물/02_설계문서/openapi.yaml)을 연결합니다. 동일한 공고·단지의 `items[].point`를 지도에 표시하고, 아이콘 클릭은 해당 핀을 강조하는 데 사용합니다.

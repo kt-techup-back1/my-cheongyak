@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   buildKeywordCandidates,
   extractAdminArea,
+  hasConflictingAdminArea,
   hasConflictingSigungu,
   matchKakaoAddress,
   matchKakaoPlace,
   normalizeNoticeAddress,
+  parseRawAdminArea,
 } from './notice-location';
 
 describe('normalizeNoticeAddress', () => {
@@ -65,8 +67,62 @@ describe('matchKakaoAddress', () => {
     ).toEqual({ latitude: 37.36, longitude: 127.104 });
   });
 
-  it('다른 시·도, 지번 없는 동 중심, 복수 좌표는 거부한다', () => {
+  it('다른 시·도, 숫자 접미사, 구조화 번호 불일치, 모호한 페이지, 지번 없는 동 중심, 복수 좌표는 거부한다', () => {
     const query = '서울특별시 영등포구 문래동3가 27-1';
+    expect(
+      matchKakaoAddress(
+        '서울특별시 중구 시험로 1',
+        [
+          {
+            road_address: {
+              address_name: '서울특별시 중구 시험로 1 2',
+              region_1depth_name: '서울',
+              main_building_no: '1',
+            },
+            x: '127.0',
+            y: '37.5',
+          },
+        ],
+        '서울특별시',
+      ),
+    ).toBeNull();
+    expect(
+      matchKakaoAddress(
+        '서울특별시 영등포구 문래동3가 27-1',
+        [
+          {
+            address: {
+              address_name: '서울특별시 영등포구 문래동3가 27-1',
+              region_1depth_name: '서울',
+              main_address_no: '27',
+              sub_address_no: '2',
+            },
+            x: '126.89',
+            y: '37.51',
+          },
+        ],
+        '서울특별시',
+      ),
+    ).toBeNull();
+    expect(
+      matchKakaoAddress(
+        query,
+        [
+          {
+            address: {
+              address_name: query,
+              region_1depth_name: '서울',
+              main_address_no: '27',
+              sub_address_no: '1',
+            },
+            x: '126.89',
+            y: '37.51',
+          },
+        ],
+        '서울특별시',
+        { hasNextPage: true },
+      ),
+    ).toBeNull();
     expect(
       matchKakaoAddress(
         query,
@@ -76,6 +132,7 @@ describe('matchKakaoAddress', () => {
               address_name: query,
               region_1depth_name: '부산',
               main_address_no: '27',
+              sub_address_no: '1',
             },
             x: '129.0',
             y: '35.1',
@@ -99,8 +156,16 @@ describe('matchKakaoAddress', () => {
     ).toBeNull();
     expect(
       matchKakaoAddress(query, [
-        { address: { address_name: query, main_address_no: '27' }, x: '126.89', y: '37.51' },
-        { address: { address_name: query, main_address_no: '27' }, x: '126.88', y: '37.51' },
+        {
+          address: { address_name: query, main_address_no: '27', sub_address_no: '1' },
+          x: '126.89',
+          y: '37.51',
+        },
+        {
+          address: { address_name: query, main_address_no: '27', sub_address_no: '1' },
+          x: '126.88',
+          y: '37.51',
+        },
       ]),
     ).toBeNull();
   });
@@ -116,7 +181,28 @@ describe('extractAdminArea / buildKeywordCandidates', () => {
     expect(extractAdminArea('부산광역시 강서구 명지동 123', 'SEOUL')).toEqual({});
   });
 
-  it('다중 단지의 시군구가 다르거나 공고·단지 시군구가 충돌하면 단일 공고 핀 후보를 만들지 않는다', () => {
+  it('다중 단지의 시·도·시군구·동·리가 충돌하면 단일 공고 핀 후보를 만들지 않는다', () => {
+    // 동 충돌: 문래동3가 공고 + 당산동1가 단지
+    const dongConflict = {
+      region: 'SEOUL' as const,
+      noticeAddress: '서울특별시 영등포구 문래동3가 일원',
+      title: '문래 공고',
+      complexes: [{ name: '당산단지', address: '서울특별시 영등포구 당산동1가 12' }],
+    };
+    expect(hasConflictingAdminArea(dongConflict)).toBe(true);
+    expect(buildKeywordCandidates(dongConflict)).toEqual([]);
+
+    // 시·도 충돌: 공고 region=SEOUL 인데 단지가 경기도(또는 부산) 주소
+    const sidoConflict = {
+      region: 'SEOUL' as const,
+      noticeAddress: '서울특별시 영등포구 문래동3가 일원',
+      title: '서울 공고',
+      complexes: [{ name: '경기단지', address: '경기도 김포시 고촌읍 신곡리 1068' }],
+    };
+    expect(parseRawAdminArea('경기도 김포시 고촌읍 신곡리 1068').sido).toBe('경기도');
+    expect(hasConflictingAdminArea(sidoConflict)).toBe(true);
+    expect(buildKeywordCandidates(sidoConflict)).toEqual([]);
+
     const multiComplexInput = {
       region: 'GYEONGGI' as const,
       noticeAddress: '경기도 김포시 고촌읍 신곡리 A3BL',
