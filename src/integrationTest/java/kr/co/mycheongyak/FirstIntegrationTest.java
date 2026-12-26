@@ -746,7 +746,7 @@ class FirstIntegrationTest {
         }
 
         // Then: 회원·비회원 분석 모두 구현되어 501 응답은 미구현 operation 목록과 정확히 일치합니다.
-        assertThat(documented).hasSize(43).isEqualTo(mapped);
+        assertThat(documented).hasSize(44).isEqualTo(mapped);
         assertThat(listed).doesNotContain("analyzeGuestEligibility");
         assertThat(skeletons).doesNotContain("analyzeGuestEligibility");
         assertThat(skeletons).isEqualTo(listed);
