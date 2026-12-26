@@ -62,6 +62,8 @@ export interface KakaoMap {
   relayout(): void;
   setCenter(center: object): void;
   setLevel(level: number): void;
+  getLevel?(): number;
+  getCenter?(): { getLat(): number; getLng(): number };
   setBounds(
     bounds: object,
     paddingTop?: number,

@@ -38,6 +38,28 @@ export const handlers = [
     const empty = region !== null && region !== detail.region;
     return HttpResponse.json(empty ? { ...page, items: [], totalElements: 0 } : page);
   }),
+  http.get('/api/v1/announcements/map/summary', () =>
+    HttpResponse.json({
+      asOf: '2026-12-28',
+      closingWithinDays: 3,
+      regions: [
+        {
+          region: 'SEOUL',
+          openCount: 2,
+          upcomingCount: 4,
+          closingSoonCount: 1,
+          unknownCount: 0,
+        },
+        {
+          region: 'GYEONGGI',
+          openCount: 0,
+          upcomingCount: 0,
+          closingSoonCount: 0,
+          unknownCount: 0,
+        },
+      ],
+    }),
+  ),
   http.get('/api/v1/announcements/:id', ({ params }) =>
     params.id === detail.id
       ? HttpResponse.json(detail)
