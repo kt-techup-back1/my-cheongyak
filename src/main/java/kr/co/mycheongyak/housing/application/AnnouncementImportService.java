@@ -526,6 +526,11 @@ public class AnnouncementImportService {
         if (!authoritativeFacts && existing.isPresent()) {
             notice = preserveKnownModelFacts(notice, existing.get().id());
         }
+        boolean verifiedSample = existing.isPresent() && isVerifiedSample(existing.get());
+        if (existing.isPresent()) {
+            notice = preserveConfirmedClassificationAndRecruitmentType(
+                    notice, existing.get(), outcome, verifiedSample);
+        }
         notice = enrichDeferralMissingFields(notice);
         // PARTIAL·FAILED는 실제 보존되는 일정·주택형까지 지문에 넣어, 이후 COMPLETE 삭제가 unchanged에 막히지 않게 함.
         Notice fingerprintNotice = notice;
@@ -536,7 +541,7 @@ public class AnnouncementImportService {
         if (existing.isEmpty()) {
             Announcement created = new Announcement(source, key.houseManageNo(), key.noticeNo());
             applyContent(created, notice, fingerprint);
-            recordHousingType(created, notice);
+            recordHousingType(created, notice, outcome, false);
             recordRegulatedArea(created, notice.regulatedArea());
             created.applyState("ACTIVE", null, 1L, seenAt);
             created.markSeen(seenAt);
@@ -551,7 +556,7 @@ public class AnnouncementImportService {
         // MISSING_UNCONFIRMED → ACTIVE 재등장만 상태 전이로 봄. 취소 확정 공고는 단순 재등장으로 ACTIVE가 되지 않음(#65).
         boolean reappearedFromMissing = "MISSING_UNCONFIRMED".equals(announcement.sourceStatus());
 
-        boolean housingTypeChanged = recordHousingType(announcement, notice);
+        boolean housingTypeChanged = recordHousingType(announcement, notice, outcome, verifiedSample);
         boolean regulatedAreaChanged = recordRegulatedArea(announcement, notice.regulatedArea());
 
         // 판정 지문이 같아도(재등장 포함) COMPLETE면 관계(빈 단지·0 수량·보존 일정 공급 연결)를 다시 맞추고,
@@ -725,30 +730,107 @@ public class AnnouncementImportService {
     }
 
     /**
+     * 별도 검증 표본(fixture 지문 또는 VERIFIED 단지 보유)인지 판별합니다(#404).
+     * 문래 표본은 공식 재수집 후에도 VERIFIED 단지가 유지되므로 계속 보호됩니다.
+     */
+    private boolean isVerifiedSample(Announcement existing) {
+        if (existing.noticeFingerprint() != null && existing.noticeFingerprint().startsWith("fixture:")) {
+            return true;
+        }
+        return complexes.findByAnnouncementId(existing.id()).stream()
+                .anyMatch(c -> "VERIFIED".equals(c.associationStatus()));
+    }
+
+    /**
+     * 불완전 수집·코드 누락·검증 표본·LH 후속 수집에서 이미 확인된 주택 분류와 모집 주택 유형을 보존합니다(#404).
+     */
+    private static Notice preserveConfirmedClassificationAndRecruitmentType(Notice notice, Announcement existing,
+                                                                            Outcome outcome, boolean verifiedSample) {
+        String classification = notice.housingClassification();
+        String existingClassification = existing.housingClassification();
+        boolean hasConfirmedClassification = existingClassification != null && !"UNKNOWN".equals(existingClassification);
+        boolean incomingClassificationUnknown = classification == null || "UNKNOWN".equals(classification);
+        if (hasConfirmedClassification && incomingClassificationUnknown) {
+            boolean preserveClassification = outcome != Outcome.COMPLETE || verifiedSample
+                    || (notice.recruitment() == null && notice.housingType() == null)
+                    || notice.recruitment() != null;
+            if (preserveClassification) {
+                classification = existingClassification;
+            }
+        }
+
+        RecruitmentMetadata recruitment = notice.recruitment();
+        if (recruitment != null && recruitment.housingType() == HousingType.UNKNOWN
+                && existing.housingType() != null && !"UNKNOWN".equals(existing.housingType())) {
+            recruitment = new RecruitmentMetadata(
+                    HousingType.valueOf(existing.housingType()),
+                    recruitment.recruitmentType(),
+                    recruitment.remainingSupplyKind(),
+                    recruitment.beforeSourceNoticeNo(),
+                    recruitment.lhPanId());
+        }
+
+        if (Objects.equals(classification, notice.housingClassification()) && recruitment == notice.recruitment()) {
+            return notice;
+        }
+        return new Notice(
+                notice.key(),
+                notice.title(),
+                notice.region(),
+                notice.noticeDate(),
+                notice.officialUrl(),
+                notice.sourceAddress(),
+                classification,
+                notice.housingAreaCodes(),
+                notice.models(),
+                notice.schedules(),
+                notice.missingFields(),
+                recruitment,
+                notice.complexes(),
+                notice.regulatedArea(),
+                notice.housingType());
+    }
+
+    /**
      * Notice 필드를 Announcement.Content로 옮김. missingFields도 엔티티 JSON 형태로 변환함.
      */
     private void applyContent(Announcement target, Notice notice, String fingerprint) {
         target.applyContent(toAnnouncementContent(notice, fingerprint));
         if (notice.recruitment() != null) {
             var metadata = notice.recruitment();
-            target.recordRecruitment(metadata.housingType().name(), metadata.recruitmentType().name(),
+            String resolvedHousingType = metadata.housingType().name();
+            if (metadata.housingType() == HousingType.UNKNOWN
+                    && target.housingType() != null && !"UNKNOWN".equals(target.housingType())) {
+                resolvedHousingType = target.housingType();
+            }
+            target.recordRecruitment(resolvedHousingType, metadata.recruitmentType().name(),
                     metadata.remainingSupplyKind() == null ? null : metadata.remainingSupplyKind().name());
             target.recordSourceLineage(metadata.beforeSourceNoticeNo(), metadata.lhPanId());
         }
     }
 
     /**
-     * 지문 밖 본청약 주택 유형을 저장하고, 이미 확인된 값이 다른 확인 값으로 바뀌었으면 true를 돌려줍니다(#404).
-     * 코드 누락(null)과 미확인(UNKNOWN)은 이미 확인된 주택 유형을 덮어쓰지 않으며,
-     * UNKNOWN에서 처음 채우는 것은 수집 보강이므로 revision을 올리지 않습니다.
+     * 지문 밖 본청약 주택 유형을 저장하고, 이미 확인된 값이 바뀌었으면 true를 돌려줍니다(#404).
+     * 코드 누락(null)은 기존 확인 값을 보존하며, UNKNOWN에서 처음 채우는 것은 수집 보강이므로 revision을 올리지 않습니다.
+     * 검증 표본이 아닌 본청약 민영 공고에 COMPLETE 배치로 비분양 코드(UNKNOWN)가 확정 정정된 경우에만
+     * UNKNOWN으로 되돌리고 revision을 올립니다.
      */
-    private static boolean recordHousingType(Announcement target, Notice notice) {
-        if (notice.recruitment() != null || notice.housingType() == null
-                || notice.housingType() == HousingType.UNKNOWN) {
+    private static boolean recordHousingType(Announcement target, Notice notice, Outcome outcome,
+                                             boolean verifiedSample) {
+        if (notice.recruitment() != null || notice.housingType() == null) {
             return false;
         }
         String current = target.housingType();
-        String next = notice.housingType().name();
+        HousingType incoming = notice.housingType();
+        if (incoming == HousingType.UNKNOWN) {
+            if (outcome == Outcome.COMPLETE && !verifiedSample
+                    && "PRIVATE_APT".equals(current) && "MAIN".equals(target.recruitmentType())) {
+                target.recordHousingType(HousingType.UNKNOWN.name());
+                return true;
+            }
+            return false;
+        }
+        String next = incoming.name();
         if (next.equals(current)) {
             return false;
         }

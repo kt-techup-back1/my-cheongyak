@@ -1,5 +1,7 @@
 package kr.co.mycheongyak;
 
+import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.AnalysisGroupType;
+import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultStatus;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult;
 import kr.co.mycheongyak.eligibility.application.MemberEligibilityService;
 import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
@@ -11,6 +13,11 @@ import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeMapper;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryQuery;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryScope;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemAnalysisState;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemEligibilityStatus;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -109,6 +116,9 @@ class MunraeOfficialImportEligibilityIntegrationTest {
 
     @Autowired
     MemberEligibilityService eligibility;
+
+    @Autowired
+    PersonalizationMvpService personalization;
 
     @BeforeEach
     void resetDatabase() {
@@ -212,6 +222,28 @@ class MunraeOfficialImportEligibilityIntegrationTest {
             assertThat(result.noticeRuleSetKey()).as(type + " noticeRuleSetKey")
                     .startsWith("NOTICE:CHEONGYAKHOME:2026000560:2026000560:");
         }
+
+        long generalSupplyId = jdbc.queryForObject(
+                "select id from announcement_supply where announcement_id = ? and type = 'GENERAL'",
+                Long.class, noticeId);
+        var score = eligibility.score(member, noticeId, generalSupplyId);
+        assertThat(score.status()).isEqualTo(ScoreResultStatus.AVAILABLE);
+        assertThat(score.ruleVersion()).isNotBlank();
+
+        var summary = eligibility.summarize(member);
+        var mainGroup = summary.groups().stream()
+                .filter(g -> g.type() == AnalysisGroupType.MAIN).findFirst().orElseThrow();
+        assertThat(mainGroup.total()).isEqualTo(1);
+        assertThat(mainGroup.met()).isEqualTo(1);
+        assertThat(mainGroup.notMet()).isZero();
+        assertThat(mainGroup.needsReview()).isZero();
+
+        var recommendation = personalization.search(member, new DiscoveryQuery(
+                DiscoveryScope.ALL, null, null, null, null, null, null, null, null, null, null, null, 0, 20));
+        assertThat(recommendation.items()).singleElement().satisfies(item -> {
+            assertThat(item.eligibilityStatus()).isEqualTo(MatchItemEligibilityStatus.MET);
+            assertThat(item.analysisState()).isEqualTo(MatchItemAnalysisState.ELIGIBLE);
+        });
     }
 
     @ParameterizedTest
