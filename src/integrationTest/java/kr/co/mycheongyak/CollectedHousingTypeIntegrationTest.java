@@ -178,9 +178,9 @@ class CollectedHousingTypeIntegrationTest {
         assertThat(result.unchanged()).isEqualTo(1);
     }
 
-    /** 3. 문래 표본·LH·잔여세대의 기존 주택 유형은 보존하고, 본청약 민영이 임대로 바뀌면 UNKNOWN과 revision을 갱신합니다. */
+    /** 3. 문래 표본·LH·잔여세대 등 이미 확인된 주택 유형은 코드 누락·비분양(UNKNOWN) 재수집에도 보존됩니다. */
     @Test
-    void preservesExistingHousingTypesAndRevisesWhenCodeChangesToRental() {
+    void preservesExistingHousingTypesWithoutOverwritingWithUnknown() {
         // Given: 문래 표본(PRIVATE_APT), LH(PUBLIC_SALE), 잔여세대(PRIVATE_APT, REMAINING)가 DB에 있다.
         var fixture = new ResourceDatabasePopulator(new ClassPathResource("fixtures/munrae.sql"));
         fixture.setSeparator(ScriptUtils.EOF_STATEMENT_SEPARATOR);
@@ -222,32 +222,30 @@ class CollectedHousingTypeIntegrationTest {
 
         assertThat(jdbc.queryForObject("select housing_type from announcement where id = 1024", String.class))
                 .isEqualTo("PRIVATE_APT");
-        assertThat(jdbc.queryForObject("select revision from announcement where id = 1024", Long.class))
-                .isGreaterThanOrEqualTo(munraeBeforeRevision);
+        long munraeAfterMissingRevision = jdbc.queryForObject(
+                "select revision from announcement where id = 1024", Long.class);
+        assertThat(munraeAfterMissingRevision).isGreaterThanOrEqualTo(munraeBeforeRevision);
 
-        // When 2: LH·잔여세대도 각 유형이 그대로 보존된다.
+        // When 2: 문래 표본에 비분양 코드(RENT_SECD=2 → UNKNOWN)가 재수집돼도 PRIVATE_APT가 유지되고 UNKNOWN으로 덮어쓰이지 않는다.
+        JsonNode munraeRentalCode = noticeRow("2026000560", "2026000560", "해링턴 플레이스 문래", "01", "01", "2",
+                "2026-11-13", "2026-11-23", "2026-11-25");
+        CheongyakHomeClient rentalClient = stubMainClient(List.of(munraeRentalCode),
+                Map.of("2026000560", List.of(modelRow("2026000560", "2026000560", "01", 51))));
+        new AnnouncementSyncJob(rentalClient, mapper, importService,
+                Clock.fixed(Instant.parse("2026-12-15T01:00:00Z"), ZoneOffset.UTC)).sync(
+                new Scope("seoul-2026-11", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of("서울")),
+                List.of());
+
+        assertThat(jdbc.queryForObject("select housing_type from announcement where id = 1024", String.class))
+                .isEqualTo("PRIVATE_APT");
+        assertThat(jdbc.queryForObject("select revision from announcement where id = 1024", Long.class))
+                .isEqualTo(munraeAfterMissingRevision);
+
+        // When 3: LH·잔여세대도 각 유형이 그대로 보존된다.
         assertThat(storedAnnouncement("LH", "LH-001", "SEOUL")).containsEntry("housing_type", "PUBLIC_SALE");
         assertThat(storedAnnouncement("CHEONGYAKHOME_REMAINING", "REM-001", "REM-001"))
                 .containsEntry("housing_type", "PRIVATE_APT")
                 .containsEntry("recruitment_type", "REMAINING");
-
-        // When 3: 이미 PRIVATE_APT인 본청약 공고의 원천 코드가 임대(RENT_SECD=2)로 바뀌면 UNKNOWN과 revision이 갱신된다.
-        JsonNode initialPrivate = noticeRow("2026000920", "2026000920", "임대 정정 공고", "01", "01", "0",
-                "2026-12-01", "2026-12-20", "2026-12-30");
-        JsonNode changedToRental = noticeRow("2026000920", "2026000920", "임대 정정 공고", "01", "01", "2",
-                "2026-12-01", "2026-12-20", "2026-12-30");
-        JsonNode model = modelRow("2026000920", "2026000920", "01", 25);
-        new AnnouncementSyncJob(stubMainClient(List.of(initialPrivate), Map.of("2026000920", List.of(model))),
-                mapper, importService, Clock.fixed(Instant.parse("2026-12-10T00:00:00Z"), ZoneOffset.UTC))
-                .sync(seoulScope(), List.of());
-        assertThat(storedAnnouncement("CHEONGYAKHOME", "2026000920", "2026000920"))
-                .containsEntry("housing_type", "PRIVATE_APT").containsEntry("revision", 1L);
-
-        new AnnouncementSyncJob(stubMainClient(List.of(changedToRental), Map.of("2026000920", List.of(model))),
-                mapper, importService, Clock.fixed(Instant.parse("2026-12-10T01:00:00Z"), ZoneOffset.UTC))
-                .sync(seoulScope(), List.of());
-        assertThat(storedAnnouncement("CHEONGYAKHOME", "2026000920", "2026000920"))
-                .containsEntry("housing_type", "UNKNOWN").containsEntry("revision", 2L);
     }
 
     /** 4. 등록 규칙이 없는 수집 민영 공고는 자격·가점·요약·추천 모두 확정 결과를 내지 않고 보류합니다. */

@@ -185,6 +185,35 @@ class MunraeOfficialImportEligibilityIntegrationTest {
         assertThat(selections.get("INSTITUTION_RECOMMENDATION").noticeRuleSetKey()).isNull();
     }
 
+    @Test
+    void importingOfficialMunraeWithSourceCodesIntoEmptyDatabaseEvaluatesVerifiedEligibility() {
+        var member = insertEligibleMember();
+        ObjectNode detail = officialMunraeDetail()
+                .put("HOUSE_SECD", "01")
+                .put("HOUSE_DTL_SECD", "01")
+                .put("RENT_SECD", "0");
+
+        syncNotice(detail, officialMunraeModels());
+
+        Long noticeId = jdbc.queryForObject(
+                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000560'",
+                Long.class);
+        assertThat(noticeId).isNotNull();
+        assertThat(jdbc.queryForObject("select housing_type from announcement where id = ?", String.class, noticeId))
+                .isEqualTo("PRIVATE_APT");
+        assertThat(jdbc.queryForObject("select notice_fingerprint from announcement where id = ?", String.class, noticeId))
+                .isEqualTo(OFFICIAL_FINGERPRINT);
+
+        Map<String, EligibilityResult> results = analyzeAllSupplies(member, noticeId);
+        assertThat(results).containsOnlyKeys(ALL_SUPPLY_TYPES);
+        for (String type : VERIFIED_SUPPLY_TYPES) {
+            EligibilityResult result = results.get(type);
+            assertThat(result.reason()).as(type + " reason").isNotIn("UNSUPPORTED_SUPPLY", "RULE_NOT_VERIFIED");
+            assertThat(result.noticeRuleSetKey()).as(type + " noticeRuleSetKey")
+                    .startsWith("NOTICE:CHEONGYAKHOME:2026000560:2026000560:");
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"schedule", "area", "supplyCount"})
     void alteredOfficialResponseDefersRulesUntilReverified(String mutation) {

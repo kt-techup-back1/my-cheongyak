@@ -738,24 +738,17 @@ public class AnnouncementImportService {
     }
 
     /**
-     * 지문 밖 본청약 주택 유형을 저장하고, 이미 확인된 값이 다른 값으로 바뀌었으면 true를 돌려줍니다(#404).
-     * 코드 누락(null)은 기존 확인 값을 지우지 않으며, UNKNOWN에서 처음 채우는 것은 수집 보강이므로 revision을 올리지 않습니다.
-     * 이미 PRIVATE_APT인 본청약 공고의 원천 코드가 임대 등으로 바뀌어 UNKNOWN이 된 경우에만 값을 되돌리고 true를 돌려줍니다.
+     * 지문 밖 본청약 주택 유형을 저장하고, 이미 확인된 값이 다른 확인 값으로 바뀌었으면 true를 돌려줍니다(#404).
+     * 코드 누락(null)과 미확인(UNKNOWN)은 이미 확인된 주택 유형을 덮어쓰지 않으며,
+     * UNKNOWN에서 처음 채우는 것은 수집 보강이므로 revision을 올리지 않습니다.
      */
     private static boolean recordHousingType(Announcement target, Notice notice) {
-        if (notice.recruitment() != null || notice.housingType() == null) {
+        if (notice.recruitment() != null || notice.housingType() == null
+                || notice.housingType() == HousingType.UNKNOWN) {
             return false;
         }
         String current = target.housingType();
-        HousingType incoming = notice.housingType();
-        if (incoming == HousingType.UNKNOWN) {
-            if ("PRIVATE_APT".equals(current) && "MAIN".equals(target.recruitmentType())) {
-                target.recordHousingType(HousingType.UNKNOWN.name());
-                return true;
-            }
-            return false;
-        }
-        String next = incoming.name();
+        String next = notice.housingType().name();
         if (next.equals(current)) {
             return false;
         }

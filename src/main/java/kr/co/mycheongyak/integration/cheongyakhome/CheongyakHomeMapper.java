@@ -252,10 +252,14 @@ public class CheongyakHomeMapper {
      * HOUSE_DTL_SECD 코드를 주택 분류(PRIVATE·NATIONAL·UNKNOWN)로 매핑.
      */
     private String mapHousingClassification(String code) {
-        if ("01".equals(code)) {
+        if (code == null) {
+            return "UNKNOWN";
+        }
+        String trimmed = code.trim();
+        if ("01".equals(trimmed)) {
             return "PRIVATE";
         }
-        if ("03".equals(code)) {
+        if ("03".equals(trimmed)) {
             return "NATIONAL";
         }
         return "UNKNOWN";

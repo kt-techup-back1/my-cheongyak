@@ -1354,6 +1354,24 @@ class CheongyakHomeFlowTest {
         assertEquals(HousingType.PRIVATE_APT, remainingNotice.recruitment().housingType());
     }
 
+    /** 공백이 포함된 원천 코드도 housingClassification과 housingType을 일관되게 매핑합니다(#404). */
+    @Test
+    void trimsWhitespaceConsistentlyForHousingClassificationAndHousingType() {
+        Notice privateNotice = new CheongyakHomeMapper().toNotice(
+                new ObjectMapper().readTree("{\"HOUSE_SECD\":\" 01 \",\"HOUSE_DTL_SECD\":\" 01 \",\"RENT_SECD\":\" 0 \"}"),
+                List.of());
+        assertEquals("PRIVATE", privateNotice.housingClassification());
+        assertEquals(HousingType.PRIVATE_APT, privateNotice.housingType());
+        assertTrue(privateNotice.missingFields().isEmpty());
+
+        Notice nationalNotice = new CheongyakHomeMapper().toNotice(
+                new ObjectMapper().readTree("{\"HOUSE_SECD\":\" 01 \",\"HOUSE_DTL_SECD\":\" 03 \",\"RENT_SECD\":\" 0 \"}"),
+                List.of());
+        assertEquals("NATIONAL", nationalNotice.housingClassification());
+        assertEquals(HousingType.UNKNOWN, nationalNotice.housingType());
+        assertTrue(nationalNotice.missingFields().isEmpty());
+    }
+
     private static void assertMainHousingType(String fields, HousingType expected) {
         Notice notice = new CheongyakHomeMapper().toNotice(new ObjectMapper().readTree("{" + fields + "}"), List.of());
 
