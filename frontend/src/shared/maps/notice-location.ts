@@ -212,16 +212,38 @@ function toCoordinates(x: string, y: string): Coordinates | null {
 }
 
 const ROAD_NAME_TOKEN = '[가-힣0-9]+(?:[.·][가-힣0-9]+)*(?:로|길)';
-const ROAD_NUMBER_END_PATTERN = new RegExp(`(?:^|\\s)${ROAD_NAME_TOKEN}\\s+\\d+(?:-\\d+)?$`);
-const ROAD_NUMBER_CONTAINS_PATTERN = new RegExp(
-  `(?:^|\\s)${ROAD_NAME_TOKEN}\\s+\\d+(?:-\\d+)?(?:\\s|$)`,
+const BUILDING_NUMBER_TOKEN = '\\d+(?:-\\d+)?';
+const JIBUN_LOCALITY_TOKEN = '[가-힣0-9]+(?:동\\d*가?|가|리)';
+const ROAD_NUMBER_END_PATTERN = new RegExp(
+  `(?:^|\\s)${ROAD_NAME_TOKEN}\\s+${BUILDING_NUMBER_TOKEN}$`,
 );
-const JIBUN_NUMBER_END_PATTERN = /(?:^|\s)[가-힣0-9]+(?:동\d*가?|가|리)\s+(?:산\s*)?\d+(?:-\d+)?$/;
+const ROAD_NUMBER_CONTAINS_PATTERN = new RegExp(
+  `(?:^|\\s)${ROAD_NAME_TOKEN}\\s+${BUILDING_NUMBER_TOKEN}(?:\\s|$)`,
+);
+const ROAD_NUMBER_MATCH_PATTERN = new RegExp(
+  `(?:^|[^가-힣0-9])${ROAD_NAME_TOKEN}\\s+${BUILDING_NUMBER_TOKEN}(?=$|[^가-힣0-9-])`,
+  'g',
+);
+const JIBUN_NUMBER_END_PATTERN = new RegExp(
+  `(?:^|\\s)${JIBUN_LOCALITY_TOKEN}\\s+(?:산\\s*)?${BUILDING_NUMBER_TOKEN}$`,
+);
+const JIBUN_NUMBER_MATCH_PATTERN = new RegExp(
+  `(?:^|[^가-힣0-9])${JIBUN_LOCALITY_TOKEN}\\s+(?:산\\s*)?${BUILDING_NUMBER_TOKEN}(?=$|[^가-힣0-9-])(?![.·]\\d)`,
+  'g',
+);
 
-/** 도로명 건물번호 또는 지번으로 끝나는 구체적 주소 문자열인지 판별합니다. */
+function countSpecificAddressNumbers(trimmed: string): number {
+  const roadCount = trimmed.match(ROAD_NUMBER_MATCH_PATTERN)?.length ?? 0;
+  const jibunCount = trimmed.match(JIBUN_NUMBER_MATCH_PATTERN)?.length ?? 0;
+  return roadCount + jibunCount;
+}
+
+/** 도로명 건물번호 또는 지번 하나로 끝나는 구체적 주소 문자열인지 판별합니다. */
 export function isSpecificAddressQuery(normalized: string): boolean {
   const trimmed = normalized.trim();
-  return ROAD_NUMBER_END_PATTERN.test(trimmed) || JIBUN_NUMBER_END_PATTERN.test(trimmed);
+  const endsWithSpecificNumber =
+    ROAD_NUMBER_END_PATTERN.test(trimmed) || JIBUN_NUMBER_END_PATTERN.test(trimmed);
+  return endsWithSpecificNumber && countSpecificAddressNumbers(trimmed) === 1;
 }
 
 function hasSpecificAddressNumber(roadAddress: string, jibunAddress: string): boolean {
