@@ -3374,7 +3374,7 @@ class AnnouncementSyncTest {
 
     /**
      * 문래가 아닌 임의공급 공고(고촌센트럴자이 15차, 2026940275) 위에서도
-     * 접수일 정정(가상 변경일)과 전체 취소 확정(가상 URL)이 동작하는지 확인합니다(#239).
+     * 접수일 정정(가상 변경일)과 전체 취소 확정(가상 URL) 및 재등장 차단이 동작하는지 확인합니다(#239).
      */
     @Test
     void nonMunraeOptionalSupplyNoticeSupportsSyntheticCorrectionAndCancellation() {
@@ -3416,6 +3416,12 @@ class AnnouncementSyncTest {
                 new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
                 List.of(corrected), List.of(cancel)));
         assertThat(canceled).isEqualTo(new SyncResult(0, 0, 1, 0, 1));
+        assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
+                .isEqualTo("CANCELED_CONFIRMED");
+
+        SyncResult afterCancel = importService.apply(completeBatch("CHEONGYAKHOME_OPTIONAL", optionalScope, corrected,
+                Instant.parse("2026-12-23T03:00:00Z")));
+        assertThat(afterCancel).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
         assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
                 .isEqualTo("CANCELED_CONFIRMED");
     }

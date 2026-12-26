@@ -85,7 +85,7 @@ class RealNoticeFixtureMappingTest {
     /**
      * 축 A 보강(가상 코드 UNKNOWN 범위):
      * APT API 실응답 134건에는 01(민영)·03(국민)만 존재하므로,
-     * 가상 HOUSE_DTL_SECD 코드(99)가 UNKNOWN 분류·유형으로 처리되는지 확인합니다.
+     * 가상 HOUSE_DTL_SECD 코드(99)의 분류는 UNKNOWN이 되고 유형은 정하지 않는지(null) 확인합니다.
      */
     @Test
     void mapsSyntheticUnknownHouseDtlSecdToUnknown() throws Exception {
