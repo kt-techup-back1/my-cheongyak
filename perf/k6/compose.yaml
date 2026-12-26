@@ -1,0 +1,94 @@
+# 이슈 #212 k6 부하 테스트 전용 격리 Compose 구성.
+# 반드시 colima-ci VM에서 실행합니다:
+#   DOCKER_HOST=unix:///Users/wxxk/.colima/ci/docker.sock docker compose -f perf/k6/compose.yaml ...
+# 공개 구성(deploy/compose.yaml)과 동일한 이미지·메모리 상한·JVM 옵션을 맞추되,
+# colima-ci VM 자원 한도(메모리 합계 <= 2.5GB, CPU 합계 <= 2.0)를 준수합니다.
+name: mc-perf-212
+
+services:
+  db:
+    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - pg_stat_statements.max=5000
+    environment:
+      POSTGRES_DB: mycheongyak
+      POSTGRES_USER: mycheongyak
+      POSTGRES_PASSWORD: perf-only-placeholder
+    networks: [data]
+    volumes:
+      - perf-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U mycheongyak -d mycheongyak"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    mem_limit: 512m
+    cpus: "0.75"
+    shm_size: 128m
+    security_opt: ["no-new-privileges:true"]
+
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: ${PERF_APP_IMAGE:-mc-perf-212-app:local}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      SPRING_FLYWAY_ENABLED: "true"
+      DATABASE_URL: jdbc:postgresql://db:5432/mycheongyak
+      DATABASE_USERNAME: mycheongyak
+      DATABASE_PASSWORD: perf-only-placeholder
+      SERVICE_ORIGIN: http://127.0.0.1:${PERF_APP_PORT:-24280}
+      SIGN_IN_ENABLED: "false"
+      GUEST_API_ENABLED: "true"
+      ALERT_API_ENABLED: "false"
+      EMAIL_AUTH_ENABLED: "false"
+      EXPIRED_DATA_PURGE_ENABLED: "false"
+      DEMO_SAMPLE_DATA_ENABLED: "false"
+      MYCHEONGYAK_WALKING_CACHEENABLED: "false"
+      MYCHEONGYAK_PRIVACY_FAMILYPROFILECOLLECTIONENABLED: "true"
+      FORWARD_HEADERS_STRATEGY: none
+      DATA_GO_SERVICE_KEY: ""
+      KAKAO_REST_API_KEY: ""
+      KAKAO_MAPS_JS_KEY: ""
+      KAKAO_CLIENT_SECRET: ""
+      KAKAO_ADMIN_KEY: ""
+      RESEND_API_KEY: ""
+      RESEND_FROM: ""
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError
+      # 조회 성능 측정을 위해 IP별 요청 제한만 테스트 환경 설정으로 상향합니다.
+      # 제품 코드와 기본값은 변경하지 않으며, max-concurrent-analyses는 기본값(3)을 유지합니다.
+      SPRING_APPLICATION_JSON: >-
+        {"my-cheongyak":{"rate-limit":{"policies":{"global":{"requests":10000000,"period":"1m"},"read":{"requests":10000000,"period":"1m"},"write":{"requests":100000,"period":"1m"},"recommendation":{"requests":1000000,"period":"1m"}},"max-concurrent-analyses":${PERF_MAX_CONCURRENT_ANALYSES:-3}}}}
+    networks: [data, edge]
+    ports:
+      - "127.0.0.1:${PERF_APP_PORT:-24280}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -T 3 -O - http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 40s
+    mem_limit: 1g
+    cpus: "1.25"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  data:
+    internal: true
+  edge:
+
+volumes:
+  perf-db-data:
