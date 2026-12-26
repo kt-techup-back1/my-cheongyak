@@ -14,9 +14,9 @@ import java.util.Properties;
  *       코드 검증 없이 잘못 동작하는 일을 막습니다.</li>
  *   <li>코드표를 갱신할 때는 출처와 기준일 주석을 함께 바꾸고 {@code GuestAnswersValidatorTest}를 실행합니다.</li>
  * </ul>
- * 같은 패키지에서만 쓰도록 접근 제한자를 생략(package-private)했습니다.
+ * 거주지 검증과 해당지역 우선 판정에서 같은 시 단위 코드를 사용합니다.
  */
-final class ResidenceCodes {
+public final class ResidenceCodes {
     private static final Properties CODES = load();
 
     private ResidenceCodes() { }
@@ -25,7 +25,7 @@ final class ResidenceCodes {
         return CODES.containsKey(code);
     }
 
-    static String housingArea(String city) {
+    public static String housingArea(String city) {
         return CODES.getProperty(city);
     }
 

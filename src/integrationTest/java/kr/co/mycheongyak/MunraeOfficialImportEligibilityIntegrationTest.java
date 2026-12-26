@@ -206,12 +206,7 @@ class MunraeOfficialImportEligibilityIntegrationTest {
         assertThat(jdbc.queryForObject("select notice_fingerprint from announcement where id = 1024", String.class))
                 .isNotEqualTo(OFFICIAL_FINGERPRINT);
 
-        Map<String, EligibilityResult> results = analyzeAllSupplies(member, 1024L);
-        for (String type : VERIFIED_SUPPLY_TYPES) {
-            assertThat(results.get(type).noticeRuleSetKey()).as(mutation + " " + type).isNull();
-            assertThat(results.get(type).status()).as(mutation + " " + type).isEqualTo("NEEDS_REVIEW");
-            assertThat(results.get(type).reason()).as(mutation + " " + type).isEqualTo("RULE_NOT_VERIFIED");
-        }
+        assertOnlyCommonGeneralRules(analyzeAllSupplies(member, 1024L));
     }
 
     @Test
@@ -239,12 +234,30 @@ class MunraeOfficialImportEligibilityIntegrationTest {
         }
 
         jdbc.update("update announcement set housing_type = 'PRIVATE_APT' where id = ?", noticeId);
-        Map<String, EligibilityResult> results = analyzeAllSupplies(member, noticeId);
+        assertOnlyCommonGeneralRules(analyzeAllSupplies(member, noticeId));
+    }
+
+    // 06-1 §2. 지문이 다르면 문래의 거주기간·특별공급 규칙은 재사용하지 않는다.
+    private static void assertOnlyCommonGeneralRules(Map<String, EligibilityResult> results) {
+        assertThat(results).containsOnlyKeys(ALL_SUPPLY_TYPES);
         for (String type : VERIFIED_SUPPLY_TYPES) {
             assertThat(results.get(type).noticeRuleSetKey()).as(type).isNull();
-            assertThat(results.get(type).status()).as(type).isEqualTo("NEEDS_REVIEW");
-            assertThat(results.get(type).reason()).as(type).isEqualTo("RULE_NOT_VERIFIED");
+            if (!"GENERAL".equals(type)) {
+                assertThat(results.get(type).status()).as(type).isEqualTo("NEEDS_REVIEW");
+                assertThat(results.get(type).reason()).as(type).isEqualTo("RULE_NOT_VERIFIED");
+            }
         }
+        var general = results.get("GENERAL");
+        assertThat(general.lawRuleSetKey()).isEqualTo("LAW:HSR:MOLIT-1592:PRIVATE_GENERAL");
+        assertThat(general.status()).isEqualTo("MET");
+        assertThat(general.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
+        assertThat(general.rankGroup()).isEqualTo("FIRST");
+        assertThat(general.priorityGroup()).isEqualTo("UNKNOWN");
+        assertThat(general.checks()).filteredOn(c -> "REGIONAL_RESIDENCE_PRIORITY".equals(c.conditionCode()))
+                .singleElement().satisfies(check -> {
+                    assertThat(check.status()).isEqualTo("UNKNOWN");
+                    assertThat(check.unknownCause()).isEqualTo("RULE_NOT_VERIFIED");
+                });
     }
 
     private void loadMunraeFixture() {

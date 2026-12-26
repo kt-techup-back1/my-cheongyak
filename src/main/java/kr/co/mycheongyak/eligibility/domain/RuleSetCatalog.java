@@ -1,6 +1,8 @@
 package kr.co.mycheongyak.eligibility.domain;
 
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -17,6 +19,7 @@ import java.util.Set;
 /** 공고 기준일과 검증 범위에 맞는 규칙을 선택합니다. */
 @Component
 public class RuleSetCatalog {
+    static final AccountPeriodRule GENERAL_ACCOUNT = new AccountPeriodRule("HOUSING_SUBSCRIPTION_SAVINGS", 24);
     private static final DependentRules ORIGINAL_DEPENDENT_RULES = new DependentRules(1, false);
 
     // 등록된 시행 기간 밖에서는 직전 법령을 연장 적용하지 않습니다.
@@ -58,10 +61,29 @@ public class RuleSetCatalog {
             return new Selection(null, null);
         }
         LawRules law = applicableLaw(source);
-        if (law != null) {
-            return new Selection(law.keyFor(null), notice.matches(source) ? notice.noticeKey() : null);
+        if (law == null) {
+            return new Selection(null, null);
         }
-        return new Selection(null, null);
+        if (notice.matches(source)) {
+            return new Selection(law.keyFor(null), notice.noticeKey());
+        }
+        return new Selection(law.keyFor(null), null, commonGeneralRegulation(source));
+    }
+
+    private static RegulationStatus commonGeneralRegulation(EligibilitySource source) {
+        if (source.housingType() != HousingType.PRIVATE_APT || source.recruitment() == null
+                || source.recruitment().type() != EligibilitySource.RecruitmentType.MAIN
+                || !("SEOUL".equals(source.region()) || "GYEONGGI".equals(source.region()))) {
+            return RegulationStatus.UNKNOWN;
+        }
+        var area = source.regulatedArea();
+        if (area.speculativeOverheated() == RegulationStatus.REGULATED
+                || area.adjustmentArea() == RegulationStatus.REGULATED) {
+            return RegulationStatus.REGULATED;
+        }
+        return area.speculativeOverheated() == RegulationStatus.NOT_REGULATED
+                && area.adjustmentArea() == RegulationStatus.NOT_REGULATED
+                ? RegulationStatus.NOT_REGULATED : RegulationStatus.UNKNOWN;
     }
 
     /** 일반공급의 통장·순위 규칙을 특별공급에 재사용하지 않는다. */
@@ -141,28 +163,52 @@ public class RuleSetCatalog {
     }
 
     public LocalDate generalAccountPeriodMetOn(EligibilitySource source, LocalDate joinedOn) {
-        var verified = verifiedNotice(source, selectMember(source));
-        if (verified == null || joinedOn == null
-                || joinedOn.isAfter(source.noticeDate())) {
+        var selection = selectMember(source);
+        var verified = verifiedNotice(source, selection);
+        // 비규제지역은 원문에서 순위 연장 여부를 확인하기 전까지 충족일을 확정할 수 없다.
+        if ((verified == null && selection.commonGeneralRegulation() != RegulationStatus.REGULATED)
+                || joinedOn == null || joinedOn.isAfter(source.noticeDate())) {
             return null;
         }
-        var period = verified.accountPeriod();
+        var period = verified == null ? GENERAL_ACCOUNT : verified.accountPeriod();
         var estimated = joinedOn.plusMonths(period.minimumMonths());
         // 월말 보정으로 가입일보다 이른 날이 역산되면 다음 날부터 기간 요건을 충족한다.
         return period.latestJoinDate(estimated).isBefore(joinedOn) ? estimated.plusDays(1) : estimated;
     }
 
     public Long memberDepositMinimum(EligibilitySource source, String sido) {
-        var verified = verifiedNotice(source, selectMember(source));
-        if (verified == null || source.model() == null || source.model().exclusiveAreaM2() == null) {
+        var selection = selectMember(source);
+        if (!selection.hasVerifiedRules() || source.model() == null || source.model().exclusiveAreaM2() == null) {
             return null;
         }
-        return verified.deposit().minimumFor(sido, source.model().exclusiveAreaM2());
+        var area = source.model().exclusiveAreaM2();
+        var verified = verifiedNotice(source, selection);
+        return verified == null ? commonDepositMinimum(sido, area)
+                : verified.deposit().minimumFor(sido, area);
+    }
+
+    // 주택공급규칙 별표 2. 신청자의 공고일 거주지 기준, 금액 단위는 만 원이다.
+    private static final Map<String, List<Integer>> DEPOSITS = Map.of(
+            "11", List.of(300, 600, 1000, 1500),
+            "28", List.of(250, 400, 700, 1000),
+            "41", List.of(200, 300, 400, 500));
+
+    static Long commonDepositMinimum(String sido, BigDecimal area) {
+        var amounts = sido == null ? null : DEPOSITS.get(sido);
+        if (amounts == null || area.signum() <= 0) {
+            return null;
+        }
+        int band = area.compareTo(BigDecimal.valueOf(85)) <= 0 ? 0
+                : area.compareTo(BigDecimal.valueOf(102)) <= 0 ? 1
+                : area.compareTo(BigDecimal.valueOf(135)) <= 0 ? 2 : 3;
+        return amounts.get(band) * 10_000L;
     }
 
     public boolean isRegulatedArea(EligibilitySource source) {
-        var verified = verifiedNotice(source, selectMember(source));
-        return verified != null && verified.familyNoticePrefix() != null;
+        var selection = selectMember(source);
+        var verified = verifiedNotice(source, selection);
+        return verified == null ? selection.commonGeneralRegulation() == RegulationStatus.REGULATED
+                : verified.familyNoticePrefix() != null;
     }
 
     public Integer officialPriceBaseYear(EligibilitySource source, Selection selection) {
@@ -315,5 +361,14 @@ public class RuleSetCatalog {
     }
 
     /** 실제 적용한 집합이 없으면 해당 키는 null입니다. */
-    public record Selection(String lawRuleSetKey, String noticeRuleSetKey) { }
+    public record Selection(String lawRuleSetKey, String noticeRuleSetKey, RegulationStatus commonGeneralRegulation) {
+        public boolean hasVerifiedRules() {
+            return noticeRuleSetKey != null || commonGeneralRegulation == RegulationStatus.REGULATED
+                    || commonGeneralRegulation == RegulationStatus.NOT_REGULATED;
+        }
+
+        public Selection(String lawRuleSetKey, String noticeRuleSetKey) {
+            this(lawRuleSetKey, noticeRuleSetKey, RegulationStatus.UNKNOWN);
+        }
+    }
 }
