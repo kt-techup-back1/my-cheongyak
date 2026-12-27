@@ -4,11 +4,13 @@ import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.eligibility.domain.ApplicantRole;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 import kr.co.mycheongyak.eligibility.domain.EligibilityEvaluator;
+import kr.co.mycheongyak.eligibility.domain.FamilySupply;
 import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.housing.application.EligibilitySource.Model;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RemainingSupplyKind;
 import kr.co.mycheongyak.housing.application.EligibilitySource.Schedule;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
@@ -16,7 +18,9 @@ import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
@@ -26,6 +30,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -508,6 +513,310 @@ class MemberEligibilityServiceTest {
             var review = new MemberEligibilityDecision("NEEDS_REVIEW", reason, List.of());
             assertThat(routes(AVAILABLE, "FIRST", "LOCAL", review, FIRST_LOCAL)).as(reason).isEmpty();
         }
+    }
+
+    // 공급 ID로 필터링된 일반 접수만 전달한다. 전체 접수 요약 제외는 AnnouncementSyncTest에서 검증한다.
+    private static final Schedule GENERAL_RECEIPT =
+            new Schedule(4201, "RECEIPT", RECEIPT, RECEIPT.plusDays(1), null);
+
+    private static final List<String> INSTITUTIONAL_TYPES =
+            List.of("INSTITUTION_RECOMMENDATION", "RELOCATED_INSTITUTION");
+
+    private static Stream<Arguments> remainingSpecialSupplies() {
+        var specialTypes = Stream.concat(Stream.of(FamilySupply.values()).map(FamilySupply::name),
+                INSTITUTIONAL_TYPES.stream()).toList();
+        return remainingCombinations(specialTypes);
+    }
+
+    private static Stream<RemainingSupplyKind> remainingKinds() {
+        return Stream.of(RemainingSupplyKind.POST_UNRANKED, RemainingSupplyKind.ILLEGAL_RESUPPLY,
+                RemainingSupplyKind.OPTIONAL_SUPPLY);
+    }
+
+    private static Stream<Arguments> remainingCombinations(List<String> specialTypes) {
+        return remainingKinds().flatMap(kind -> specialTypes.stream().map(type -> Arguments.of(kind, type)));
+    }
+
+    @ParameterizedTest(name = "{0} / {1}")
+    @MethodSource("remainingSpecialSupplies")
+    void remainingSpecialSupplySkipsEligibilityChecksAndReceiptRoutes(RemainingSupplyKind kind, String supplyType) {
+        var result = analyzeRemainingSpecialSupply(kind, supplyType, "https://example.com/notice", "ACTIVE");
+        assertThat(result.deferralCauses()).containsExactly(EligibilityResult.DeferralCause.UNSUPPORTED_SUPPLY);
+        assertUnsupportedRemainingSupply(result);
+    }
+
+    private static Stream<Arguments> remainingFamilySuppliesWithMissingUrl() {
+        return remainingSpecialSuppliesWithMissingUrl(Stream.of(FamilySupply.values()).map(FamilySupply::name).toList());
+    }
+
+    @ParameterizedTest(name = "{0} / {1} / active / URL=[{2}]")
+    @MethodSource("remainingFamilySuppliesWithMissingUrl")
+    void remainingFamilySupplyStaysUnsupportedWithoutOfficialUrl(
+            RemainingSupplyKind kind, String supplyType, String officialUrl) {
+        var result = analyzeRemainingSpecialSupply(kind, supplyType, officialUrl, "ACTIVE");
+
+        assertThat(result.officialUrl()).isNull();
+        assertThat(result.deferralCauses()).containsExactly(EligibilityResult.DeferralCause.UNSUPPORTED_SUPPLY);
+        assertUnsupportedRemainingSupply(result);
+    }
+
+    private static Stream<Arguments> remainingInstitutionalSuppliesWithMissingUrl() {
+        return remainingSpecialSuppliesWithMissingUrl(INSTITUTIONAL_TYPES);
+    }
+
+    private static Stream<Arguments> remainingSpecialSuppliesWithMissingUrl(List<String> specialTypes) {
+        return remainingKinds().flatMap(kind -> specialTypes.stream()
+                .flatMap(type -> missingOfficialUrls().map(url -> Arguments.of(kind, type, url))));
+    }
+
+    @ParameterizedTest(name = "{0} / {1} / active / URL=[{2}]")
+    @MethodSource("remainingInstitutionalSuppliesWithMissingUrl")
+    void remainingInstitutionalSupplyAddsMissingEvidenceWithoutOfficialUrl(
+            RemainingSupplyKind kind, String supplyType, String officialUrl) {
+        var result = analyzeRemainingSpecialSupply(kind, supplyType, officialUrl, "ACTIVE");
+        assertThat(result.officialUrl()).isNull();
+        assertThat(result.deferralCauses()).containsExactlyInAnyOrder(
+                EligibilityResult.DeferralCause.UNSUPPORTED_SUPPLY, EligibilityResult.DeferralCause.NOTICE_DATA_MISSING);
+        assertUnsupportedRemainingSupply(result);
+    }
+
+    @ParameterizedTest(name = "{0} / {1} / canceled with official URL")
+    @MethodSource("remainingSpecialSupplies")
+    void cancellationTakesPriorityForRemainingSpecialSupplyWithUrl(RemainingSupplyKind kind, String supplyType) {
+        String url = "https://example.com/notice";
+        var result = analyzeRemainingSpecialSupply(kind, supplyType, url, "CANCELED_CONFIRMED");
+
+        assertThat(result.officialUrl()).isEqualTo(url);
+        assertCanceledRemainingSpecialSupply(result);
+    }
+
+    @ParameterizedTest(name = "{0} / {1} / canceled / URL=[{2}]")
+    @MethodSource({"remainingInstitutionalSuppliesWithMissingUrl", "remainingFamilySuppliesWithMissingUrl"})
+    void cancellationTakesPriorityForRemainingSpecialSupplyWithoutUrl(
+            RemainingSupplyKind kind, String supplyType, String officialUrl) {
+        var result = analyzeRemainingSpecialSupply(kind, supplyType, officialUrl, "CANCELED_CONFIRMED");
+
+        assertThat(result.officialUrl()).isNull();
+        assertCanceledRemainingSpecialSupply(result);
+    }
+
+    private static void assertCanceledRemainingSpecialSupply(EligibilityResult result) {
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("NOTICE_CANCELED");
+        assertThat(result.deferralCauses()).isEmpty();
+        assertThat(result.checks()).isEmpty();
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    private EligibilityResult analyzeRemainingSpecialSupply(RemainingSupplyKind kind, String supplyType, String url,
+                                                            String sourceStatus) {
+        var recruitment = new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.REMAINING, kind);
+        var special = new Schedule(4202, "SPECIAL_RECEIPT", RECEIPT, RECEIPT, null);
+        var source = new EligibilitySource(1024, 1, "fixture:remaining-special", NOTICE, url,
+                "SEOUL", sourceStatus, "PRIVATE", List.of("11"), 2050, supplyType, AVAILABLE, List.of(special),
+                recruitment, HousingType.PRIVATE_APT);
+        when(announcements.requireEligibilitySource(1024, 2050, 3101L)).thenReturn(source);
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(NOTICE.minusDays(1))));
+
+        return service.analyzeSupply(MEMBER, 1024, 2050, 3101L);
+    }
+
+    private static void assertUnsupportedRemainingSupply(EligibilityResult result) {
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("UNSUPPORTED_SUPPLY");
+        assertThat(result.checks()).isEmpty();
+        assertThat(result.rankGroup()).isEqualTo("UNKNOWN");
+        assertThat(result.priorityGroup()).isEqualTo("UNKNOWN");
+        assertThat(result.score()).isNull();
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0} / canceled general supply")
+    @MethodSource("remainingKinds")
+    void canceledRemainingGeneralSupplyBlocksReceiptForSelectedModel(RemainingSupplyKind kind) {
+        String url = "https://example.com/notice";
+        assertCanceledRemainingGeneralSupply(kind, url, url);
+    }
+
+    @ParameterizedTest(name = "{0} / canceled general supply / URL=[{1}]")
+    @MethodSource("remainingKindsWithMissingUrl")
+    void remainingGeneralCancellationTakesPriorityOverMissingNoticeEvidence(
+            RemainingSupplyKind kind, String officialUrl) {
+        assertCanceledRemainingGeneralSupply(kind, officialUrl, null);
+    }
+
+    private static Stream<String> missingOfficialUrls() {
+        return Stream.of(null, "", "   ");
+    }
+
+    private static Stream<Arguments> remainingKindsWithMissingUrl() {
+        return remainingKinds().flatMap(kind -> missingOfficialUrls().map(url -> Arguments.of(kind, url)));
+    }
+
+    @ParameterizedTest(name = "{0} / active general supply / URL=[{1}]")
+    @MethodSource("remainingKindsWithMissingUrl")
+    void activeRemainingGeneralSupplyWithoutOfficialUrlBlocksReceipt(RemainingSupplyKind kind, String officialUrl) {
+        var result = analyzeRemainingGeneralSupply(kind, officialUrl, "ACTIVE");
+
+        assertThat(result.officialUrl()).isNull();
+        assertThat(result.housingModelId()).isEqualTo(Long.toString(AVAILABLE.id()));
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("MISSING_NOTICE_EVIDENCE");
+        assertThat(result.deferralCauses()).containsExactly(EligibilityResult.DeferralCause.NOTICE_DATA_MISSING);
+        assertThat(result.checks()).isEmpty();
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    private EligibilityResult analyzeRemainingGeneralSupply(RemainingSupplyKind kind, String officialUrl,
+                                                            String sourceStatus) {
+        var recruitment = new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.REMAINING, kind);
+        var source = new EligibilitySource(1024, 1, "fixture:remaining-general", NOTICE, officialUrl,
+                "SEOUL", sourceStatus, "PRIVATE", List.of("11"), 2050, "GENERAL",
+                AVAILABLE, List.of(GENERAL_RECEIPT), recruitment, HousingType.PRIVATE_APT);
+        when(announcements.requireEligibilitySource(1024, 2050, AVAILABLE.id())).thenReturn(source);
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(NOTICE.minusDays(1))));
+
+        return service.analyzeSupply(MEMBER, 1024, 2050, AVAILABLE.id());
+    }
+
+    private void assertCanceledRemainingGeneralSupply(RemainingSupplyKind kind, String officialUrl,
+                                                      String expectedUrl) {
+        var result = analyzeRemainingGeneralSupply(kind, officialUrl, "CANCELED_CONFIRMED");
+
+        assertThat(result.officialUrl()).isEqualTo(expectedUrl);
+        assertThat(result.housingModelId()).isEqualTo(Long.toString(AVAILABLE.id()));
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("NOTICE_CANCELED");
+        assertThat(result.deferralCauses()).isEmpty();
+        assertThat(result.checks()).isEmpty();
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    @Test
+    void remainingPostUsesGeneralReceiptWithoutRank() {
+        assertThat(remainingRoutes(RemainingSupplyKind.POST_UNRANKED, "PRIVATE", "GENERAL",
+                AVAILABLE, MET, GENERAL_RECEIPT)).containsExactly("4201");
+    }
+
+    @Test
+    void illegalResupplyUsesGeneralReceiptWithoutRank() {
+        assertThat(remainingRoutes(RemainingSupplyKind.ILLEGAL_RESUPPLY, "PRIVATE", "GENERAL",
+                AVAILABLE, MET, GENERAL_RECEIPT)).containsExactly("4201");
+    }
+
+    @Test
+    void optionalSupplySelectsOnlyGeneralReceiptWithoutRank() {
+        assertThat(remainingRoutes(AVAILABLE, MET, FIRST_LOCAL, GENERAL_RECEIPT)).containsExactly("4201");
+    }
+
+    @Test
+    void remainingReceiptRejectsFailedApplication() {
+        var failed = new MemberEligibilityDecision("NOT_MET", "REQUIRED_CONDITION_NOT_MET", List.of());
+        assertThat(remainingRoutes(AVAILABLE, failed, GENERAL_RECEIPT)).isEmpty();
+    }
+
+    @Test
+    void remainingReceiptRejectsPartialRulesEvenWithConfirmedQuantity() {
+        var partial = new MemberEligibilityDecision("NEEDS_REVIEW", "PARTIAL_RULES", List.of());
+        assertThat(remainingRoutes(AVAILABLE, partial, GENERAL_RECEIPT)).isEmpty();
+    }
+
+    @Test
+    void remainingReceiptRejectsUnverifiedEligibility() {
+        for (String reason : List.of("RULE_NOT_VERIFIED", "MORE_INPUT_REQUIRED", "MISSING_NOTICE_EVIDENCE",
+                "FUTURE_REFERENCE_DATE", "UNSUPPORTED_SUPPLY", "NOTICE_CANCELED")) {
+            var review = new MemberEligibilityDecision("NEEDS_REVIEW", reason, List.of());
+            assertThat(remainingRoutes(AVAILABLE, review, GENERAL_RECEIPT)).as(reason).isEmpty();
+        }
+    }
+
+    @Test
+    void remainingReceiptRequiresSelectedModel() {
+        assertThat(remainingRoutes(null, MET, GENERAL_RECEIPT)).isEmpty();
+    }
+
+    @Test
+    void remainingReceiptRequiresKnownConfirmedQuantity() {
+        for (var model : List.of(new Model(3101, null, 1, "UNKNOWN"), new Model(3101, null, null, "CONFIRMED"))) {
+            assertThat(remainingRoutes(model, MET, GENERAL_RECEIPT)).as("model=%s", model).isEmpty();
+        }
+    }
+
+    @Test
+    void remainingReceiptRejectsNonPositiveQuantity() {
+        for (int count : List.of(0, -1)) {
+            var model = new Model(3101, null, count, "CONFIRMED");
+            assertThat(remainingRoutes(model, MET, GENERAL_RECEIPT)).as("count=%s", count).isEmpty();
+        }
+    }
+
+    @Test
+    void remainingReceiptRequiresSupplySchedule() {
+        assertThat(remainingRoutes(AVAILABLE, MET)).isEmpty();
+    }
+
+    @Test
+    void remainingReceiptNeverFallsBackToSpecialOrRankedSlots() {
+        var special = new Schedule(4202, "SPECIAL_RECEIPT", RECEIPT, RECEIPT, null);
+        var second = new Schedule(4203, "PRIORITY_2_RECEIPT", RECEIPT, RECEIPT, null);
+        for (var slot : List.of(special, FIRST_LOCAL, second)) {
+            assertThat(remainingRoutes(AVAILABLE, MET, slot)).as(slot.type()).isEmpty();
+        }
+    }
+
+    @Test
+    void remainingReceiptRejectsAmbiguousGeneralSlots() {
+        var duplicate = new Schedule(4202, "RECEIPT", RECEIPT, RECEIPT.plusDays(1), null);
+        assertThat(remainingRoutes(AVAILABLE, MET, GENERAL_RECEIPT, duplicate)).isEmpty();
+    }
+
+    @Test
+    void remainingReceiptRejectsInvalidIdOrDates() {
+        for (var slot : List.of(new Schedule(0, "RECEIPT", RECEIPT, RECEIPT, null),
+                new Schedule(4201, "RECEIPT", null, RECEIPT, null),
+                new Schedule(4201, "RECEIPT", RECEIPT, null, null),
+                new Schedule(4201, "RECEIPT", RECEIPT, RECEIPT.minusDays(1), null),
+                new Schedule(4201, "RECEIPT", NOTICE.minusDays(1), RECEIPT, null))) {
+            assertThat(remainingRoutes(AVAILABLE, MET, slot)).as("slot=%s", slot).isEmpty();
+        }
+    }
+
+    @Test
+    void remainingReceiptAllowsSingleDayWithOneAvailableHousehold() {
+        var model = new Model(3101, null, 1, "CONFIRMED");
+        var day = new Schedule(4204, "RECEIPT", RECEIPT, RECEIPT, null);
+        assertThat(remainingRoutes(model, MET, day)).containsExactly("4204");
+    }
+
+    @Test
+    void remainingReceiptRejectsUnsupportedSupplyOrClassification() {
+        var optional = RemainingSupplyKind.OPTIONAL_SUPPLY;
+        assertThat(remainingRoutes(optional, "PRIVATE", "NEWLYWED", AVAILABLE, MET, GENERAL_RECEIPT)).isEmpty();
+        assertThat(remainingRoutes(optional, "UNKNOWN", "GENERAL", AVAILABLE, MET, GENERAL_RECEIPT)).isEmpty();
+        assertThat(remainingRoutes(RemainingSupplyKind.UNKNOWN, "PRIVATE", "GENERAL",
+                AVAILABLE, MET, GENERAL_RECEIPT)).isEmpty();
+    }
+
+    @Test
+    void mainSupplyStillRequiresTheMatchingRankEvenWithGeneralReceipt() {
+        var second = new Schedule(4203, "PRIORITY_2_RECEIPT", RECEIPT, RECEIPT, "LOCAL");
+        var slots = new Schedule[] {GENERAL_RECEIPT, FIRST_LOCAL, second};
+        assertThat(routes(AVAILABLE, "FIRST", "LOCAL", MET, slots)).containsExactly("4103");
+        assertThat(routes(AVAILABLE, "SECOND", "LOCAL", MET, slots)).containsExactly("4203");
+        assertThat(routes(AVAILABLE, "UNKNOWN", "LOCAL", MET, slots)).isEmpty();
+    }
+
+    private static List<String> remainingRoutes(Model model, MemberEligibilityDecision decision, Schedule... slots) {
+        return remainingRoutes(RemainingSupplyKind.OPTIONAL_SUPPLY, "PRIVATE", "GENERAL", model, decision, slots);
+    }
+
+    private static List<String> remainingRoutes(RemainingSupplyKind kind, String classification, String supplyType,
+                                                Model model, MemberEligibilityDecision decision, Schedule... slots) {
+        var recruitment = new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.REMAINING, kind);
+        var source = new EligibilitySource(1024, 1, "fixture:remaining", NOTICE, "https://example.com/notice",
+                "SEOUL", "ACTIVE", classification, List.of("11"), 2050, supplyType, model, List.of(slots),
+                recruitment, HousingType.PRIVATE_APT);
+        return MemberEligibilityService.receiptRoutes(source, "UNKNOWN", "UNKNOWN", decision);
     }
 
     private static List<String> routes(Model model, String rank, String priority, MemberEligibilityDecision decision,

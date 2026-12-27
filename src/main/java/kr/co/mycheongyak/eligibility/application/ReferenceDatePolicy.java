@@ -89,6 +89,10 @@ record ReferenceDatePolicy(LocalDate date, ConfirmationDates dates) {
         return new Check(group, met ? "MET" : "NOT_MET", !date.equals(effective), null);
     }
 
+    Check residence(Boolean met) {
+        return snapshot(SUBSCRIPTION, met, dates.subscriptionConfirmedOn());
+    }
+
     Check householder(Boolean isHouseholder) {
         return snapshot(HOUSEHOLD, isHouseholder, dates.householdConfirmedOn());
     }

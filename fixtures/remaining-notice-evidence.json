@@ -1,0 +1,191 @@
+{
+  "scope": "판정 테스트 전용. 수집 원본과 별도로 민영 일반공급을 가정한다. 등록 키는 테스트 후보이고 운영 저장 이력은 포함하지 않는다.",
+  "profile": "공고일 국내 거주 성년 단독 신청자. 청약통장 정보 없음, 당첨·부적격 취소 이력 없음. 제56조 제한은 확인할 수 없어 보류한다.",
+  "notices": [
+    {
+      "number": "2026940007",
+      "name": "인하대역 수자인 로이센트",
+      "date": "2026-01-19",
+      "url": "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026940007&pblancNo=2026940007",
+      "sample": "cheongyakhome-optional-2026940007-sample.json",
+      "section": "optionalSupply",
+      "region": "INCHEON",
+      "lawKey": "LAW:HSR:MOLIT-1531:REMAIN-OPTIONAL",
+      "noticeKey": "NOTICE:2026940007:REMAIN-OPTIONAL@v1",
+      "basis": "사업주체 공고 5쪽 신청자격 및 06-1 §5 제19조제6항. 국내 거주 성년자의 주택 보유만으로 탈락시키지 않는다.",
+      "assumption": "인천은 수집 범위 밖이므로 공고 규칙을 테스트에만 등록한다.",
+      "speculative": "UNKNOWN",
+      "adjustment": "UNKNOWN",
+      "cases": [
+        {
+          "sido": "11",
+          "ownsHome": true,
+          "householder": false,
+          "status": "NEEDS_REVIEW",
+          "reason": "PARTIAL_RULES",
+          "checks": {
+            "MINIMUM_ADULT_AGE": "MET",
+            "DOMESTIC_RESIDENCE": "MET",
+            "SUPPLY_ORDER_RESTRICTION": "UNKNOWN"
+          }
+        }
+      ]
+    },
+    {
+      "number": "2026940273",
+      "name": "서울대벤처타운역 푸르지오",
+      "date": "2026-12-10",
+      "url": "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026940273&pblancNo=2026940273",
+      "sample": "cheongyakhome-optional-2026940273-sample.json",
+      "section": "optionalSupply",
+      "region": "SEOUL",
+      "lawKey": "LAW:HSR:MOLIT-1635:REMAIN-OPTIONAL",
+      "noticeKey": "NOTICE:2026940273:REMAIN-OPTIONAL@v1",
+      "basis": "공고 1쪽 지정 전 승인 신청에 따른 비규제지역 공급 특례 및 06-1 §5 임의공급. 국내 거주 성년자에게 서울 거주·무주택 조건을 추가하지 않는다.",
+      "assumption": "투기과열지구 지정 상태를 유지하고 해당 공고의 공급 특례만 적용한다.",
+      "speculative": "REGULATED",
+      "adjustment": "UNKNOWN",
+      "cases": [
+        {
+          "sido": "41",
+          "ownsHome": true,
+          "householder": false,
+          "status": "NEEDS_REVIEW",
+          "reason": "PARTIAL_RULES",
+          "checks": {
+            "MINIMUM_ADULT_AGE": "MET",
+            "DOMESTIC_RESIDENCE": "MET",
+            "SUPPLY_ORDER_RESTRICTION": "UNKNOWN"
+          }
+        }
+      ]
+    },
+    {
+      "number": "2026940275",
+      "name": "고촌센트럴자이(15차)",
+      "date": "2026-12-21",
+      "url": "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026940275&pblancNo=2026940275",
+      "sample": "cheongyakhome-remaining-optional-sample.json",
+      "section": "optionalSupply",
+      "region": "GYEONGGI",
+      "lawKey": "LAW:HSR:MOLIT-1635:REMAIN-OPTIONAL",
+      "noticeKey": "NOTICE:2026940275:REMAIN-OPTIONAL@v1",
+      "basis": "공고 4쪽 신청자격 및 2쪽 계약 후 주택 소유 안내. 국내 거주 성년자의 현재 신청에 경기 거주·무주택·세대주 조건을 추가하지 않는다.",
+      "assumption": "두 규제지역 모두 비지정으로 가정할 때만 제54조 제한 검사를 제외한다.",
+      "speculative": "NOT_REGULATED",
+      "adjustment": "NOT_REGULATED",
+      "cases": [
+        {
+          "sido": "11",
+          "ownsHome": true,
+          "householder": false,
+          "status": "NEEDS_REVIEW",
+          "reason": "PARTIAL_RULES",
+          "checks": {
+            "MINIMUM_ADULT_AGE": "MET",
+            "DOMESTIC_RESIDENCE": "MET",
+            "SUPPLY_ORDER_RESTRICTION": "UNKNOWN"
+          }
+        }
+      ]
+    },
+    {
+      "number": "2026910314",
+      "name": "천왕역 모아엘가 트레뷰(12차)",
+      "date": "2026-12-10",
+      "url": "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026910314&pblancNo=2026910314",
+      "sample": "cheongyakhome-remaining-optional-sample.json",
+      "section": "remainingPost",
+      "region": "SEOUL",
+      "lawKey": "LAW:HSR:MOLIT-1635:REMAIN-POST",
+      "noticeKey": null,
+      "basis": "06-1 §5 무순위 사후 기본 조건. 성년·국내 거주·세대 무주택·거주 요건을 평가하고 다른 시도는 지역 근거 부족으로 보류한다.",
+      "assumption": "제54조 공고 근거 미등록. 제58조는 부적격 취소 이력 없음으로 평가한다.",
+      "speculative": "UNKNOWN",
+      "adjustment": "UNKNOWN",
+      "cases": [
+        {
+          "sido": "11",
+          "ownsHome": false,
+          "householder": true,
+          "status": "NEEDS_REVIEW",
+          "reason": "RULE_NOT_VERIFIED",
+          "checks": {
+            "MINIMUM_ADULT_AGE": "MET",
+            "DOMESTIC_RESIDENCE": "MET",
+            "HOUSEHOLD_HOMELESS": "MET",
+            "APPLICATION_RESIDENCE": "MET",
+            "DISQUALIFIED_WIN": "MET",
+            "REWINNING_RESTRICTION": "UNKNOWN",
+            "SUPPLY_ORDER_RESTRICTION": "UNKNOWN"
+          }
+        },
+        {
+          "sido": "41",
+          "ownsHome": false,
+          "householder": true,
+          "status": "NEEDS_REVIEW",
+          "reason": "MISSING_NOTICE_EVIDENCE",
+          "checks": {
+            "MINIMUM_ADULT_AGE": "MET",
+            "DOMESTIC_RESIDENCE": "MET",
+            "HOUSEHOLD_HOMELESS": "MET",
+            "APPLICATION_RESIDENCE": "UNKNOWN",
+            "DISQUALIFIED_WIN": "MET",
+            "REWINNING_RESTRICTION": "UNKNOWN",
+            "SUPPLY_ORDER_RESTRICTION": "UNKNOWN"
+          }
+        }
+      ]
+    },
+    {
+      "number": "2026930047",
+      "name": "청량리 롯데캐슬 하이루체",
+      "date": "2026-11-26",
+      "url": "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026930047&pblancNo=2026930047",
+      "sample": "cheongyakhome-remaining-optional-sample.json",
+      "section": "remainingIllegal",
+      "region": "SEOUL",
+      "lawKey": "LAW:HSR:MOLIT-1635:REMAIN-ILLEGAL",
+      "noticeKey": null,
+      "basis": "06-1 §5 불법행위 재공급 일반공급. 주택건설지역 거주·세대주·세대 무주택·재당첨 제한을 평가한다.",
+      "assumption": "서울 거주자는 세대주 여부만 바꿔 비교하고 제58조 제한은 없다고 가정한다.",
+      "speculative": "UNKNOWN",
+      "adjustment": "UNKNOWN",
+      "cases": [
+        {
+          "sido": "11",
+          "ownsHome": false,
+          "householder": true,
+          "status": "NEEDS_REVIEW",
+          "reason": "PARTIAL_RULES",
+          "checks": {
+            "MINIMUM_ADULT_AGE": "MET",
+            "APPLICATION_RESIDENCE": "MET",
+            "HOUSEHOLDER": "MET",
+            "HOUSEHOLD_HOMELESS": "MET",
+            "REWINNING_RESTRICTION": "MET",
+            "DISQUALIFIED_WIN": "MET",
+            "SUPPLY_ORDER_RESTRICTION": "UNKNOWN"
+          }
+        },
+        {
+          "sido": "11",
+          "ownsHome": false,
+          "householder": false,
+          "status": "NOT_MET",
+          "reason": "REQUIRED_CONDITION_NOT_MET",
+          "checks": {
+            "MINIMUM_ADULT_AGE": "MET",
+            "APPLICATION_RESIDENCE": "MET",
+            "HOUSEHOLDER": "NOT_MET",
+            "HOUSEHOLD_HOMELESS": "MET",
+            "REWINNING_RESTRICTION": "MET",
+            "DISQUALIFIED_WIN": "MET",
+            "SUPPLY_ORDER_RESTRICTION": "UNKNOWN"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -15,6 +15,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingTy
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateNotice;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RemainingSupplyKind;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
@@ -117,18 +118,36 @@ public class MemberEligibilityService {
         }
         String rank = "UNKNOWN";
         String reason;
+        var recruitment = source.recruitment();
+        var remaining = RuleSetCatalog.supportedRemainingKind(source);
+        var postRewinning = RuleSetCatalog.PostRewinning.UNREGISTERED;
         // 06-1 §7 SP-ORG는 기관 선정·이전 대상 확인을 자동화하지 않고 공고 원문으로 안내한다.
         boolean guidanceOnly = "INSTITUTION_RECOMMENDATION".equals(source.supplyType())
                 || "RELOCATED_INSTITUTION".equals(source.supplyType());
         if ("CANCELED_CONFIRMED".equals(source.sourceStatus())) {
             reason = "NOTICE_CANCELED";
-        } else if (guidanceOnly || source.housingType() != HousingType.PRIVATE_APT || source.recruitment() == null
-                || source.recruitment().type() != EligibilitySource.RecruitmentType.MAIN
+        } else if (guidanceOnly || source.housingType() != HousingType.PRIVATE_APT || recruitment == null
+                || (remaining == null && recruitment.type() != EligibilitySource.RecruitmentType.MAIN)
                 || (family == null && !"GENERAL".equals(source.supplyType())) || !"PRIVATE".equals(source.housingClassification())) {
             reason = "UNSUPPORTED_SUPPLY";
         } else if (!"ACTIVE".equals(source.sourceStatus()) || source.noticeDate() == null
                 || officialUrl == null) {
             reason = "MISSING_NOTICE_EVIDENCE";
+        } else if (remaining != null) {
+            var remainingRules = rules.remainingRules(source);
+            if (remainingRules == null || (remaining == RemainingSupplyKind.OPTIONAL_SUPPLY
+                    && !RemainingSupplyPolicy.supportsOptionalNotice(
+                            remainingRules.noticeRuleSetKey(), source.regulatedArea()))) {
+                reason = "RULE_NOT_VERIFIED";
+            } else if (profile == null) {
+                reason = remainingRules.postRewinning() == RuleSetCatalog.PostRewinning.UNVERIFIED
+                        ? "RULE_NOT_VERIFIED" : "MORE_INPUT_REQUIRED";
+            } else {
+                selection = new RuleSetCatalog.Selection(remainingRules.key(), remainingRules.noticeRuleSetKey());
+                postRewinning = remainingRules.postRewinning();
+                applyRemaining(source, profile, role, remainingRules, checks, dated, cancellations);
+                reason = "PARTIAL_RULES";
+            }
         } else {
             selection = rules.selectMember(source);
             if (profile == null) {
@@ -162,8 +181,14 @@ public class MemberEligibilityService {
                 }
             }
         }
-        var decision = MemberEligibilityDecision.decide(family, checks, reason, profile == null,
-                source.noticeDate() != null && source.noticeDate().isAfter(today));
+        boolean future = source.noticeDate() != null && source.noticeDate().isAfter(today);
+        var decision = switch (remaining) {
+            case OPTIONAL_SUPPLY -> MemberEligibilityDecision.optionalSupply(checks, reason, profile == null, future);
+            case ILLEGAL_RESUPPLY -> MemberEligibilityDecision.illegalResupply(checks, reason, profile == null, future);
+            case POST_UNRANKED -> MemberEligibilityDecision.remainingPost(checks, reason, profile == null, future,
+                    postRewinning);
+            case null, default -> MemberEligibilityDecision.decide(family, checks, reason, profile == null, future);
+        };
         if (guidanceOnly && officialUrl == null && "UNSUPPORTED_SUPPLY".equals(reason)) {
             decision = decision.withMissingNoticeEvidence();
         }
@@ -183,7 +208,13 @@ public class MemberEligibilityService {
                                       MemberEligibilityDecision decision) {
         var model = source.model();
         if (!"GENERAL".equals(source.supplyType()) || model == null || !"CONFIRMED".equals(model.quantityStatus())
-                || model.householdCount() == null || model.householdCount() <= 0
+                || model.householdCount() == null || model.householdCount() <= 0 || source.recruitment() == null) {
+            return List.of();
+        }
+        if (source.recruitment().type() == EligibilitySource.RecruitmentType.REMAINING) {
+            return remainingReceiptRoutes(source, decision);
+        }
+        if (source.recruitment().type() != EligibilitySource.RecruitmentType.MAIN
                 || !("MET".equals(decision.status()) || "PARTIAL_RULES".equals(decision.reason()))) {
             return List.of();
         }
@@ -206,7 +237,22 @@ public class MemberEligibilityService {
         if (matches.size() != 1 || matches.getFirst().area() == null && ranked.size() != 1) {
             return List.of();
         }
-        var slot = matches.getFirst();
+        return validatedReceiptRoute(source, matches.getFirst());
+    }
+
+    private static List<String> remainingReceiptRoutes(EligibilitySource source, MemberEligibilityDecision decision) {
+        if (!"MET".equals(decision.status()) || RuleSetCatalog.supportedRemainingKind(source) == null) {
+            return List.of();
+        }
+        // 조회 단계에서 공급 ID로 걸러지므로 전체 접수 요약은 포함되지 않는다.
+        var receipts = source.schedules().stream().filter(slot -> "RECEIPT".equals(slot.type())).toList();
+        if (receipts.size() != 1 || receipts.getFirst().area() != null) {
+            return List.of();
+        }
+        return validatedReceiptRoute(source, receipts.getFirst());
+    }
+
+    private static List<String> validatedReceiptRoute(EligibilitySource source, EligibilitySource.Schedule slot) {
         if (slot.id() <= 0 || source.noticeDate() == null || slot.startsOn() == null || slot.endsOn() == null
                 || slot.startsOn().isBefore(source.noticeDate()) || slot.endsOn().isBefore(slot.startsOn())) {
             return List.of();
@@ -214,14 +260,84 @@ public class MemberEligibilityService {
         return List.of(Long.toString(slot.id()));
     }
 
+    private static ReferenceDatePolicy datePolicy(EligibilitySource source, ProfileAnswersSnapshot profile) {
+        var dates = profile.confirmationDates();
+        return new ReferenceDatePolicy(source.noticeDate(), dates == null
+                ? new ProfileAnswersSnapshot.ConfirmationDates(null, null, null, null, null, null, null) : dates);
+    }
+
+    private static void applyRemaining(EligibilitySource source, ProfileAnswersSnapshot profile,
+                                       ApplicantRole role, RuleSetCatalog.RemainingRules rules,
+                                       List<ConditionCheck> checks, List<ReferenceDatePolicy.Check> dated,
+                                       Answers cancellations) {
+        var personal = role.personal(profile);
+        var policy = datePolicy(source, profile);
+        var remaining = new RemainingSupplyPolicy(policy);
+        var kind = source.recruitment().remainingSupplyKind();
+        String url = source.officialUrl();
+        checks.add(EligibilityEvaluator.remainingAge(source, personal.birthDate(), rules));
+        if (kind == RemainingSupplyKind.OPTIONAL_SUPPLY || kind == RemainingSupplyKind.POST_UNRANKED) {
+            var domestic = remaining.domesticResidence(personal.residence());
+            dated.add(domestic);
+            checks.add(condition("DOMESTIC_RESIDENCE", "국내 거주", "APPLICATION", domestic, url));
+        }
+        if (kind == RemainingSupplyKind.OPTIONAL_SUPPLY) {
+            // 임의공급은 공고별로 확인한 조건만 적용하므로 제58조 제한을 일괄 추가하지 않는다.
+            checks.add(remaining.supplyOrderRestriction(url));
+            return;
+        }
+        var homes = new HouseholdHomePolicy(policy, new Article53(source.noticeDate(), Article53.Purpose.GENERAL, null));
+        var household = homes.evaluate(profile, role);
+        dated.add(household);
+        if (!"UNKNOWN".equals(household.status())) {
+            dated.add(policy.householdComplete(true));
+        }
+        if (kind == RemainingSupplyKind.ILLEGAL_RESUPPLY) {
+            var illegal = new IllegalResupplyPolicy(policy, source);
+            var region = illegal.residence(personal.residence());
+            var head = policy.householder(personal.householder());
+            dated.addAll(List.of(region, head));
+            checks.add(condition("APPLICATION_RESIDENCE", "주택건설지역 거주", "APPLICATION", region, url));
+            checks.add(condition("HOUSEHOLDER", "세대주", "APPLICATION", head, url));
+            checks.add(condition("HOUSEHOLD_HOMELESS", "세대 무주택", "APPLICATION", household, url));
+            var rewinning = new SpecialWinningPolicy(policy, null, role, url).illegalResupplyRestriction(profile);
+            checks.add(rewinning);
+        } else {
+            var region = remaining.postApplicationResidence(source.region(), personal.residence());
+            dated.add(region);
+            checks.add(condition("HOUSEHOLD_HOMELESS", "세대 무주택", "APPLICATION", household, url));
+            checks.add(condition("APPLICATION_RESIDENCE", "신청 대상 지역", "APPLICATION", region, url));
+            if (rules.postRewinning() == RuleSetCatalog.PostRewinning.APPLICABLE) {
+                var wins = new SpecialWinningPolicy(policy, null, role, url)
+                        .remainingPostRestriction(profile, homes.winningMemberKeys(profile));
+                checks.add(wins);
+                if (Boolean.TRUE.equals(wins.assumedCurrentState())) {
+                    dated.add(policy.householdComplete(true));
+                }
+            } else if (rules.postRewinning() != RuleSetCatalog.PostRewinning.NOT_APPLICABLE) {
+                String reason = rules.postRewinning() == RuleSetCatalog.PostRewinning.UNREGISTERED
+                        ? "공고에서 재당첨 제한 적용 여부를 확인하세요."
+                        : "공고 정정 여부와 재당첨 제한 적용 근거를 다시 확인하세요.";
+                checks.add(new ConditionCheck("REWINNING_RESTRICTION", "재당첨 제한", "APPLICATION", "UNKNOWN",
+                        reason, url, "RULE_NOT_VERIFIED", null));
+            }
+        }
+        checks.add(remaining.supplyOrderRestriction(url));
+        var disqualified = new DisqualifiedWinPolicy(policy.date(), url).evaluate(role, cancellations.self(),
+                cancellations.spouse(), policy.effectiveConfirmationDate(policy.dates().housingConfirmedOn()));
+        checks.add(disqualified);
+        if (Boolean.TRUE.equals(disqualified.assumedCurrentState())) {
+            dated.add(new ReferenceDatePolicy.Check(EligibilityResult.AssumedGroup.HOUSING,
+                    disqualified.status(), true, null));
+        }
+    }
+
     private static void applyDates(EligibilitySource source, ProfileAnswersSnapshot profile,
                                    List<ConditionCheck> checks, List<ReferenceDatePolicy.Check> dated,
                                    Integer priceYear, FamilySupply family, ApplicantRole role,
                                    ApplicantRole.Personal personal,
                                    Answers cancellations) {
-        var dates = profile.confirmationDates();
-        var policy = new ReferenceDatePolicy(source.noticeDate(), dates == null
-                ? new ProfileAnswersSnapshot.ConfirmationDates(null, null, null, null, null, null, null) : dates);
+        var policy = datePolicy(source, profile);
         var applicant = profile.applicant();
         String scope = family == null ? "RANK" : "APPLICATION";
         if (family == null || family.requiresHead()) {
@@ -322,7 +438,7 @@ public class MemberEligibilityService {
         if (check.guidance() != null) {
             message = check.guidance();
         }
-        if (check.needsRankCertificate()) {
+        if ("SUBSCRIPTION_ACCOUNT".equals(scope) && check.needsRankCertificate()) {
             message += " 청약홈에서 공고일 기준 청약통장 순위확인서를 확인하세요.";
         }
         return new ConditionCheck(code, label, scope, missing ? "NOT_ANSWERED" : check.status(), message, url,
