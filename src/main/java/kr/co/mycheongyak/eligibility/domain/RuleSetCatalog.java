@@ -37,7 +37,7 @@ public class RuleSetCatalog {
     private final List<PostNoticeRules> postNotices;
 
     public RuleSetCatalog() {
-        // TODO(박상민, #215): 임의공급·무순위 원문과 실제 저장 revision·지문 대조 후 등록한다.
+        // TODO(박상민, #426): 임의공급·무순위 원문과 실제 저장 revision·지문 대조 후 등록한다.
         this(List.of(), List.of());
     }
 
