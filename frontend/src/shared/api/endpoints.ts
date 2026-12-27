@@ -25,6 +25,12 @@ type Endpoint = {
 
 export const endpoints = {
   list: { method: 'GET', path: '/announcements', auth: 'none', private: false },
+  mapSummary: {
+    method: 'GET',
+    path: '/announcements/map/summary',
+    auth: 'none',
+    private: false,
+  },
   detail: { method: 'GET', path: '/announcements/{announcementId}', auth: 'none', private: false },
   draft: { method: 'GET', path: '/guest/draft', auth: 'none', private: true },
   save: { method: 'POST', path: '/guest/draft', auth: 'none', private: true },

@@ -3,6 +3,7 @@ package kr.co.mycheongyak.personalization.application;
 import kr.co.mycheongyak.common.config.SchedulingConfig;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.OfficialSchedule;
+import kr.co.mycheongyak.housing.application.ReceiptState;
 import kr.co.mycheongyak.member.interest.application.MemberInterestService;
 import kr.co.mycheongyak.member.notification.application.MemberNotificationService.Type;
 import kr.co.mycheongyak.member.notification.application.NotificationDeliveryStore;
@@ -27,8 +28,6 @@ import java.util.Set;
 @Service
 @Conditional(DemoMailProfile.class)
 public class DeadlineNotifications {
-    private static final Set<String> RECEIPT = Set.of(
-            "RECEIPT", "SPECIAL_RECEIPT", "PRIORITY_1_RECEIPT", "PRIORITY_2_RECEIPT");
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final AnnouncementQueryService announcements;
     private final MemberInterestService interests;
@@ -60,7 +59,7 @@ public class DeadlineNotifications {
         var now = ZonedDateTime.now(clock);
         var today = now.toLocalDate();
         var rows = announcements.findOfficialSchedules(today, today.plusDays(3));
-        var events = rows.stream().filter(row -> RECEIPT.contains(row.eventType()))
+        var events = rows.stream().filter(row -> ReceiptState.isReceipt(row.eventType()))
                 .map(row -> new Deadline(row.announcementId(), row.endsOn() == null ? row.startsOn() : row.endsOn()))
                 .distinct().filter(event -> event.due(now)).toList();
         int created = 0;
@@ -89,7 +88,8 @@ public class DeadlineNotifications {
             for (OfficialSchedule schedule : row.schedules()) {
                 var event = new Deadline(row.announcementId(),
                         schedule.endsOn() == null ? schedule.startsOn() : schedule.endsOn());
-                if (RECEIPT.contains(schedule.eventType()) && event.due(now) && event.matches(notice.eventKey(), now)) {
+                if (ReceiptState.isReceipt(schedule.eventType()) && event.due(now)
+                        && event.matches(notice.eventKey(), now)) {
                     String subject = "접수 마감일 " + event.date();
                     String body = row.title() + "\n" + subject + "\n자세한 내용은 공식 공고에서 확인해 주세요.";
                     return new DeliveryDraft(new Message(scope, subject, body),

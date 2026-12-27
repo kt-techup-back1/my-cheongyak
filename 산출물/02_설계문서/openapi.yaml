@@ -21,6 +21,7 @@ x-scaffolding-contract:
   demo:
     operationIds:
     - listAnnouncements
+    - getAnnouncementMapSummary
     - getAnnouncement
     - createGuestDraft
     - getGuestDraft
@@ -1002,6 +1003,26 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
+  /announcements/map/summary:
+    get:
+      tags:
+      - 공고·일정
+      operationId: getAnnouncementMapSummary
+      x-stage: mvp-draft
+      x-requirements:
+      - FR-04
+      - FR-14
+      summary: 지역별 접수 중·예정 공고 수
+      description: 공고 목록과 같은 공개 조건(취소 확정·정정으로 대체된 공고 제외, 수집 누락 공고 포함)을 한국 날짜로 셉니다. 공고 하나는 한 번만 세며 마감 공고는 건수에 넣지 않습니다. 공고가 없는 지역도 0으로 돌려줍니다.
+      security: []
+      responses:
+        '200':
+          description: 서울·경기 순서의 지역별 건수
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AnnouncementMapSummary'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
   /announcements/map:
     get:
       tags:
@@ -1858,6 +1879,26 @@ components:
       pattern: ^[1-9][0-9]{0,18}$
       description: 양의 signed BIGINT를 나타내는 공개 식별자입니다. 경로 값은 숫자 변환 전에 1~9223372036854775807 범위를 확인하며 범위를 벗어나면 400 INVALID_REQUEST입니다.
       example: '1024'
+    AnnouncementMapSummary:
+      type: object
+      required: [asOf, closingWithinDays, regions]
+      properties:
+        asOf: {type: string, format: date, description: 건수를 계산한 한국 날짜}
+        closingWithinDays: {type: integer, minimum: 0}
+        regions:
+          type: array
+          items: {$ref: '#/components/schemas/RegionNoticeCount'}
+      additionalProperties: false
+    RegionNoticeCount:
+      type: object
+      required: [region, openCount, upcomingCount, closingSoonCount, unknownCount]
+      properties:
+        region: {type: string, enum: [SEOUL, GYEONGGI]}
+        openCount: {type: integer, minimum: 0, description: 접수 중}
+        upcomingCount: {type: integer, minimum: 0, description: 접수 예정}
+        closingSoonCount: {type: integer, minimum: 0, description: 접수 중인 공고 가운데 마지막 접수 종료일이 closingWithinDays일 안인 수. openCount에 포함}
+        unknownCount: {type: integer, minimum: 0, description: 접수 일정으로 상태를 확인할 수 없는 수}
+      additionalProperties: false
     AnnouncementPage:
       type: object
       required:

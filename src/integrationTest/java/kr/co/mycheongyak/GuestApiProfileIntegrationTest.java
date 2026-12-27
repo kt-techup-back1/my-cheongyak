@@ -43,7 +43,8 @@ class GuestApiProfileIntegrationTest {
     private static final String DRAFT = "/guest/draft";
     private static final JsonMapper JSON = new JsonMapper();
 
-    private static final Set<String> PUBLIC_READS = Set.of("listAnnouncements", "getAnnouncement");
+    private static final Set<String> PUBLIC_READS = Set.of("listAnnouncements", "getAnnouncement",
+            "getAnnouncementMapSummary");
     private static final Set<String> GUEST = Set.of("createGuestDraft", "getGuestDraft", "replaceGuestDraft",
             "deleteGuestDraft", "analyzeGuestEligibility");
     /** 비회원 입력과 같은 설정을 따르지만 프로필 없는 운영에서는 설정을 켜도 닫혀 있는 API입니다(#378). */
@@ -275,7 +276,7 @@ class GuestApiProfileIntegrationTest {
             if (profiles.equals("demo")) {
                 var docs = HttpRequest.newBuilder(uri(app, "/").resolve("/dev/openapi")).build();
                 assertThat(client.send(docs, HttpResponse.BodyHandlers.ofString()).body())
-                        .contains("getAnnouncement").doesNotContain(GUEST_ANALYSIS);
+                        .contains("getAnnouncement", "getAnnouncementMapSummary").doesNotContain(GUEST_ANALYSIS);
             }
             assertThat(page(client, app)).contains("data-draft=\"off\"");
         }

@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.Objects;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -49,8 +48,6 @@ import java.util.stream.Collectors;
 public class AnnouncementQueryService {
     /** 응답의 시각은 한국 시간대(+09:00)로 표시합니다. DB에는 시간대가 있는 timestamptz로 저장돼 있습니다. */
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
-    private static final Set<String> RECEIPT_TYPES =
-            Set.of("RECEIPT", "SPECIAL_RECEIPT", "PRIORITY_1_RECEIPT", "PRIORITY_2_RECEIPT");
     private final AnnouncementRepository repository;
 
     /**
@@ -175,9 +172,12 @@ public class AnnouncementQueryService {
                                   List<OfficialSchedule> schedules, List<CandidateComplex> complexes,
                                   EligibilitySource.RegulatedArea regulatedArea) {
         public boolean receiptsClosed(LocalDate today) {
-            var receipts = schedules.stream().filter(s -> RECEIPT_TYPES.contains(s.eventType())).toList();
-            return !receipts.isEmpty() && receipts.stream()
-                    .allMatch(s -> s.endsOn() != null && s.endsOn().isBefore(today));
+            return receiptState(today) == ReceiptState.CLOSED;
+        }
+
+        public ReceiptState receiptState(LocalDate today) {
+            return ReceiptState.of(schedules.stream().filter(s -> ReceiptState.isReceipt(s.eventType()))
+                    .map(s -> new ReceiptState.Period(s.startsOn(), s.endsOn())).toList(), today);
         }
 
         /** 같은 배치에서 읽은 공급·주택형·수량을 상세 분석과 동일한 공고 버전으로 조합한다. */
@@ -198,7 +198,7 @@ public class AnnouncementQueryService {
             }
             for (var supply : supplies) {
                 var routes = schedules.stream()
-                        .filter(s -> Objects.equals(s.supplyId(), supply.supplyId()) && RECEIPT_TYPES.contains(s.eventType()))
+                        .filter(s -> Objects.equals(s.supplyId(), supply.supplyId()) && ReceiptState.isReceipt(s.eventType()))
                         .map(s -> new EligibilitySource.Schedule(s.scheduleId(), s.eventType(), s.startsOn(), s.endsOn(), s.area()))
                         .toList();
                 var linked = bySupply.get(supply.supplyId());
@@ -363,7 +363,7 @@ public class AnnouncementQueryService {
         var model = housingModelId == null ? null : requireEligibilityModel(notice, supply.id(), housingModelId);
         var schedules = notice.schedules().stream()
                 .filter(schedule -> Objects.equals(schedule.supplyId(), supply.id()))
-                .filter(schedule -> RECEIPT_TYPES.contains(schedule.type()))
+                .filter(schedule -> ReceiptState.isReceipt(schedule.type()))
                 .map(schedule -> new EligibilitySource.Schedule(schedule.id(), schedule.type(),
                         schedule.startsOn(), schedule.endsOn(), schedule.area()))
                 .toList();
