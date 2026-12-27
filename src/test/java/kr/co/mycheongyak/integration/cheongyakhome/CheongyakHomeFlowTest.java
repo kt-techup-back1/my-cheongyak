@@ -906,7 +906,7 @@ class CheongyakHomeFlowTest {
 
     /** 공고 하나의 변환이 실패해도 다음 공고는 저장하고, 수집은 "일부"로 기록하는지 확인합니다. */
     @Test
-    void isolatesMappingFailureAndKeepsFollowingNotice(CapturedOutput output) throws Exception {
+    void isolatesMappingFailureAndKeepsFollowingNotice() throws Exception {
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
         CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
         AnnouncementImportService importService = mock(AnnouncementImportService.class);
@@ -936,7 +936,27 @@ class CheongyakHomeFlowTest {
         assertEquals(Outcome.PARTIAL, captor.getValue().evidence().outcome());
         assertEquals(1, captor.getValue().announcements().size());
         assertEquals("GOOD", captor.getValue().announcements().getFirst().key().houseManageNo());
-        // 로그에는 식별자와 예외 종류만 남기고 예외 메시지(원문 값)는 남기지 않습니다(#418).
+    }
+
+    /** 변환에 실패한 공고의 식별자와 예외 종류만 로그에 남기고, 예외 메시지(원문 값)는 남기지 않는지 확인합니다(#418). */
+    @Test
+    void logsOnlyIdentifierAndExceptionTypeWhenMappingFails(CapturedOutput output) throws Exception {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+        JsonNode badRow = new ObjectMapper().readTree(
+                "{\"HOUSE_MANAGE_NO\":\"BAD\",\"PBLANC_NO\":\"BAD\",\"SUBSCRPT_AREA_CODE_NM\":\"서울\"}");
+        when(client.fetchAnnouncements(any(), any(), anyString(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(badRow)));
+        when(client.fetchModels(anyString(), anyString(), anyInt()))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        when(mapper.toNotice(eq(badRow), anyList())).thenThrow(new IllegalArgumentException("bad quantity"));
+        when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
+
+        job.sync(new Scope("map-fail-log", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울")),
+                List.of());
+
         assertTrue(output.getOut().contains("houseManageNo=BAD noticeNo=BAD exception=IllegalArgumentException"));
         assertFalse(output.getAll().contains("bad quantity"));
     }
