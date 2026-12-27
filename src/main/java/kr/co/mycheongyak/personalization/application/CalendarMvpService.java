@@ -107,7 +107,7 @@ public class CalendarMvpService {
 
     private static DiscoveryQuery candidateQuery(int page) {
         return new DiscoveryQuery(DiscoveryScope.CANDIDATE, null, null, null, null, null,
-                null, null, null, null, null, null, null, page, 50);
+                null, null, null, null, null, null, page, 50);
     }
 
     private static boolean overlaps(OfficialSchedule row, LocalDate day) {
