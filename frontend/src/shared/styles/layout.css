@@ -1111,6 +1111,42 @@ li:has(> .notice-checks) .notice-row {
 .map-selection button {
   flex-shrink: 0;
 }
+/* 탭하기 전의 지도는 한 손가락 쓸기가 페이지를 움직입니다. SDK가 안쪽 요소에 거는 touch-action: none을
+   덮어씁니다. 두 손가락 확대는 SDK가 받도록 pinch-zoom은 넣지 않습니다(scroll-guard). */
+.kakao-map[data-touch='locked'],
+.kakao-map[data-touch='locked'] * {
+  touch-action: pan-x pan-y !important;
+}
+.map-touch-hint {
+  /* 지도 일부만 화면에 보여도 눈에 띄게 가운데에 둡니다. */
+  position: absolute;
+  inset: 50% 0.75rem auto;
+  translate: 0 -50%;
+  z-index: 100;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  text-align: center;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+}
+.map-touch-hint[data-shown] {
+  visibility: visible;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .map-touch-hint {
+    transition:
+      opacity 150ms ease-out,
+      visibility 150ms;
+  }
+}
 /* 지도 영역은 넘치는 부분을 자르므로 포커스 테두리를 안쪽에 그립니다. */
 .kakao-map:focus-visible {
   outline: 3px solid var(--focus);
@@ -1281,6 +1317,7 @@ li:has(> .notice-checks) .notice-row {
   }
 }
 .kakao-map {
+  position: relative;
   width: 100%;
   height: clamp(27rem, 54vh, 34rem);
   background: var(--soft);

@@ -331,6 +331,7 @@ it('목록의 공고 위치를 핀으로 찍고 모두 보이게 맞춘 뒤, 핀
   expect(maps).toHaveLength(1);
   expect(maps[0]!.setZoomable).toHaveBeenLastCalledWith(true);
   expect(sdkReceivesWheel(maps[0]!.element)).toBe(false);
+  expect(maps[0]!.element.dataset.touch).toBe('locked');
   const [bounds] = maps[0]!.setBounds.mock.lastCall as [FakeLatLngBounds];
   expect(bounds.points).toHaveLength(2);
 
@@ -900,6 +901,7 @@ it('공고 상세에서 공고 대표 주소가 비어 있어도 단지 주소�
   await waitFor(() => expect(screen.getByText('카카오맵 · 단지 주소 기준 위치')).toBeVisible());
   expect(maps[0]!.setZoomable).toHaveBeenLastCalledWith(true);
   expect(sdkReceivesWheel(maps[0]!.element)).toBe(false);
+  expect(maps[0]!.element.dataset.touch).toBe('locked');
   expect(screen.getByRole('link', { name: /카카오맵에서 주소 검색/ })).toHaveAttribute(
     'href',
     'https://map.kakao.com/link/search/%EC%84%9C%EC%9A%B8%ED%8A%B9%EB%B3%84%EC%8B%9C%20%EC%A4%91%EA%B5%AC%20%EC%8B%9C%ED%97%98%EB%A1%9C%207',

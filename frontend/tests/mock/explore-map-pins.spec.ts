@@ -167,3 +167,43 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page).toHaveURL('/notice/1024');
   });
 }
+
+test.describe('터치 화면', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('탭하기 전에는 쓸기가 페이지를 내리고, 핀은 첫 탭에 눌리며, 지도를 탭하면 풀린다', async ({
+    page,
+  }) => {
+    await setupKakaoMapStub(page);
+    await page.goto('/explore');
+    await page.getByRole('button', { name: '지도', exact: true }).tap();
+    await expect(page.getByText('카카오맵 · 표시 1건')).toBeVisible();
+    const map = page.getByRole('region', { name: '카카오맵 서울·경기' });
+    await expect(map).toHaveAttribute('data-touch', 'locked');
+
+    await page.getByRole('button', { name: /^해링턴 플레이스 문래/ }).tap();
+    await expect(page.getByRole('link', { name: '해링턴 플레이스 문래 상세 보기' })).toBeVisible();
+    await page.getByRole('button', { name: '닫기' }).tap();
+
+    await map.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const box = (await map.boundingBox())!;
+    const before = await page.evaluate(() => scrollY);
+    const session = await page.context().newCDPSession(page);
+    await session.send('Input.synthesizeScrollGesture', {
+      x: box.x + 40,
+      y: box.y + 60,
+      // 손가락을 아래로 쓸어 위로 올립니다. 이 화면은 지도 아래 남은 길이가 짧습니다.
+      yDistance: 150,
+      gestureSourceType: 'touch',
+    });
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(before);
+    const hint = page.getByText('지도를 한 번 누르면 움직일 수 있어요');
+    await expect(hint).toBeVisible();
+    await expect(hint).toBeHidden();
+
+    await map.tap({ position: { x: 40, y: 60 } });
+    await expect(map).toHaveAttribute('data-touch', 'open');
+    await page.getByRole('heading', { name: '청약 공고 탐색' }).tap();
+    await expect(map).toHaveAttribute('data-touch', 'locked');
+  });
+});

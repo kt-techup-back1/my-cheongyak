@@ -1,4 +1,4 @@
-import { holdWheelWhileScrolling } from './scroll-guard';
+import { holdMapWhileScrolling } from './scroll-guard';
 
 const SDK_ENDPOINT = 'https://dapi.kakao.com/v2/maps/sdk.js';
 const TIMEOUT_MS = 12_000;
@@ -246,7 +246,7 @@ export function mountKakaoMap(
       });
       // 탐색·상세 지도 모두 마우스 휠과 두 손가락으로 확대·축소합니다.
       map.setZoomable?.(true);
-      holdWheelWhileScrolling(viewport, listeners.signal);
+      holdMapWhileScrolling(viewport, listeners.signal);
       if (maps.ZoomControl && maps.ControlPosition) {
         map.addControl?.(new maps.ZoomControl(), maps.ControlPosition.TOPRIGHT);
       }
