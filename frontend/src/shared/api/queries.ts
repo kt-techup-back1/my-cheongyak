@@ -43,6 +43,22 @@ export async function fetchRecommendations(
   return data;
 }
 
+export const mapSummaryQuery = queryOptions({
+  queryKey: ['notice-map-summary'],
+  queryFn: async ({ signal }) => {
+    const data = await request('mapSummary', { signal });
+    const counted = data?.regions?.every(
+      (item) =>
+        ['SEOUL', 'GYEONGGI'].includes(item?.region) &&
+        [item.openCount, item.upcomingCount, item.closingSoonCount].every(
+          (count) => Number.isSafeInteger(count) && count >= 0,
+        ),
+    );
+    if (!data || !counted) throw new Error('지역별 공고 수 응답 형식이 다릅니다.');
+    return data;
+  },
+});
+
 /** attempt는 같은 조건을 다시 조회할 때 올립니다. */
 export const noticeListQuery = (filter: { region?: Region; page: number; attempt: number }) =>
   queryOptions({

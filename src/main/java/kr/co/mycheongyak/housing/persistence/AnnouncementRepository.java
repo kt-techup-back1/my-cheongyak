@@ -118,6 +118,23 @@ public interface AnnouncementRepository extends Repository<Announcement, Long> {
               AND (CAST(:region AS text) IS NULL OR region = :region)
             """;
 
+    /** 목록과 같은 공개 조건의 공고를 접수 상태 계산에 필요한 열만 읽습니다. 일정이 없는 공고는 일정 열이 null입니다. */
+    @Query(value = """
+            SELECT a.id AS "announcementId", a.region AS "region", s.type AS "eventType",
+                   s.starts_on AS "startsOn", s.ends_on AS "endsOn"
+            FROM (SELECT id, region\s""" + VISIBLE_NOTICES + """
+            ) a LEFT JOIN announcement_schedule s ON s.announcement_id = a.id
+            """, nativeQuery = true)
+    List<VisibleScheduleRow> findVisibleSchedules(@Param("region") String region);
+
+    interface VisibleScheduleRow {
+        Long getAnnouncementId();
+        String getRegion();
+        String getEventType();
+        LocalDate getStartsOn();
+        LocalDate getEndsOn();
+    }
+
     /** 공고가 없으면 빈 Optional을 돌려줍니다(null을 돌려주지 않음). */
     Optional<Announcement> findById(long id);
 

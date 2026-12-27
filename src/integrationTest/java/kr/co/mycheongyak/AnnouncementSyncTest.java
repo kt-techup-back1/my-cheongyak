@@ -2914,8 +2914,8 @@ class AnnouncementSyncTest {
         SyncResult missingResult = importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T05:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
         assertThat(missingResult).isEqualTo(new SyncResult(0, 0, 0, 1, 0));
         assertThat(jdbc.queryForObject(
                 "select source_status from announcement where id = ?", String.class, announcementId))
@@ -3289,8 +3289,8 @@ class AnnouncementSyncTest {
         AnnouncementBatch outsideScope = emptyAnnouncementsBatch(
                 new Scope("청약홈-문래-범위밖", LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31), Set.of("서울")),
                 Instant.parse("2026-12-08T04:20:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true))));
 
         // When
         SyncResult partialResult = importService.apply(partialFailure);
@@ -3317,6 +3317,74 @@ class AnnouncementSyncTest {
                 LocalDate.class, announcementId, "PRIORITY_1_RECEIPT:LOCAL"))
                 .isEqualTo(LocalDate.of(2026, 11, 24));
         assertThat(jdbc.queryForObject("select count(*) from announcement", Integer.class)).isEqualTo(1);
+    }
+
+    /** 기존 공고가 있는 범위에서 정상 응답으로 0건이 오면 누락으로 확정하지 않고 상태를 유지하는지 확인합니다(#418). */
+    @Test
+    void emptyCompleteResponseKeepsExistingNoticeActive() {
+        // Given: 범위 안에 ACTIVE 공고가 있다.
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T00:00:00Z")));
+
+        // When: 페이지는 성공했지만 기대 건수와 받은 건수가 모두 0이다.
+        var result = importService.applyWithEvidence(zeroRowBatch(Instant.parse("2026-12-08T05:00:00Z")));
+
+        // Then: 상태·revision이 그대로이고, 실행 기록은 COMPLETE로 남지 않는다.
+        assertThat(result.counts()).isEqualTo(new SyncResult(0, 0, 0, 0, 0));
+        assertThat(result.outcome()).isEqualTo(Outcome.PARTIAL);
+        assertStoredState(announcementId(), "ACTIVE", 1L);
+        assertThat(jdbc.queryForObject(
+                "select outcome from announcement_import_batch where id = ?", String.class, result.importBatchId()))
+                .isEqualTo("PARTIAL");
+
+        // 다음 정상 수집에서는 변경 없는 공고로 이어진다.
+        assertThat(importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T06:00:00Z"))))
+                .isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+    }
+
+    /** 범위 안에 공고가 없으면 0건 응답은 정상 수집으로 끝나는지 확인합니다(#418). */
+    @Test
+    void emptyCompleteResponseWithoutStoredNoticeStaysComplete() {
+        clearAnnouncementTables();
+
+        var result = importService.applyWithEvidence(zeroRowBatch(Instant.parse("2026-12-08T05:00:00Z")));
+
+        assertThat(result.outcome()).isEqualTo(Outcome.COMPLETE);
+        assertThat(result.counts()).isEqualTo(new SyncResult(0, 0, 0, 0, 0));
+    }
+
+    /** 지역별 요청 중 서울만 0건이어도 서울의 기존 공고를 누락 처리하지 않는지 확인합니다(#418). */
+    @Test
+    void emptyResponseForOneRequestedRegionKeepsThatRegionActive() throws Exception {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T00:00:00Z")));
+        Long munraeId = announcementId();
+        var row = new tools.jackson.databind.ObjectMapper().readTree("""
+                {"HOUSE_MANAGE_NO":"2026000777","PBLANC_NO":"2026000777","HOUSE_NM":"경기 공고",
+                 "SUBSCRPT_AREA_CODE_NM":"경기","RCRIT_PBLANC_DE":"2026-11-13","HOUSE_DTL_SECD":"01",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail","HSSPLY_ADRES":"경기도 수원시"}""");
+        var client = org.mockito.Mockito.mock(kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.class);
+        var emptyPage = new kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage(
+                1, true, 0, List.of());
+        org.mockito.Mockito.when(client.fetchAnnouncements(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("서울"), org.mockito.ArgumentMatchers.eq(1))).thenReturn(emptyPage);
+        org.mockito.Mockito.when(client.fetchAnnouncements(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("경기"), org.mockito.ArgumentMatchers.eq(1)))
+                .thenReturn(new kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage(
+                        1, true, 1, List.of(row)));
+        org.mockito.Mockito.when(client.fetchModels("2026000777", "2026000777", 1)).thenReturn(emptyPage);
+        var job = new AnnouncementSyncJob(client, cheongyakHomeMapper, importService,
+                java.time.Clock.fixed(Instant.parse("2026-12-08T01:00:00Z"), java.time.ZoneOffset.UTC));
+
+        var result = job.syncWithEvidence(new Scope("청약홈-서울경기", LocalDate.of(2026, 11, 1),
+                LocalDate.of(2026, 12, 1), Set.of("서울", "경기")), List.of());
+
+        assertThat(result.counts().inserted()).isEqualTo(1);
+        assertThat(result.counts().missing()).isZero();
+        assertThat(result.outcome()).isEqualTo(Outcome.PARTIAL);
+        assertStoredState(munraeId, "ACTIVE", 1L);
     }
 
     /** 수집 실패를 "공고가 사라짐"으로 처리하지 않는지 확인합니다. */
@@ -3350,8 +3418,8 @@ class AnnouncementSyncTest {
         SyncResult result = importService.apply(emptyAnnouncementsBatch(
                 new Scope("청약홈-경기만", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of("경기")),
                 Instant.parse("2026-12-08T04:40:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         assertThat(result.missing()).isZero();
         assertThat(jdbc.queryForObject(
@@ -3370,14 +3438,14 @@ class AnnouncementSyncTest {
         importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T05:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         SyncResult secondMissing = importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T05:05:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         assertThat(secondMissing.missing()).isZero();
         assertThat(jdbc.queryForObject(
@@ -3409,8 +3477,8 @@ class AnnouncementSyncTest {
         SyncResult result = importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T07:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         assertThat(result.missing()).isZero();
         assertThat(jdbc.queryForObject(
@@ -3428,8 +3496,8 @@ class AnnouncementSyncTest {
         importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T05:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
         Long announcementId = announcementId();
         assertThat(jdbc.queryForObject(
                 "select source_status from announcement where id = ?", String.class, announcementId))
@@ -3439,8 +3507,8 @@ class AnnouncementSyncTest {
                 "CHEONGYAKHOME",
                 defaultScope(),
                 Instant.parse("2026-12-08T06:10:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true))),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true))),
                 List.of(),
                 List.of(new Cancellation(
                         new SourceKey("2026000560", "2026000560"),
@@ -3473,8 +3541,8 @@ class AnnouncementSyncTest {
         SyncResult missingResult = importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T05:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
         assertThat(missingResult).isEqualTo(new SyncResult(0, 0, 0, 1, 0));
         assertThat(jdbc.queryForObject(
                 "select source_status from announcement where id = ?", String.class, announcementId))
@@ -3518,8 +3586,8 @@ class AnnouncementSyncTest {
         importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T05:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
         importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T05:10:00Z")));
         importService.apply(completeBatch(
                 munraeNotice(LocalDate.of(2026, 11, 25)), Instant.parse("2026-12-08T05:20:00Z")));
@@ -3727,8 +3795,8 @@ class AnnouncementSyncTest {
         SyncResult result = importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T09:50:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         assertThat(result.missing()).isZero();
         assertThat(jdbc.queryForObject(
@@ -3875,8 +3943,8 @@ class AnnouncementSyncTest {
         SyncResult result = importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T12:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         assertThat(result.missing()).isEqualTo(2);
         assertThat(jdbc.queryForObject(
@@ -3903,8 +3971,8 @@ class AnnouncementSyncTest {
         SyncResult result = importService.apply(emptyAnnouncementsBatch(
                 new Scope("청약홈-전국", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of()),
                 Instant.parse("2026-12-08T12:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         assertThat(result.missing()).isEqualTo(1);
         assertThat(jdbc.queryForObject(
@@ -4090,7 +4158,7 @@ class AnnouncementSyncTest {
         assertStoredRegulation("Y", null, 1L);
 
         importService.apply(emptyAnnouncementsBatch(defaultScope(), Instant.parse("2026-12-08T05:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount", List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true)))));
         importService.apply(completeBatch(regulated("N", "N"), Instant.parse("2026-12-08T03:00:00Z")));
         assertStoredRegulation("Y", null, 2L);
     }
@@ -4241,7 +4309,21 @@ class AnnouncementSyncTest {
                 List.of());
     }
 
-    /** 공고 목록은 비우고 증거·범위만 담은 배치. 누락 판정·부분 실패 시나리오에 씀. */
+    /** 페이지는 성공했지만 한 행도 받지 못한 배치(#418). */
+    private static AnnouncementBatch zeroRowBatch(Instant observedAt) {
+        return emptyAnnouncementsBatch(defaultScope(), observedAt,
+                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount", List.of(new PageEvidence(1, 0, true))));
+    }
+
+    private void assertStoredState(Long id, String status, long revision) {
+        assertThat(jdbc.queryForMap("select source_status, revision from announcement where id = ?", id))
+                .containsEntry("source_status", status).containsEntry("revision", revision);
+    }
+
+    /**
+     * 공고 목록은 비우고 증거·범위만 담은 배치. 누락 판정·부분 실패 시나리오에 씀.
+     * 누락을 기대하면 증거의 수신 건수를 1 이상으로 둡니다. 0건이면 누락 판정을 보류하기 때문입니다(#418).
+     */
     private static AnnouncementBatch emptyAnnouncementsBatch(Scope scope, Instant observedAt, Evidence evidence) {
         return new AnnouncementBatch("CHEONGYAKHOME", scope, observedAt, evidence, List.of(), List.of());
     }
@@ -4261,6 +4343,181 @@ class AnnouncementSyncTest {
 
     private static Scope defaultScope() {
         return new Scope("청약홈-문래-s06", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of("서울"));
+    }
+
+    /**
+     * 문래가 아닌 국민주택·경기 PROVINCE 공고(수원당수지구 B-3블록, 2026000648) 위에서도
+     * 재수집 불변 → PROVINCE 일정 정정(가상 변경일) → 전체 취소 확정(가상 URL) 및 재등장 차단이 동작하는지 확인합니다(#239).
+     */
+    @Test
+    void nonMunraeNationalProvinceNoticeSupportsSyntheticCorrectionAndCancellation() {
+        clearAnnouncementTables();
+        Notice initial = suwonDangsuNotice(LocalDate.of(2026, 12, 28), LocalDate.of(2026, 12, 29));
+        Scope gyeonggiScope = new Scope(
+                "청약홈-수원당수-239", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), Set.of("경기"));
+
+        SyncResult first = importService.apply(completeBatch("CHEONGYAKHOME", gyeonggiScope, initial,
+                Instant.parse("2026-12-26T00:00:00Z")));
+        SyncResult repeat = importService.apply(completeBatch("CHEONGYAKHOME", gyeonggiScope, initial,
+                Instant.parse("2026-12-26T01:00:00Z")));
+        assertThat(first).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        assertThat(repeat).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+
+        Long id = jdbc.queryForObject(
+                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000648'",
+                Long.class);
+        assertThat(jdbc.queryForObject(
+                "select housing_classification from announcement where id = ?", String.class, id))
+                .isEqualTo("NATIONAL");
+        assertThat(jdbc.queryForList(
+                "select event_key from announcement_schedule where announcement_id = ? order by event_key",
+                String.class, id))
+                .contains("GENERAL_RANK1_PROVINCE");
+
+        // 가상 정정 입력: 1순위 기타경기(PROVINCE) 접수 종료일이 하루 연장된 정정 배치를 적용한다.
+        Notice corrected = suwonDangsuNotice(LocalDate.of(2026, 12, 28), LocalDate.of(2026, 12, 30));
+        SyncResult revised = importService.apply(completeBatch("CHEONGYAKHOME", gyeonggiScope, corrected,
+                Instant.parse("2026-12-26T02:00:00Z")));
+        assertThat(revised).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, id))
+                .isEqualTo(2L);
+        assertThat(jdbc.queryForObject("""
+                select ends_on from announcement_schedule
+                where announcement_id = ? and event_key = 'GENERAL_RANK1_PROVINCE'""",
+                LocalDate.class, id))
+                .isEqualTo(LocalDate.of(2026, 12, 30));
+
+        // 가상 전체 취소 입력(실제 전체 취소 공고문 미확보로 example.org 사용): 취소 확정 후 재등장해도 복구되지 않는다.
+        Cancellation cancel = new Cancellation(
+                new SourceKey("2026000648", "2026000648"),
+                "https://example.org/fixtures/synthetic-cancellation/2026000648",
+                LocalDate.of(2026, 12, 26),
+                Instant.parse("2026-12-26T03:00:00Z"),
+                true);
+        SyncResult canceled = importService.apply(new AnnouncementBatch(
+                "CHEONGYAKHOME", gyeonggiScope, Instant.parse("2026-12-26T03:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(corrected), List.of(cancel)));
+        assertThat(canceled).isEqualTo(new SyncResult(0, 0, 1, 0, 1));
+        assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
+                .isEqualTo("CANCELED_CONFIRMED");
+
+        SyncResult afterCancel = importService.apply(completeBatch("CHEONGYAKHOME", gyeonggiScope, corrected,
+                Instant.parse("2026-12-26T04:00:00Z")));
+        assertThat(afterCancel).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+        assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
+                .isEqualTo("CANCELED_CONFIRMED");
+    }
+
+    /**
+     * 문래가 아닌 임의공급 공고(고촌센트럴자이 15차, 2026940275) 위에서도
+     * 접수일 정정(가상 변경일)과 전체 취소 확정(가상 URL) 및 재등장 차단이 동작하는지 확인합니다(#239).
+     */
+    @Test
+    void nonMunraeOptionalSupplyNoticeSupportsSyntheticCorrectionAndCancellation() {
+        clearAnnouncementTables();
+        Notice initial = gochonOptionalNotice(LocalDate.of(2026, 12, 23));
+        Scope optionalScope = new Scope(
+                "청약홈-고촌임의-239", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), Set.of("경기"));
+
+        SyncResult first = importService.apply(completeBatch("CHEONGYAKHOME_OPTIONAL", optionalScope, initial,
+                Instant.parse("2026-12-23T00:00:00Z")));
+        assertThat(first).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = '2026940275'""", Long.class);
+
+        // 가상 정정 입력: 1일 접수일이 하루 뒤로 바뀐 배치를 적용한다.
+        Notice corrected = gochonOptionalNotice(LocalDate.of(2026, 12, 24));
+        SyncResult revised = importService.apply(completeBatch("CHEONGYAKHOME_OPTIONAL", optionalScope, corrected,
+                Instant.parse("2026-12-23T01:00:00Z")));
+        assertThat(revised).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, id))
+                .isEqualTo(2L);
+        assertThat(jdbc.queryForObject("""
+                select starts_on from announcement_schedule
+                where announcement_id = ? and event_key = 'RECEIPT'""",
+                LocalDate.class, id))
+                .isEqualTo(LocalDate.of(2026, 12, 24));
+
+        // 가상 전체 취소 입력: 취소 확정 시 CANCELED_CONFIRMED로 전환되고 재수집 시 유지된다.
+        Cancellation cancel = new Cancellation(
+                new SourceKey("2026940275", "2026940275"),
+                "https://example.org/fixtures/synthetic-cancellation/2026940275",
+                LocalDate.of(2026, 12, 23),
+                Instant.parse("2026-12-23T02:00:00Z"),
+                true);
+        SyncResult canceled = importService.apply(new AnnouncementBatch(
+                "CHEONGYAKHOME_OPTIONAL", optionalScope, Instant.parse("2026-12-23T02:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(corrected), List.of(cancel)));
+        assertThat(canceled).isEqualTo(new SyncResult(0, 0, 1, 0, 1));
+        assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
+                .isEqualTo("CANCELED_CONFIRMED");
+
+        SyncResult afterCancel = importService.apply(completeBatch("CHEONGYAKHOME_OPTIONAL", optionalScope, corrected,
+                Instant.parse("2026-12-23T03:00:00Z")));
+        assertThat(afterCancel).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+        assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
+                .isEqualTo("CANCELED_CONFIRMED");
+    }
+
+    /** 수원당수지구 B-3블록 공공분양주택(2026000648, 국민·경기·PROVINCE) 테스트 빌더(#239). */
+    private static Notice suwonDangsuNotice(LocalDate rank1StartsOn, LocalDate rank1EndsOn) {
+        return new Notice(
+                new SourceKey("2026000648", "2026000648"),
+                "수원당수지구 B-3블록 공공분양주택",
+                "GYEONGGI",
+                LocalDate.of(2026, 12, 18),
+                "https://www.applyhome.co.kr/ai/aia/selectAPTLttotPblancDetail.do?houseManageNo=2026000648&pblancNo=2026000648",
+                "경기도 수원시 권선구 금곡동, 당수동 일원 수원당수 공공주택지구 내 B-3블록",
+                "NATIONAL",
+                null,
+                List.of(new Model("01", "059.0000A", new BigDecimal("59.0000"), 508_010_000L, 109,
+                        Map.of("SUPLY_HSHLDCO", 37))),
+                List.of(
+                        new ScheduleSlot("GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                                rank1StartsOn, rank1EndsOn),
+                        new ScheduleSlot("GENERAL_RANK1_PROVINCE", "GENERAL", "PRIORITY_1_RECEIPT", "PROVINCE",
+                                rank1StartsOn, rank1EndsOn),
+                        new ScheduleSlot("GENERAL_RANK1_OTHER_AREA", "GENERAL", "PRIORITY_1_RECEIPT", "OTHER_AREA",
+                                rank1StartsOn, rank1EndsOn),
+                        new ScheduleSlot("WINNER", null, "WINNER", null,
+                                LocalDate.of(2027, 1, 14), LocalDate.of(2027, 1, 14))),
+                List.of());
+    }
+
+    /** 고촌센트럴자이(15차)(2026940275, 임의공급·경기 김포·1일 접수) 테스트 빌더(#239). */
+    private static Notice gochonOptionalNotice(LocalDate receiptOn) {
+        return new Notice(
+                new SourceKey("2026940275", "2026940275"),
+                "고촌센트럴자이(15차)",
+                "GYEONGGI",
+                LocalDate.of(2026, 12, 21),
+                "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026940275&pblancNo=2026940275",
+                "경기도 김포시 고촌읍 신곡리 김포신곡6지구 도시개발사업구역 A3BL",
+                "UNKNOWN",
+                null,
+                List.of(new Model("01", "084.9109A", new BigDecimal("84.9109"), 758_400_000L, null,
+                        Map.of("SUPLY_HSHLDCO", 4))),
+                List.of(
+                        new ScheduleSlot("RECEIPT", null, "RECEIPT", null, receiptOn, receiptOn),
+                        new ScheduleSlot("WINNER", null, "WINNER", null,
+                                LocalDate.of(2026, 12, 29), LocalDate.of(2026, 12, 29))),
+                List.of(),
+                new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
+                        RemainingSupplyKind.OPTIONAL_SUPPLY, null, null));
+    }
+
+    private static AnnouncementBatch completeBatch(String source, Scope scope, Notice notice, Instant observedAt) {
+        return new AnnouncementBatch(
+                source,
+                scope,
+                observedAt,
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(notice),
+                List.of());
     }
 
     /**

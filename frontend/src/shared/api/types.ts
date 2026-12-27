@@ -1,5 +1,6 @@
 export type {
   AccessToken,
+  AnnouncementMapSummary,
   AnnouncementDetail,
   AnnouncementPage,
   AnnouncementSummary,
@@ -26,6 +27,7 @@ export type {
   PasswordReset,
   Preferences,
   Profile,
+  RegionNoticeCount,
   Residence,
   Schedule,
   SignUpRequest,

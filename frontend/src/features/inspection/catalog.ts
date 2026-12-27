@@ -47,6 +47,11 @@ export const catalog: Record<InspectionKey, Item> = {
       ['totalElements', '서버 조회 건수', 'count'],
     ],
   }),
+  mapSummary: live('mapSummary', {
+    title: '지역별 공고 수',
+    action: '지도를 멀리서 보기',
+    outputs: [['regions', '지역 말풍선', 'variant-map']],
+  }),
   detail: live('detail', {
     title: '공고 상세',
     action: '공고 번호 입력 후 상세 조회',

@@ -1,5 +1,6 @@
 package kr.co.mycheongyak.common.dev;
 
+import kr.co.mycheongyak.common.integration.DemoMailProfile;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.ClassPathResource;
@@ -48,6 +49,10 @@ class DevelopmentDocsController {
     private static final Set<String> METHODS = Set.of("get", "post", "put", "delete");
     /** {@code my-cheongyak.auth.sign-in-enabled}가 여는 API. {@code ApiSecurity}의 signIn 경로와 같아야 합니다. */
     private static final Set<String> SIGN_IN = Set.of("signUp", "login", "reissue", "logout");
+    private static final Set<String> NOTIFICATIONS = Set.of("listMyNotifications", "markMyNotificationRead",
+            "getMyNotificationSettings", "replaceMyNotificationSettings");
+    /** 설정과 관계없이 목록과 함께 열리지만 첫 통합 계약에는 없는 API입니다(#419). */
+    private static final Set<String> PUBLIC_READS = Set.of("getAnnouncementMapSummary");
     private final JsonNode contract;
 
     /**
@@ -61,11 +66,16 @@ class DevelopmentDocsController {
         // ApiSecurity가 API를 여는 조건과 같은 설정을 봅니다. 문서와 실제 접근 범위를 맞추기 위해서입니다.
         if (demo) {
             var full = read("contracts/openapi.yaml");
+            addImplementedOperations(document, full, PUBLIC_READS);
             if (environment.getProperty("my-cheongyak.guest.api-enabled", Boolean.class, false)) {
                 addApprovedOperations(document, full);
             }
             if (environment.getProperty("my-cheongyak.auth.sign-in-enabled", Boolean.class, false)) {
                 addSignInOperations(document, full);
+            }
+            if (DemoMailProfile.isActive(environment)
+                    && environment.getProperty("my-cheongyak.alerts.api-enabled", Boolean.class, false)) {
+                addImplementedOperations(document, full, NOTIFICATIONS);
             }
         }
     }
@@ -164,7 +174,11 @@ class DevelopmentDocsController {
      * 전체 계약에서 미구현(501)으로 표시된 API는 넣지 않습니다.
      */
     static void addSignInOperations(ObjectNode document, ObjectNode full) {
-        var ids = new HashSet<>(SIGN_IN);
+        addImplementedOperations(document, full, SIGN_IN);
+    }
+
+    private static void addImplementedOperations(ObjectNode document, ObjectNode full, Set<String> enabled) {
+        var ids = new HashSet<>(enabled);
         ids.removeAll(operationIds(full.path("x-scaffolding-contract").path("notImplemented")));
         addOperations(document, full, ids);
     }
