@@ -16,7 +16,10 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -52,6 +55,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** 청약홈 API 호출 → 데이터 변환 → 수집 결과 기록을 DB 없이 확인합니다. 외부 API는 로컬 HTTP 대역이나 Mock을 씁니다. */
+@ExtendWith(OutputCaptureExtension.class)
 class CheongyakHomeFlowTest {
     private static final String DETAIL_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail";
     private static final int EMPTY_PORT = 0; // 비어있는 포트 아무거나
@@ -902,7 +906,7 @@ class CheongyakHomeFlowTest {
 
     /** 공고 하나의 변환이 실패해도 다음 공고는 저장하고, 수집은 "일부"로 기록하는지 확인합니다. */
     @Test
-    void isolatesMappingFailureAndKeepsFollowingNotice() throws Exception {
+    void isolatesMappingFailureAndKeepsFollowingNotice(CapturedOutput output) throws Exception {
         CheongyakHomeClient client = mock(CheongyakHomeClient.class);
         CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
         AnnouncementImportService importService = mock(AnnouncementImportService.class);
@@ -932,6 +936,9 @@ class CheongyakHomeFlowTest {
         assertEquals(Outcome.PARTIAL, captor.getValue().evidence().outcome());
         assertEquals(1, captor.getValue().announcements().size());
         assertEquals("GOOD", captor.getValue().announcements().getFirst().key().houseManageNo());
+        // 로그에는 식별자와 예외 종류만 남기고 예외 메시지(원문 값)는 남기지 않습니다(#418).
+        assertTrue(output.getOut().contains("houseManageNo=BAD noticeNo=BAD exception=IllegalArgumentException"));
+        assertFalse(output.getAll().contains("bad quantity"));
     }
 
     /** 공고번호 자리에 엉뚱한 구조가 와도 그 공고만 건너뛰는지 확인합니다. */

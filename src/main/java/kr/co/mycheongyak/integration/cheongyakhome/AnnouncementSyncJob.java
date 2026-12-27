@@ -19,6 +19,8 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage;
 import kr.co.mycheongyak.integration.lh.SyncJobSupport;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -41,6 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Component
 public class AnnouncementSyncJob {
     private static final String SOURCE_NAME = PrimarySource.CHEONGYAKHOME.persistedName();
+    private static final Logger LOG = LoggerFactory.getLogger(AnnouncementSyncJob.class);
     private static final String COUNT_BASIS = "matchCount";
     /** 임시 상한. 공고 페이지와 주택형 페이지 각각 이 수를 넘기면 실패로 처리함. */
     private static final int MAX_PAGES = 100;
@@ -175,6 +178,7 @@ public class AnnouncementSyncJob {
         List<Notice> notices = new ArrayList<>();
         Set<SourceKey> seenKeys = new HashSet<>();
         Set<SourceKey> allSeenKeys = new HashSet<>();
+        Set<String> emptyRegions = new HashSet<>();
 
         int totalReceivedRows = 0;
         int totalExpectedRows = 0;
@@ -289,6 +293,10 @@ public class AnnouncementSyncJob {
                         }
                     } catch (RuntimeException ex) {
                         hasMappingFailure = true;
+                        // 예외 메시지에는 원천 값이 섞일 수 있어 식별자와 예외 종류만 남깁니다.
+                        LOG.warn("청약홈 공고 변환 실패 source={} houseManageNo={} noticeNo={} exception={}",
+                            kind.sourceName, textOrNull(row, "HOUSE_MANAGE_NO"), textOrNull(row, "PBLANC_NO"),
+                            ex.getClass().getSimpleName());
                     }
                 }
 
@@ -301,6 +309,9 @@ public class AnnouncementSyncJob {
                 page++;
             }
 
+            if (regionReceived == 0 && region != null && !region.isBlank()) {
+                emptyRegions.add(region);
+            }
             if (regionExpected != null) {
                 if (regionReceived != regionExpected) {
                     allRegionCountsMatched = false;
@@ -317,7 +328,7 @@ public class AnnouncementSyncJob {
                 expectedRows, totalReceivedRows, distinctKeys);
 
         Evidence evidence = new Evidence(
-                outcome, totalReceivedRows, distinctKeys, expectedRows, COUNT_BASIS, pageEvidences);
+                outcome, totalReceivedRows, distinctKeys, expectedRows, COUNT_BASIS, pageEvidences, emptyRegions);
         List<Cancellation> cancellations = reviewedCancellations == null ? List.of() : reviewedCancellations;
         return new AnnouncementBatch(kind.sourceName, scope, clock.instant(), evidence, notices, cancellations);
     }

@@ -45,6 +45,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 수집기가 정리해 넘긴 공고 묶음(batch)을 DB에 저장하고 공고 상태를 바꾸는 서비스입니다. 담당: 강영훈.
@@ -227,7 +228,8 @@ public class AnnouncementImportService {
      *       revision을 올립니다. S06 기대값처럼 누락·재등장·정정·공식 취소는 revision이 오르고, 같은 내용 반복·부분 실패는 그대로입니다.
      *       주택형은 model_key, 일정은 event_key로 찾아 기존 ID를 유지합니다(ID가 바뀌면 사용자의 링크·분석 결과가 깨짐).</li>
      *   <li>[수집 3] {@code evidence.outcome}이 COMPLETE이고 조회 범위가 같을 때만, 범위 안 기존 공고 중 이번에 오지 않은 것을
-     *       MISSING_UNCONFIRMED로 바꿉니다. PARTIAL·FAILED면 누락 처리를 하지 않습니다.</li>
+     *       MISSING_UNCONFIRMED로 바꿉니다. PARTIAL·FAILED면 누락 처리를 하지 않습니다.
+     *       기존 공고가 있는 범위나 요청 지역에서 0건이 오면 COMPLETE여도 PARTIAL로 낮춰 기록하고 누락 처리를 보류합니다(#418).</li>
      *   <li>[수집 3] {@code cancellations} 중 {@code entireNotice=true}이고 근거(URL·공고일·확인 시각)가 있는 것만
      *       CANCELED_CONFIRMED로 바꾸고 cancellation_evidence에 저장합니다.</li>
      *   <li>처리 건수를 {@link SyncResult}로 돌려줍니다.</li>
@@ -321,10 +323,17 @@ public class AnnouncementImportService {
         }
 
         int missing = 0;
-        AnnouncementBatch recordedBatch = adjustedOutcome(batch, failed);
         try {
+            if (Boolean.TRUE.equals(write(batch, manual, () -> holdsMissingForEmptyResponse(batch)))) {
+                failed = true;
+            }
+            AnnouncementBatch recordedBatch = adjustedOutcome(batch, failed);
             Integer changed = write(batch, manual, () -> markMissing(recordedBatch));
             missing = changed == null ? 0 : changed;
+            if (missing > 0) {
+                LOG.warn("이번 수집에 없는 공고를 누락 처리했습니다. source={} scope={} receivedRows={} missing={}",
+                        batch.source(), batch.scope().key(), batch.evidence().receivedRows(), missing);
+            }
         } catch (ExecutionLost ex) {
             throw ex;
         } catch (RuntimeException ex) {
@@ -360,7 +369,8 @@ public class AnnouncementImportService {
         }
         return new AnnouncementBatch(batch.source(), batch.scope(), batch.observedAt(),
                 new Evidence(Outcome.PARTIAL, evidence.receivedRows(), evidence.distinctKeys(), evidence.expectedRows(),
-                        evidence.countBasis(), evidence.pages()), batch.announcements(), batch.cancellations());
+                        evidence.countBasis(), evidence.pages(), evidence.emptyRegions()),
+                batch.announcements(), batch.cancellations());
     }
 
     private record ManualStage(ManualImportRun run, ManualImportRun.Stage stage, UUID writeToken) { }
@@ -1652,6 +1662,44 @@ public class AnnouncementImportService {
             return 0;
         }
 
+        OffsetDateTime changedAt = OffsetDateTime.ofInstant(batch.observedAt(), ZoneOffset.UTC);
+        List<Announcement> absent = findAbsent(batch);
+        for (Announcement existing : absent) {
+            existing.applyState("MISSING_UNCONFIRMED", existing.cancellationEvidence(),
+                    existing.revision() + 1L, changedAt);
+            announcements.save(existing);
+        }
+        return absent.size();
+    }
+
+    /**
+     * 기존 ACTIVE 공고가 있는데 원천이 정상 응답으로 0건을 줬는지 확인함(#418).
+     *
+     * <p>공고가 한꺼번에 모두 사라지는 일보다 원천의 일시적인 빈 응답일 가능성이 커서 누락의 근거로 쓰지 않음.
+     * 지역별로 따로 요청하는 수집은 한 지역만 비어도 같은 상황으로 봄.
+     */
+    private boolean holdsMissingForEmptyResponse(AnnouncementBatch batch) {
+        Evidence evidence = batch.evidence();
+        boolean allEmpty = evidence.receivedRows() == 0;
+        if (evidence.outcome() != Outcome.COMPLETE || (!allEmpty && evidence.emptyRegions().isEmpty())) {
+            return false;
+        }
+        Set<String> emptyRegions = evidence.emptyRegions().stream()
+                .map(AnnouncementImportService::toStoredRegion).collect(Collectors.toSet());
+        long held = findAbsent(batch).stream()
+                .filter(existing -> allEmpty || emptyRegions.contains(toStoredRegion(existing.region())))
+                .count();
+        if (held == 0) {
+            return false;
+        }
+        LOG.warn("기존 공고가 있는 범위에서 0건을 받아 누락 처리를 보류합니다. "
+                        + "source={} scope={} receivedRows={} emptyRegions={} heldNotices={}",
+                batch.source(), batch.scope().key(), evidence.receivedRows(), evidence.emptyRegions(), held);
+        return true;
+    }
+
+    /** 조회 범위에 속하는 ACTIVE 공고 중 이번 배치에 없는 공고. */
+    private List<Announcement> findAbsent(AnnouncementBatch batch) {
         Set<String> receivedKeys = new LinkedHashSet<>();
         for (Notice notice : batch.announcements()) {
             if (notice.key() == null) {
@@ -1661,7 +1709,7 @@ public class AnnouncementImportService {
         }
 
         OffsetDateTime changedAt = OffsetDateTime.ofInstant(batch.observedAt(), ZoneOffset.UTC);
-        int missing = 0;
+        List<Announcement> absent = new ArrayList<>();
         // 식별자 통일(#162) 이전 원천값 행도 같은 원천으로 누락 판정합니다.
         List<Announcement> candidates = new ArrayList<>();
         for (String candidateSource : sourceWithAliases(batch.source())) {
@@ -1681,12 +1729,9 @@ public class AnnouncementImportService {
             if (existing.lastSeenAt() != null && changedAt.isBefore(existing.lastSeenAt())) {
                 continue;
             }
-            existing.applyState("MISSING_UNCONFIRMED", existing.cancellationEvidence(),
-                    existing.revision() + 1L, changedAt);
-            announcements.save(existing);
-            missing++;
+            absent.add(existing);
         }
-        return missing;
+        return absent;
     }
 
     /**
@@ -1831,11 +1876,18 @@ public class AnnouncementImportService {
 
     /**
      * 완전 수집 증거. 받은 행 수·고유 키 수·기대 행 수·페이지별 성공 여부로 "전부 받았음"을 입증합니다.
+     * {@code emptyRegions}는 지역별로 따로 요청했을 때 0건이 온 지역이며, 누락 판정 보류에만 쓰고 저장하지 않습니다(#418).
      */
     public record Evidence(Outcome outcome, int receivedRows, int distinctKeys, Integer expectedRows,
-                           String countBasis, List<PageEvidence> pages) {
+                           String countBasis, List<PageEvidence> pages, Set<String> emptyRegions) {
         public Evidence {
             pages = List.copyOf(pages);
+            emptyRegions = Set.copyOf(emptyRegions);
+        }
+
+        public Evidence(Outcome outcome, int receivedRows, int distinctKeys, Integer expectedRows,
+                        String countBasis, List<PageEvidence> pages) {
+            this(outcome, receivedRows, distinctKeys, expectedRows, countBasis, pages, Set.of());
         }
     }
 

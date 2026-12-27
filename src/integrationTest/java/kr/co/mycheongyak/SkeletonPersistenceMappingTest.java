@@ -1049,6 +1049,7 @@ class SkeletonPersistenceMappingTest {
                 Long.class, other)).isEqualTo(3);
     }
 
+    /** 큐의 완료 처리만 보는 배치입니다. 0건 수신은 누락 판정을 보류하고 PARTIAL이 되므로 1건 수신으로 둡니다(#418). */
     private static kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch syncBatch(
             String source, String scope, OffsetDateTime at,
             kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome outcome) {
@@ -1056,7 +1057,7 @@ class SkeletonPersistenceMappingTest {
                 source, new kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope(
                         scope, null, null, Set.of("SEOUL")), at.toInstant(),
                 new kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence(
-                        outcome, 0, 0, null, null, List.of()), List.of(), List.of());
+                        outcome, 1, 1, null, null, List.of()), List.of(), List.of());
     }
 
     /**
