@@ -163,6 +163,7 @@ public class LhAnnouncementSyncJob {
         List<PageEvidence> pageEvidences = new ArrayList<>();
         List<Notice> notices = new ArrayList<>();
         Set<SourceKey> seenKeys = new HashSet<>();
+        Set<String> emptyRegions = new HashSet<>();
 
         int totalReceivedRows = 0;
         int totalExpectedRows = 0;
@@ -234,6 +235,9 @@ public class LhAnnouncementSyncJob {
                 page++;
             }
 
+            if (regionReceived == 0 && !region.isBlank()) {
+                emptyRegions.add(region);
+            }
             if (regionExpected != null) {
                 totalExpectedRows += regionExpected;
                 allRegionCountsMatched &= regionReceived == regionExpected;
@@ -246,7 +250,8 @@ public class LhAnnouncementSyncJob {
             countDrifted, hasDuplicateKey, hasMappingFailure, expectedRows, totalReceivedRows);
 
         return SyncJobSupport.buildBatch(SOURCE_NAME, COUNT_BASIS, scope, clock, outcome,
-            totalReceivedRows, seenKeys.size(), expectedRows, pageEvidences, notices, reviewedCancellations);
+            totalReceivedRows, seenKeys.size(), expectedRows, pageEvidences, emptyRegions, notices,
+            reviewedCancellations);
     }
 
     /**
