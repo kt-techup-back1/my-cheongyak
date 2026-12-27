@@ -189,13 +189,16 @@ test.describe('터치 화면', () => {
     const box = (await map.boundingBox())!;
     const before = await page.evaluate(() => scrollY);
     const session = await page.context().newCDPSession(page);
-    await session.send('Input.synthesizeScrollGesture', {
-      x: box.x + 40,
-      y: box.y + 60,
-      // 손가락을 아래로 쓸어 위로 올립니다. 이 화면은 지도 아래 남은 길이가 짧습니다.
-      yDistance: 150,
-      gestureSourceType: 'touch',
-    });
+    // 손가락을 아래로 쓸어 위로 올립니다. 이 화면은 지도 아래 남은 길이가 짧습니다.
+    // synthesizeScrollGesture는 리눅스 Chrome(CI)에서 touchmove를 만들지 않아 터치를 직접 보냅니다.
+    const touch = (type: 'touchStart' | 'touchMove', distance: number) =>
+      session.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: [{ x: box.x + 40, y: box.y + 60 + distance }],
+      });
+    await touch('touchStart', 0);
+    for (let distance = 15; distance <= 150; distance += 15) await touch('touchMove', distance);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(before);
     const hint = page.getByText('지도를 한 번 누르면 움직일 수 있어요');
     await expect(hint).toBeVisible();
