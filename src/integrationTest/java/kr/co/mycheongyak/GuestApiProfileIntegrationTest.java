@@ -69,7 +69,8 @@ class GuestApiProfileIntegrationTest {
         try (var app = start(profiles); var client = HttpClient.newHttpClient()) {
             loadMunrae(app);
 
-            var list = send(client, app, "GET", "/announcements?region=SEOUL", null, null);
+            // 같은 DB에 local 가상 공고가 있을 수 있고 그 공고일은 매일 바뀝니다. 문래가 다음 페이지로 밀리지 않게 최대 크기로 조회합니다.
+            var list = send(client, app, "GET", "/announcements?region=SEOUL&size=50", null, null);
             assertThat(list.statusCode()).isEqualTo(200);
             String notice = find(JSON.readTree(list.body()).path("items"), "id", "1024").path("id").asString();
 
