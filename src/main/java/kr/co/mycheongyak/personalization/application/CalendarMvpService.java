@@ -1,37 +1,126 @@
 package kr.co.mycheongyak.personalization.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
+import kr.co.mycheongyak.housing.application.AnnouncementQueryService.OfficialSchedule;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
+import kr.co.mycheongyak.member.interest.application.MemberInterestService;
+import kr.co.mycheongyak.member.profile.application.MemberProfileService;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CalendarDays;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CalendarEvent;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CalendarEvents;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DayCount;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryQuery;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryScope;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Region;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Schedule;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.ScheduleArea;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.ScheduleType;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
-/** 캘린더 월간·일간 조회에서 공유하는 애플리케이션 진입점입니다. */
+/** 공식 공고 일정 한 집합을 월 요약과 일별 상세로 변환하는 캘린더 서비스입니다. */
 @Service
 public class CalendarMvpService {
+    private final AnnouncementQueryService announcements;
+    private final MemberProfileService profiles;
+    private final MemberInterestService interests;
+    private final PersonalizationMvpService recommendations;
+
+    CalendarMvpService(AnnouncementQueryService announcements, MemberProfileService profiles,
+                       MemberInterestService interests, PersonalizationMvpService recommendations) {
+        this.announcements = announcements;
+        this.profiles = profiles;
+        this.interests = interests;
+        this.recommendations = recommendations;
+    }
+
     public CalendarDays calendar(AnalysisIdentity identity, CalendarScope scope, LocalDate from, LocalDate to,
                                  List<Region> regions, ScheduleType eventType) {
-        // TODO(심민승, #186): 기간 안의 날짜별 청약 일정 건수를 돌려줍니다.
-        //   - 날짜는 한국 시간이며 from과 to 당일을 포함합니다.
-        //   - 일별 상세(calendarDay)와 같은 일정 조회를 써서 건수와 상세 항목 수가 같게 합니다. 일정은 findOfficialSchedules로 한 번만 조회합니다.
-        //   - 정정으로 대체됐거나 ACTIVE가 아닌 공고는 뺍니다.
-        //   - regions가 null이면 회원의 선호 지역을, 선호가 없거나 비회원이면 전체를 적용합니다. 프로필은 바꾸지 않습니다.
-        throw ApiException.notImplemented();
+        var schedules = schedules(identity, scope, from, to, regions, eventType);
+        return new CalendarDays(from.datesUntil(to.plusDays(1))
+                .map(day -> new DayCount(day, (int) schedules.stream()
+                        .filter(row -> overlaps(row, day)).count()))
+                .toList());
     }
 
     public CalendarEvents calendarDay(AnalysisIdentity identity, CalendarScope scope, LocalDate day,
                                       List<Region> regions, ScheduleType eventType) {
-        // TODO(심민승, #186): 선택한 날짜의 일정 목록을 돌려줍니다.
-        //   - 다른 도메인은 공개 Service로만 조회합니다.
-        //   - CANDIDATE(맞춤 후보)·FAVORITES(즐겨찾기)는 본인 것만 보여 줍니다. 비회원의 FAVORITES 요청은 401입니다.
-        //   - 관심·추천(#185·#195)이 없으면 테스트용 대역으로 개발합니다.
-        //   - regions는 월간 건수(calendar)와 같은 기준으로 적용합니다.
-        throw ApiException.notImplemented();
+        return new CalendarEvents(schedules(identity, scope, day, day, regions, eventType).stream()
+                .filter(row -> overlaps(row, day))
+                .map(CalendarMvpService::event)
+                .toList());
+    }
+
+    private List<OfficialSchedule> schedules(AnalysisIdentity identity, CalendarScope scope,
+                                             LocalDate from, LocalDate to, List<Region> regions,
+                                             ScheduleType eventType) {
+        Set<String> selected = effectiveRegions(identity, regions);
+        Set<Long> allowed = scopeIds(identity, scope);
+        if (allowed != null && allowed.isEmpty()) {
+            return List.of();
+        }
+        // 정정 대체본과 비활성 공고는 공고 도메인의 공개 조회에서 제외합니다.
+        return announcements.findOfficialSchedules(from, to).stream()
+                .filter(row -> selected.isEmpty() || selected.contains(row.region()))
+                .filter(row -> eventType == null || eventType.name().equals(row.eventType()))
+                .filter(row -> allowed == null || allowed.contains(row.announcementId()))
+                .toList();
+    }
+
+    private Set<String> effectiveRegions(AnalysisIdentity identity, List<Region> regions) {
+        if (regions != null) {
+            return regions.stream().map(Enum::name).collect(java.util.stream.Collectors.toSet());
+        }
+        if (identity instanceof AnalysisIdentity.Member member) {
+            return new HashSet<>(profiles.readPreferences(member.memberId()).preferredRegions());
+        }
+        return Set.of();
+    }
+
+    private Set<Long> scopeIds(AnalysisIdentity identity, CalendarScope scope) {
+        if (scope == CalendarScope.ALL) {
+            return null;
+        }
+        if (scope == CalendarScope.FAVORITES) {
+            if (!(identity instanceof AnalysisIdentity.Member member)) {
+                throw ApiException.authenticationRequired();
+            }
+            return new HashSet<>(interests.findBookmarkedAnnouncementIds(member.memberId()));
+        }
+        // 추천은 기존 검색 계약을 재사용하며 일정 자체는 공식 공고 조회에서 가져옵니다.
+        var first = recommendations.search(identity, candidateQuery(0));
+        var ids = new HashSet<Long>();
+        int pages = (first.totalElements() + 49) / 50;
+        for (int page = 0; page < pages; page++) {
+            var found = page == 0 ? first : recommendations.search(identity, candidateQuery(page));
+            for (var item : found.items()) {
+                ids.add(Long.parseLong(item.id()));
+            }
+        }
+        return ids;
+    }
+
+    private static DiscoveryQuery candidateQuery(int page) {
+        return new DiscoveryQuery(DiscoveryScope.CANDIDATE, null, null, null, null, null,
+                null, null, null, null, null, null, null, page, 50);
+    }
+
+    private static boolean overlaps(OfficialSchedule row, LocalDate day) {
+        return !row.startsOn().isAfter(day)
+                && !(row.endsOn() == null ? row.startsOn() : row.endsOn()).isBefore(day);
+    }
+
+    private static CalendarEvent event(OfficialSchedule row) {
+        return new CalendarEvent(Long.toString(row.announcementId()), row.title(),
+                new Schedule(Long.toString(row.scheduleId()),
+                        row.supplyId() == null ? null : Long.toString(row.supplyId()),
+                        ScheduleType.valueOf(row.eventType()), row.startsOn(), row.endsOn(),
+                        row.area() == null ? null : ScheduleArea.valueOf(row.area())));
     }
 
     public enum CalendarScope {
