@@ -1,11 +1,13 @@
 package kr.co.mycheongyak.eligibility.domain;
 
 import kr.co.mycheongyak.housing.application.EligibilitySource;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RemainingSupplyKind;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -27,14 +29,35 @@ public class RuleSetCatalog {
     private static final LawRules MOLIT_1635_DEFERRED = new LawRules("LAW:HSR:MOLIT-1635-DEFERRED",
             LocalDate.of(2027, 11, 25), LocalDate.MAX, 19, new DependentRules(3, true));
     private static final List<LawRules> LAWS = validatedLaws(MOLIT_1592, MOLIT_1635_BASIC, MOLIT_1635_DEFERRED);
+    // 제1531호는 임의공급 공고 대조에만 사용한다. 본청약·가점용 LAWS에는 포함하지 않는다.
+    private static final String OPTIONAL_LAW_1531 = "LAW:HSR:MOLIT-1531";
+    private static final LocalDate OPTIONAL_1531_FROM = LocalDate.of(2025, 10, 31);
     private final NoticeRules notice;
+    private final List<OptionalNoticeRules> optionalNotices;
+    private final List<PostNoticeRules> postNotices;
 
     public RuleSetCatalog() {
-        this(loadMunrae());
+        // TODO(박상민, #215): 임의공급·무순위 원문과 실제 저장 revision·지문 대조 후 등록한다.
+        this(List.of(), List.of());
     }
 
     RuleSetCatalog(NoticeRules notice) {
+        this(notice, List.of(), List.of());
+    }
+
+    RuleSetCatalog(List<OptionalNoticeRules> optionalNotices) {
+        this(optionalNotices, List.of());
+    }
+
+    RuleSetCatalog(List<OptionalNoticeRules> optionalNotices, List<PostNoticeRules> postNotices) {
+        this(loadMunrae(), optionalNotices, postNotices);
+    }
+
+    private RuleSetCatalog(NoticeRules notice, List<OptionalNoticeRules> optionalNotices,
+                           List<PostNoticeRules> postNotices) {
+        this.postNotices = List.copyOf(postNotices);
         this.notice = notice;
+        this.optionalNotices = List.copyOf(optionalNotices);
     }
 
     static List<LawRules> validatedLaws(LawRules... rules) {
@@ -83,11 +106,155 @@ public class RuleSetCatalog {
     }
 
     static boolean supports(EligibilitySource source) {
-        // TODO(박상민, #215): 지금은 민영 일반공급만 판정합니다. 잔여세대(무순위·임의공급·불법행위 재공급)도 판정하도록 넓힙니다.
-        //   - recruitment()의 잔여세대 유형별로 규칙을 고르고, 검증한 공고 근거가 없으면 계속 보류합니다.
-        //   - 잔여 특별공급은 UNSUPPORTED_SUPPLY입니다.
-        //   - 기준: 06-1 '잔여세대 판단표'. #192를 끝낸 뒤 착수합니다.
-        return "PRIVATE".equals(source.housingClassification()) && "GENERAL".equals(source.supplyType());
+        // 본청약 일반공급의 통장·순위 규칙은 잔여세대에 적용하지 않는다.
+        return "PRIVATE".equals(source.housingClassification())
+                && "GENERAL".equals(source.supplyType())
+                && source.recruitment() != null
+                && source.recruitment().type() == EligibilitySource.RecruitmentType.MAIN;
+    }
+
+    public static RemainingSupplyKind supportedRemainingKind(EligibilitySource source) {
+        var recruitment = source.recruitment();
+        if (recruitment == null || recruitment.type() != EligibilitySource.RecruitmentType.REMAINING
+                || !"GENERAL".equals(source.supplyType()) || !"PRIVATE".equals(source.housingClassification())) {
+            return null;
+        }
+        return switch (recruitment.remainingSupplyKind()) {
+            case POST_UNRANKED, ILLEGAL_RESUPPLY, OPTIONAL_SUPPLY -> recruitment.remainingSupplyKind();
+            case UNKNOWN -> null;
+        };
+    }
+
+    public RemainingRules remainingRules(EligibilitySource source) {
+        var kind = supportedRemainingKind(source);
+        if (kind == RemainingSupplyKind.OPTIONAL_SUPPLY) {
+            return optionalRules(source);
+        }
+        // 06-1 §5에서 확인한 제1635호 시행 구간의 기본 조건만 사용한다.
+        var law = applicableLaw(source);
+        if (kind == null || law != MOLIT_1635_BASIC) {
+            return null;
+        }
+        if (kind == RemainingSupplyKind.ILLEGAL_RESUPPLY) {
+            return new RemainingRules(law.key() + ":REMAIN-ILLEGAL", law.adultAge(), null);
+        }
+        String key = law.key() + ":REMAIN-POST";
+        // 규제지역 지정일과 공급 기준이 다를 수 있어 지역 상태만으로 제54조를 선택하지 않는다.
+        var candidates = postNotices.stream().filter(rule -> rule.identifies(source)).toList();
+        if (candidates.isEmpty()) {
+            return new RemainingRules(key, law.adultAge(), null);
+        }
+        if (candidates.size() != 1 || !candidates.getFirst().matches(source, law.key())) {
+            return new RemainingRules(key, law.adultAge(), null, PostRewinning.UNVERIFIED);
+        }
+        var rule = candidates.getFirst();
+        return new RemainingRules(key, law.adultAge(), rule.noticeKey(), rule.rewinning());
+    }
+
+    private RemainingRules optionalRules(EligibilitySource source) {
+        if (!hasNoticeEvidence(source) || source.noticeFingerprint() == null || source.noticeFingerprint().isBlank()) {
+            return null;
+        }
+        OptionalNoticeRules match = null;
+        for (var candidate : optionalNotices) {
+            if (candidate.matches(source)) {
+                if (match != null) {
+                    return null;
+                }
+                match = candidate;
+            }
+        }
+        if (match == null) {
+            return null;
+        }
+        // 공고 근거가 일치해도 등록 법령과 공고일의 시행 구간이 다르면 판정을 보류한다.
+        var date = source.noticeDate();
+        if (!date.isBefore(OPTIONAL_1531_FROM) && date.isBefore(MOLIT_1592.effectiveFrom())
+                && OPTIONAL_LAW_1531.equals(match.lawKey())) {
+            return new RemainingRules(OPTIONAL_LAW_1531 + ":REMAIN-OPTIONAL", 19, match.noticeKey());
+        }
+        var law = lawOn(date);
+        if (law != MOLIT_1635_BASIC || !law.key().equals(match.lawKey())) {
+            return null;
+        }
+        return new RemainingRules(law.key() + ":REMAIN-OPTIONAL", law.adultAge(), match.noticeKey());
+    }
+
+    private static void validateNotice(String kind, String key, String number, String url, LocalDate date,
+                                       long revision, String fingerprint, String lawKey) {
+        if (number == null || !number.matches("[0-9]{10}") || key == null
+                || !key.matches("NOTICE:" + number + ":REMAIN-" + kind + "@v[1-9][0-9]*")
+                || !hasNumber(url, number) || date == null || revision < 1
+                || fingerprint == null || fingerprint.isBlank() || lawKey == null || lawKey.isBlank()) {
+            throw new IllegalArgumentException("잔여세대 공고 식별자와 규칙 적용 근거를 확인하세요.");
+        }
+    }
+
+    private static boolean hasNumber(String url, String number) {
+        if (url == null) {
+            return false;
+        }
+        try {
+            var uri = URI.create(url);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getRawQuery() == null) {
+                return false;
+            }
+            boolean found = false;
+            for (var param : uri.getRawQuery().split("&")) {
+                if (param.equals("pblancNo") || param.startsWith("pblancNo=")) {
+                    if (found || !param.equals("pblancNo=" + number)) {
+                        return false;
+                    }
+                    found = true;
+                }
+            }
+            return found;
+        } catch (IllegalArgumentException malformedUrl) {
+            return false;
+        }
+    }
+
+    record OptionalNoticeRules(String noticeKey, String officialNoticeNumber, String officialUrl,
+                               LocalDate noticeDate, long revision, String fingerprint, String lawKey) {
+        OptionalNoticeRules {
+            validateNotice("OPTIONAL", noticeKey, officialNoticeNumber, officialUrl, noticeDate, revision,
+                    fingerprint, lawKey);
+        }
+
+        // EligibilitySource의 내부 공고 ID는 공식 주택관리번호와 다르다.
+        boolean matches(EligibilitySource source) {
+            return source.officialUrl().equals(officialUrl) && source.noticeDate().equals(noticeDate)
+                    && source.revision() == revision && source.noticeFingerprint().equals(fingerprint);
+        }
+    }
+
+    public enum PostRewinning { UNREGISTERED, UNVERIFIED, APPLICABLE, NOT_APPLICABLE }
+
+    record PostNoticeRules(String noticeKey, String officialNoticeNumber, String officialUrl, LocalDate noticeDate,
+                           long revision, String fingerprint, String lawKey, PostRewinning rewinning) {
+        PostNoticeRules {
+            validateNotice("POST", noticeKey, officialNoticeNumber, officialUrl, noticeDate, revision,
+                    fingerprint, lawKey);
+            if (rewinning != PostRewinning.APPLICABLE && rewinning != PostRewinning.NOT_APPLICABLE) {
+                throw new IllegalArgumentException("무순위 공고의 식별자와 제54조 적용 근거를 확인하세요.");
+            }
+        }
+
+        boolean identifies(EligibilitySource source) {
+            return officialUrl.equals(source.officialUrl()) || hasNumber(source.officialUrl(), officialNoticeNumber);
+        }
+
+        boolean matches(EligibilitySource source, String applicableLaw) {
+            return officialUrl.equals(source.officialUrl()) && noticeDate.equals(source.noticeDate())
+                    && revision == source.revision() && fingerprint.equals(source.noticeFingerprint())
+                    && lawKey.equals(applicableLaw);
+        }
+    }
+
+    public record RemainingRules(String key, int adultAge, String noticeRuleSetKey, PostRewinning postRewinning) {
+        public RemainingRules(String key, int adultAge, String noticeRuleSetKey) {
+            this(key, adultAge, noticeRuleSetKey, PostRewinning.UNREGISTERED);
+        }
     }
 
     static boolean hasNoticeEvidence(EligibilitySource source) {

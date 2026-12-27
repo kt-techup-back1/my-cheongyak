@@ -44,6 +44,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -458,6 +459,49 @@ class CheongyakHomeFlowTest {
         assertEquals(LocalDate.of(2026, 12, 21), batch.announcements().get(0).noticeDate());
         assertEquals(RemainingSupplyKind.OPTIONAL_SUPPLY,
                 batch.announcements().get(0).recruitment().remainingSupplyKind());
+    }
+
+    @Test
+    void optionalStageSkipsIncheonBeforeModelLookupAndKeepsCompleteEvidence() throws Exception {
+        var client = mock(CheongyakHomeClient.class);
+        var importer = mock(AnnouncementImportService.class);
+        var json = new ObjectMapper();
+        var fixtures = java.nio.file.Path.of("fixtures");
+        var seoul = json.readTree(fixtures.resolve("cheongyakhome-optional-2026940273-sample.json")
+                .toFile()).get("optionalSupply");
+        var gyeonggi = json.readTree(fixtures.resolve("cheongyakhome-remaining-optional-sample.json")
+                .toFile()).get("optionalSupply");
+        var incheon = json.readTree(fixtures.resolve("cheongyakhome-optional-2026940007-sample.json")
+                .toFile()).get("optionalSupply");
+        var rows = List.of(seoul.get("announcement"), incheon.get("announcement"), gyeonggi.get("announcement"));
+        when(client.fetchOptionalAnnouncements(null, null, 1))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 3, rows));
+        for (var sample : List.of(seoul, gyeonggi)) {
+            var row = sample.get("announcement");
+            var models = new java.util.ArrayList<JsonNode>();
+            sample.get("models").forEach(models::add);
+            when(client.fetchOptionalModels(row.get("HOUSE_MANAGE_NO").asString(), row.get("PBLANC_NO").asString(), 1))
+                    .thenReturn(new CheongyakHomeClient.RawPage(1, true, models.size(), models));
+        }
+
+        var run = new ManualImportRun(62, java.util.UUID.randomUUID());
+        var stage = ManualImportRun.Stage.APPLYHOME_OPTIONAL;
+        var job = new AnnouncementSyncJob(client, new CheongyakHomeMapper(), importer);
+        job.syncWithEvidence(run, stage, new Scope("manual-optional", null, null, Set.of("서울", "경기")), List.of());
+
+        verify(client).fetchOptionalModels("2026940273", "2026940273", 1);
+        verify(client).fetchOptionalModels("2026940275", "2026940275", 1);
+        verify(client, never()).fetchOptionalModels(eq("2026940007"), any(), anyInt());
+        var captured = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importer).applyWithEvidence(eq(run), eq(stage), captured.capture());
+        var batch = captured.getValue();
+        assertEquals("CHEONGYAKHOME_OPTIONAL", batch.source());
+        assertEquals(Outcome.COMPLETE, batch.evidence().outcome());
+        assertEquals(3, batch.evidence().receivedRows());
+        assertEquals(3, batch.evidence().distinctKeys());
+        assertEquals(3, batch.evidence().expectedRows());
+        assertEquals(List.of("2026940273", "2026940275"),
+                batch.announcements().stream().map(notice -> notice.key().noticeNo()).sorted().toList());
     }
 
     /** 자동 수집을 끄면 외부를 호출하지 않고, 켜면 한국 날짜 기준 기간으로 수집하는지 확인합니다. */

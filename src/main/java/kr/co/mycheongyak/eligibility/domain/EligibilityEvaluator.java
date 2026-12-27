@@ -76,7 +76,7 @@ public class EligibilityEvaluator {
         JsonNode birthDate = input.path("birthDate");
         Outcome age = unanswered(birthDate);
         if (age == null) {
-            age = onOrBefore(birthDate, date.minusYears(law.adultAge())) ? Outcome.MET : Outcome.UNVERIFIED;
+            age = adultAge(LocalDate.parse(birthDate.asString()), date, law.adultAge());
         }
         checks.add(check("MINIMUM_ADULT_AGE", "성년", "APPLICATION", age, url));
         var notice = catalog.verifiedNotice(source, rules);
@@ -115,6 +115,19 @@ public class EligibilityEvaluator {
                 check("SUBSCRIPTION_ACCOUNT_PERIOD", "청약통장 가입기간", "SUBSCRIPTION_ACCOUNT", account.period(), url),
                 check("SUBSCRIPTION_ACCOUNT_AMOUNT", "청약통장 예치금", "SUBSCRIPTION_ACCOUNT", account.amount(), url)));
         return new Evaluation(checks, reason(missingModelArea, checks), family == null ? priorityGroup : "UNKNOWN");
+    }
+
+    public static ConditionCheck remainingAge(EligibilitySource source, LocalDate birthDate,
+                                               RuleSetCatalog.RemainingRules rules) {
+        return check("MINIMUM_ADULT_AGE", "성년", "APPLICATION",
+                adultAge(birthDate, source.noticeDate(), rules.adultAge()), source.officialUrl());
+    }
+
+    private static Outcome adultAge(LocalDate birthDate, LocalDate date, int years) {
+        if (birthDate == null) {
+            return Outcome.NOT_ANSWERED;
+        }
+        return birthDate.isAfter(date.minusYears(years)) ? Outcome.UNVERIFIED : Outcome.MET;
     }
 
     private static String reason(boolean missingModelArea, List<ConditionCheck> checks) {
