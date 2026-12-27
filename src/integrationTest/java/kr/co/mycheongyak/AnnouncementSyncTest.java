@@ -742,8 +742,11 @@ class AnnouncementSyncTest {
         assertGochonArticle56Pending(gochonEligibilityService(renewed).analyzeSupply(member, id, general, null));
     }
 
-    @Test
-    void losingGochonPrivateClassificationRevisesFingerprintAndBlocksRegisteredRules() {
+    private record RegisteredGochon(JsonNode sample, long id, long general, EligibilitySource original,
+                                    EligibilitySource before, RuleSetCatalog catalog) {
+    }
+
+    private RegisteredGochon registerPrivateGochon() {
         clearAnnouncementTables();
         var sample = new JsonMapper().readTree(java.nio.file.Path.of(
                 "fixtures/cheongyakhome-remaining-optional-sample.json").toFile()).get("optionalSupply");
@@ -755,7 +758,7 @@ class AnnouncementSyncTest {
         var original = queryService.requireEligibilitySource(id, supplyId(id, "GENERAL"), null);
         assertThat(original.housingClassification()).isEqualTo("UNKNOWN");
 
-        // 복사본에서만 민영·비규제지역을 가정한 뒤 주택 분류 원문만 다시 누락시킨다.
+        // 실수집 표본에는 HOUSE_DTL_SECD가 없다. 복사본의 민영(01)과 국민(03)은 모두 테스트용 합성값이다.
         JsonNode assumed = sample.deepCopy();
         var row = (tools.jackson.databind.node.ObjectNode) assumed.get("announcement");
         row.put("HOUSE_DTL_SECD", "01");
@@ -771,15 +774,49 @@ class AnnouncementSyncTest {
         var service = gochonEligibilityService(catalog);
         var member = new AnalysisIdentity.Member(1L);
         assertThat(service.analyzeSupply(member, id, general, null).reason()).isEqualTo("PARTIAL_RULES");
+        return new RegisteredGochon(assumed, id, general, original, before, catalog);
+    }
 
+    @Test
+    void missingGochonClassificationPreservesConfirmedPrivateRules() {
+        var fixture = registerPrivateGochon();
+        var before = fixture.before();
+        var row = (tools.jackson.databind.node.ObjectNode) fixture.sample().get("announcement");
         row.remove("HOUSE_DTL_SECD");
+        assertThat(importService.apply(optionalBatch(fixture.sample()))).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+
+        var after = queryService.requireEligibilitySource(fixture.id(), fixture.general(), null);
+        assertThat(after.housingClassification()).isEqualTo("PRIVATE");
+        assertThat(after.revision()).isEqualTo(2L);
+        assertThat(after.noticeFingerprint()).isEqualTo(before.noticeFingerprint());
+        assertThat(after.regulatedArea()).isEqualTo(before.regulatedArea());
+        assertThat(fixture.catalog().remainingRules(after)).isEqualTo(fixture.catalog().remainingRules(before));
+        var result = gochonEligibilityService(fixture.catalog()).analyzeSupply(
+                new AnalysisIdentity.Member(1L), fixture.id(), fixture.general(), null);
+        assertGochonArticle56Pending(result);
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    @Test
+    void explicitGochonClassificationChangeBlocksRegisteredPrivateRules() {
+        var fixture = registerPrivateGochon();
+        var assumed = fixture.sample();
+        var row = (tools.jackson.databind.node.ObjectNode) assumed.get("announcement");
+        var id = fixture.id();
+        var general = fixture.general();
+        var before = fixture.before();
+        var catalog = fixture.catalog();
+        var service = gochonEligibilityService(catalog);
+        var member = new AnalysisIdentity.Member(1L);
+
+        row.put("HOUSE_DTL_SECD", "03");
         assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
         var after = queryService.requireEligibilitySource(id, general, null);
-        assertThat(after.housingClassification()).isEqualTo("UNKNOWN");
+        assertThat(after.housingClassification()).isEqualTo("NATIONAL");
         assertThat(after.regulatedArea()).isEqualTo(before.regulatedArea());
-        assertThat(after.revision()).isEqualTo(before.revision() + 1L);
+        assertThat(after.revision()).isEqualTo(3L);
         assertThat(after.noticeFingerprint()).isNotEqualTo(before.noticeFingerprint())
-                .isEqualTo(original.noticeFingerprint());
+                .isNotEqualTo(fixture.original().noticeFingerprint());
         assertThat(RuleSetCatalog.supportedRemainingKind(after)).isNull();
         assertThat(catalog.remainingRules(after)).isNull();
 
@@ -789,7 +826,7 @@ class AnnouncementSyncTest {
         assertThat(result.checks()).isEmpty();
         assertThat(result.receiptRouteScheduleIds()).isEmpty();
 
-        // 최신 공고 근거를 다시 등록해도 UNKNOWN 주택 분류는 민영 판정 대상에서 제외한다.
+        // 최신 공고 근거를 다시 등록해도 국민주택은 민영 판정 대상에서 제외한다.
         assertThat(after.officialUrl()).isEqualTo(before.officialUrl());
         assertThat(after.noticeDate()).isEqualTo(before.noticeDate());
         var updated = GochonTestCatalog.create(after.revision(), after.noticeFingerprint());
@@ -809,15 +846,11 @@ class AnnouncementSyncTest {
         assertThat(restored.regulatedArea()).isEqualTo(before.regulatedArea());
         assertThat(restored.officialUrl()).isEqualTo(before.officialUrl());
         assertThat(restored.noticeDate()).isEqualTo(before.noticeDate());
-        assertThat(restored.revision()).isEqualTo(after.revision() + 1L);
+        assertThat(restored.revision()).isEqualTo(4L);
         assertThat(restored.noticeFingerprint()).isEqualTo(before.noticeFingerprint());
         assertThat(catalog.remainingRules(restored)).isNull();
 
-        var stale = service.analyzeSupply(member, id, general, null);
-        assertThat(stale.status()).isEqualTo("NEEDS_REVIEW");
-        assertThat(stale.reason()).isEqualTo("RULE_NOT_VERIFIED");
-        assertThat(stale.checks()).isEmpty();
-        assertThat(stale.receiptRouteScheduleIds()).isEmpty();
+        assertGochonRuleNotVerified(service.analyzeSupply(member, id, general, null));
 
         var renewed = GochonTestCatalog.create(restored.revision(), before.noticeFingerprint());
         assertThat(renewed.remainingRules(restored)).isEqualTo(catalog.remainingRules(before));
@@ -1068,7 +1101,13 @@ class AnnouncementSyncTest {
         var stored = queryService.requireEligibilitySource(id, general, null);
         assertThat(stored.housingClassification()).isEqualTo("PRIVATE");
         assertThat(stored.noticeFingerprint()).isNotBlank().isNotEqualTo(original.noticeFingerprint());
-        assertThat(service.analyzeSupply(member, id, general, null).reason()).isEqualTo("PARTIAL_RULES");
+        var unregistered = service.analyzeSupply(member, id, general, null);
+        assertThat(unregistered.reason()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(unregistered.checks()).filteredOn(c -> "REWINNING_RESTRICTION".equals(c.conditionCode()))
+                .singleElement().satisfies(check -> {
+                    assertThat(check.status()).isEqualTo("UNKNOWN");
+                    assertThat(check.unknownCause()).isEqualTo("RULE_NOT_VERIFIED");
+                });
         var catalog = PostTestCatalog.cheonwang(RuleSetCatalog.PostRewinning.APPLICABLE,
                 stored.revision(), stored.noticeFingerprint());
         var verified = remainingEligibilityService(catalog, profile);

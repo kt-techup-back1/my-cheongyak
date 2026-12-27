@@ -109,13 +109,14 @@
           "ownsHome": false,
           "householder": true,
           "status": "NEEDS_REVIEW",
-          "reason": "PARTIAL_RULES",
+          "reason": "RULE_NOT_VERIFIED",
           "checks": {
             "MINIMUM_ADULT_AGE": "MET",
             "DOMESTIC_RESIDENCE": "MET",
             "HOUSEHOLD_HOMELESS": "MET",
             "APPLICATION_RESIDENCE": "MET",
             "DISQUALIFIED_WIN": "MET",
+            "REWINNING_RESTRICTION": "UNKNOWN",
             "SUPPLY_ORDER_RESTRICTION": "UNKNOWN"
           }
         },
@@ -131,6 +132,7 @@
             "HOUSEHOLD_HOMELESS": "MET",
             "APPLICATION_RESIDENCE": "UNKNOWN",
             "DISQUALIFIED_WIN": "MET",
+            "REWINNING_RESTRICTION": "UNKNOWN",
             "SUPPLY_ORDER_RESTRICTION": "UNKNOWN"
           }
         }

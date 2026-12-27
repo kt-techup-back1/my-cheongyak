@@ -103,6 +103,7 @@ class RemainingNoticeEvidenceTest {
                     .allSatisfy(check -> assertThat(check.unknownCause()).isEqualTo(switch (check.conditionCode()) {
                         case "SUPPLY_ORDER_RESTRICTION" -> "OUT_OF_INPUT_SCOPE";
                         case "APPLICATION_RESIDENCE" -> "SOURCE_MISSING";
+                        case "REWINNING_RESTRICTION" -> "RULE_NOT_VERIFIED";
                         default -> throw new AssertionError(check.conditionCode());
                     }));
             assertThat(result.receiptRouteScheduleIds()).isEmpty();

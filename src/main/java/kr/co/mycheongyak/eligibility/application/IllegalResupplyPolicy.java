@@ -4,6 +4,7 @@ import kr.co.mycheongyak.eligibility.application.ReferenceDatePolicy.Check;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.OverseasStay;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Residence;
+import kr.co.mycheongyak.member.answer.application.ResidenceCodes;
 
 import static kr.co.mycheongyak.eligibility.application.EligibilityResult.AssumedGroup.SUBSCRIPTION;
 
@@ -24,7 +25,12 @@ record IllegalResupplyPolicy(ReferenceDatePolicy dates, EligibilitySource source
             if (residence.currentSigunguCode() == null) {
                 return dates.residence(null);
             }
-            matches = "41".equals(residence.currentSidoCode()) && areas.contains(residence.currentSigunguCode());
+            var city = ResidenceCodes.housingArea(residence.currentSigunguCode());
+            var constructionAreas = areas.stream().map(ResidenceCodes::housingArea).toList();
+            matches = city != null && "41".equals(residence.currentSidoCode()) && constructionAreas.contains(city);
+            if (!matches && (city == null || constructionAreas.contains(null))) {
+                return new Check(SUBSCRIPTION, "UNKNOWN", false, "SOURCE_MISSING");
+            }
         } else {
             return new Check(SUBSCRIPTION, "UNKNOWN", false, "SOURCE_MISSING");
         }

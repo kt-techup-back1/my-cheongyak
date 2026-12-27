@@ -282,6 +282,7 @@ public class MemberEligibilityService {
             checks.add(condition("DOMESTIC_RESIDENCE", "국내 거주", "APPLICATION", domestic, url));
         }
         if (kind == RemainingSupplyKind.OPTIONAL_SUPPLY) {
+            // 임의공급은 공고별로 확인한 조건만 적용하므로 제58조 제한을 일괄 추가하지 않는다.
             checks.add(remaining.supplyOrderRestriction(url));
             return;
         }
@@ -313,9 +314,12 @@ public class MemberEligibilityService {
                 if (Boolean.TRUE.equals(wins.assumedCurrentState())) {
                     dated.add(policy.householdComplete(true));
                 }
-            } else if (rules.postRewinning() == RuleSetCatalog.PostRewinning.UNVERIFIED) {
+            } else if (rules.postRewinning() != RuleSetCatalog.PostRewinning.NOT_APPLICABLE) {
+                String reason = rules.postRewinning() == RuleSetCatalog.PostRewinning.UNREGISTERED
+                        ? "공고에서 재당첨 제한 적용 여부를 확인하세요."
+                        : "공고 정정 여부와 재당첨 제한 적용 근거를 다시 확인하세요.";
                 checks.add(new ConditionCheck("REWINNING_RESTRICTION", "재당첨 제한", "APPLICATION", "UNKNOWN",
-                        "공고 정정 여부와 재당첨 제한 적용 근거를 다시 확인하세요.", url, "RULE_NOT_VERIFIED", null));
+                        reason, url, "RULE_NOT_VERIFIED", null));
             }
         }
         checks.add(remaining.supplyOrderRestriction(url));

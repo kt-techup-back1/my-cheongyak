@@ -21,7 +21,7 @@ record MemberEligibilityDecision(String status, String reason, List<DeferralCaus
                                                     boolean missingProfile, boolean future, PostRewinning rewinning) {
         var required = new HashSet<>(List.of("MINIMUM_ADULT_AGE", "DOMESTIC_RESIDENCE", "HOUSEHOLD_HOMELESS",
                 "APPLICATION_RESIDENCE", "SUPPLY_ORDER_RESTRICTION", "DISQUALIFIED_WIN"));
-        if (rewinning == PostRewinning.APPLICABLE || rewinning == PostRewinning.UNVERIFIED) {
+        if (rewinning != PostRewinning.NOT_APPLICABLE) {
             required.add("REWINNING_RESTRICTION");
         }
         // 동일 주택의 기존 당첨·추가입주자 선정 여부 등은 현재 답변으로 확인할 수 없다.

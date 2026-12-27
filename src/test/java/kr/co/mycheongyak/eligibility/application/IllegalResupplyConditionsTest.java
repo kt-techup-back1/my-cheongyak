@@ -237,10 +237,14 @@ class IllegalResupplyConditionsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"41,41111,MET", "41,41131,NOT_MET", "11,11530,NOT_MET", "41,,NOT_ANSWERED"})
-    void checksGyeonggiConstructionArea(String province, String district, String expected) {
+    @CsvSource({
+            "41,41111,41111,MET", "41,41111,41110,MET", "41,41113,41111,MET", "41,41110,41111,MET",
+            "41,41131,41111,NOT_MET", "11,11530,41111,NOT_MET", "41,,41111,NOT_ANSWERED",
+            "41,41999,41110,UNKNOWN", "41,41111,41999,UNKNOWN", "41,41999,41999,UNKNOWN"
+    })
+    void checksGyeonggiConstructionArea(String province, String district, String area, String expected) {
         source = new EligibilitySource(1, 1, "fixture:area", NOTICE, source.officialUrl(),
-                "GYEONGGI", "ACTIVE", "PRIVATE", List.of("41111"), 2, "GENERAL", source.model(), List.of(),
+                "GYEONGGI", "ACTIVE", "PRIVATE", List.of(area), 2, "GENERAL", source.model(), List.of(),
                 source.recruitment(), HousingType.PRIVATE_APT);
         sido = province;
         sigungu = district;

@@ -139,12 +139,13 @@ class RemainingPostConditionsTest {
 
         assertThat(result.checks()).extracting(ConditionCheck::conditionCode).containsExactlyInAnyOrder(
                 "MINIMUM_ADULT_AGE", "DOMESTIC_RESIDENCE", "HOUSEHOLD_HOMELESS",
-                "APPLICATION_RESIDENCE", "SUPPLY_ORDER_RESTRICTION", "DISQUALIFIED_WIN");
-        assertThat(result.checks()).filteredOn(check -> !"SUPPLY_ORDER_RESTRICTION".equals(check.conditionCode()))
+                "APPLICATION_RESIDENCE", "SUPPLY_ORDER_RESTRICTION", "DISQUALIFIED_WIN", "REWINNING_RESTRICTION");
+        assertThat(result.checks()).filteredOn(check -> !List.of("SUPPLY_ORDER_RESTRICTION", "REWINNING_RESTRICTION")
+                        .contains(check.conditionCode()))
                 .allMatch(check -> "MET".equals(check.status()));
         assertArticle56Pending(result);
         assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
-        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertUnregisteredRewinning(result);
         assertThat(result.rankGroup()).isEqualTo("UNKNOWN");
         assertThat(result.priorityGroup()).isEqualTo("UNKNOWN");
         assertThat(result.score()).isNull();
@@ -174,6 +175,7 @@ class RemainingPostConditionsTest {
             ", UNKNOWN, NEEDS_REVIEW, RULE_NOT_VERIFIED"
     })
     void appliesArticle58DespiteUnconfirmedArticle56(LocalDate wonOn, String checkStatus, String status, String reason) {
+        selectPostRule(PostRewinning.NOT_APPLICABLE);
         when(applicant.hasDisqualifiedWinCancellation()).thenReturn(true);
         when(applicant.disqualifiedWonOn()).thenReturn(wonOn);
 
@@ -188,6 +190,7 @@ class RemainingPostConditionsTest {
 
     @Test
     void distinguishesUnansweredCancellationFromOutOfScopeRestriction() {
+        selectPostRule(PostRewinning.NOT_APPLICABLE);
         when(applicant.hasDisqualifiedWinCancellation()).thenReturn(null);
         var result = evaluate(profile("11", true));
 
@@ -213,6 +216,7 @@ class RemainingPostConditionsTest {
 
     @Test
     void restrictsOnlyTheSpouseWithACanceledWin() {
+        selectPostRule(PostRewinning.NOT_APPLICABLE);
         var base = profile("11", true);
         var facts = new ProfileAnswersSnapshot.SpouseFacts(NOTICE.minusYears(3), true, false, false,
                 null, false, null, NOTICE.minusYears(30), false, null, true, NOTICE.minusMonths(2));
@@ -354,7 +358,7 @@ class RemainingPostConditionsTest {
     void neverRejectsFromAnUnverifiedOrExcludedPostRule() {
         when(applicant.hasWinningHistory()).thenReturn(true);
         var profile = withWins(null, List.of(), win(WinningOwner.APPLICANT, null, NOTICE.minusYears(2), NOTICE));
-        assertThat(evaluate(profile).reason()).isEqualTo("PARTIAL_RULES");
+        assertUnregisteredRewinning(evaluate(profile));
         selectPostRule(PostRewinning.NOT_APPLICABLE);
         var excluded = evaluate(profile);
         assertThat(excluded.checks()).noneMatch(c -> "REWINNING_RESTRICTION".equals(c.conditionCode()));
@@ -365,6 +369,15 @@ class RemainingPostConditionsTest {
         assertRewinning(stale, "UNKNOWN");
         assertThat(stale.reason()).isEqualTo("RULE_NOT_VERIFIED");
         assertThat(stale.noticeRuleSetKey()).isNull();
+    }
+
+    private static void assertUnregisteredRewinning(EligibilityResult result) {
+        assertRewinning(result, "UNKNOWN");
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(result.noticeRuleSetKey()).isNull();
+        assertThat(result.checks()).filteredOn(c -> "REWINNING_RESTRICTION".equals(c.conditionCode()))
+                .singleElement().extracting(ConditionCheck::unknownCause).isEqualTo("RULE_NOT_VERIFIED");
     }
 
     private static void assertArticle56Pending(EligibilityResult result) {
