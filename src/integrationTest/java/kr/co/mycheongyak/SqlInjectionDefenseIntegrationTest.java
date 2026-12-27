@@ -179,7 +179,7 @@ class SqlInjectionDefenseIntegrationTest {
         String other = member("sqli-other@example.test");
         var otherSaved = put("/members/me/profile", """
                 {"clientSchemaVersion":2,"supportStatus":"NONE","ownedHomesComplete":true,
-                 "ownedHomes":[{"ownerRole":"APPLICANT"}]}
+                 "household":[{"relationship":"OTHER"}],"ownedHomes":[{"ownerRole":"APPLICANT"}]}
                 """, other);
         assertThat(otherSaved.statusCode()).as(otherSaved.body()).isEqualTo(200);
         var otherRows = profileRows(memberId("sqli-other@example.test"));
@@ -199,10 +199,7 @@ class SqlInjectionDefenseIntegrationTest {
         var draft = post("/guest/draft", profile(null, "MARRIED", quoted, stacked,
                 List.of(home(quoted), home(stacked), home(commented)), ""), null);
         assertThat(draft.statusCode()).as(draft.body()).isEqualTo(201);
-        var imported = send(authorized("/members/me/profile/import-draft", token)
-                .header("Idempotency-Key", UUID.randomUUID().toString())
-                .header("Cookie", draft.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0])
-                .POST(HttpRequest.BodyPublishers.ofString("{\"consent\":true,\"overwriteExisting\":false}")));
+        var imported = importDraft(token, draft);
 
         // Then: 응답과 DB에 글자 그대로 남는다.
         assertThat(imported.statusCode()).as(imported.body()).isEqualTo(200);
@@ -249,8 +246,56 @@ class SqlInjectionDefenseIntegrationTest {
     }
 
     @Test
+    void removingHouseholdMemberWithInjectedKeyDeletesOnlyThatMember() throws Exception {
+        // Given: 다른 회원의 세대원과, 주입 문자열을 키로 가진 본인 세대원 셋을 둔다.
+        String other = member("sqli-household-other@example.test");
+        var otherSaved = put("/members/me/profile", """
+                {"clientSchemaVersion":2,"household":[{"relationship":"OTHER","birthDate":"1960-01-01"},
+                 {"relationship":"LINEAL_DESCENDANT"}]}
+                """, other);
+        assertThat(otherSaved.statusCode()).as(otherSaved.body()).isEqualTo(200);
+        long otherId = memberId("sqli-household-other@example.test");
+        var otherRows = profileRows(otherId);
+        String token = member("sqli-household@example.test");
+        long id = memberId("sqli-household@example.test");
+        String stacked = "x'); DELETE FROM member; --";
+        String commented = "a\",\"b}'/*";
+        String bypass = "' OR '1'='1";
+        String members = """
+                {"memberKey":%s,"relationship":"LINEAL_ASCENDANT","birthDate":"1961-02-03"},
+                {"memberKey":%s,"relationship":"LINEAL_DESCENDANT","birthDate":"2001-04-05"}"""
+                .formatted(JSON.writeValueAsString(stacked), JSON.writeValueAsString(commented));
+        // 남는 세대원과의 공동 소유 주택은 삭제 쿼리의 연결 해제 대상이 아니어야 한다.
+        String homes = """
+                "ownedHomesComplete":true,"ownedHomes":[
+                 {"homeKey":"joint-home","ownerRole":"JOINT_WITH_HOUSEHOLD","ownerMemberKey":%s}]"""
+                .formatted(JSON.writeValueAsString(stacked));
+        var draft = post("/guest/draft", """
+                {"household":[%s,{"memberKey":%s,"relationship":"OTHER"}],%s}
+                """.formatted(members, JSON.writeValueAsString(bypass), homes), null);
+        assertThat(draft.statusCode()).as(draft.body()).isEqualTo(201);
+        var imported = importDraft(token, draft);
+        assertThat(imported.statusCode()).as(imported.body()).isEqualTo(200);
+        assertThat(storedMemberKeys(id)).containsExactly(stacked, commented, bypass);
+        var keptRows = householdRows(id).subList(0, 2);
+        var homeRows = homeRows(id);
+
+        // When: 조건 우회형 키의 세대원 하나를 뺀다.
+        var removed = put("/members/me/profile", """
+                {"clientSchemaVersion":2,"revision":0,"household":[%s],%s}
+                """.formatted(members, homes), token);
+
+        // Then: 그 한 명만 지워지고 남은 세대원·공동 소유 주택·다른 회원의 행은 그대로다.
+        assertThat(removed.statusCode()).as(removed.body()).isEqualTo(200);
+        assertThat(householdRows(id)).isEqualTo(keptRows);
+        assertThat(homeRows(id)).isEqualTo(homeRows);
+        assertThat(profileRows(otherId)).isEqualTo(otherRows);
+    }
+
+    @Test
     void guestDraftStringsAreStoredAsJsonValues() throws Exception {
-        // Given: 다른 비회원의 초안이 있다.
+        // Given: 전용 테스트 DB의 초안을 비우고 다른 비회원의 초안을 하나 만든다.
+        jdbc.update("delete from guest_draft");
         var other = post("/guest/draft", """
                 {"supportStatus":"NONE"}""", null);
         assertThat(other.statusCode()).isEqualTo(201);
@@ -314,7 +359,32 @@ class SqlInjectionDefenseIntegrationTest {
         return jdbc.queryForList("""
                 select row_to_json(p)::text from member_profile p where member_id = ?
                 union all select row_to_json(h)::text from member_owned_home h where member_id = ?
-                """, String.class, memberId, memberId);
+                union all select row_to_json(m)::text from member_household_member m where member_id = ?
+                """, String.class, memberId, memberId, memberId);
+    }
+
+    private List<String> householdRows(long memberId) {
+        return jdbc.queryForList("""
+                select row_to_json(m)::text from member_household_member m where member_id = ? order by sort_order
+                """, String.class, memberId);
+    }
+
+    private List<String> homeRows(long memberId) {
+        return jdbc.queryForList("""
+                select row_to_json(h)::text from member_owned_home h where member_id = ? order by sort_order
+                """, String.class, memberId);
+    }
+
+    private List<String> storedMemberKeys(long memberId) {
+        return jdbc.queryForList("select member_key from member_household_member where member_id = ? order by sort_order",
+                String.class, memberId);
+    }
+
+    private HttpResponse<String> importDraft(String token, HttpResponse<String> draft) throws Exception {
+        return send(authorized("/members/me/profile/import-draft", token)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .header("Cookie", draft.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0])
+                .POST(HttpRequest.BodyPublishers.ofString("{\"consent\":true,\"overwriteExisting\":false}")));
     }
 
     private List<String> rows(String table) {
