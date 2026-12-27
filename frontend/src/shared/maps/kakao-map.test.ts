@@ -259,6 +259,16 @@ describe('터치는 지도를 탭하기 전까지 페이지를 스크롤한다',
     expect(viewport.dataset.touch).toBe('open');
   });
 
+  it.each([
+    [10, 'open'],
+    [11, 'locked'],
+  ])('한 손가락이 %ipx 움직이고 떨어지면 %s 상태가 된다', (distance, expected) => {
+    touch('touchstart', [[50, 50]], inner());
+    touch('touchmove', [[50, 50 + distance]], inner());
+    touch('touchend', [[50, 50 + distance]], inner());
+    expect(viewport.dataset.touch).toBe(expected);
+  });
+
   it('지도 밖에 닿은 손가락과의 두 손가락 조작도 탭이 아니다', () => {
     touch('touchstart', [[50, 50]], inner());
     touch(

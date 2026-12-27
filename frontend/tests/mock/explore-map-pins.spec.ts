@@ -17,6 +17,11 @@ async function setupKakaoMapStub(page: Page) {
               this.el = el;
               el.style.position = 'relative';
               el.style.background = '#e9efe9';
+              // 실제 SDK처럼 안쪽 요소가 touch-action: none과 touchmove preventDefault로 스크롤을 막습니다.
+              const tiles = document.createElement('div');
+              tiles.style.cssText = 'position:absolute;inset:0;touch-action:none';
+              tiles.addEventListener('touchmove', (event) => event.preventDefault(), { passive: false });
+              el.append(tiles);
             }
             relayout() {}
             setCenter() {}
