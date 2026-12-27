@@ -204,6 +204,9 @@ test.describe('터치 화면', () => {
     await expect(hint).toBeVisible();
     await expect(hint).toBeHidden();
 
+    // 관성으로 지도가 화면 밖에 있으면 tap()이 스크롤한 직후 눌러, 스크롤을 멈추는 탭으로 무시됩니다.
+    await map.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(500);
     await map.tap({ position: { x: 40, y: 60 } });
     await expect(map).toHaveAttribute('data-touch', 'open');
     await page.getByRole('heading', { name: '청약 공고 탐색' }).tap();
