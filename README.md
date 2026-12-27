@@ -18,7 +18,7 @@
 KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2027-01-07).
 
 > [!IMPORTANT]
-> **개발 중입니다.** 전체 MVP 44개 API 중 **39개가 구현**됐습니다(첫 통합 7개, 지역별 공고 수 1개, 알림·수신 설정 4개, 가입·로그인·세션 4개, 이메일 확인·비밀번호 재설정 4개, 프로필·선호 4개, 비회원 입력 이관 1개, 관심 공고 3개, 시설·도보 2개, 관리자 2개, 자격 요약·가점 2개, 회원 탈퇴 1개, 카카오 로그인·연결 3개, 맞춤 추천 1개). 나머지 5개는 요청 검증·보안·DB 저장 기반까지 연결된 스켈레톤(`501`) 상태입니다. 기본 설정에서 `demo`는 공고 조회·지역별 공고 수 3개, 비회원 입력 4개, 자격 분석 1개, 추천·자격 요약·가점·시설·도보 5개, 가입·로그인·세션 4개, 관심 공고 3개, 알림 4개(`demo` 단독 프로필)로 총 24개 API를 엽니다. 자격 분석은 표본 공고 1건(해링턴 플레이스 문래)의 규칙만 등록돼 있고, 실제로 수집한 공고는 판정을 보류합니다. 청약홈 본청약과 LH 일반·사전청약 수집은 구현됐으나 정기 실행은 기본 꺼져 있습니다. 알림은 `demo`의 마감 알림까지 연결했고 실제 메일 수신([#308](https://github.com/kt-techup-back1/my-cheongyak/issues/308))과 배포 운영 검증([#213](https://github.com/kt-techup-back1/my-cheongyak/issues/213))은 남아 있습니다. ([상세 상태](#구현-상태))
+> **개발 중입니다.** 전체 MVP 44개 API 중 **39개가 구현**됐습니다(첫 통합 7개, 지역별 공고 수 1개, 알림·수신 설정 4개, 가입·로그인·세션 4개, 이메일 확인·비밀번호 재설정 4개, 프로필·선호 4개, 비회원 입력 이관 1개, 관심 공고 3개, 시설·도보 2개, 관리자 2개, 자격 요약·가점 2개, 회원 탈퇴 1개, 카카오 로그인·연결 3개, 맞춤 추천 1개). 나머지 5개는 요청 검증·보안·DB 저장 기반까지 연결된 스켈레톤(`501`) 상태입니다. 기본 설정에서 `demo`는 공고 조회·지역별 공고 수 3개, 비회원 입력 4개, 자격 분석 1개, 추천·자격 요약·가점·시설·도보 5개, 가입·로그인·세션 4개, 관심 공고 3개, 알림 4개(`demo` 단독 프로필)로 총 24개 API를 엽니다. 자격 분석은 표본 공고 1건(해링턴 플레이스 문래)의 규칙만 등록돼 있고, 실제로 수집한 공고는 판정을 보류합니다. 청약홈 본청약·잔여세대·임의공급과 LH 일반·사전청약 수집은 구현됐으나 정기 실행은 기본 꺼져 있습니다. 잔여세대·임의공급은 별도 설정을 켠 관리자 수동 수집에서만 실행됩니다. 알림은 `demo`의 마감 알림까지 연결했고 실제 메일 수신([#308](https://github.com/kt-techup-back1/my-cheongyak/issues/308))과 배포 운영 검증([#213](https://github.com/kt-techup-back1/my-cheongyak/issues/213))은 남아 있습니다. ([상세 상태](#구현-상태))
 
 ## 해결하려는 문제
 
@@ -73,7 +73,7 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 | 주변 시설·도보 경로 | `GET /announcements/{id}/complexes/{complexId}/facilities`, `…/{facilityId}/walking-route` (2개) | ✅ 구현(개발·`demo` 기본 켜짐, `GUEST_API_ENABLED`, 운영은 열리지 않음). 시설 데이터 적재 전 | [#190](https://github.com/kt-techup-back1/my-cheongyak/issues/190), 데이터 [#257](https://github.com/kt-techup-back1/my-cheongyak/issues/257) |
 | 관리자 수동 수집 | `POST /admin/announcements/sync` | ✅ 동작(개발 프로필, `ADMIN` 권한, 비동기 접수 `202`·중복 차단 `409`) | [#189](https://github.com/kt-techup-back1/my-cheongyak/issues/189) |
 | 관리자 취소 확정 | `POST /admin/announcements/{id}/cancellation` | ✅ 구현(개발 프로필, `ADMIN` 권한) | [#235](https://github.com/kt-techup-back1/my-cheongyak/issues/235) |
-| 청약홈·LH 공고 수집 | (API 아님, 배치) | ✅ 청약홈 본청약(규제지역 값 포함)·LH 일반/사전청약 수집·저장·개정·누락 처리 구현(정기 실행 기본 꺼짐). 공식 취소 자동 수집 없음 | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58), [#189](https://github.com/kt-techup-back1/my-cheongyak/issues/189) |
+| 청약홈·LH 공고 수집 | (API 아님, 배치) | ✅ 청약홈 본청약(규제지역 값 포함)·잔여세대·임의공급(수동 수집 전용, 기본 꺼짐)·LH 일반/사전청약 수집·저장·개정·누락 처리 구현(정기 실행 기본 꺼짐). 공식 취소 자동 수집 없음 | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58), [#189](https://github.com/kt-techup-back1/my-cheongyak/issues/189) |
 
 ### 스켈레톤 완료 · 구현 중/예정 (5개 API, `501`)
 
