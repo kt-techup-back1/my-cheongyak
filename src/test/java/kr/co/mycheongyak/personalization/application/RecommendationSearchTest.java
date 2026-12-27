@@ -36,10 +36,13 @@ import java.time.Duration;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 
 import static kr.co.mycheongyak.eligibility.application.EligibilityResult.DeferralCause.UNSUPPORTED_SUPPLY;
@@ -54,9 +57,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -84,6 +89,8 @@ class RecommendationSearchTest {
         when(announcements.findActiveCandidates(anyLong(), anyInt())).thenAnswer(call -> notices.stream()
                 .filter(notice -> notice.announcementId() > call.<Long>getArgument(0))
                 .limit(call.<Integer>getArgument(1)).toList());
+        when(announcements.findActiveCandidatesByIds(any())).thenAnswer(call -> notices.stream()
+                .filter(notice -> call.<Collection<Long>>getArgument(0).contains(notice.announcementId())).toList());
         when(answers.findMemberAnswers(42)).thenReturn(Optional.of(mock()));
         when(location.findNearby(any(), any())).thenAnswer(call -> nearby.getOrDefault(
                 call.<AnnouncementQueryService.ComplexLocation>getArgument(0).complexId(), List.of()));
@@ -303,6 +310,55 @@ class RecommendationSearchTest {
                 .isInstanceOfSatisfying(ApiException.class, error ->
                         assertThat(error.status()).isEqualTo(501));
         verifyNoInteractions(announcements, analysis);
+    }
+
+    @Test
+    void candidateIdsDropOnlyNoticesWhereEveryRouteIsNotMet() {
+        // Given: 충족, 판단 보류, 결과 없음, 일부 공급만 미충족, 모두 미충족, 접수가 끝난 충족 공고다.
+        add(notice(1).build(), met(1, 0));
+        add(notice(2).build(), review(2, 0, UNSUPPORTED_SUPPLY));
+        add(notice(3).build());
+        add(notice(4).supplies("GENERAL", "NEWLYWED").build(), notMet(4, 0));
+        add(notice(5).build(), notMet(5, 0));
+        add(notice(6).receipt(TODAY.minusDays(9), TODAY.minusDays(1)).build(), met(6, 0));
+
+        // When·Then: 캘린더 일정을 잃지 않도록 확정 미충족인 5번만 빠진다.
+        assertThat(candidates(1L, 2L, 3L, 4L, 5L, 6L)).containsExactlyInAnyOrder(1L, 2L, 3L, 4L, 6L);
+    }
+
+    @Test
+    void candidateIdsStayWithinTheRequestAndSkipPreferencesAndWalking() {
+        // Given: 2번은 요청하지 않고, 99번은 활성 공고 조회에 없다. 시설 선호가 있는 회원이다.
+        preferences("PARK");
+        add(located(1).build(), met(1, 0));
+        add(located(2).build(), met(2, 0));
+        walk(1, FacilityCategory.PARK, 100);
+
+        assertThat(candidates(1L, 99L)).containsExactly(1L);
+        verifyNoInteractions(profiles, answers, location);
+    }
+
+    @Test
+    void emptyRequestReadsAndAnalyzesNothing() {
+        assertThat(candidates()).isEmpty();
+        verifyNoInteractions(announcements, analysis);
+    }
+
+    @Test
+    void candidateIdsReadInBatchesButAnalyzeOnce() {
+        // Given: 배치 크기(200)보다 많은 450건을 요청한다.
+        LongStream.rangeClosed(1, 450).forEach(id -> add(notice(id).build(), met(id, 0)));
+
+        var found = search.findCandidateAnnouncementIds(MEMBER,
+                LongStream.rangeClosed(1, 450).boxed().collect(Collectors.toSet()));
+
+        assertThat(found).hasSize(450);
+        verify(announcements, times(3)).findActiveCandidatesByIds(argThat(ids -> ids.size() <= 200));
+        verify(analysis, times(1)).analyzeNotices(any(), any());
+    }
+
+    private Set<Long> candidates(Long... ids) {
+        return search.findCandidateAnnouncementIds(MEMBER, Set.of(ids));
     }
 
     private void add(CandidateNotice notice, SupplyEligibilityResult... results) {

@@ -39,9 +39,14 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.LongStream;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -90,6 +95,7 @@ class RecommendationSearchIntegrationTest {
     @MockitoBean WalkingRouteProvider routes;
     @Autowired MemberProfileService profiles;
     @Autowired RecommendationSearch search;
+    @Autowired PersonalizationMvpService recommendations;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManagerFactory entities;
 
@@ -223,6 +229,48 @@ class RecommendationSearchIntegrationTest {
         assertThat(query(member, 0).walkingEvaluation()).isNull();
         assertThat(query(other, 0).items()).first().satisfies(item ->
                 assertThat(item.livingEnvironmentStatus()).isEqualTo(MatchItemLivingEnvironmentStatus.NOT_EVALUATED));
+    }
+
+    @Test
+    void candidateIdsUseBatchedSqlWithoutWalking(TestReporter report) {
+        // Given: 시설 선호가 있는 회원이 접수가 끝난 원본(1024)까지 3,000건을 요청한다.
+        var member = member("PARK", "SUBWAY", "MEDICAL");
+        var statistics = entities.unwrap(SessionFactory.class).getStatistics();
+        statistics.clear();
+        long started = System.nanoTime();
+
+        var found = recommendations.findCandidateAnnouncementIds(member, allIds());
+
+        long millis = Duration.ofNanos(System.nanoTime() - started).toMillis();
+        report.publishEntry(Map.of("sql", "" + statements(statistics), "millis", "" + millis));
+        assertThat(found).isEqualTo(allIds());
+        // Then: 공고 배치(15개)당 6개와 고정 조회뿐이며 도보 경로는 조회하지 않는다.
+        assertThat(statements(statistics)).isLessThanOrEqualTo(NOTICES / 200 * 6L + 15);
+        verifyNoInteractions(routes);
+    }
+
+    @Test
+    void candidateIdsExcludeInactiveAndSupersededNotices() {
+        // Given: 프로필이 없는 회원과, 원천에서 사라진 비활성 공고(100001)·정정으로 대체된 공고(100002)다.
+        long id = jdbc.queryForObject("insert into member (created_at, updated_at) values (now(), now()) returning id",
+                Long.class);
+        jdbc.update("update announcement set source_status = 'MISSING_UNCONFIRMED' where id = 100001");
+        jdbc.update("update announcement set superseded_by_announcement_id = 100003 where id = 100002");
+        try {
+            var found = recommendations.findCandidateAnnouncementIds(new AnalysisIdentity.Member(id),
+                    Set.of(100001L, 100002L, 100003L, 999999L));
+
+            // Then: 판단 보류인 활성 공고만 남고 요청하지 않은 공고는 없다.
+            assertThat(found).containsExactly(100003L);
+        } finally {
+            jdbc.update("update announcement set source_status = 'ACTIVE' where id = 100001");
+            jdbc.update("update announcement set superseded_by_announcement_id = null where id = 100002");
+        }
+    }
+
+    private static Set<Long> allIds() {
+        return Stream.concat(Stream.of(1024L), LongStream.range(1, NOTICES).mapToObj(n -> 100000 + n))
+                .collect(Collectors.toSet());
     }
 
     private DiscoveryPage query(AnalysisIdentity member, int page) {
