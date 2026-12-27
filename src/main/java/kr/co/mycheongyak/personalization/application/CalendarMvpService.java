@@ -61,11 +61,12 @@ public class CalendarMvpService {
                                              ScheduleType eventType) {
         Set<String> selected = effectiveRegions(identity, regions);
         Set<Long> allowed = scopeIds(identity, scope);
+        // 정정 대체본과 비활성 공고는 공고 도메인의 공개 조회에서 제외합니다.
+        var official = announcements.findOfficialSchedules(from, to);
         if (allowed != null && allowed.isEmpty()) {
             return List.of();
         }
-        // 정정 대체본과 비활성 공고는 공고 도메인의 공개 조회에서 제외합니다.
-        return announcements.findOfficialSchedules(from, to).stream()
+        return official.stream()
                 .filter(row -> selected.isEmpty() || selected.contains(row.region()))
                 .filter(row -> eventType == null || eventType.name().equals(row.eventType()))
                 .filter(row -> allowed == null || allowed.contains(row.announcementId()))
