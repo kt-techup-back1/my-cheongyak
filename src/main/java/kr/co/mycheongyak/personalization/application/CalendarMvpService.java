@@ -41,6 +41,9 @@ public class CalendarMvpService {
 
     public CalendarDays calendar(AnalysisIdentity identity, CalendarScope scope, LocalDate from, LocalDate to,
                                  List<Region> regions, ScheduleType eventType) {
+        if (to.isBefore(from) || java.time.temporal.ChronoUnit.DAYS.between(from, to) >= 366) {
+            throw ApiException.invalidRequest();
+        }
         var schedules = schedules(identity, scope, from, to, regions, eventType);
         return new CalendarDays(from.datesUntil(to.plusDays(1))
                 .map(day -> new DayCount(day, (int) schedules.stream()
@@ -96,7 +99,7 @@ public class CalendarMvpService {
         // 추천은 기존 검색 계약을 재사용하며 일정 자체는 공식 공고 조회에서 가져옵니다.
         var first = recommendations.search(identity, candidateQuery(0));
         var ids = new HashSet<Long>();
-        int pages = (first.totalElements() + 49) / 50;
+        int pages = (int) (((long) first.totalElements() + 49) / 50);
         for (int page = 0; page < pages; page++) {
             var found = page == 0 ? first : recommendations.search(identity, candidateQuery(page));
             for (var item : found.items()) {
