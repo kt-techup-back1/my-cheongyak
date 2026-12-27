@@ -27,6 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -155,12 +156,14 @@ public class AnnouncementImportService {
      */
     private final TransactionTemplate transaction;
     private final ManualImportFence fence;
+    private final Clock clock;
 
     public AnnouncementImportService(AnnouncementRepository announcements, AnnouncementImportBatchRepository batches,
                                      NoticeComplexRepository complexes, NoticeHousingModelRepository models,
                                      NoticeSupplyRepository supplies, NoticeQuantityRepository quantities,
-                                     NoticeScheduleRepository schedules, TransactionTemplate transaction) {
-        this(announcements, batches, complexes, models, supplies, quantities, schedules, transaction, null);
+                                     NoticeScheduleRepository schedules, TransactionTemplate transaction,
+                                     Clock clock) {
+        this(announcements, batches, complexes, models, supplies, quantities, schedules, transaction, null, clock);
     }
 
     @Autowired
@@ -168,7 +171,7 @@ public class AnnouncementImportService {
                                      NoticeComplexRepository complexes, NoticeHousingModelRepository models,
                                      NoticeSupplyRepository supplies, NoticeQuantityRepository quantities,
                                      NoticeScheduleRepository schedules, TransactionTemplate transaction,
-                                     ManualImportFence fence) {
+                                     ManualImportFence fence, Clock clock) {
         this.fence = fence;
         this.announcements = announcements;
         this.batches = batches;
@@ -178,6 +181,7 @@ public class AnnouncementImportService {
         this.quantities = quantities;
         this.schedules = schedules;
         this.transaction = transaction;
+        this.clock = clock;
     }
 
     /** 관리자가 공식 근거로 확인한 공고 전체 취소를 반영합니다. */
@@ -187,7 +191,7 @@ public class AnnouncementImportService {
                 || !isOfficialCancellationUrl(evidence.officialUrl())
                 || NoticeLinks.publicLink(evidence.officialUrl()) == null
                 || evidence.publishedOn() == null
-                || evidence.publishedOn().isAfter(LocalDate.now(ZoneId.of("Asia/Seoul")))) {
+                || evidence.publishedOn().isAfter(LocalDate.now(clock.withZone(ZoneId.of("Asia/Seoul"))))) {
             throw ApiException.invalidRequest();
         }
         String source = announcements.findById(announcementId)
@@ -205,7 +209,7 @@ public class AnnouncementImportService {
             if ("CANCELED_CONFIRMED".equals(announcement.sourceStatus())) {
                 return false;
             }
-            Instant verifiedAt = Instant.now();
+            Instant verifiedAt = clock.instant();
             Map<String, Object> evidenceMap = buildCancellationEvidence(
                     announcement, evidence.officialUrl(), evidence.publishedOn(), verifiedAt, administratorId);
             OffsetDateTime changedAt = OffsetDateTime.ofInstant(verifiedAt, ZoneOffset.UTC);
