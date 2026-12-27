@@ -60,9 +60,9 @@ public class CalendarMvpService {
                                              LocalDate from, LocalDate to, List<Region> regions,
                                              ScheduleType eventType) {
         Set<String> selected = effectiveRegions(identity, regions);
-        Set<Long> allowed = scopeIds(identity, scope);
         // 정정 대체본과 비활성 공고는 공고 도메인의 공개 조회에서 제외합니다.
         var official = announcements.findOfficialSchedules(from, to);
+        Set<Long> allowed = scopeIds(identity, scope);
         if (allowed != null && allowed.isEmpty()) {
             return List.of();
         }
