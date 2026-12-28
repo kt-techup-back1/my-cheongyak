@@ -1,0 +1,112 @@
+Pager usage is off.
+PREPARE
+PREPARE
+=== force_custom_plan: visible_page(SEOUL, 20, 0) ===
+SET
+                                                                         QUERY PLAN                                                                         
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..10.06 rows=20 width=680) (actual time=0.017..0.047 rows=20 loops=1)
+   Buffers: shared hit=17
+   ->  Index Scan using announcement_latest_region_idx on announcement  (cost=0.29..1968.58 rows=4026 width=680) (actual time=0.016..0.046 rows=20 loops=1)
+         Index Cond: (region = 'SEOUL'::text)
+         Filter: (source_status <> 'CANCELED_CONFIRMED'::text)
+         Buffers: shared hit=17
+ Planning:
+   Buffers: shared hit=328
+ Planning Time: 0.661 ms
+ Execution Time: 0.074 ms
+(10 rows)
+
+=== force_generic_plan: visible_page(SEOUL, 20, 0) ===
+SET
+                                                                      QUERY PLAN                                                                       
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1073.36..1074.83 rows=585 width=680) (actual time=2.536..2.538 rows=20 loops=1)
+   Buffers: shared hit=532
+   ->  Sort  (cost=1071.90..1086.52 rows=5848 width=680) (actual time=2.535..2.536 rows=20 loops=1)
+         Sort Key: notice_date DESC NULLS LAST, id DESC
+         Sort Method: top-N heapsort  Memory: 42kB
+         Buffers: shared hit=532
+         ->  Seq Scan on announcement  (cost=0.00..706.00 rows=5848 width=680) (actual time=0.004..1.746 rows=4016 loops=1)
+               Filter: ((superseded_by_announcement_id IS NULL) AND (source_status <> 'CANCELED_CONFIRMED'::text) AND (($1 IS NULL) OR (region = $1)))
+               Rows Removed by Filter: 7984
+               Buffers: shared hit=526
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.048 ms
+ Execution Time: 2.555 ms
+(14 rows)
+
+=== force_custom_plan: visible_page(NULL, 20, 0) ===
+SET
+                                                          QUERY PLAN                                                          
+------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=985.68..985.73 rows=20 width=680) (actual time=3.657..3.659 rows=20 loops=1)
+   Buffers: shared hit=526
+   ->  Sort  (cost=985.68..1014.78 rows=11638 width=680) (actual time=3.657..3.657 rows=20 loops=1)
+         Sort Key: notice_date DESC NULLS LAST, id DESC
+         Sort Method: top-N heapsort  Memory: 42kB
+         Buffers: shared hit=526
+         ->  Seq Scan on announcement  (cost=0.00..676.00 rows=11638 width=680) (actual time=0.003..1.545 rows=11638 loops=1)
+               Filter: ((superseded_by_announcement_id IS NULL) AND (source_status <> 'CANCELED_CONFIRMED'::text))
+               Rows Removed by Filter: 362
+               Buffers: shared hit=526
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.058 ms
+ Execution Time: 3.672 ms
+(14 rows)
+
+=== force_generic_plan: visible_page(NULL, 20, 0) ===
+SET
+                                                                      QUERY PLAN                                                                       
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1073.36..1074.83 rows=585 width=680) (actual time=3.520..3.522 rows=20 loops=1)
+   Buffers: shared hit=526
+   ->  Sort  (cost=1071.90..1086.52 rows=5848 width=680) (actual time=3.520..3.521 rows=20 loops=1)
+         Sort Key: notice_date DESC NULLS LAST, id DESC
+         Sort Method: top-N heapsort  Memory: 42kB
+         Buffers: shared hit=526
+         ->  Seq Scan on announcement  (cost=0.00..706.00 rows=5848 width=680) (actual time=0.002..1.474 rows=11638 loops=1)
+               Filter: ((superseded_by_announcement_id IS NULL) AND (source_status <> 'CANCELED_CONFIRMED'::text) AND (($1 IS NULL) OR (region = $1)))
+               Rows Removed by Filter: 362
+               Buffers: shared hit=526
+ Planning Time: 0.003 ms
+ Execution Time: 3.538 ms
+(12 rows)
+
+=== force_custom_plan: visible_count(SEOUL) ===
+SET
+                                                                QUERY PLAN                                                                
+------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=716.07..716.08 rows=1 width=8) (actual time=1.131..1.131 rows=1 loops=1)
+   Buffers: shared hit=526
+   ->  Seq Scan on announcement  (cost=0.00..706.00 rows=4026 width=0) (actual time=0.002..1.021 rows=4016 loops=1)
+         Filter: ((superseded_by_announcement_id IS NULL) AND (source_status <> 'CANCELED_CONFIRMED'::text) AND (region = 'SEOUL'::text))
+         Rows Removed by Filter: 7984
+         Buffers: shared hit=526
+ Planning:
+   Buffers: shared hit=5
+ Planning Time: 0.044 ms
+ Execution Time: 1.145 ms
+(10 rows)
+
+=== force_generic_plan: visible_count(SEOUL) ===
+SET
+                                                                   QUERY PLAN                                                                    
+-------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=720.62..720.63 rows=1 width=8) (actual time=1.177..1.177 rows=1 loops=1)
+   Buffers: shared hit=526
+   ->  Seq Scan on announcement  (cost=0.00..706.00 rows=5848 width=0) (actual time=0.002..1.069 rows=4016 loops=1)
+         Filter: ((superseded_by_announcement_id IS NULL) AND (source_status <> 'CANCELED_CONFIRMED'::text) AND (($1 IS NULL) OR (region = $1)))
+         Rows Removed by Filter: 7984
+         Buffers: shared hit=526
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.021 ms
+ Execution Time: 1.180 ms
+(10 rows)
+
+DEALLOCATE
+DEALLOCATE
+SET

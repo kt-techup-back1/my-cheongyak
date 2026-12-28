@@ -43,7 +43,8 @@ class GuestApiProfileIntegrationTest {
     private static final String DRAFT = "/guest/draft";
     private static final JsonMapper JSON = new JsonMapper();
 
-    private static final Set<String> PUBLIC_READS = Set.of("listAnnouncements", "getAnnouncement");
+    private static final Set<String> PUBLIC_READS = Set.of("listAnnouncements", "getAnnouncement",
+            "getAnnouncementMapSummary");
     private static final Set<String> GUEST = Set.of("createGuestDraft", "getGuestDraft", "replaceGuestDraft",
             "deleteGuestDraft", "analyzeGuestEligibility");
     /** 비회원 입력과 같은 설정을 따르지만 프로필 없는 운영에서는 설정을 켜도 닫혀 있는 API입니다(#378). */
@@ -54,6 +55,8 @@ class GuestApiProfileIntegrationTest {
             "/announcements/1024/supplies/2050/score");
     /** 각자의 설정으로 여는 API입니다. SignInProfileIntegrationTest·AlertApiProfileIntegrationTest가 검사합니다. */
     private static final Set<String> SIGN_IN = Set.of("signUp", "login", "reissue", "logout");
+    private static final Set<String> NOTIFICATIONS = Set.of("listMyNotifications", "markMyNotificationRead",
+            "getMyNotificationSettings", "replaceMyNotificationSettings");
     private static final Set<String> INTERESTS = Set.of("listMyInterests", "saveMyInterest", "removeMyInterest");
 
     @Container
@@ -66,7 +69,8 @@ class GuestApiProfileIntegrationTest {
         try (var app = start(profiles); var client = HttpClient.newHttpClient()) {
             loadMunrae(app);
 
-            var list = send(client, app, "GET", "/announcements?region=SEOUL", null, null);
+            // 같은 DB에 local 가상 공고가 있을 수 있고 그 공고일은 매일 바뀝니다. 문래가 다음 페이지로 밀리지 않게 최대 크기로 조회합니다.
+            var list = send(client, app, "GET", "/announcements?region=SEOUL&size=50", null, null);
             assertThat(list.statusCode()).isEqualTo(200);
             String notice = find(JSON.readTree(list.body()).path("items"), "id", "1024").path("id").asString();
 
@@ -224,12 +228,12 @@ class GuestApiProfileIntegrationTest {
         }
     }
 
-    /** Given demo와 로그인한 회원 · When 열지 않은 모든 API를 호출 · Then 403입니다(미구현·관리자·프로필·알림). */
+    /** Given demo와 로그인한 회원 · When 열지 않은 모든 API를 호출 · Then 403입니다(미구현·관리자·프로필). */
     @ParameterizedTest
     @ValueSource(strings = {"demo", "development,demo"})
     void demoKeepsEveryOtherOperationClosed(String profiles) throws Exception {
         try (var app = start(profiles); var client = HttpClient.newHttpClient()) {
-            assertClosedExcept(client, app, PUBLIC_READS, GUEST, GUEST_ANALYSIS, SIGN_IN, INTERESTS);
+            assertClosedExcept(client, app, PUBLIC_READS, GUEST, GUEST_ANALYSIS, SIGN_IN, INTERESTS, NOTIFICATIONS);
         }
     }
 
@@ -273,7 +277,7 @@ class GuestApiProfileIntegrationTest {
             if (profiles.equals("demo")) {
                 var docs = HttpRequest.newBuilder(uri(app, "/").resolve("/dev/openapi")).build();
                 assertThat(client.send(docs, HttpResponse.BodyHandlers.ofString()).body())
-                        .contains("getAnnouncement").doesNotContain(GUEST_ANALYSIS);
+                        .contains("getAnnouncement", "getAnnouncementMapSummary").doesNotContain(GUEST_ANALYSIS);
             }
             assertThat(page(client, app)).contains("data-draft=\"off\"");
         }
@@ -301,7 +305,12 @@ class GuestApiProfileIntegrationTest {
                 closed.add(id);
             }
         }
-        assertThat(closed).contains("getMyProfile", "listMyNotifications", "requestAnnouncementSync", "getDashboard",
+        if (List.of(open).contains(NOTIFICATIONS)) {
+            assertThat(closed).doesNotContainAnyElementsOf(NOTIFICATIONS);
+        } else {
+            assertThat(closed).containsAll(NOTIFICATIONS);
+        }
+        assertThat(closed).contains("getMyProfile", "requestAnnouncementSync", "getDashboard",
                 "listAnnouncementMapPins", "estimateFinances", "startKakaoLogin");
         if (!List.of(open).contains(GUEST_ANALYSIS)) {
             assertThat(closed).containsAll(GUEST_ANALYSIS);

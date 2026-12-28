@@ -39,7 +39,7 @@ services:
       DATABASE_USERNAME: mycheongyak
       DATABASE_PASSWORD: local-only-placeholder
       SERVICE_ORIGIN: http://localhost:8080
-      NAVER_MAPS_WEB_CLIENT_ID: ${NAVER_MAPS_WEB_CLIENT_ID:-}
+      KAKAO_MAPS_JS_KEY: ${KAKAO_MAPS_JS_KEY:-}
     ports:
       # 개발용 API가 열리므로 내 PC에서만 접속하게 합니다.
       - "127.0.0.1:8080:8080"

@@ -141,18 +141,18 @@ class EligibilitySummaryTest {
         var service = spy(new MemberEligibilityService(announcements, profiles, rules, new EligibilityEvaluator(rules), clock));
         var unanswered = new DisqualifiedWinPolicy.History(null, null);
         var answers = new DisqualifiedWinPolicy.Answers(unanswered, unanswered);
-        doReturn(confirmed("NOT_MET")).when(service).evaluate(source, profile, ApplicantRole.SELF, date, answers);
+        doReturn(confirmed("NOT_MET")).when(service).evaluate(source, profile, ApplicantRole.SELF, date, answers, true);
         doReturn(confirmed("NEEDS_REVIEW")).when(service)
-                .evaluate(source, profile, ApplicantRole.SPOUSE, date, answers);
+                .evaluate(source, profile, ApplicantRole.SPOUSE, date, answers, true);
 
         // When
         var counts = service.summarize(new AnalysisIdentity.Member(42));
 
         // Then: 단독 신청이면 배우자 명의 판정을 수행하지 않고 본인의 미충족을 유지한다.
         assertThat(counts.groups()).contains(new AnalysisGroup(AnalysisGroupType.MAIN, 1, 0, needsReview, notMet));
-        verify(service).evaluate(source, profile, ApplicantRole.SELF, date, answers);
+        verify(service).evaluate(source, profile, ApplicantRole.SELF, date, answers, true);
         verify(service, times(applyingWith == ApplyingWith.ALONE ? 0 : 1))
-                .evaluate(source, profile, ApplicantRole.SPOUSE, date, answers);
+                .evaluate(source, profile, ApplicantRole.SPOUSE, date, answers, true);
     }
 
     private static EligibilityResult confirmed(String status) {

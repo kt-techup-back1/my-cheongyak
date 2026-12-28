@@ -129,8 +129,8 @@ class DevelopmentDocsControllerTest {
 
         DevelopmentDocsController.addApprovedOperations((ObjectNode) demo, contract("openapi.yaml"));
 
-        expected.addAll(Set.of("searchRecommendations", "summarizeEligibility", "analyzeScore",
-                "listNearbyFacilities", "getWalkingRoute"));
+        expected.addAll(Set.of("getAnnouncementMapSummary", "searchRecommendations", "summarizeEligibility",
+                "analyzeScore", "listNearbyFacilities", "getWalkingRoute"));
         assertThat(operationIds(demo)).isEqualTo(expected);
         assertThat(demo.at("/paths/~1announcements")).isEqualTo(firstIntegration);
         assertThat(demo.findValuesAsString("$ref")).isNotEmpty().allSatisfy(reference ->

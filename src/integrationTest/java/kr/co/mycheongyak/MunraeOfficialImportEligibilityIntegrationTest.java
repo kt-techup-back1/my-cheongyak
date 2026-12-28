@@ -1,16 +1,24 @@
 package kr.co.mycheongyak;
 
+import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.AnalysisGroupType;
+import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.ScoreResultStatus;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult;
 import kr.co.mycheongyak.eligibility.application.MemberEligibilityService;
 import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeMapper;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryQuery;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryScope;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemAnalysisState;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemEligibilityStatus;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -110,6 +118,9 @@ class MunraeOfficialImportEligibilityIntegrationTest {
     @Autowired
     MemberEligibilityService eligibility;
 
+    @Autowired
+    PersonalizationMvpService personalization;
+
     @BeforeEach
     void resetDatabase() {
         jdbc.execute("""
@@ -185,6 +196,57 @@ class MunraeOfficialImportEligibilityIntegrationTest {
         assertThat(selections.get("INSTITUTION_RECOMMENDATION").noticeRuleSetKey()).isNull();
     }
 
+    @Test
+    void importingOfficialMunraeWithSourceCodesIntoEmptyDatabaseEvaluatesVerifiedEligibility() {
+        var member = insertEligibleMember();
+        ObjectNode detail = officialMunraeDetail()
+                .put("HOUSE_SECD", "01")
+                .put("HOUSE_DTL_SECD", "01")
+                .put("RENT_SECD", "0");
+
+        syncNotice(detail, officialMunraeModels());
+
+        Long noticeId = jdbc.queryForObject(
+                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000560'",
+                Long.class);
+        assertThat(noticeId).isNotNull();
+        assertThat(jdbc.queryForObject("select housing_type from announcement where id = ?", String.class, noticeId))
+                .isEqualTo("PRIVATE_APT");
+        assertThat(jdbc.queryForObject("select notice_fingerprint from announcement where id = ?", String.class, noticeId))
+                .isEqualTo(OFFICIAL_FINGERPRINT);
+
+        Map<String, EligibilityResult> results = analyzeAllSupplies(member, noticeId);
+        assertThat(results).containsOnlyKeys(ALL_SUPPLY_TYPES);
+        for (String type : VERIFIED_SUPPLY_TYPES) {
+            EligibilityResult result = results.get(type);
+            assertThat(result.reason()).as(type + " reason").isNotIn("UNSUPPORTED_SUPPLY", "RULE_NOT_VERIFIED");
+            assertThat(result.noticeRuleSetKey()).as(type + " noticeRuleSetKey")
+                    .startsWith("NOTICE:CHEONGYAKHOME:2026000560:2026000560:");
+        }
+
+        long generalSupplyId = jdbc.queryForObject(
+                "select id from announcement_supply where announcement_id = ? and type = 'GENERAL'",
+                Long.class, noticeId);
+        var score = eligibility.score(member, noticeId, generalSupplyId);
+        assertThat(score.status()).isEqualTo(ScoreResultStatus.AVAILABLE);
+        assertThat(score.ruleVersion()).isNotBlank();
+
+        var summary = eligibility.summarize(member);
+        var mainGroup = summary.groups().stream()
+                .filter(g -> g.type() == AnalysisGroupType.MAIN).findFirst().orElseThrow();
+        assertThat(mainGroup.total()).isEqualTo(1);
+        assertThat(mainGroup.met()).isEqualTo(1);
+        assertThat(mainGroup.notMet()).isZero();
+        assertThat(mainGroup.needsReview()).isZero();
+
+        var recommendation = personalization.search(member, new DiscoveryQuery(
+                DiscoveryScope.ALL, null, null, null, null, null, null, null, null, null, null, null, 0, 20));
+        assertThat(recommendation.items()).singleElement().satisfies(item -> {
+            assertThat(item.eligibilityStatus()).isEqualTo(MatchItemEligibilityStatus.MET);
+            assertThat(item.analysisState()).isEqualTo(MatchItemAnalysisState.ELIGIBLE);
+        });
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"schedule", "area", "supplyCount"})
     void alteredOfficialResponseDefersRulesUntilReverified(String mutation) {
@@ -211,8 +273,22 @@ class MunraeOfficialImportEligibilityIntegrationTest {
 
     @Test
     void otherSeoulNoticeDoesNotReceiveMunraeRules() {
+        assertNewPrivateAptAnalysis("Y", RegulationStatus.REGULATED);
+    }
+
+    @Test
+    void newlyCollectedUnregulatedPrivateAptUsesCommonGeneralRules() {
+        assertNewPrivateAptAnalysis("N", RegulationStatus.NOT_REGULATED);
+    }
+
+    private void assertNewPrivateAptAnalysis(String adjustmentArea, RegulationStatus expected) {
         var member = insertEligibleMember();
         ObjectNode otherDetail = officialMunraeDetail()
+                .put("HOUSE_SECD", "01")
+                .put("HOUSE_DTL_SECD", "01")
+                .put("RENT_SECD", "0")
+                .put("SPECLT_RDN_EARTH_AT", "N")
+                .put("MDAT_TRGET_AREA_SECD", adjustmentArea)
                 .put("HOUSE_MANAGE_NO", "2026000999")
                 .put("PBLANC_NO", "2026000999")
                 .put("HOUSE_NM", "서울 다른 단지")
@@ -224,17 +300,30 @@ class MunraeOfficialImportEligibilityIntegrationTest {
 
         syncNotice(otherDetail, otherModels);
 
-        Long noticeId = jdbc.queryForObject(
-                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000999'",
-                Long.class);
-        assertThat(noticeId).isNotNull();
+        var stored = jdbc.queryForMap("""
+                select id, housing_type, speculative_overheated, adjustment_area
+                from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000999'
+                """);
+        assertThat(stored).containsEntry("housing_type", "PRIVATE_APT")
+                .containsEntry("speculative_overheated", "N")
+                .containsEntry("adjustment_area", adjustmentArea);
+        long noticeId = ((Number) stored.get("id")).longValue();
         Map<String, RuleSetCatalog.Selection> selections = selectRulesForAllSupplies(noticeId);
+        assertThat(selections.get("GENERAL").commonGeneralRegulation()).isEqualTo(expected);
         for (String type : ALL_SUPPLY_TYPES) {
             assertThat(selections.get(type).noticeRuleSetKey()).as("selectMember " + type).isNull();
         }
 
-        jdbc.update("update announcement set housing_type = 'PRIVATE_APT' where id = ?", noticeId);
-        assertOnlyCommonGeneralRules(analyzeAllSupplies(member, noticeId));
+        var results = analyzeAllSupplies(member, noticeId);
+        assertOnlyCommonGeneralRules(results);
+        var checks = results.get("GENERAL").checks();
+        assertThat(checks).anyMatch(c -> "DISQUALIFIED_WIN".equals(c.conditionCode()) && "MET".equals(c.status()));
+        if (expected == RegulationStatus.REGULATED) {
+            assertThat(checks).anyMatch(c -> "HOUSEHOLDER".equals(c.conditionCode()) && "MET".equals(c.status()));
+        } else {
+            assertThat(checks).extracting(c -> c.conditionCode())
+                    .doesNotContain("HOUSEHOLDER", "HOUSEHOLD_UNDER_TWO_HOMES", "NO_RECENT_WIN");
+        }
     }
 
     // 06-1 §2. 지문이 다르면 문래의 거주기간·특별공급 규칙은 재사용하지 않는다.

@@ -1,6 +1,12 @@
 package kr.co.mycheongyak;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.eligibility.application.EligibilityResult;
+import kr.co.mycheongyak.eligibility.application.MemberEligibilityService;
+import kr.co.mycheongyak.eligibility.domain.EligibilityEvaluator;
+import kr.co.mycheongyak.eligibility.domain.GochonTestCatalog;
+import kr.co.mycheongyak.eligibility.domain.PostTestCatalog;
+import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Cancellation;
@@ -22,8 +28,14 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResul
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
+import kr.co.mycheongyak.housing.application.ManualImportRun.Stage;
 import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
+import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeMapper;
+import kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
+import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
+import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -40,16 +52,28 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * 공고를 수집·재수집할 때 저장 상태가 어떻게 바뀌는지 확인하는 테스트입니다(담당: 강영훈).
@@ -64,6 +88,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("test")
 @Testcontainers
 class AnnouncementSyncTest {
+    private static final String SEOUL_OPTIONAL_UNKNOWN_FINGERPRINT =
+            "4e06def3a73d89ec8d9ca6161e985bf7c526233e59815100d294adf570dd8a94";
+    private static final String GOCHON_OPTIONAL_UNKNOWN_FINGERPRINT =
+            "1c02fbd8f6fe3193c654399d842deb5d71dcdfb6d578c4eb7ec7d36eca6f81ca";
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
 
@@ -259,6 +288,982 @@ class AnnouncementSyncTest {
                 .isEqualTo("CANCELED_CONFIRMED");
     }
 
+    /** #215 고촌센트럴자이(15차)는 주택 세부 분류가 없어 PRIVATE_APT만으로 민영 판정을 시작하지 않는다. */
+    @Test
+    void optionalSupplyWithoutHousingDetailRemainsUnsupported() {
+        clearAnnouncementTables();
+        var sample = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile()).get("optionalSupply");
+        var row = sample.get("announcement");
+        assertThat(row.get("PBLANC_NO").asString()).isEqualTo("2026940275");
+        assertThat(row.get("HOUSE_SECD").asString()).isEqualTo("11");
+        assertThat(row.has("HOUSE_DTL_SECD")).isFalse();
+
+        var batch = optionalBatch(sample);
+        assertThat(batch.announcements()).singleElement()
+                .extracting(Notice::housingClassification).isEqualTo("UNKNOWN");
+        assertThat(importService.apply(batch)).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = '2026940275'""", Long.class);
+        Long general = supplyId(id, "GENERAL");
+        var source = queryService.requireEligibilitySource(id, general, null);
+        assertThat(source.housingType()).isEqualTo(HousingType.PRIVATE_APT);
+        assertThat(source.recruitment()).isEqualTo(new EligibilitySource.Recruitment(
+                EligibilitySource.RecruitmentType.REMAINING, EligibilitySource.RemainingSupplyKind.OPTIONAL_SUPPLY));
+        assertThat(source.supplyType()).isEqualTo("GENERAL");
+        assertThat(source.housingClassification()).isEqualTo("UNKNOWN");
+        assertThat(RuleSetCatalog.supportedRemainingKind(source)).isNull();
+
+        var catalog = new RuleSetCatalog();
+        var clock = Clock.fixed(Instant.parse("2026-12-23T00:10:00Z"), ZoneOffset.UTC);
+        var service = new MemberEligibilityService(queryService, mock(ProfileAnswerReader.class),
+                catalog, new EligibilityEvaluator(catalog), clock);
+        var result = service.analyzeSupply(new AnalysisIdentity.Member(1L), id, general, null);
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("UNSUPPORTED_SUPPLY");
+        assertThat(result.checks()).isEmpty();
+    }
+
+    @Test
+    void optionalSyncPersistsOnlySeoulAndGyeonggiWithCompleteEvidence(@Autowired AnnouncementSyncQueue queue) {
+        clearAnnouncementTables();
+        var client = mock(CheongyakHomeClient.class);
+        var scope = new Scope("manual-optional", null, null, Set.of("서울", "경기"));
+        for (String region : scope.regions()) {
+            when(client.fetchAnnouncements(null, null, region, 1))
+                    .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        }
+        var seoul = optionalSample("optional-2026940273");
+        var incheon = optionalSample("optional-2026940007");
+        var gyeonggi = optionalSample("remaining-optional");
+        var rows = List.of(seoul.get("announcement"), incheon.get("announcement"), gyeonggi.get("announcement"));
+        when(client.fetchOptionalAnnouncements(null, null, 1))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, rows.size(), rows));
+        for (var sample : List.of(seoul, gyeonggi)) {
+            var row = sample.get("announcement");
+            var models = new java.util.ArrayList<JsonNode>();
+            sample.get("models").forEach(models::add);
+            when(client.fetchOptionalModels(row.get("HOUSE_MANAGE_NO").asString(), row.get("PBLANC_NO").asString(), 1))
+                    .thenReturn(new CheongyakHomeClient.RawPage(1, true, models.size(), models));
+        }
+
+        var first = Instant.parse("2026-12-26T00:10:00Z");
+        assertOptionalSync(queue, client, scope, first, new SyncResult(2, 0, 0, 0, 0));
+        var seoulBefore = optionalNoticeState("2026940273");
+        var gochonBefore = optionalNoticeState("2026940275");
+
+        assertOptionalSync(queue, client, scope, first.plusSeconds(3600), new SyncResult(0, 0, 2, 0, 0));
+        var seoulLatest = assertOnlyLastSeenAdvanced("2026940273", seoulBefore, first);
+        var gochonLatest = assertOnlyLastSeenAdvanced("2026940275", gochonBefore, first);
+
+        var olderObservation = first.plusSeconds(1800);
+        assertOptionalSync(queue, client, scope, olderObservation, new SyncResult(0, 0, 2, 0, 0));
+        assertThat(optionalNoticeState("2026940273")).as("Seoul after older observation").isEqualTo(seoulLatest);
+        assertThat(optionalNoticeState("2026940275")).as("Gochon after older observation").isEqualTo(gochonLatest);
+
+        verify(client, times(3)).fetchOptionalAnnouncements(null, null, 1);
+        verify(client, times(3)).fetchOptionalModels("2026940273", "2026940273", 1);
+        verify(client, times(3)).fetchOptionalModels("2026940275", "2026940275", 1);
+    }
+
+    private record OptionalNoticeState(long id, Instant lastSeenAt, Instant updatedAt, long revision,
+            String fingerprint) { }
+
+    private OptionalNoticeState optionalNoticeState(String number) {
+        return jdbc.queryForObject("""
+                select id, last_seen_at, updated_at, revision, notice_fingerprint
+                from announcement where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = ?
+                """, (rs, index) -> new OptionalNoticeState(rs.getLong("id"),
+                rs.getObject("last_seen_at", OffsetDateTime.class).toInstant(),
+                rs.getObject("updated_at", OffsetDateTime.class).toInstant(),
+                rs.getLong("revision"), rs.getString("notice_fingerprint")), number);
+    }
+
+    private OptionalNoticeState assertOnlyLastSeenAdvanced(String number, OptionalNoticeState before,
+            Instant first) {
+        var after = optionalNoticeState(number);
+        assertThat(before.lastSeenAt()).as("first lastSeenAt %s", number).isEqualTo(first);
+        assertThat(after.lastSeenAt()).as("lastSeenAt %s", number).isEqualTo(before.lastSeenAt().plusSeconds(3600));
+        assertThat(after.id()).as("announcement id %s", number).isEqualTo(before.id());
+        assertThat(after.updatedAt()).as("updatedAt %s", number).isEqualTo(before.updatedAt());
+        assertThat(after.revision()).as("revision %s", number).isEqualTo(before.revision());
+        assertThat(after.fingerprint()).as("noticeFingerprint %s", number).isEqualTo(before.fingerprint());
+        return after;
+    }
+
+    private void assertOptionalSync(AnnouncementSyncQueue queue, CheongyakHomeClient client, Scope scope,
+            Instant observedAt, SyncResult expectedCounts) {
+        var clock = Clock.fixed(observedAt, ZoneOffset.UTC);
+        var now = OffsetDateTime.now(clock);
+        var job = new AnnouncementSyncJob(client, cheongyakHomeMapper, importService, clock);
+        long requestId = jdbc.queryForObject("""
+                insert into announcement_sync_request (source, status, requested_at)
+                values ('APPLYHOME', 'QUEUED', ?) returning id
+                """, Long.class, now);
+        try {
+            var run = queue.start(requestId, Set.of(Stage.APPLYHOME_MAIN, Stage.APPLYHOME_OPTIONAL), now).orElseThrow();
+            job.syncWithEvidence(run, Stage.APPLYHOME_MAIN, scope, List.of());
+            var result = job.syncWithEvidence(run, Stage.APPLYHOME_OPTIONAL, scope, List.of());
+            assertThat(queue.finish(run, now)).hasValue(AnnouncementSyncQueue.Completion.COMPLETED);
+
+            verify(client, never()).fetchOptionalModels(eq("2026940007"), any(), anyInt());
+            assertThat(result.counts()).isEqualTo(expectedCounts);
+            assertThat(result.outcome()).isEqualTo(Outcome.COMPLETE);
+            assertThat(jdbc.query("""
+                    select house_manage_no, region from announcement where source = 'CHEONGYAKHOME_OPTIONAL'
+                    """, (rs, index) -> List.of(rs.getString(1), rs.getString(2))))
+                    .containsExactlyInAnyOrder(List.of("2026940273", "SEOUL"), List.of("2026940275", "GYEONGGI"));
+            assertThat(jdbc.queryForObject("""
+                    select outcome from announcement_import_batch
+                    where id = ? and sync_request_id = ? and sync_stage = 'APPLYHOME_OPTIONAL'
+                      and received_row_count = 3 and distinct_source_key_count = 3 and expected_row_count = 3
+                    """, String.class, result.importBatchId(), requestId)).isEqualTo("COMPLETE");
+
+            var catalog = new RuleSetCatalog();
+            var service = new MemberEligibilityService(queryService, mock(ProfileAnswerReader.class),
+                    catalog, new EligibilityEvaluator(catalog), clock);
+            assertSyncedOptionalSupplyUnsupported(service, "2026940273", SEOUL_OPTIONAL_UNKNOWN_FINGERPRINT);
+            assertSyncedOptionalSupplyUnsupported(service, "2026940275", GOCHON_OPTIONAL_UNKNOWN_FINGERPRINT);
+        } finally {
+            jdbc.update("update announcement_sync_request set import_batch_id = null where id = ?", requestId);
+            jdbc.update("delete from announcement_import_batch where sync_request_id = ?", requestId);
+            jdbc.update("delete from announcement_sync_stage where sync_request_id = ?", requestId);
+            jdbc.update("delete from announcement_sync_request where id = ?", requestId);
+        }
+    }
+
+    private static void assertFirstOptionalVersion(EligibilitySource source, String number, String expectedFingerprint) {
+        assertThat(source.revision()).as("revision %s", number).isEqualTo(1L);
+        assertThat(source.noticeFingerprint()).as("noticeFingerprint %s", number).isEqualTo(expectedFingerprint);
+    }
+
+    private void assertSyncedOptionalSupplyUnsupported(MemberEligibilityService service, String number,
+            String expectedFingerprint) {
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = ?""", Long.class, number);
+        Long general = supplyId(id, "GENERAL");
+        var source = queryService.requireEligibilitySource(id, general, null);
+        assertFirstOptionalVersion(source, number, expectedFingerprint);
+        assertThat(source.housingType()).isEqualTo(HousingType.PRIVATE_APT);
+        assertThat(source.recruitment()).isEqualTo(new EligibilitySource.Recruitment(
+                EligibilitySource.RecruitmentType.REMAINING, EligibilitySource.RemainingSupplyKind.OPTIONAL_SUPPLY));
+        assertThat(source.supplyType()).isEqualTo("GENERAL");
+        assertThat(source.housingClassification()).as("housingClassification %s", number).isEqualTo("UNKNOWN");
+        assertThat(RuleSetCatalog.supportedRemainingKind(source)).isNull();
+
+        var decision = service.analyzeSupply(new AnalysisIdentity.Member(1L), id, general, null);
+        assertThat(decision.status()).as("status %s", number).isEqualTo("NEEDS_REVIEW");
+        assertThat(decision.reason()).as("reason %s", number).isEqualTo("UNSUPPORTED_SUPPLY");
+        assertThat(decision.checks()).isEmpty();
+    }
+
+    private JsonNode optionalSample(String name) {
+        return new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-" + name + "-sample.json").toFile()).get("optionalSupply");
+    }
+
+    @Test
+    void incheonOptionalImportStopsBeforeEligibilityOutsideSupportedRegions() {
+        clearAnnouncementTables();
+        var batch = optionalFixtureBatch("2026940007");
+        assertThat(batch.announcements()).singleElement().extracting(Notice::region).isEqualTo("인천");
+
+        assertThat(importService.apply(batch)).isEqualTo(new SyncResult(0, 0, 0, 0, 0));
+        assertThat(jdbc.queryForObject("select count(*) from announcement where house_manage_no = ?",
+                Long.class, "2026940007")).isZero();
+        assertThat(jdbc.queryForObject("select outcome from announcement_import_batch", String.class))
+                .isEqualTo("PARTIAL");
+    }
+
+    private AnnouncementBatch optionalFixtureBatch(String number) {
+        var sample = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-optional-" + number + "-sample.json").toFile()).get("optionalSupply");
+        var row = sample.get("announcement");
+        assertThat(row.get("PBLANC_NO").asString()).isEqualTo(number);
+        assertThat(row.get("HOUSE_SECD").asString()).isEqualTo("11");
+        assertThat(row.has("HOUSE_DTL_SECD")).isFalse();
+
+        var batch = optionalBatch(sample);
+        assertThat(batch.announcements()).singleElement()
+                .extracting(Notice::housingClassification).isEqualTo("UNKNOWN");
+        return batch;
+    }
+
+    @Test
+    void firstSeoulOptionalImportWithoutHousingDetailRemainsUnsupported() {
+        clearAnnouncementTables();
+        var batch = optionalFixtureBatch("2026940273");
+        assertThat(importService.apply(batch)).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = ?""", Long.class, "2026940273");
+        Long general = supplyId(id, "GENERAL");
+        var source = queryService.requireEligibilitySource(id, general, null);
+        assertThat(source.housingType()).isEqualTo(HousingType.PRIVATE_APT);
+        assertThat(source.recruitment()).isEqualTo(new EligibilitySource.Recruitment(
+                EligibilitySource.RecruitmentType.REMAINING, EligibilitySource.RemainingSupplyKind.OPTIONAL_SUPPLY));
+        assertThat(source.supplyType()).isEqualTo("GENERAL");
+        assertThat(source.housingClassification()).isEqualTo("UNKNOWN");
+        assertThat(RuleSetCatalog.supportedRemainingKind(source)).isNull();
+
+        var catalog = new RuleSetCatalog();
+        var clock = Clock.fixed(Instant.parse("2026-12-26T00:10:00Z"), ZoneOffset.UTC);
+        var service = new MemberEligibilityService(queryService, mock(ProfileAnswerReader.class),
+                catalog, new EligibilityEvaluator(catalog), clock);
+        var result = service.analyzeSupply(new AnalysisIdentity.Member(1L), id, general, null);
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("UNSUPPORTED_SUPPLY");
+        assertThat(result.checks()).isEmpty();
+        assertFirstOptionalVersion(source, "2026940273", SEOUL_OPTIONAL_UNKNOWN_FINGERPRINT);
+    }
+
+    /** #215 고촌 15차 실호출 표본을 빈 DB에 최초 저장한 값이며 민영 분류용 등록 근거로 사용하지 않는다. */
+    @Test
+    void firstGochonOptionalImportExposesRevisionAndNoticeFingerprint() {
+        clearAnnouncementTables();
+        var sample = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile()).get("optionalSupply");
+
+        assertThat(importService.apply(optionalBatch(sample))).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = '2026940275'""", Long.class);
+        var source = queryService.requireEligibilitySource(id, supplyId(id, "GENERAL"), null);
+
+        assertThat(source.housingClassification()).isEqualTo("UNKNOWN");
+        assertFirstOptionalVersion(source, "2026940275", GOCHON_OPTIONAL_UNKNOWN_FINGERPRINT);
+    }
+
+    @Test
+    void reimportingGochonWithAssumedPrivateClassificationRevisesFingerprint() {
+        clearAnnouncementTables();
+        var sample = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile()).get("optionalSupply");
+        assertThat(sample.get("announcement").has("HOUSE_DTL_SECD")).isFalse();
+        var original = optionalBatch(sample);
+        assertThat(importService.apply(original)).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = '2026940275'""", Long.class);
+        var before = queryService.requireEligibilitySource(id, supplyId(id, "GENERAL"), null);
+        assertThat(before.housingClassification()).isEqualTo("UNKNOWN");
+        assertThat(before.revision()).isEqualTo(1L);
+
+        // 실제 표본에 없는 민영 코드를 복사본에만 주입한다. 재수집 지문은 운영 등록 근거가 아니다.
+        JsonNode assumed = sample.deepCopy();
+        ((tools.jackson.databind.node.ObjectNode) assumed.get("announcement")).put("HOUSE_DTL_SECD", "01");
+        var hypothetical = optionalBatch(assumed);
+        assertThat(hypothetical.announcements().getFirst()).usingRecursiveComparison()
+                .ignoringFields("housingClassification").isEqualTo(original.announcements().getFirst());
+
+        assertThat(importService.apply(hypothetical)).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        var after = queryService.requireEligibilitySource(id, supplyId(id, "GENERAL"), null);
+        assertThat(after.housingClassification()).isEqualTo("PRIVATE");
+        assertThat(after.revision()).isEqualTo(before.revision() + 1L);
+        assertThat(after.noticeFingerprint()).isNotEqualTo(before.noticeFingerprint())
+                .isEqualTo("06141c50a1ab87daefbdd039f2587c53d2baf57634f1febccbb7c6964b6a403d");
+    }
+
+    @Test
+    void repeatedGochonImportWithAssumedPrivateClassificationKeepsRevisionAndFingerprint() {
+        clearAnnouncementTables();
+        var sample = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile()).get("optionalSupply");
+        assertThat(importService.apply(optionalBatch(sample))).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = '2026940275'""", Long.class);
+        var initial = queryService.requireEligibilitySource(id, supplyId(id, "GENERAL"), null);
+        assertThat(initial.housingClassification()).isEqualTo("UNKNOWN");
+        assertThat(initial.revision()).isEqualTo(1L);
+
+        // 실제 표본은 그대로 두고 민영으로 가정한 복사본을 두 번 매핑해 저장한다.
+        JsonNode assumed = sample.deepCopy();
+        ((tools.jackson.databind.node.ObjectNode) assumed.get("announcement")).put("HOUSE_DTL_SECD", "01");
+        assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        var revised = queryService.requireEligibilitySource(id, supplyId(id, "GENERAL"), null);
+        assertThat(revised.housingClassification()).isEqualTo("PRIVATE");
+        assertThat(revised.revision()).isEqualTo(2L);
+        assertThat(revised.noticeFingerprint()).isNotBlank().isNotEqualTo(initial.noticeFingerprint());
+
+        assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+        var repeated = queryService.requireEligibilitySource(id, supplyId(id, "GENERAL"), null);
+        assertThat(repeated.housingClassification()).isEqualTo("PRIVATE");
+        assertThat(repeated.revision()).isEqualTo(revised.revision());
+        assertThat(repeated.noticeFingerprint()).isEqualTo(revised.noticeFingerprint());
+    }
+
+    @Test
+    void registeredGochonReimportDefersForArticle56OnlyAfterNonRegulatedAreaIsConfirmed() {
+        clearAnnouncementTables();
+        var sample = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile()).get("optionalSupply");
+        assertThat(importService.apply(optionalBatch(sample))).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = '2026940275'""", Long.class);
+        var original = queryService.requireEligibilitySource(id, supplyId(id, "GENERAL"), null);
+        assertThat(original.housingClassification()).isEqualTo("UNKNOWN");
+
+        JsonNode assumed = sample.deepCopy();
+        var row = (tools.jackson.databind.node.ObjectNode) assumed.get("announcement");
+        row.put("HOUSE_DTL_SECD", "01");
+        assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        Long general = supplyId(id, "GENERAL");
+        var revised = queryService.requireEligibilitySource(id, general, null);
+        assertThat(revised.housingClassification()).isEqualTo("PRIVATE");
+        assertThat(revised.revision()).isEqualTo(2L);
+        assertThat(revised.noticeFingerprint()).isNotBlank().isNotEqualTo(original.noticeFingerprint());
+        var catalog = GochonTestCatalog.create(revised.revision(), revised.noticeFingerprint());
+        assertThat(new RuleSetCatalog().remainingRules(revised)).isNull();
+        assertThat(catalog.remainingRules(revised)).isNotNull();
+
+        var service = gochonEligibilityService(catalog);
+        var member = new AnalysisIdentity.Member(1L);
+        var pending = service.analyzeSupply(member, id, general, null);
+        assertThat(pending.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(pending.reason()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(pending.checks()).isEmpty();
+
+        // 표본에 없는 두 규제지역 값도 테스트에서만 비지정으로 가정한다.
+        row.put("SPECLT_RDN_EARTH_AT", "N");
+        row.put("MDAT_TRGET_AREA_SECD", "N");
+        assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+        var filled = queryService.requireEligibilitySource(id, general, null);
+        assertThat(filled.revision()).isEqualTo(revised.revision());
+        assertThat(filled.noticeFingerprint()).isEqualTo(revised.noticeFingerprint());
+        assertThat(filled.regulatedArea()).isEqualTo(new EligibilitySource.RegulatedArea(
+                RegulationStatus.NOT_REGULATED, RegulationStatus.NOT_REGULATED));
+
+        assertGochonArticle56Pending(service.analyzeSupply(member, id, general, null));
+    }
+
+    private static void assertGochonArticle56Pending(EligibilityResult result) {
+        assertThat(result.noticeRuleSetKey()).isEqualTo("NOTICE:2026940275:REMAIN-OPTIONAL@v1");
+        assertThat(result.lawRuleSetKey()).isEqualTo("LAW:HSR:MOLIT-1635:REMAIN-OPTIONAL");
+        assertThat(result.referenceDate()).isEqualTo(LocalDate.of(2026, 12, 21));
+        assertThat(result.checks()).hasSize(3).anySatisfy(check -> {
+            assertThat(check.conditionCode()).isEqualTo("MINIMUM_ADULT_AGE");
+            assertThat(check.status()).isEqualTo("MET");
+        }).anySatisfy(check -> {
+            assertThat(check.conditionCode()).isEqualTo("DOMESTIC_RESIDENCE");
+            assertThat(check.status()).isEqualTo("MET");
+        }).anySatisfy(check -> {
+            assertThat(check.conditionCode()).isEqualTo("SUPPLY_ORDER_RESTRICTION");
+            assertThat(check.status()).isEqualTo("UNKNOWN");
+            assertThat(check.unknownCause()).isEqualTo("OUT_OF_INPUT_SCOPE");
+        });
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+    }
+
+    @Test
+    void gochonSpeculativeAreaChangeInvalidatesRegisteredRevisionWithSameFingerprint() {
+        assertGochonRegulationChange("SPECLT_RDN_EARTH_AT", new EligibilitySource.RegulatedArea(
+                RegulationStatus.REGULATED, RegulationStatus.NOT_REGULATED));
+    }
+
+    @Test
+    void gochonAdjustmentAreaChangeInvalidatesRegisteredRevisionWithSameFingerprint() {
+        assertGochonRegulationChange("MDAT_TRGET_AREA_SECD", new EligibilitySource.RegulatedArea(
+                RegulationStatus.NOT_REGULATED, RegulationStatus.REGULATED));
+    }
+
+    private void assertGochonRegulationChange(String changedField, EligibilitySource.RegulatedArea expectedArea) {
+        clearAnnouncementTables();
+        var sample = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile()).get("optionalSupply");
+        assertThat(importService.apply(optionalBatch(sample))).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+
+        // 실제 표본에 없는 민영 분류와 규제지역 원문은 복사본에서만 가정한다.
+        JsonNode assumed = sample.deepCopy();
+        var row = (tools.jackson.databind.node.ObjectNode) assumed.get("announcement");
+        row.put("HOUSE_DTL_SECD", "01");
+        row.put("SPECLT_RDN_EARTH_AT", "N");
+        row.put("MDAT_TRGET_AREA_SECD", "N");
+        assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = '2026940275'""", Long.class);
+        Long general = supplyId(id, "GENERAL");
+        var before = queryService.requireEligibilitySource(id, general, null);
+        assertThat(before.revision()).isEqualTo(2L);
+        assertThat(before.regulatedArea()).isEqualTo(new EligibilitySource.RegulatedArea(
+                RegulationStatus.NOT_REGULATED, RegulationStatus.NOT_REGULATED));
+        var catalog = GochonTestCatalog.create(before.revision(), before.noticeFingerprint());
+        var registered = catalog.remainingRules(before);
+        assertThat(registered).isNotNull();
+        var service = gochonEligibilityService(catalog);
+        var member = new AnalysisIdentity.Member(1L);
+        assertThat(service.analyzeSupply(member, id, general, null).reason()).isEqualTo("PARTIAL_RULES");
+
+        row.put(changedField, "Y");
+        assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        var after = queryService.requireEligibilitySource(id, general, null);
+        assertThat(after.regulatedArea()).isEqualTo(expectedArea);
+        assertThat(after.revision()).isEqualTo(before.revision() + 1L);
+        assertThat(after.noticeFingerprint()).isEqualTo(before.noticeFingerprint());
+        assertThat(catalog.remainingRules(after)).isNull();
+
+        var result = service.analyzeSupply(member, id, general, null);
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(result.checks()).isEmpty();
+
+        // 새 revision으로 규칙 선택에 성공해도 고촌 공고의 비규제지역 요건에서 판정이 보류된다.
+        var updated = GochonTestCatalog.create(after.revision(), before.noticeFingerprint());
+        assertThat(updated.remainingRules(after)).isEqualTo(registered);
+        var guarded = gochonEligibilityService(updated).analyzeSupply(member, id, general, null);
+        assertThat(guarded.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(guarded.reason()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(guarded.checks()).isEmpty();
+        assertThat(guarded.receiptRouteScheduleIds()).isEmpty();
+
+        // 비지정으로 복원해도 최초 비지정 시점과 지정 시점의 등록 근거는 모두 만료된다.
+        row.put(changedField, "N");
+        assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        var restored = queryService.requireEligibilitySource(id, general, null);
+        assertThat(restored.regulatedArea()).isEqualTo(before.regulatedArea());
+        assertThat(restored.revision()).isEqualTo(after.revision() + 1L);
+        assertThat(restored.noticeFingerprint()).isEqualTo(before.noticeFingerprint());
+        for (var previous : List.of(catalog, updated)) {
+            assertThat(previous.remainingRules(restored)).isNull();
+            var stale = gochonEligibilityService(previous).analyzeSupply(member, id, general, null);
+            assertThat(stale.status()).isEqualTo("NEEDS_REVIEW");
+            assertThat(stale.reason()).isEqualTo("RULE_NOT_VERIFIED");
+            assertThat(stale.checks()).isEmpty();
+            assertThat(stale.receiptRouteScheduleIds()).isEmpty();
+        }
+
+        var renewed = GochonTestCatalog.create(restored.revision(), before.noticeFingerprint());
+        assertThat(renewed.remainingRules(restored)).isEqualTo(registered);
+        assertGochonArticle56Pending(gochonEligibilityService(renewed).analyzeSupply(member, id, general, null));
+    }
+
+    private record RegisteredGochon(JsonNode sample, long id, long general, EligibilitySource original,
+                                    EligibilitySource before, RuleSetCatalog catalog) {
+    }
+
+    private RegisteredGochon registerPrivateGochon() {
+        clearAnnouncementTables();
+        var sample = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile()).get("optionalSupply");
+        assertThat(sample.get("announcement").has("HOUSE_DTL_SECD")).isFalse();
+        assertThat(importService.apply(optionalBatch(sample))).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = '2026940275'""", Long.class);
+        var original = queryService.requireEligibilitySource(id, supplyId(id, "GENERAL"), null);
+        assertThat(original.housingClassification()).isEqualTo("UNKNOWN");
+
+        // 실수집 표본에는 HOUSE_DTL_SECD가 없다. 복사본의 민영(01)과 국민(03)은 모두 테스트용 합성값이다.
+        JsonNode assumed = sample.deepCopy();
+        var row = (tools.jackson.databind.node.ObjectNode) assumed.get("announcement");
+        row.put("HOUSE_DTL_SECD", "01");
+        row.put("SPECLT_RDN_EARTH_AT", "N");
+        row.put("MDAT_TRGET_AREA_SECD", "N");
+        assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        Long general = supplyId(id, "GENERAL");
+        var before = queryService.requireEligibilitySource(id, general, null);
+        assertThat(before.housingClassification()).isEqualTo("PRIVATE");
+        assertThat(before.revision()).isEqualTo(2L);
+        var catalog = GochonTestCatalog.create(before.revision(), before.noticeFingerprint());
+        assertThat(catalog.remainingRules(before)).isNotNull();
+        var service = gochonEligibilityService(catalog);
+        var member = new AnalysisIdentity.Member(1L);
+        assertThat(service.analyzeSupply(member, id, general, null).reason()).isEqualTo("PARTIAL_RULES");
+        return new RegisteredGochon(assumed, id, general, original, before, catalog);
+    }
+
+    @Test
+    void missingGochonClassificationPreservesConfirmedPrivateRules() {
+        var fixture = registerPrivateGochon();
+        var before = fixture.before();
+        var row = (tools.jackson.databind.node.ObjectNode) fixture.sample().get("announcement");
+        row.remove("HOUSE_DTL_SECD");
+        assertThat(importService.apply(optionalBatch(fixture.sample()))).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+
+        var after = queryService.requireEligibilitySource(fixture.id(), fixture.general(), null);
+        assertThat(after.housingClassification()).isEqualTo("PRIVATE");
+        assertThat(after.revision()).isEqualTo(2L);
+        assertThat(after.noticeFingerprint()).isEqualTo(before.noticeFingerprint());
+        assertThat(after.regulatedArea()).isEqualTo(before.regulatedArea());
+        assertThat(fixture.catalog().remainingRules(after)).isEqualTo(fixture.catalog().remainingRules(before));
+        var result = gochonEligibilityService(fixture.catalog()).analyzeSupply(
+                new AnalysisIdentity.Member(1L), fixture.id(), fixture.general(), null);
+        assertGochonArticle56Pending(result);
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    @Test
+    void explicitGochonClassificationChangeBlocksRegisteredPrivateRules() {
+        var fixture = registerPrivateGochon();
+        var assumed = fixture.sample();
+        var row = (tools.jackson.databind.node.ObjectNode) assumed.get("announcement");
+        var id = fixture.id();
+        var general = fixture.general();
+        var before = fixture.before();
+        var catalog = fixture.catalog();
+        var service = gochonEligibilityService(catalog);
+        var member = new AnalysisIdentity.Member(1L);
+
+        row.put("HOUSE_DTL_SECD", "03");
+        assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        var after = queryService.requireEligibilitySource(id, general, null);
+        assertThat(after.housingClassification()).isEqualTo("NATIONAL");
+        assertThat(after.regulatedArea()).isEqualTo(before.regulatedArea());
+        assertThat(after.revision()).isEqualTo(3L);
+        assertThat(after.noticeFingerprint()).isNotEqualTo(before.noticeFingerprint())
+                .isNotEqualTo(fixture.original().noticeFingerprint());
+        assertThat(RuleSetCatalog.supportedRemainingKind(after)).isNull();
+        assertThat(catalog.remainingRules(after)).isNull();
+
+        var result = service.analyzeSupply(member, id, general, null);
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("UNSUPPORTED_SUPPLY");
+        assertThat(result.checks()).isEmpty();
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+
+        // 최신 공고 근거를 다시 등록해도 국민주택은 민영 판정 대상에서 제외한다.
+        assertThat(after.officialUrl()).isEqualTo(before.officialUrl());
+        assertThat(after.noticeDate()).isEqualTo(before.noticeDate());
+        var updated = GochonTestCatalog.create(after.revision(), after.noticeFingerprint());
+        assertThat(updated.remainingRules(after)).isNull();
+
+        var guarded = gochonEligibilityService(updated).analyzeSupply(member, id, general, null);
+        assertThat(guarded.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(guarded.reason()).isEqualTo("UNSUPPORTED_SUPPLY");
+        assertThat(guarded.checks()).isEmpty();
+        assertThat(guarded.receiptRouteScheduleIds()).isEmpty();
+
+        // 민영 분류를 복원하면 지문은 같아지지만 이전 revision의 근거는 재사용할 수 없다.
+        row.put("HOUSE_DTL_SECD", "01");
+        assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        var restored = queryService.requireEligibilitySource(id, general, null);
+        assertThat(restored.housingClassification()).isEqualTo("PRIVATE");
+        assertThat(restored.regulatedArea()).isEqualTo(before.regulatedArea());
+        assertThat(restored.officialUrl()).isEqualTo(before.officialUrl());
+        assertThat(restored.noticeDate()).isEqualTo(before.noticeDate());
+        assertThat(restored.revision()).isEqualTo(4L);
+        assertThat(restored.noticeFingerprint()).isEqualTo(before.noticeFingerprint());
+        assertThat(catalog.remainingRules(restored)).isNull();
+
+        assertGochonRuleNotVerified(service.analyzeSupply(member, id, general, null));
+
+        var renewed = GochonTestCatalog.create(restored.revision(), before.noticeFingerprint());
+        assertThat(renewed.remainingRules(restored)).isEqualTo(catalog.remainingRules(before));
+        assertGochonArticle56Pending(gochonEligibilityService(renewed).analyzeSupply(member, id, general, null));
+    }
+
+    @Test
+    void gochonHouseholdCountCorrectionRequiresNewRevisionAndFingerprint() {
+        assertGochonCorrection(sample -> {
+            var model = (tools.jackson.databind.node.ObjectNode) sample.get("models").get(0);
+            assertThat(model.get("MODEL_NO").asString()).isEqualTo("01");
+            model.put("SUPLY_HSHLDCO", 5);
+            ((tools.jackson.databind.node.ObjectNode) sample.get("announcement")).put("TOT_SUPLY_HSHLDCO", 10);
+        }, 5, LocalDate.of(2026, 12, 23));
+    }
+
+    @Test
+    void gochonReceiptDeadlineCorrectionRequiresNewRevisionAndFingerprint() {
+        assertGochonCorrection(sample -> {
+            var row = (tools.jackson.databind.node.ObjectNode) sample.get("announcement");
+            row.put("SUBSCRPT_RCEPT_ENDDE", "20261224");
+        }, 4, LocalDate.of(2026, 12, 24));
+    }
+
+    private void assertGochonCorrection(Consumer<JsonNode> correct, int expectedCount, LocalDate expectedEnd) {
+        clearAnnouncementTables();
+        var sample = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile()).get("optionalSupply");
+        assertThat(importService.apply(optionalBatch(sample))).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+
+        // 실제 표본을 보존하고 민영·비규제지역 가정과 정정 내용은 복사본에만 적용한다.
+        JsonNode assumed = sample.deepCopy();
+        var row = (tools.jackson.databind.node.ObjectNode) assumed.get("announcement");
+        row.put("HOUSE_DTL_SECD", "01");
+        row.put("SPECLT_RDN_EARTH_AT", "N");
+        row.put("MDAT_TRGET_AREA_SECD", "N");
+        assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = '2026940275'""", Long.class);
+        Long general = supplyId(id, "GENERAL");
+        assertGochonStoredTerms(id, general, 4, LocalDate.of(2026, 12, 23));
+        var before = queryService.requireEligibilitySource(id, general, null);
+        assertThat(before.revision()).isEqualTo(2L);
+        var catalog = GochonTestCatalog.create(before.revision(), before.noticeFingerprint());
+        var registered = catalog.remainingRules(before);
+        assertThat(registered).isNotNull();
+        var member = new AnalysisIdentity.Member(1L);
+        var service = gochonEligibilityService(catalog);
+        assertGochonArticle56Pending(service.analyzeSupply(member, id, general, null));
+
+        JsonNode corrected = assumed.deepCopy();
+        correct.accept(corrected);
+        assertThat(importService.apply(optionalBatch(corrected))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        assertGochonStoredTerms(id, general, expectedCount, expectedEnd);
+        var after = queryService.requireEligibilitySource(id, general, null);
+        assertThat(after.revision()).isEqualTo(before.revision() + 1L);
+        assertThat(after.noticeFingerprint()).isNotBlank().isNotEqualTo(before.noticeFingerprint());
+        assertThat(catalog.remainingRules(after)).isNull();
+        assertGochonRuleNotVerified(service.analyzeSupply(member, id, general, null));
+
+        var revisionOnly = GochonTestCatalog.create(after.revision(), before.noticeFingerprint());
+        assertThat(revisionOnly.remainingRules(after)).isNull();
+        assertGochonRuleNotVerified(gochonEligibilityService(revisionOnly).analyzeSupply(member, id, general, null));
+
+        var fingerprintOnly = GochonTestCatalog.create(before.revision(), after.noticeFingerprint());
+        assertThat(fingerprintOnly.remainingRules(after)).isNull();
+        assertGochonRuleNotVerified(gochonEligibilityService(fingerprintOnly).analyzeSupply(member, id, general, null));
+
+        var renewed = GochonTestCatalog.create(after.revision(), after.noticeFingerprint());
+        assertThat(renewed.remainingRules(after)).isEqualTo(registered);
+        assertGochonArticle56Pending(gochonEligibilityService(renewed).analyzeSupply(member, id, general, null));
+
+        // 정정 전 내용으로 복원해도 이전 revision의 검증 근거는 재사용하지 않는다.
+        assertThat(importService.apply(optionalBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        assertGochonStoredTerms(id, general, 4, LocalDate.of(2026, 12, 23));
+        var restored = queryService.requireEligibilitySource(id, general, null);
+        assertThat(restored.revision()).isEqualTo(after.revision() + 1L);
+        assertThat(restored.noticeFingerprint()).isEqualTo(before.noticeFingerprint());
+        for (var previous : List.of(catalog, renewed)) {
+            assertThat(previous.remainingRules(restored)).isNull();
+            assertGochonRuleNotVerified(gochonEligibilityService(previous).analyzeSupply(member, id, general, null));
+        }
+
+        var restoredCatalog = GochonTestCatalog.create(restored.revision(), restored.noticeFingerprint());
+        assertThat(restoredCatalog.remainingRules(restored)).isEqualTo(registered);
+        assertGochonArticle56Pending(gochonEligibilityService(restoredCatalog).analyzeSupply(member, id, general, null));
+    }
+
+    private static void assertGochonRuleNotVerified(EligibilityResult result) {
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(result.checks()).isEmpty();
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    private void assertGochonStoredTerms(long id, long general, int count, LocalDate end) {
+        assertThat(jdbc.queryForObject("""
+                select hms.household_count from housing_model_supply hms
+                join housing_model hm on hm.id = hms.housing_model_id
+                where hms.announcement_id = ? and hms.supply_id = ? and hm.model_key = '01'
+                """, Integer.class, id, general)).isEqualTo(count);
+        assertThat(jdbc.queryForObject("""
+                select ends_on from announcement_schedule where announcement_id = ? and event_key = 'RECEIPT'
+                """, LocalDate.class, id)).isEqualTo(end);
+    }
+
+    private MemberEligibilityService gochonEligibilityService(RuleSetCatalog catalog) {
+        return remainingEligibilityService(catalog, gochonDomesticAdult());
+    }
+
+    private MemberEligibilityService remainingEligibilityService(RuleSetCatalog catalog, ProfileAnswersSnapshot profile) {
+        var profiles = mock(ProfileAnswerReader.class);
+        when(profiles.findMemberAnswers(1L)).thenReturn(Optional.of(profile));
+        var clock = Clock.fixed(Instant.parse("2026-12-23T00:10:00Z"), ZoneOffset.UTC);
+        return new MemberEligibilityService(queryService, profiles, catalog, new EligibilityEvaluator(catalog), clock);
+    }
+
+    private static ProfileAnswersSnapshot gochonDomesticAdult() {
+        var date = LocalDate.of(2026, 12, 21);
+        var applicant = mock(ProfileAnswersSnapshot.Applicant.class);
+        when(applicant.birthDate()).thenReturn(LocalDate.of(1995, 1, 1));
+        var dates = new ProfileAnswersSnapshot.ConfirmationDates(null, date, date, null, date, null, null);
+        var residence = new ProfileAnswersSnapshot.Residence("41", null, ProfileAnswersSnapshot.OverseasStay.NO,
+                null, true, null, null, null, null);
+        return new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE,
+                ProfileAnswersSnapshot.MaritalStatus.SINGLE, applicant, dates, residence, null,
+                null, List.of(), List.of(), List.of());
+    }
+
+    /** #215 서울·경기 임의공급 표본 중 등록한 공고에만 검증된 규칙을 적용한다. */
+    @Test
+    void remainingSupplyKeepsUnverifiedRulePending() {
+        clearAnnouncementTables();
+        var seoul = optionalSample("optional-2026940273");
+        var gochon = optionalSample("remaining-optional");
+        // 분류 누락으로 인한 미지원과 규칙 미등록을 구분하기 위해 테스트용 표본에만 민영 분류를 가정한다.
+        for (var sample : List.of(seoul, gochon)) {
+            var row = (tools.jackson.databind.node.ObjectNode) sample.get("announcement");
+            assertThat(row.has("HOUSE_DTL_SECD")).isFalse();
+            row.put("HOUSE_DTL_SECD", "01");
+        }
+        var row = (tools.jackson.databind.node.ObjectNode) gochon.get("announcement");
+        row.put("SPECLT_RDN_EARTH_AT", "N");
+        row.put("MDAT_TRGET_AREA_SECD", "N");
+        var batch = new AnnouncementBatch("CHEONGYAKHOME_OPTIONAL", defaultScope(),
+                Instant.parse("2026-12-23T00:10:00Z"),
+                new Evidence(Outcome.COMPLETE, 2, 2, 2, "matchCount", List.of(new PageEvidence(1, 2, true))),
+                List.of(optionalNotice(seoul), optionalNotice(gochon)), List.of());
+        assertThat(importService.apply(batch)).isEqualTo(new SyncResult(2, 0, 0, 0, 0));
+        var registered = optionalNoticeState("2026940275");
+        var unregistered = optionalNoticeState("2026940273");
+        var service = gochonEligibilityService(GochonTestCatalog.create(registered.revision(), registered.fingerprint()));
+        var member = new AnalysisIdentity.Member(1L);
+
+        var matched = service.analyzeSupply(member, registered.id(), supplyId(registered.id(), "GENERAL"), null);
+        var pending = service.analyzeSupply(member, unregistered.id(), supplyId(unregistered.id(), "GENERAL"), null);
+
+        assertGochonArticle56Pending(matched);
+        assertThat(pending.referenceDate()).isEqualTo(LocalDate.of(2026, 12, 10));
+        assertThat(pending.noticeRuleSetKey()).isNull();
+        assertThat(pending.reason()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(pending.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(pending.checks()).isEmpty();
+        assertThat(pending.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    private Notice optionalNotice(JsonNode sample) {
+        List<JsonNode> models = new java.util.ArrayList<>();
+        sample.get("models").forEach(models::add);
+        return cheongyakHomeMapper.toNotice(sample.get("announcement"), models,
+                new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
+                        RemainingSupplyKind.OPTIONAL_SUPPLY, null, null));
+    }
+
+    private AnnouncementBatch optionalBatch(JsonNode sample) {
+        var notice = optionalNotice(sample);
+        return new AnnouncementBatch("CHEONGYAKHOME_OPTIONAL", defaultScope(),
+                Instant.parse("2026-12-23T00:10:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(notice), List.of());
+    }
+
+    @Test
+    void optionalSupplySummaryOnlyLeavesGeneralEligibilitySchedulesEmpty() {
+        clearAnnouncementTables();
+        var fixture = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile());
+        assertThat(importService.apply(optionalBatch(fixture.get("optionalSupply"))))
+                .isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        assertSummaryOnlyReceipt("CHEONGYAKHOME_OPTIONAL", "2026940275", LocalDate.of(2026, 12, 23));
+    }
+
+    @Test
+    void remainingPostSummaryOnlyLeavesGeneralEligibilitySchedulesEmpty() {
+        clearAnnouncementTables();
+        var sample = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile()).get("remainingPost");
+        assertThat(importService.apply(postBatch(sample))).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        assertSummaryOnlyReceipt("CHEONGYAKHOME_REMAINING", "2026910314", LocalDate.of(2026, 12, 15));
+    }
+
+    private AnnouncementBatch postBatch(JsonNode sample) {
+        List<JsonNode> models = new java.util.ArrayList<>();
+        sample.get("models").forEach(models::add);
+        var notice = new CheongyakHomeMapper().toNotice(sample.get("announcement"), models,
+                new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
+                        RemainingSupplyKind.POST_UNRANKED, null, null));
+        return new AnnouncementBatch("CHEONGYAKHOME_REMAINING", defaultScope(),
+                Instant.parse("2026-12-23T00:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(notice), List.of());
+    }
+
+    @Test
+    void postRestrictionUsesOnlyTheRegisteredStoredVersion() {
+        clearAnnouncementTables();
+        var sample = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile()).get("remainingPost");
+        assertThat(sample.get("announcement").has("HOUSE_DTL_SECD")).isFalse();
+        assertThat(importService.apply(postBatch(sample))).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        long id = jdbc.queryForObject("""
+                select id from announcement where source = 'CHEONGYAKHOME_REMAINING'
+                and house_manage_no = '2026910314'""", Long.class);
+        var member = new AnalysisIdentity.Member(1L);
+        var general = supplyId(id, "GENERAL");
+        var original = queryService.requireEligibilitySource(id, general, null);
+        assertThat(original.housingClassification()).isEqualTo("UNKNOWN");
+        var base = seoulHouseholder(original.noticeDate());
+        var applicant = base.applicant();
+        when(applicant.hasWinningHistory()).thenReturn(true);
+        var date = original.noticeDate();
+        var win = new ProfileAnswersSnapshot.Winning(ProfileAnswersSnapshot.WinningOwner.APPLICANT, null,
+                new ProfileAnswersSnapshot.WinningFacts(date.minusYears(1), null, null, null, date));
+        var profile = new ProfileAnswersSnapshot(base.applyingWith(), base.maritalStatus(), applicant,
+                base.confirmationDates(),
+                base.residence(), null, null, List.of(), List.of(), List.of(win));
+        var service = remainingEligibilityService(new RuleSetCatalog(), profile);
+        var unsupported = service.analyzeSupply(member, id, general, null);
+        assertThat(unsupported.reason()).isEqualTo("UNSUPPORTED_SUPPLY");
+        assertThat(unsupported.checks()).isEmpty();
+
+        // 원본에 없는 민영 분류만 가정하고 테스트 DB에 저장된 이력으로만 제54조를 등록한다.
+        JsonNode assumed = sample.deepCopy();
+        ((tools.jackson.databind.node.ObjectNode) assumed.get("announcement")).put("HOUSE_DTL_SECD", "01");
+        assertThat(importService.apply(postBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        general = supplyId(id, "GENERAL");
+        var stored = queryService.requireEligibilitySource(id, general, null);
+        assertThat(stored.housingClassification()).isEqualTo("PRIVATE");
+        assertThat(stored.noticeFingerprint()).isNotBlank().isNotEqualTo(original.noticeFingerprint());
+        var unregistered = service.analyzeSupply(member, id, general, null);
+        assertThat(unregistered.reason()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(unregistered.checks()).filteredOn(c -> "REWINNING_RESTRICTION".equals(c.conditionCode()))
+                .singleElement().satisfies(check -> {
+                    assertThat(check.status()).isEqualTo("UNKNOWN");
+                    assertThat(check.unknownCause()).isEqualTo("RULE_NOT_VERIFIED");
+                });
+        var catalog = PostTestCatalog.cheonwang(RuleSetCatalog.PostRewinning.APPLICABLE,
+                stored.revision(), stored.noticeFingerprint());
+        var verified = remainingEligibilityService(catalog, profile);
+        var rejected = verified.analyzeSupply(member, id, general, null);
+        assertThat(rejected.status()).isEqualTo("NOT_MET");
+        assertThat(rejected.checks()).filteredOn(c -> "NOT_MET".equals(c.status()))
+                .extracting(c -> c.conditionCode()).containsExactly("REWINNING_RESTRICTION");
+        assertThat(rejected.receiptRouteScheduleIds()).isEmpty();
+
+        // 접수일 정정 후에는 이전 판정 근거를 재사용하지 않는다.
+        ((tools.jackson.databind.node.ObjectNode) assumed.get("announcement")).put("SUBSCRPT_RCEPT_ENDDE", "2026-12-16");
+        assertThat(importService.apply(postBatch(assumed))).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        var stale = verified.analyzeSupply(member, id, supplyId(id, "GENERAL"), null);
+        assertThat(stale.announcementRevision()).isGreaterThan(stored.revision());
+        assertThat(stale.noticeRuleSetKey()).isNull();
+        assertThat(stale.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(stale.reason()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(stale.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    private void assertSummaryOnlyReceipt(String source, String houseManageNo, LocalDate day) {
+        Long id = jdbc.queryForObject("select id from announcement where source = ? and house_manage_no = ?",
+                Long.class, source, houseManageNo);
+        assertThat(jdbc.queryForList("""
+                select event_key from announcement_schedule where announcement_id = ? and type = 'RECEIPT'""",
+                String.class, id)).containsExactly("RECEIPT");
+        assertThat(jdbc.queryForObject("""
+                select id from announcement_schedule
+                where announcement_id = ? and event_key = 'RECEIPT' and supply_id is null
+                  and starts_on = ? and ends_on = ?""", Long.class, id, day, day)).isPositive();
+
+        var general = supplyId(id, "GENERAL");
+        assertThat(queryService.requireEligibilitySource(id, general, null).schedules()).isEmpty();
+    }
+
+    private Notice illegalResupplyNotice(JsonNode fixture) {
+        var sample = fixture.get("remainingIllegal");
+        return new CheongyakHomeMapper().toNotice(sample.get("announcement"), List.of(sample.get("models")),
+                new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
+                        RemainingSupplyKind.ILLEGAL_RESUPPLY, null, null));
+    }
+
+    private long importIllegalResupply(JsonNode fixture) {
+        var batch = new AnnouncementBatch("CHEONGYAKHOME_REMAINING", defaultScope(),
+                Instant.parse("2026-12-23T00:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(illegalResupplyNotice(fixture)), List.of());
+        assertThat(importService.apply(batch)).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+
+        return jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_REMAINING' and house_manage_no = '2026930047'""", Long.class);
+    }
+
+    @Test
+    void illegalResupplyArticle56PendingBlocksConfirmedGeneralReceiptForSelectedModel() {
+        clearAnnouncementTables();
+        var fixture = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile());
+        // 실제 표본에 없는 민영 분류만 가정하고 주택형·물량·접수 일정은 원문 그대로 사용한다.
+        assertThat(fixture.at("/remainingIllegal/announcement").has("HOUSE_DTL_SECD")).isFalse();
+        JsonNode assumed = fixture.deepCopy();
+        ((tools.jackson.databind.node.ObjectNode) assumed.at("/remainingIllegal/announcement"))
+                .put("HOUSE_DTL_SECD", "01");
+        long id = importIllegalResupply(assumed);
+        Long general = supplyId(id, "GENERAL");
+        Long modelId = jdbc.queryForObject("""
+                select id from housing_model where announcement_id = ? and model_key = '01'""", Long.class, id);
+        Long receiptId = jdbc.queryForObject("""
+                select id from announcement_schedule
+                where announcement_id = ? and event_key = 'GENERAL_RECEIPT' and supply_id = ?""",
+                Long.class, id, general);
+        var source = queryService.requireEligibilitySource(id, general, modelId);
+        assertThat(source.housingClassification()).isEqualTo("PRIVATE");
+        assertThat(source.model().quantityStatus()).isEqualTo("CONFIRMED");
+        assertThat(source.model().householdCount()).isEqualTo(1);
+        var day = LocalDate.of(2026, 12, 2);
+        assertThat(source.schedules()).containsExactly(
+                new EligibilitySource.Schedule(receiptId, "RECEIPT", day, day, null));
+
+        var profiles = mock(ProfileAnswerReader.class);
+        var profile = seoulHouseholder(source.noticeDate());
+        when(profiles.findMemberAnswers(1L)).thenReturn(Optional.of(profile));
+        var rules = new RuleSetCatalog();
+        var clock = Clock.fixed(Instant.parse("2026-12-02T00:00:00Z"), ZoneOffset.UTC);
+        var service = new MemberEligibilityService(queryService, profiles, rules, new EligibilityEvaluator(rules), clock);
+        var result = service.analyzeSupply(new AnalysisIdentity.Member(1L), id, general, modelId);
+
+        assertThat(result.housingModelId()).isEqualTo(modelId.toString());
+        assertThat(result.checks()).filteredOn(check -> "MET".equals(check.status()))
+                .extracting(check -> check.conditionCode()).containsExactlyInAnyOrder(
+                        "MINIMUM_ADULT_AGE", "APPLICATION_RESIDENCE", "HOUSEHOLDER", "HOUSEHOLD_HOMELESS",
+                        "REWINNING_RESTRICTION", "DISQUALIFIED_WIN");
+        var pending = result.checks().stream().filter(check -> !"MET".equals(check.status())).toList();
+        assertThat(pending).singleElement().satisfies(check -> {
+            assertThat(check.conditionCode()).isEqualTo("SUPPLY_ORDER_RESTRICTION");
+            assertThat(check.status()).isEqualTo("UNKNOWN");
+            assertThat(check.unknownCause()).isEqualTo("OUT_OF_INPUT_SCOPE");
+        });
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    private static ProfileAnswersSnapshot seoulHouseholder(LocalDate date) {
+        var applicant = mock(ProfileAnswersSnapshot.Applicant.class);
+        when(applicant.birthDate()).thenReturn(LocalDate.of(1995, 1, 1));
+        when(applicant.isHouseholder()).thenReturn(true);
+        when(applicant.householdMembersComplete()).thenReturn(true);
+        when(applicant.ownedHomesComplete()).thenReturn(true);
+        when(applicant.householdOwnedHomeCount()).thenReturn((short) 0);
+        when(applicant.ownsHome()).thenReturn(false);
+        when(applicant.ownedHomePreviously()).thenReturn(false);
+        when(applicant.hasWinningHistory()).thenReturn(false);
+        when(applicant.hasDisqualifiedWinCancellation()).thenReturn(false);
+        var dates = new ProfileAnswersSnapshot.ConfirmationDates(null, date, date, null, date, null, null);
+        var residence = new ProfileAnswersSnapshot.Residence("11", "11530", ProfileAnswersSnapshot.OverseasStay.NO,
+                null, true, null, null, null, null);
+        return new ProfileAnswersSnapshot(ProfileAnswersSnapshot.ApplyingWith.ALONE,
+                ProfileAnswersSnapshot.MaritalStatus.SINGLE, applicant, dates, residence, null,
+                null, List.of(), List.of(), List.of());
+    }
+
+    @Test
+    void illegalResupplyEligibilitySourceIncludesOnlyGeneralReceiptOnSameDayAsSummary() {
+        clearAnnouncementTables();
+        var fixture = new JsonMapper().readTree(java.nio.file.Path.of(
+                "fixtures/cheongyakhome-remaining-optional-sample.json").toFile());
+        long id = importIllegalResupply(fixture);
+        Long general = supplyId(id, "GENERAL");
+        var day = LocalDate.of(2026, 12, 2);
+        Long summaryId = jdbc.queryForObject("""
+                select id from announcement_schedule
+                where announcement_id = ? and event_key = 'RECEIPT' and supply_id is null
+                  and type = 'RECEIPT' and starts_on = ? and ends_on = ?""", Long.class, id, day, day);
+        Long generalId = jdbc.queryForObject("""
+                select id from announcement_schedule
+                where announcement_id = ? and event_key = 'GENERAL_RECEIPT' and supply_id = ?
+                  and type = 'RECEIPT' and starts_on = ? and ends_on = ?""", Long.class, id, general, day, day);
+        assertThat(generalId).isNotEqualTo(summaryId);
+
+        var source = queryService.requireEligibilitySource(id, general, null);
+        assertThat(source.schedules()).containsExactly(
+                new EligibilitySource.Schedule(generalId, "RECEIPT", day, day, null));
+        // 일반 접수 일정이 있어도 원본의 주택 분류가 누락된 경우 추천하지 않는다.
+        assertThat(source.housingClassification()).isEqualTo("UNKNOWN");
+        Long model = jdbc.queryForObject("""
+                select id from housing_model where announcement_id = ? and model_key = '01'""", Long.class, id);
+        var service = remainingEligibilityService(new RuleSetCatalog(), seoulHouseholder(source.noticeDate()));
+        var result = service.analyzeSupply(new AnalysisIdentity.Member(1L), id, general, model);
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo("UNSUPPORTED_SUPPLY");
+        assertThat(result.checks()).isEmpty();
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
     /** 실호출 표본(무순위·불법행위 재공급·임의공급)을 저장·재수집하고 일정 유형별 저장과 본청약 분리를 확인합니다(#209). */
     @Test
     void remainingBatchStoresRecruitmentMetadataAndStaysSeparateFromMain() throws Exception {
@@ -277,9 +1282,7 @@ class AnnouncementSyncTest {
                         RemainingSupplyKind.POST_UNRANKED, null, null));
 
         var illegalNode = fixture.get("remainingIllegal");
-        Notice illegalNotice = mapper.toNotice(illegalNode.get("announcement"), List.of(illegalNode.get("models")),
-                new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
-                        RemainingSupplyKind.ILLEGAL_RESUPPLY, null, null));
+        Notice illegalNotice = illegalResupplyNotice(fixture);
 
         var remainingBatch = new AnnouncementBatch("CHEONGYAKHOME_REMAINING", defaultScope(),
                 Instant.parse("2026-12-23T00:00:00Z"),
@@ -314,16 +1317,7 @@ class AnnouncementSyncTest {
                 String.class, illegalId)).containsExactly("CONTRACT", "GENERAL_RECEIPT", "RECEIPT", "WINNER");
 
         // 2) 임의공급(11) 표본 저장 및 재수집 불변 확인
-        var optNode = fixture.get("optionalSupply");
-        List<tools.jackson.databind.JsonNode> optModels = new java.util.ArrayList<>();
-        optNode.get("models").forEach(optModels::add);
-        Notice optNotice = mapper.toNotice(optNode.get("announcement"), optModels,
-                new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
-                        RemainingSupplyKind.OPTIONAL_SUPPLY, null, null));
-        var optBatch = new AnnouncementBatch("CHEONGYAKHOME_OPTIONAL", defaultScope(),
-                Instant.parse("2026-12-23T00:10:00Z"),
-                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
-                List.of(optNotice), List.of());
+        var optBatch = optionalBatch(fixture.get("optionalSupply"));
 
         assertThat(importService.apply(optBatch)).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
         assertThat(importService.apply(optBatch)).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
@@ -1959,8 +2953,8 @@ class AnnouncementSyncTest {
         SyncResult missingResult = importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T05:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
         assertThat(missingResult).isEqualTo(new SyncResult(0, 0, 0, 1, 0));
         assertThat(jdbc.queryForObject(
                 "select source_status from announcement where id = ?", String.class, announcementId))
@@ -2334,8 +3328,8 @@ class AnnouncementSyncTest {
         AnnouncementBatch outsideScope = emptyAnnouncementsBatch(
                 new Scope("청약홈-문래-범위밖", LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31), Set.of("서울")),
                 Instant.parse("2026-12-08T04:20:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true))));
 
         // When
         SyncResult partialResult = importService.apply(partialFailure);
@@ -2362,6 +3356,74 @@ class AnnouncementSyncTest {
                 LocalDate.class, announcementId, "PRIORITY_1_RECEIPT:LOCAL"))
                 .isEqualTo(LocalDate.of(2026, 11, 24));
         assertThat(jdbc.queryForObject("select count(*) from announcement", Integer.class)).isEqualTo(1);
+    }
+
+    /** 기존 공고가 있는 범위에서 정상 응답으로 0건이 오면 누락으로 확정하지 않고 상태를 유지하는지 확인합니다(#418). */
+    @Test
+    void emptyCompleteResponseKeepsExistingNoticeActive() {
+        // Given: 범위 안에 ACTIVE 공고가 있다.
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T00:00:00Z")));
+
+        // When: 페이지는 성공했지만 기대 건수와 받은 건수가 모두 0이다.
+        var result = importService.applyWithEvidence(zeroRowBatch(Instant.parse("2026-12-08T05:00:00Z")));
+
+        // Then: 상태·revision이 그대로이고, 실행 기록은 COMPLETE로 남지 않는다.
+        assertThat(result.counts()).isEqualTo(new SyncResult(0, 0, 0, 0, 0));
+        assertThat(result.outcome()).isEqualTo(Outcome.PARTIAL);
+        assertStoredState(announcementId(), "ACTIVE", 1L);
+        assertThat(jdbc.queryForObject(
+                "select outcome from announcement_import_batch where id = ?", String.class, result.importBatchId()))
+                .isEqualTo("PARTIAL");
+
+        // 다음 정상 수집에서는 변경 없는 공고로 이어진다.
+        assertThat(importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T06:00:00Z"))))
+                .isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+    }
+
+    /** 범위 안에 공고가 없으면 0건 응답은 정상 수집으로 끝나는지 확인합니다(#418). */
+    @Test
+    void emptyCompleteResponseWithoutStoredNoticeStaysComplete() {
+        clearAnnouncementTables();
+
+        var result = importService.applyWithEvidence(zeroRowBatch(Instant.parse("2026-12-08T05:00:00Z")));
+
+        assertThat(result.outcome()).isEqualTo(Outcome.COMPLETE);
+        assertThat(result.counts()).isEqualTo(new SyncResult(0, 0, 0, 0, 0));
+    }
+
+    /** 지역별 요청 중 서울만 0건이어도 서울의 기존 공고를 누락 처리하지 않는지 확인합니다(#418). */
+    @Test
+    void emptyResponseForOneRequestedRegionKeepsThatRegionActive() throws Exception {
+        clearAnnouncementTables();
+        importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T00:00:00Z")));
+        Long munraeId = announcementId();
+        var row = new tools.jackson.databind.ObjectMapper().readTree("""
+                {"HOUSE_MANAGE_NO":"2026000777","PBLANC_NO":"2026000777","HOUSE_NM":"경기 공고",
+                 "SUBSCRPT_AREA_CODE_NM":"경기","RCRIT_PBLANC_DE":"2026-11-13","HOUSE_DTL_SECD":"01",
+                 "PBLANC_URL":"https://www.applyhome.co.kr/detail","HSSPLY_ADRES":"경기도 수원시"}""");
+        var client = org.mockito.Mockito.mock(kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.class);
+        var emptyPage = new kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage(
+                1, true, 0, List.of());
+        org.mockito.Mockito.when(client.fetchAnnouncements(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("서울"), org.mockito.ArgumentMatchers.eq(1))).thenReturn(emptyPage);
+        org.mockito.Mockito.when(client.fetchAnnouncements(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("경기"), org.mockito.ArgumentMatchers.eq(1)))
+                .thenReturn(new kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage(
+                        1, true, 1, List.of(row)));
+        org.mockito.Mockito.when(client.fetchModels("2026000777", "2026000777", 1)).thenReturn(emptyPage);
+        var job = new AnnouncementSyncJob(client, cheongyakHomeMapper, importService,
+                java.time.Clock.fixed(Instant.parse("2026-12-08T01:00:00Z"), java.time.ZoneOffset.UTC));
+
+        var result = job.syncWithEvidence(new Scope("청약홈-서울경기", LocalDate.of(2026, 11, 1),
+                LocalDate.of(2026, 12, 1), Set.of("서울", "경기")), List.of());
+
+        assertThat(result.counts().inserted()).isEqualTo(1);
+        assertThat(result.counts().missing()).isZero();
+        assertThat(result.outcome()).isEqualTo(Outcome.PARTIAL);
+        assertStoredState(munraeId, "ACTIVE", 1L);
     }
 
     /** 수집 실패를 "공고가 사라짐"으로 처리하지 않는지 확인합니다. */
@@ -2395,8 +3457,8 @@ class AnnouncementSyncTest {
         SyncResult result = importService.apply(emptyAnnouncementsBatch(
                 new Scope("청약홈-경기만", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of("경기")),
                 Instant.parse("2026-12-08T04:40:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         assertThat(result.missing()).isZero();
         assertThat(jdbc.queryForObject(
@@ -2415,14 +3477,14 @@ class AnnouncementSyncTest {
         importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T05:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         SyncResult secondMissing = importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T05:05:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         assertThat(secondMissing.missing()).isZero();
         assertThat(jdbc.queryForObject(
@@ -2454,8 +3516,8 @@ class AnnouncementSyncTest {
         SyncResult result = importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T07:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         assertThat(result.missing()).isZero();
         assertThat(jdbc.queryForObject(
@@ -2473,8 +3535,8 @@ class AnnouncementSyncTest {
         importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T05:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
         Long announcementId = announcementId();
         assertThat(jdbc.queryForObject(
                 "select source_status from announcement where id = ?", String.class, announcementId))
@@ -2484,8 +3546,8 @@ class AnnouncementSyncTest {
                 "CHEONGYAKHOME",
                 defaultScope(),
                 Instant.parse("2026-12-08T06:10:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true))),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true))),
                 List.of(),
                 List.of(new Cancellation(
                         new SourceKey("2026000560", "2026000560"),
@@ -2518,8 +3580,8 @@ class AnnouncementSyncTest {
         SyncResult missingResult = importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T05:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
         assertThat(missingResult).isEqualTo(new SyncResult(0, 0, 0, 1, 0));
         assertThat(jdbc.queryForObject(
                 "select source_status from announcement where id = ?", String.class, announcementId))
@@ -2563,8 +3625,8 @@ class AnnouncementSyncTest {
         importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T05:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
         importService.apply(completeBatch(munraeNotice(), Instant.parse("2026-12-08T05:10:00Z")));
         importService.apply(completeBatch(
                 munraeNotice(LocalDate.of(2026, 11, 25)), Instant.parse("2026-12-08T05:20:00Z")));
@@ -2772,8 +3834,8 @@ class AnnouncementSyncTest {
         SyncResult result = importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T09:50:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         assertThat(result.missing()).isZero();
         assertThat(jdbc.queryForObject(
@@ -2920,8 +3982,8 @@ class AnnouncementSyncTest {
         SyncResult result = importService.apply(emptyAnnouncementsBatch(
                 defaultScope(),
                 Instant.parse("2026-12-08T12:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         assertThat(result.missing()).isEqualTo(2);
         assertThat(jdbc.queryForObject(
@@ -2948,8 +4010,8 @@ class AnnouncementSyncTest {
         SyncResult result = importService.apply(emptyAnnouncementsBatch(
                 new Scope("청약홈-전국", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of()),
                 Instant.parse("2026-12-08T12:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount",
-                        List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount",
+                        List.of(new PageEvidence(1, 1, true)))));
 
         assertThat(result.missing()).isEqualTo(1);
         assertThat(jdbc.queryForObject(
@@ -3135,7 +4197,7 @@ class AnnouncementSyncTest {
         assertStoredRegulation("Y", null, 1L);
 
         importService.apply(emptyAnnouncementsBatch(defaultScope(), Instant.parse("2026-12-08T05:00:00Z"),
-                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount", List.of(new PageEvidence(1, 0, true)))));
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true)))));
         importService.apply(completeBatch(regulated("N", "N"), Instant.parse("2026-12-08T03:00:00Z")));
         assertStoredRegulation("Y", null, 2L);
     }
@@ -3286,7 +4348,21 @@ class AnnouncementSyncTest {
                 List.of());
     }
 
-    /** 공고 목록은 비우고 증거·범위만 담은 배치. 누락 판정·부분 실패 시나리오에 씀. */
+    /** 페이지는 성공했지만 한 행도 받지 못한 배치(#418). */
+    private static AnnouncementBatch zeroRowBatch(Instant observedAt) {
+        return emptyAnnouncementsBatch(defaultScope(), observedAt,
+                new Evidence(Outcome.COMPLETE, 0, 0, 0, "matchCount", List.of(new PageEvidence(1, 0, true))));
+    }
+
+    private void assertStoredState(Long id, String status, long revision) {
+        assertThat(jdbc.queryForMap("select source_status, revision from announcement where id = ?", id))
+                .containsEntry("source_status", status).containsEntry("revision", revision);
+    }
+
+    /**
+     * 공고 목록은 비우고 증거·범위만 담은 배치. 누락 판정·부분 실패 시나리오에 씀.
+     * 누락을 기대하면 증거의 수신 건수를 1 이상으로 둡니다. 0건이면 누락 판정을 보류하기 때문입니다(#418).
+     */
     private static AnnouncementBatch emptyAnnouncementsBatch(Scope scope, Instant observedAt, Evidence evidence) {
         return new AnnouncementBatch("CHEONGYAKHOME", scope, observedAt, evidence, List.of(), List.of());
     }
@@ -3306,6 +4382,181 @@ class AnnouncementSyncTest {
 
     private static Scope defaultScope() {
         return new Scope("청약홈-문래-s06", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), Set.of("서울"));
+    }
+
+    /**
+     * 문래가 아닌 국민주택·경기 PROVINCE 공고(수원당수지구 B-3블록, 2026000648) 위에서도
+     * 재수집 불변 → PROVINCE 일정 정정(가상 변경일) → 전체 취소 확정(가상 URL) 및 재등장 차단이 동작하는지 확인합니다(#239).
+     */
+    @Test
+    void nonMunraeNationalProvinceNoticeSupportsSyntheticCorrectionAndCancellation() {
+        clearAnnouncementTables();
+        Notice initial = suwonDangsuNotice(LocalDate.of(2026, 12, 28), LocalDate.of(2026, 12, 29));
+        Scope gyeonggiScope = new Scope(
+                "청약홈-수원당수-239", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), Set.of("경기"));
+
+        SyncResult first = importService.apply(completeBatch("CHEONGYAKHOME", gyeonggiScope, initial,
+                Instant.parse("2026-12-26T00:00:00Z")));
+        SyncResult repeat = importService.apply(completeBatch("CHEONGYAKHOME", gyeonggiScope, initial,
+                Instant.parse("2026-12-26T01:00:00Z")));
+        assertThat(first).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+        assertThat(repeat).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+
+        Long id = jdbc.queryForObject(
+                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000648'",
+                Long.class);
+        assertThat(jdbc.queryForObject(
+                "select housing_classification from announcement where id = ?", String.class, id))
+                .isEqualTo("NATIONAL");
+        assertThat(jdbc.queryForList(
+                "select event_key from announcement_schedule where announcement_id = ? order by event_key",
+                String.class, id))
+                .contains("GENERAL_RANK1_PROVINCE");
+
+        // 가상 정정 입력: 1순위 기타경기(PROVINCE) 접수 종료일이 하루 연장된 정정 배치를 적용한다.
+        Notice corrected = suwonDangsuNotice(LocalDate.of(2026, 12, 28), LocalDate.of(2026, 12, 30));
+        SyncResult revised = importService.apply(completeBatch("CHEONGYAKHOME", gyeonggiScope, corrected,
+                Instant.parse("2026-12-26T02:00:00Z")));
+        assertThat(revised).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, id))
+                .isEqualTo(2L);
+        assertThat(jdbc.queryForObject("""
+                select ends_on from announcement_schedule
+                where announcement_id = ? and event_key = 'GENERAL_RANK1_PROVINCE'""",
+                LocalDate.class, id))
+                .isEqualTo(LocalDate.of(2026, 12, 30));
+
+        // 가상 전체 취소 입력(실제 전체 취소 공고문 미확보로 example.org 사용): 취소 확정 후 재등장해도 복구되지 않는다.
+        Cancellation cancel = new Cancellation(
+                new SourceKey("2026000648", "2026000648"),
+                "https://example.org/fixtures/synthetic-cancellation/2026000648",
+                LocalDate.of(2026, 12, 26),
+                Instant.parse("2026-12-26T03:00:00Z"),
+                true);
+        SyncResult canceled = importService.apply(new AnnouncementBatch(
+                "CHEONGYAKHOME", gyeonggiScope, Instant.parse("2026-12-26T03:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(corrected), List.of(cancel)));
+        assertThat(canceled).isEqualTo(new SyncResult(0, 0, 1, 0, 1));
+        assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
+                .isEqualTo("CANCELED_CONFIRMED");
+
+        SyncResult afterCancel = importService.apply(completeBatch("CHEONGYAKHOME", gyeonggiScope, corrected,
+                Instant.parse("2026-12-26T04:00:00Z")));
+        assertThat(afterCancel).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+        assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
+                .isEqualTo("CANCELED_CONFIRMED");
+    }
+
+    /**
+     * 문래가 아닌 임의공급 공고(고촌센트럴자이 15차, 2026940275) 위에서도
+     * 접수일 정정(가상 변경일)과 전체 취소 확정(가상 URL) 및 재등장 차단이 동작하는지 확인합니다(#239).
+     */
+    @Test
+    void nonMunraeOptionalSupplyNoticeSupportsSyntheticCorrectionAndCancellation() {
+        clearAnnouncementTables();
+        Notice initial = gochonOptionalNotice(LocalDate.of(2026, 12, 23));
+        Scope optionalScope = new Scope(
+                "청약홈-고촌임의-239", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), Set.of("경기"));
+
+        SyncResult first = importService.apply(completeBatch("CHEONGYAKHOME_OPTIONAL", optionalScope, initial,
+                Instant.parse("2026-12-23T00:00:00Z")));
+        assertThat(first).isEqualTo(new SyncResult(1, 0, 0, 0, 0));
+
+        Long id = jdbc.queryForObject("""
+                select id from announcement
+                where source = 'CHEONGYAKHOME_OPTIONAL' and house_manage_no = '2026940275'""", Long.class);
+
+        // 가상 정정 입력: 1일 접수일이 하루 뒤로 바뀐 배치를 적용한다.
+        Notice corrected = gochonOptionalNotice(LocalDate.of(2026, 12, 24));
+        SyncResult revised = importService.apply(completeBatch("CHEONGYAKHOME_OPTIONAL", optionalScope, corrected,
+                Instant.parse("2026-12-23T01:00:00Z")));
+        assertThat(revised).isEqualTo(new SyncResult(0, 1, 0, 0, 0));
+        assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, id))
+                .isEqualTo(2L);
+        assertThat(jdbc.queryForObject("""
+                select starts_on from announcement_schedule
+                where announcement_id = ? and event_key = 'RECEIPT'""",
+                LocalDate.class, id))
+                .isEqualTo(LocalDate.of(2026, 12, 24));
+
+        // 가상 전체 취소 입력: 취소 확정 시 CANCELED_CONFIRMED로 전환되고 재수집 시 유지된다.
+        Cancellation cancel = new Cancellation(
+                new SourceKey("2026940275", "2026940275"),
+                "https://example.org/fixtures/synthetic-cancellation/2026940275",
+                LocalDate.of(2026, 12, 23),
+                Instant.parse("2026-12-23T02:00:00Z"),
+                true);
+        SyncResult canceled = importService.apply(new AnnouncementBatch(
+                "CHEONGYAKHOME_OPTIONAL", optionalScope, Instant.parse("2026-12-23T02:00:00Z"),
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(corrected), List.of(cancel)));
+        assertThat(canceled).isEqualTo(new SyncResult(0, 0, 1, 0, 1));
+        assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
+                .isEqualTo("CANCELED_CONFIRMED");
+
+        SyncResult afterCancel = importService.apply(completeBatch("CHEONGYAKHOME_OPTIONAL", optionalScope, corrected,
+                Instant.parse("2026-12-23T03:00:00Z")));
+        assertThat(afterCancel).isEqualTo(new SyncResult(0, 0, 1, 0, 0));
+        assertThat(jdbc.queryForObject("select source_status from announcement where id = ?", String.class, id))
+                .isEqualTo("CANCELED_CONFIRMED");
+    }
+
+    /** 수원당수지구 B-3블록 공공분양주택(2026000648, 국민·경기·PROVINCE) 테스트 빌더(#239). */
+    private static Notice suwonDangsuNotice(LocalDate rank1StartsOn, LocalDate rank1EndsOn) {
+        return new Notice(
+                new SourceKey("2026000648", "2026000648"),
+                "수원당수지구 B-3블록 공공분양주택",
+                "GYEONGGI",
+                LocalDate.of(2026, 12, 18),
+                "https://www.applyhome.co.kr/ai/aia/selectAPTLttotPblancDetail.do?houseManageNo=2026000648&pblancNo=2026000648",
+                "경기도 수원시 권선구 금곡동, 당수동 일원 수원당수 공공주택지구 내 B-3블록",
+                "NATIONAL",
+                null,
+                List.of(new Model("01", "059.0000A", new BigDecimal("59.0000"), 508_010_000L, 109,
+                        Map.of("SUPLY_HSHLDCO", 37))),
+                List.of(
+                        new ScheduleSlot("GENERAL_RANK1_LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                                rank1StartsOn, rank1EndsOn),
+                        new ScheduleSlot("GENERAL_RANK1_PROVINCE", "GENERAL", "PRIORITY_1_RECEIPT", "PROVINCE",
+                                rank1StartsOn, rank1EndsOn),
+                        new ScheduleSlot("GENERAL_RANK1_OTHER_AREA", "GENERAL", "PRIORITY_1_RECEIPT", "OTHER_AREA",
+                                rank1StartsOn, rank1EndsOn),
+                        new ScheduleSlot("WINNER", null, "WINNER", null,
+                                LocalDate.of(2027, 1, 14), LocalDate.of(2027, 1, 14))),
+                List.of());
+    }
+
+    /** 고촌센트럴자이(15차)(2026940275, 임의공급·경기 김포·1일 접수) 테스트 빌더(#239). */
+    private static Notice gochonOptionalNotice(LocalDate receiptOn) {
+        return new Notice(
+                new SourceKey("2026940275", "2026940275"),
+                "고촌센트럴자이(15차)",
+                "GYEONGGI",
+                LocalDate.of(2026, 12, 21),
+                "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026940275&pblancNo=2026940275",
+                "경기도 김포시 고촌읍 신곡리 김포신곡6지구 도시개발사업구역 A3BL",
+                "UNKNOWN",
+                null,
+                List.of(new Model("01", "084.9109A", new BigDecimal("84.9109"), 758_400_000L, null,
+                        Map.of("SUPLY_HSHLDCO", 4))),
+                List.of(
+                        new ScheduleSlot("RECEIPT", null, "RECEIPT", null, receiptOn, receiptOn),
+                        new ScheduleSlot("WINNER", null, "WINNER", null,
+                                LocalDate.of(2026, 12, 29), LocalDate.of(2026, 12, 29))),
+                List.of(),
+                new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.REMAINING,
+                        RemainingSupplyKind.OPTIONAL_SUPPLY, null, null));
+    }
+
+    private static AnnouncementBatch completeBatch(String source, Scope scope, Notice notice, Instant observedAt) {
+        return new AnnouncementBatch(
+                source,
+                scope,
+                observedAt,
+                new Evidence(Outcome.COMPLETE, 1, 1, 1, "matchCount", List.of(new PageEvidence(1, 1, true))),
+                List.of(notice),
+                List.of());
     }
 
     /**

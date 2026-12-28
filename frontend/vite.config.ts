@@ -32,7 +32,7 @@ export default defineConfig(({ mode }) => {
         unborn: process.env.FRONTEND_UNBORN === 'on',
         // 백엔드의 로컬 기본값처럼 끕니다. 켜려면 백엔드 설정도 함께 켭니다.
         family: process.env.FRONTEND_FAMILY === 'on',
-        mapClientId: process.env.NAVER_MAPS_WEB_CLIENT_ID?.trim() ?? '',
+        mapKey: process.env.KAKAO_MAPS_JS_KEY?.trim() ?? '',
       }),
     ],
     // public/은 전환 전까지 서비스하는 기존 화면이라 새 빌드에 복사하지 않습니다.

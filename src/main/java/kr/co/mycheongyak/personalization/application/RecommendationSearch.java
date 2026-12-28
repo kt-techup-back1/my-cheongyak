@@ -8,6 +8,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateC
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateNotice;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateSupply;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService.OfficialSchedule;
+import kr.co.mycheongyak.housing.application.ReceiptState;
 import kr.co.mycheongyak.location.application.LocationMvpContract.FacilityCategory;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.profile.application.MemberProfileService;
@@ -23,7 +24,6 @@ import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemAnalysisState;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemNoticeLifecycleStatus;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Point;
-import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.ReceiptStatus;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Region;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.SourceStatus;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.SupplyType;
@@ -44,6 +44,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 공개 공고를 거르고, 자격 결과와 생활환경을 합쳐 정렬한 뒤 한 쪽을 돌려줍니다(FR-11, 서비스 기획서 6-1·6-2절).
@@ -107,6 +109,18 @@ final class RecommendationSearch {
                 items, page, size, sorted.size(), query.bounds() == null ? null : map(found, query.bounds()));
     }
 
+    /** 추천 후보 기준만 적용합니다. 캘린더의 발표·계약 일정이 빠지지 않도록 접수가 마감된 공고도 남깁니다. */
+    Set<Long> findCandidateAnnouncementIds(AnalysisIdentity identity, Set<Long> announcementIds) {
+        var ids = List.copyOf(announcementIds);
+        var notices = new ArrayList<CandidateNotice>();
+        for (int from = 0; from < ids.size(); from += BATCH_SIZE) {
+            notices.addAll(announcements.findActiveCandidatesByIds(
+                    ids.subList(from, Math.min(from + BATCH_SIZE, ids.size()))));
+        }
+        return analyze(identity, notices, LocalDate.now(clock.withZone(SEOUL))).stream()
+                .filter(Analyzed::candidate).map(Analyzed::id).collect(Collectors.toUnmodifiableSet());
+    }
+
     private List<CandidateNotice> findNotices(DiscoveryQuery query, LocalDate today) {
         var found = new ArrayList<CandidateNotice>();
         long cursor = 0;
@@ -163,11 +177,10 @@ final class RecommendationSearch {
     }
 
     private static boolean inScope(Analyzed item, DiscoveryQuery query) {
-        boolean excluded = item.analysis().state() == MatchItemAnalysisState.INELIGIBLE;
         boolean inTab = switch (query.scope()) {
             case ALL, CLOSED -> true;
-            case CANDIDATE -> !excluded;
-            case EXCLUDED -> excluded;
+            case CANDIDATE -> item.candidate();
+            case EXCLUDED -> !item.candidate();
         };
         var states = query.analysisStates();
         return inTab && (states == null || states.isEmpty()
@@ -186,7 +199,8 @@ final class RecommendationSearch {
                 && (query.supplyType() == null || notice.supplies().stream()
                         .anyMatch(supply -> query.supplyType().name().equals(supply.type())))
                 && matchesArea(notice, query.minExclusiveAreaM2(), query.maxExclusiveAreaM2())
-                && (query.receiptStatus() == null || query.receiptStatus() == receiptStatus(notice, today))
+                && (query.receiptStatus() == null
+                        || query.receiptStatus().name().equals(notice.receiptState(today).name()))
                 && (query.bounds() == null || !complexesIn(notice, query.bounds()).isEmpty());
     }
 
@@ -211,28 +225,13 @@ final class RecommendationSearch {
                         && (maximum == null || area.compareTo(maximum) <= 0));
     }
 
-    /** 시작일·종료일이 확인된 일정만으로 정합니다. 여러 접수 중 하나라도 열려 있으면 접수 중입니다. */
-    private static ReceiptStatus receiptStatus(CandidateNotice notice, LocalDate today) {
-        if (notice.receiptsClosed(today)) {
-            return ReceiptStatus.CLOSED;
-        }
-        var receipts = receipts(notice);
-        if (receipts.stream().anyMatch(schedule -> schedule.startsOn() != null && !schedule.startsOn().isAfter(today)
-                && schedule.endsOn() != null && !schedule.endsOn().isBefore(today))) {
-            return ReceiptStatus.OPEN;
-        }
-        return receipts.stream().anyMatch(schedule -> schedule.startsOn() != null && schedule.startsOn().isAfter(today))
-                ? ReceiptStatus.UPCOMING : ReceiptStatus.UNKNOWN;
-    }
-
     private static LocalDate nextDeadline(CandidateNotice notice, LocalDate today) {
         return receipts(notice).stream().map(OfficialSchedule::endsOn)
                 .filter(date -> date != null && !date.isBefore(today)).min(Comparator.naturalOrder()).orElse(null);
     }
 
-    /** 접수 일정 유형은 모두 RECEIPT로 끝납니다(RECEIPT, SPECIAL_RECEIPT, PRIORITY_1_RECEIPT, PRIORITY_2_RECEIPT). */
     private static List<OfficialSchedule> receipts(CandidateNotice notice) {
-        return notice.schedules().stream().filter(schedule -> schedule.eventType().endsWith("RECEIPT")).toList();
+        return notice.schedules().stream().filter(schedule -> ReceiptState.isReceipt(schedule.eventType())).toList();
     }
 
     private static List<CandidateComplex> complexesIn(CandidateNotice notice, Bounds bounds) {
@@ -270,6 +269,11 @@ final class RecommendationSearch {
     private record Analyzed(CandidateNotice notice, NoticeAnalysis analysis, boolean closed, LocalDate deadline) {
         private long id() {
             return notice.announcementId();
+        }
+
+        /** 모든 신청 경로가 확정 미충족인 공고만 후보에서 뺍니다. */
+        private boolean candidate() {
+            return analysis.state() != MatchItemAnalysisState.INELIGIBLE;
         }
     }
 }

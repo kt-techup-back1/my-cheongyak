@@ -107,7 +107,7 @@ test('실제 공고를 번호로 조회해 가격·면적·일정을 보여준�
       .locator('[data-date-result="2026-11-25"]')
       .getByText('일반공급 · 기타지역', { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('link', { name: /네이버지도에서 주소 검색/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /카카오맵에서 주소 검색/ })).toBeVisible();
   await expect(page.locator('.facility-list')).toHaveCount(0);
 });
 

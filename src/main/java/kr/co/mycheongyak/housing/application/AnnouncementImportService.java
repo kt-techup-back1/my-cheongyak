@@ -27,6 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -45,6 +46,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 수집기가 정리해 넘긴 공고 묶음(batch)을 DB에 저장하고 공고 상태를 바꾸는 서비스입니다. 담당: 강영훈.
@@ -154,12 +156,14 @@ public class AnnouncementImportService {
      */
     private final TransactionTemplate transaction;
     private final ManualImportFence fence;
+    private final Clock clock;
 
     public AnnouncementImportService(AnnouncementRepository announcements, AnnouncementImportBatchRepository batches,
                                      NoticeComplexRepository complexes, NoticeHousingModelRepository models,
                                      NoticeSupplyRepository supplies, NoticeQuantityRepository quantities,
-                                     NoticeScheduleRepository schedules, TransactionTemplate transaction) {
-        this(announcements, batches, complexes, models, supplies, quantities, schedules, transaction, null);
+                                     NoticeScheduleRepository schedules, TransactionTemplate transaction,
+                                     Clock clock) {
+        this(announcements, batches, complexes, models, supplies, quantities, schedules, transaction, null, clock);
     }
 
     @Autowired
@@ -167,7 +171,7 @@ public class AnnouncementImportService {
                                      NoticeComplexRepository complexes, NoticeHousingModelRepository models,
                                      NoticeSupplyRepository supplies, NoticeQuantityRepository quantities,
                                      NoticeScheduleRepository schedules, TransactionTemplate transaction,
-                                     ManualImportFence fence) {
+                                     ManualImportFence fence, Clock clock) {
         this.fence = fence;
         this.announcements = announcements;
         this.batches = batches;
@@ -177,6 +181,7 @@ public class AnnouncementImportService {
         this.quantities = quantities;
         this.schedules = schedules;
         this.transaction = transaction;
+        this.clock = clock;
     }
 
     /** 관리자가 공식 근거로 확인한 공고 전체 취소를 반영합니다. */
@@ -186,7 +191,7 @@ public class AnnouncementImportService {
                 || !isOfficialCancellationUrl(evidence.officialUrl())
                 || NoticeLinks.publicLink(evidence.officialUrl()) == null
                 || evidence.publishedOn() == null
-                || evidence.publishedOn().isAfter(LocalDate.now(ZoneId.of("Asia/Seoul")))) {
+                || evidence.publishedOn().isAfter(LocalDate.now(clock.withZone(ZoneId.of("Asia/Seoul"))))) {
             throw ApiException.invalidRequest();
         }
         String source = announcements.findById(announcementId)
@@ -204,7 +209,7 @@ public class AnnouncementImportService {
             if ("CANCELED_CONFIRMED".equals(announcement.sourceStatus())) {
                 return false;
             }
-            Instant verifiedAt = Instant.now();
+            Instant verifiedAt = clock.instant();
             Map<String, Object> evidenceMap = buildCancellationEvidence(
                     announcement, evidence.officialUrl(), evidence.publishedOn(), verifiedAt, administratorId);
             OffsetDateTime changedAt = OffsetDateTime.ofInstant(verifiedAt, ZoneOffset.UTC);
@@ -227,7 +232,8 @@ public class AnnouncementImportService {
      *       revision을 올립니다. S06 기대값처럼 누락·재등장·정정·공식 취소는 revision이 오르고, 같은 내용 반복·부분 실패는 그대로입니다.
      *       주택형은 model_key, 일정은 event_key로 찾아 기존 ID를 유지합니다(ID가 바뀌면 사용자의 링크·분석 결과가 깨짐).</li>
      *   <li>[수집 3] {@code evidence.outcome}이 COMPLETE이고 조회 범위가 같을 때만, 범위 안 기존 공고 중 이번에 오지 않은 것을
-     *       MISSING_UNCONFIRMED로 바꿉니다. PARTIAL·FAILED면 누락 처리를 하지 않습니다.</li>
+     *       MISSING_UNCONFIRMED로 바꿉니다. PARTIAL·FAILED면 누락 처리를 하지 않습니다.
+     *       기존 공고가 있는 범위나 요청 지역에서 0건이 오면 COMPLETE여도 PARTIAL로 낮춰 기록하고 누락 처리를 보류합니다(#418).</li>
      *   <li>[수집 3] {@code cancellations} 중 {@code entireNotice=true}이고 근거(URL·공고일·확인 시각)가 있는 것만
      *       CANCELED_CONFIRMED로 바꾸고 cancellation_evidence에 저장합니다.</li>
      *   <li>처리 건수를 {@link SyncResult}로 돌려줍니다.</li>
@@ -321,10 +327,17 @@ public class AnnouncementImportService {
         }
 
         int missing = 0;
-        AnnouncementBatch recordedBatch = adjustedOutcome(batch, failed);
         try {
+            if (Boolean.TRUE.equals(write(batch, manual, () -> holdsMissingForEmptyResponse(batch)))) {
+                failed = true;
+            }
+            AnnouncementBatch recordedBatch = adjustedOutcome(batch, failed);
             Integer changed = write(batch, manual, () -> markMissing(recordedBatch));
             missing = changed == null ? 0 : changed;
+            if (missing > 0) {
+                LOG.warn("이번 수집에 없는 공고를 누락 처리했습니다. source={} scope={} receivedRows={} missing={}",
+                        batch.source(), batch.scope().key(), batch.evidence().receivedRows(), missing);
+            }
         } catch (ExecutionLost ex) {
             throw ex;
         } catch (RuntimeException ex) {
@@ -360,7 +373,8 @@ public class AnnouncementImportService {
         }
         return new AnnouncementBatch(batch.source(), batch.scope(), batch.observedAt(),
                 new Evidence(Outcome.PARTIAL, evidence.receivedRows(), evidence.distinctKeys(), evidence.expectedRows(),
-                        evidence.countBasis(), evidence.pages()), batch.announcements(), batch.cancellations());
+                        evidence.countBasis(), evidence.pages(), evidence.emptyRegions()),
+                batch.announcements(), batch.cancellations());
     }
 
     private record ManualStage(ManualImportRun run, ManualImportRun.Stage stage, UUID writeToken) { }
@@ -526,6 +540,12 @@ public class AnnouncementImportService {
         if (!authoritativeFacts && existing.isPresent()) {
             notice = preserveKnownModelFacts(notice, existing.get().id());
         }
+        boolean reviseMainPrivateApt = existing.isPresent()
+                && canReviseConfirmedMainPrivateApt(existing.get(), notice, outcome);
+        if (existing.isPresent()) {
+            notice = preserveConfirmedClassificationAndRecruitmentType(
+                    notice, existing.get(), reviseMainPrivateApt);
+        }
         notice = enrichDeferralMissingFields(notice);
         // PARTIAL·FAILED는 실제 보존되는 일정·주택형까지 지문에 넣어, 이후 COMPLETE 삭제가 unchanged에 막히지 않게 함.
         Notice fingerprintNotice = notice;
@@ -536,6 +556,7 @@ public class AnnouncementImportService {
         if (existing.isEmpty()) {
             Announcement created = new Announcement(source, key.houseManageNo(), key.noticeNo());
             applyContent(created, notice, fingerprint);
+            recordHousingType(created, notice, false);
             recordRegulatedArea(created, notice.regulatedArea());
             created.applyState("ACTIVE", null, 1L, seenAt);
             created.markSeen(seenAt);
@@ -550,6 +571,7 @@ public class AnnouncementImportService {
         // MISSING_UNCONFIRMED → ACTIVE 재등장만 상태 전이로 봄. 취소 확정 공고는 단순 재등장으로 ACTIVE가 되지 않음(#65).
         boolean reappearedFromMissing = "MISSING_UNCONFIRMED".equals(announcement.sourceStatus());
 
+        boolean housingTypeChanged = recordHousingType(announcement, notice, reviseMainPrivateApt);
         boolean regulatedAreaChanged = recordRegulatedArea(announcement, notice.regulatedArea());
 
         // 판정 지문이 같아도(재등장 포함) COMPLETE면 관계(빈 단지·0 수량·보존 일정 공급 연결)를 다시 맞추고,
@@ -575,13 +597,14 @@ public class AnnouncementImportService {
             publicComplexChanged = changes.changed;
         }
 
-        if (!contentChanged && !reappearedFromMissing && !publicComplexChanged && !regulatedAreaChanged) {
+        if (!contentChanged && !reappearedFromMissing && !publicComplexChanged
+                && !regulatedAreaChanged && !housingTypeChanged) {
             announcement.markSeen(seenAt);
             announcements.save(announcement);
             return recordedNotice(key, announcement, Change.UNCHANGED);
         }
 
-        // 내용·상태·공개 단지 정보·규제지역 값 중 하나라도 바뀌면 revision과 updated_at을 함께 올림.
+        // 내용·상태·공개 단지 정보·규제지역·주택 유형 중 하나라도 바뀌면 revision과 updated_at을 함께 올림.
         // 단순 좌표 보강은 정정 사건이 아니며, 정정 Outbox는 확정 근거가 있을 때 AnnouncementLineageService만 기록함.
         String nextStatus = reappearedFromMissing ? "ACTIVE" : announcement.sourceStatus();
         announcement.applyState(nextStatus, announcement.cancellationEvidence(),
@@ -681,7 +704,7 @@ public class AnnouncementImportService {
             notice.housingAreaCodes(),
             notice.models(),
             notice.schedules(),
-            missing, notice.recruitment(), notice.complexes(), notice.regulatedArea());
+            missing, notice.recruitment(), notice.complexes(), notice.regulatedArea(), notice.housingType());
     }
 
     /**
@@ -722,16 +745,121 @@ public class AnnouncementImportService {
     }
 
     /**
+     * 저장된 지문이 {@code fixture:}로 시작하는 초기 표본인지 판별합니다(#404).
+     * 공식 재수집으로 지문이 바뀐 뒤에는 일반 수집 공고와 같게 처리합니다.
+     */
+    private static boolean isFixtureSample(Announcement existing) {
+        return existing.noticeFingerprint() != null && existing.noticeFingerprint().startsWith("fixture:");
+    }
+
+    /**
+     * 본청약(MAIN)으로 확인된 PRIVATE_APT 공고를 이번 배치가 비분양(UNKNOWN)으로 정정할 수 있는지 판별합니다(#404).
+     * COMPLETE 배치의 명시적 반증(UNKNOWN)이면서 fixture 표본이 아닐 때만 정정을 허용합니다.
+     */
+    private static boolean canReviseConfirmedMainPrivateApt(Announcement existing, Notice notice, Outcome outcome) {
+        return outcome == Outcome.COMPLETE
+                && !isFixtureSample(existing)
+                && notice.recruitment() == null
+                && "PRIVATE_APT".equals(existing.housingType())
+                && "MAIN".equals(existing.recruitmentType())
+                && notice.housingType() == HousingType.UNKNOWN;
+    }
+
+    /**
+     * 유형 정정이 허용되지 않는 배치·코드 누락·fixture 표본·LH 후속 수집에서 이미 확인된 주택 분류와 모집 주택 유형을 보존합니다(#404).
+     */
+    private static Notice preserveConfirmedClassificationAndRecruitmentType(Notice notice, Announcement existing,
+                                                                            boolean reviseMainPrivateApt) {
+        String classification = notice.housingClassification();
+        String existingClassification = existing.housingClassification();
+        boolean hasConfirmedClassification = existingClassification != null && !"UNKNOWN".equals(existingClassification);
+        boolean confirmedMainPrivateApt = notice.recruitment() == null
+                && "PRIVATE_APT".equals(existing.housingType())
+                && "MAIN".equals(existing.recruitmentType());
+        if (hasConfirmedClassification) {
+            if (confirmedMainPrivateApt) {
+                if (!reviseMainPrivateApt) {
+                    classification = existingClassification;
+                }
+            } else if (classification == null || "UNKNOWN".equals(classification)) {
+                classification = existingClassification;
+            }
+        }
+
+        RecruitmentMetadata recruitment = notice.recruitment();
+        if (recruitment != null && recruitment.housingType() == HousingType.UNKNOWN
+                && existing.housingType() != null && !"UNKNOWN".equals(existing.housingType())) {
+            recruitment = new RecruitmentMetadata(
+                    HousingType.valueOf(existing.housingType()),
+                    recruitment.recruitmentType(),
+                    recruitment.remainingSupplyKind(),
+                    recruitment.beforeSourceNoticeNo(),
+                    recruitment.lhPanId());
+        }
+
+        if (Objects.equals(classification, notice.housingClassification()) && recruitment == notice.recruitment()) {
+            return notice;
+        }
+        return new Notice(
+                notice.key(),
+                notice.title(),
+                notice.region(),
+                notice.noticeDate(),
+                notice.officialUrl(),
+                notice.sourceAddress(),
+                classification,
+                notice.housingAreaCodes(),
+                notice.models(),
+                notice.schedules(),
+                notice.missingFields(),
+                recruitment,
+                notice.complexes(),
+                notice.regulatedArea(),
+                notice.housingType());
+    }
+
+    /**
      * Notice 필드를 Announcement.Content로 옮김. missingFields도 엔티티 JSON 형태로 변환함.
      */
     private void applyContent(Announcement target, Notice notice, String fingerprint) {
         target.applyContent(toAnnouncementContent(notice, fingerprint));
         if (notice.recruitment() != null) {
             var metadata = notice.recruitment();
-            target.recordRecruitment(metadata.housingType().name(), metadata.recruitmentType().name(),
+            String resolvedHousingType = metadata.housingType().name();
+            if (metadata.housingType() == HousingType.UNKNOWN
+                    && target.housingType() != null && !"UNKNOWN".equals(target.housingType())) {
+                resolvedHousingType = target.housingType();
+            }
+            target.recordRecruitment(resolvedHousingType, metadata.recruitmentType().name(),
                     metadata.remainingSupplyKind() == null ? null : metadata.remainingSupplyKind().name());
             target.recordSourceLineage(metadata.beforeSourceNoticeNo(), metadata.lhPanId());
         }
+    }
+
+    /**
+     * 지문 밖 본청약 주택 유형을 저장하고, 이미 확인된 값이 바뀌었으면 true를 돌려줍니다(#404).
+     * 코드 누락·미등록(null)은 기존 확인 값을 보존하며, UNKNOWN에서 처음 채우는 것은 수집 보강이므로 revision을 올리지 않습니다.
+     * {@link #canReviseConfirmedMainPrivateApt}가 허용한 경우에만 기존 PRIVATE_APT를 UNKNOWN으로 되돌리고 revision을 올립니다.
+     */
+    private static boolean recordHousingType(Announcement target, Notice notice, boolean reviseMainPrivateApt) {
+        if (notice.recruitment() != null || notice.housingType() == null) {
+            return false;
+        }
+        String current = target.housingType();
+        HousingType incoming = notice.housingType();
+        if (incoming == HousingType.UNKNOWN) {
+            if (reviseMainPrivateApt) {
+                target.recordHousingType(HousingType.UNKNOWN.name());
+                return true;
+            }
+            return false;
+        }
+        String next = incoming.name();
+        if (next.equals(current)) {
+            return false;
+        }
+        target.recordHousingType(next);
+        return !"UNKNOWN".equals(current);
     }
 
     /**
@@ -1321,7 +1449,7 @@ public class AnnouncementImportService {
             notice.housingAreaCodes(),
             alignedModels,
             alignedSchedules,
-            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea());
+            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea(), notice.housingType());
     }
 
     private Notice preserveKnownModelFacts(Notice notice, long announcementId) {
@@ -1349,7 +1477,8 @@ public class AnnouncementImportService {
         }).toList();
         return new Notice(notice.key(), notice.title(), notice.region(), notice.noticeDate(), notice.officialUrl(),
                 notice.sourceAddress(), notice.housingClassification(), notice.housingAreaCodes(), merged,
-                notice.schedules(), notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea());
+                notice.schedules(), notice.missingFields(), notice.recruitment(), notice.complexes(),
+                notice.regulatedArea(), notice.housingType());
     }
 
     private Map<Long, String> complexKeys(long id, Notice notice) {
@@ -1484,7 +1613,7 @@ public class AnnouncementImportService {
             notice.housingAreaCodes(),
             notice.models(),
             schedules,
-            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea());
+            notice.missingFields(), notice.recruitment(), notice.complexes(), notice.regulatedArea(), notice.housingType());
     }
 
     private static boolean regionEquals(String left, String right) {
@@ -1537,6 +1666,44 @@ public class AnnouncementImportService {
             return 0;
         }
 
+        OffsetDateTime changedAt = OffsetDateTime.ofInstant(batch.observedAt(), ZoneOffset.UTC);
+        List<Announcement> absent = findAbsent(batch);
+        for (Announcement existing : absent) {
+            existing.applyState("MISSING_UNCONFIRMED", existing.cancellationEvidence(),
+                    existing.revision() + 1L, changedAt);
+            announcements.save(existing);
+        }
+        return absent.size();
+    }
+
+    /**
+     * 기존 ACTIVE 공고가 있는데 원천이 정상 응답으로 0건을 줬는지 확인함(#418).
+     *
+     * <p>공고가 한꺼번에 모두 사라지는 일보다 원천의 일시적인 빈 응답일 가능성이 커서 누락의 근거로 쓰지 않음.
+     * 지역별로 따로 요청하는 수집은 한 지역만 비어도 같은 상황으로 봄.
+     */
+    private boolean holdsMissingForEmptyResponse(AnnouncementBatch batch) {
+        Evidence evidence = batch.evidence();
+        boolean allEmpty = evidence.receivedRows() == 0;
+        if (evidence.outcome() != Outcome.COMPLETE || (!allEmpty && evidence.emptyRegions().isEmpty())) {
+            return false;
+        }
+        Set<String> emptyRegions = evidence.emptyRegions().stream()
+                .map(AnnouncementImportService::toStoredRegion).collect(Collectors.toSet());
+        long held = findAbsent(batch).stream()
+                .filter(existing -> allEmpty || emptyRegions.contains(toStoredRegion(existing.region())))
+                .count();
+        if (held == 0) {
+            return false;
+        }
+        LOG.warn("기존 공고가 있는 범위에서 0건을 받아 누락 처리를 보류합니다. "
+                        + "source={} scope={} receivedRows={} emptyRegions={} heldNotices={}",
+                batch.source(), batch.scope().key(), evidence.receivedRows(), evidence.emptyRegions(), held);
+        return true;
+    }
+
+    /** 조회 범위에 속하는 ACTIVE 공고 중 이번 배치에 없는 공고. */
+    private List<Announcement> findAbsent(AnnouncementBatch batch) {
         Set<String> receivedKeys = new LinkedHashSet<>();
         for (Notice notice : batch.announcements()) {
             if (notice.key() == null) {
@@ -1546,7 +1713,7 @@ public class AnnouncementImportService {
         }
 
         OffsetDateTime changedAt = OffsetDateTime.ofInstant(batch.observedAt(), ZoneOffset.UTC);
-        int missing = 0;
+        List<Announcement> absent = new ArrayList<>();
         // 식별자 통일(#162) 이전 원천값 행도 같은 원천으로 누락 판정합니다.
         List<Announcement> candidates = new ArrayList<>();
         for (String candidateSource : sourceWithAliases(batch.source())) {
@@ -1566,12 +1733,9 @@ public class AnnouncementImportService {
             if (existing.lastSeenAt() != null && changedAt.isBefore(existing.lastSeenAt())) {
                 continue;
             }
-            existing.applyState("MISSING_UNCONFIRMED", existing.cancellationEvidence(),
-                    existing.revision() + 1L, changedAt);
-            announcements.save(existing);
-            missing++;
+            absent.add(existing);
         }
-        return missing;
+        return absent;
     }
 
     /**
@@ -1716,11 +1880,18 @@ public class AnnouncementImportService {
 
     /**
      * 완전 수집 증거. 받은 행 수·고유 키 수·기대 행 수·페이지별 성공 여부로 "전부 받았음"을 입증합니다.
+     * {@code emptyRegions}는 지역별로 따로 요청했을 때 0건이 온 지역이며, 누락 판정 보류에만 쓰고 저장하지 않습니다(#418).
      */
     public record Evidence(Outcome outcome, int receivedRows, int distinctKeys, Integer expectedRows,
-                           String countBasis, List<PageEvidence> pages) {
+                           String countBasis, List<PageEvidence> pages, Set<String> emptyRegions) {
         public Evidence {
             pages = List.copyOf(pages);
+            emptyRegions = Set.copyOf(emptyRegions);
+        }
+
+        public Evidence(Outcome outcome, int receivedRows, int distinctKeys, Integer expectedRows,
+                        String countBasis, List<PageEvidence> pages) {
+            this(outcome, receivedRows, distinctKeys, expectedRows, countBasis, pages, Set.of());
         }
     }
 
@@ -1745,7 +1916,17 @@ public class AnnouncementImportService {
     public record Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
                          String sourceAddress, String housingClassification, List<String> housingAreaCodes,
                          List<Model> models, List<ScheduleSlot> schedules, List<MissingField> missingFields,
-                         RecruitmentMetadata recruitment, List<ComplexInput> complexes, RegulatedArea regulatedArea) {
+                         RecruitmentMetadata recruitment, List<ComplexInput> complexes, RegulatedArea regulatedArea,
+                         HousingType housingType) {
+        /** 본청약 주택 유형을 별도로 넘기지 않는 기존 호출부용. 기존 확인 값을 덮어쓰지 않습니다. */
+        public Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
+                      String sourceAddress, String housingClassification, List<String> housingAreaCodes,
+                      List<Model> models, List<ScheduleSlot> schedules, List<MissingField> missingFields,
+                      RecruitmentMetadata recruitment, List<ComplexInput> complexes, RegulatedArea regulatedArea) {
+            this(key, title, region, noticeDate, officialUrl, sourceAddress, housingClassification, housingAreaCodes,
+                    models, schedules, missingFields, recruitment, complexes, regulatedArea, null);
+        }
+
         /** 규제지역 정보를 주지 않는 원천(LH·잔여세대·임의공급 등)용. "규제 아님"이 아니라 값 없음으로 둡니다. */
         public Notice(SourceKey key, String title, String region, LocalDate noticeDate, String officialUrl,
                       String sourceAddress, String housingClassification, List<String> housingAreaCodes,

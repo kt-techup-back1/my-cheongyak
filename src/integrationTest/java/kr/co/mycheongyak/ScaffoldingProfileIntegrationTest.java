@@ -53,6 +53,7 @@ class ScaffoldingProfileIntegrationTest {
             int port = ((WebServerApplicationContext) app).getWebServer().getPort();
             assertThat(get(client, port, "/api/v1/announcements/0").statusCode()).isEqualTo(400);
             assertThat(get(client, port, "/api/v1/announcements").statusCode()).isEqualTo(200);
+            assertThat(get(client, port, "/api/v1/announcements/map/summary").statusCode()).isEqualTo(200);
             // 비회원 입력·분석은 demo에서 열려 있습니다(#325). 초안이 없으면 404, 분석은 POST만 받아 405입니다.
             assertThat(get(client, port, "/api/v1/guest/draft").statusCode()).isEqualTo(profiles.isEmpty() ? 403 : 404);
             assertThat(get(client, port, "/api/v1/announcements/1024/supplies/2050/eligibility").statusCode())
@@ -69,7 +70,7 @@ class ScaffoldingProfileIntegrationTest {
                 assertThat(contract.statusCode()).isEqualTo(200);
                 var paths = new JsonMapper().readTree(contract.body()).path("paths");
                 assertThat(paths.propertyNames()).containsExactlyInAnyOrder("/announcements",
-                        "/announcements/{announcementId}", "/guest/draft",
+                        "/announcements/map/summary", "/announcements/{announcementId}", "/guest/draft",
                         "/announcements/{announcementId}/supplies/{supplyId}/eligibility",
                         "/recommendations", "/eligibility/summary",
                         "/announcements/{announcementId}/supplies/{supplyId}/score",
@@ -130,7 +131,7 @@ class ScaffoldingProfileIntegrationTest {
      * <p>Given demo 프로필 → When 계약의 모든 operation을 호출하고 /dev/openapi를 읽으면 →
      * Then 문서의 operation = 승인 목록({@code x-scaffolding-contract.demo.operationIds}) = 403이 아닌 operation.
      * 첫 통합 계약에 없는 추천·분석·시설까지 보도록 전체 계약의 모든 operation을 비교합니다(#378).
-     * demo에서 기본으로 켜진 가입·로그인 네 개는 승인 목록이 아니라 설정으로 열리므로 따로 더합니다(#373).
+     * demo에서 기본으로 켜진 가입·로그인과 알림 API는 설정으로 열리므로 따로 더합니다.
      * 관심 공고 세 개는 demo에서 열려 있지만 문서에는 싣지 않으며 AlertApiProfileIntegrationTest가 검사합니다.
      * 문서에만 추가하거나 {@code ApiSecurity}만 바꾸면 실패합니다.
      * 경로 ID는 0으로 보내 열린 경로는 400에서 끝나게 하고, 쓰기 요청에는 허용된 Origin을 붙입니다.
@@ -156,6 +157,12 @@ class ScaffoldingProfileIntegrationTest {
         assertThat(all).containsAll(signIn);
         all.removeIf(operation -> operation.contains(" /interests"));
         approved.addAll(signIn);
+        var notifications = List.of("GET /notifications", "PUT /notifications/{notificationId}/read",
+                "GET /notifications/settings", "PUT /notifications/settings");
+        assertThat(all).containsAll(notifications);
+        if (profiles.equals("demo")) {
+            approved.addAll(notifications);
+        }
 
         try (var app = new SpringApplicationBuilder(MyCheongyakApplication.class).run(
                 "--spring.profiles.active=" + profiles, "--server.port=0",

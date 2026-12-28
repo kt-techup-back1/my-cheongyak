@@ -1,0 +1,37 @@
+{
+  "script": "recommend-load.js",
+  "vus": 3,
+  "duration": "60s",
+  "query_mode": "mixed",
+  "http_reqs": {
+    "count": 1345,
+    "rate": 22.37180671983206
+  },
+  "recommend_ok_200": {
+    "count": 1344,
+    "rate": 22.355173406285715
+  },
+  "recommend_throttled_429": null,
+  "recommend_server_error_5xx": {
+    "count": 0,
+    "rate": 0
+  },
+  "recommend_other_error": {
+    "count": 0,
+    "rate": 0
+  },
+  "recommend_ok_duration": {
+    "p(95)": 184.01085,
+    "avg": 130.86321354166708,
+    "min": 72.503,
+    "med": 119.9365,
+    "max": 265.315,
+    "p(90)": 175.3288
+  },
+  "recommend_throttled_duration": null,
+  "recommend_body_check_passed": {
+    "rate": 1,
+    "passes": 1344,
+    "fails": 0
+  }
+}

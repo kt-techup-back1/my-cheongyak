@@ -1,0 +1,45 @@
+{
+    "collectedAt": "2026-12-26",
+    "notes": [
+        "getOPTLttotPblancDetail and getOPTLttotPblancMdl live responses filtered by PBLANC_NO."
+    ],
+    "optionalSupply": {
+        "announcement": {
+            "BSNS_MBY_NM": "신림3재정비촉진구역주택재개발정비사업조합",
+            "CNTRCT_CNCLS_BGNDE": "20270128",
+            "CNTRCT_CNCLS_ENDDE": "20270128",
+            "GNRL_RCEPT_BGNDE": null,
+            "GNRL_RCEPT_ENDDE": null,
+            "HMPG_ADRES": null,
+            "HOUSE_MANAGE_NO": "2026940273",
+            "HOUSE_NM": "서울대벤처타운역 푸르지오",
+            "HOUSE_SECD": "11",
+            "HOUSE_SECD_NM": "임의공급",
+            "HSSPLY_ADRES": "서울특별시 관악구 신림동 316-62번지 일대",
+            "HSSPLY_ZIP": "08823",
+            "MDHS_TELNO": "028738242",
+            "MVN_PREARNGE_YM": "202702",
+            "PBLANC_NO": "2026940273",
+            "PBLANC_URL": "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026940273&pblancNo=2026940273",
+            "PRZWNER_PRESNATN_DE": "20261217",
+            "RCRIT_PBLANC_DE": "20261210",
+            "SPSPLY_RCEPT_BGNDE": null,
+            "SPSPLY_RCEPT_ENDDE": null,
+            "SUBSCRPT_AREA_CODE": "100",
+            "SUBSCRPT_AREA_CODE_NM": "서울",
+            "SUBSCRPT_RCEPT_BGNDE": "20261214",
+            "SUBSCRPT_RCEPT_ENDDE": "20261214",
+            "TOT_SUPLY_HSHLDCO": 1
+        },
+        "models": [
+            {
+                "HOUSE_MANAGE_NO": "2026940273",
+                "HOUSE_TY": "084.9843A",
+                "LTTOT_TOP_AMOUNT": "93,796",
+                "MODEL_NO": "01",
+                "PBLANC_NO": "2026940273",
+                "SUPLY_HSHLDCO": 1
+            }
+        ]
+    }
+}

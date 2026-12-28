@@ -165,6 +165,7 @@ public final class SyncJobSupport {
      * @param distinctKeys          고유 식별자 수
      * @param expectedRows          기대 건수. 미확인이면 null
      * @param pageEvidences         페이지별 증거
+     * @param emptyRegions          지역별 요청에서 0건이 온 지역. 지역별로 요청하지 않으면 빈 집합
      * @param notices               변환된 공고 목록
      * @param reviewedCancellations 검토된 취소 목록. null이면 빈 목록
      * @return 조립된 배치
@@ -172,9 +173,10 @@ public final class SyncJobSupport {
     public static AnnouncementBatch buildBatch(String sourceName, String countBasis, Scope scope, Clock clock,
                                                Outcome outcome, int totalReceivedRows, int distinctKeys,
                                                Integer expectedRows, List<PageEvidence> pageEvidences,
-                                               List<Notice> notices, List<Cancellation> reviewedCancellations) {
+                                               Set<String> emptyRegions, List<Notice> notices,
+                                               List<Cancellation> reviewedCancellations) {
         Evidence evidence = new Evidence(
-            outcome, totalReceivedRows, distinctKeys, expectedRows, countBasis, pageEvidences);
+            outcome, totalReceivedRows, distinctKeys, expectedRows, countBasis, pageEvidences, emptyRegions);
         List<Cancellation> cancellations = reviewedCancellations == null ? List.of() : reviewedCancellations;
         return new AnnouncementBatch(sourceName, scope, clock.instant(), evidence, notices, cancellations);
     }
