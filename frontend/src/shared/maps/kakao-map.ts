@@ -1,3 +1,5 @@
+import { holdMapWhileScrolling } from './scroll-guard';
+
 const SDK_ENDPOINT = 'https://dapi.kakao.com/v2/maps/sdk.js';
 const TIMEOUT_MS = 12_000;
 const SINGLE_LEVEL = 3;
@@ -62,6 +64,8 @@ export interface KakaoMap {
   relayout(): void;
   setCenter(center: object): void;
   setLevel(level: number): void;
+  getLevel?(): number;
+  getCenter?(): { getLat(): number; getLng(): number };
   setBounds(
     bounds: object,
     paddingTop?: number,
@@ -206,11 +210,13 @@ export function mountKakaoMap(
     let tileTimeout: ReturnType<typeof setTimeout> | undefined;
     let initializing = false;
     let ready = false;
+    const listeners = new AbortController();
 
     const onAbort = () => fail(signal.reason);
 
     function fail(error: unknown) {
       observer.disconnect();
+      listeners.abort();
       clearTimeout(tileTimeout);
       signal.removeEventListener('abort', onAbort);
       try {
@@ -238,7 +244,9 @@ export function mountKakaoMap(
         center,
         level: location ? SINGLE_LEVEL : DEFAULT_LEVEL,
       });
-      map.setZoomable?.(false);
+      // 탐색·상세 지도 모두 마우스 휠과 두 손가락으로 확대·축소합니다.
+      map.setZoomable?.(true);
+      holdMapWhileScrolling(viewport, listeners.signal);
       if (maps.ZoomControl && maps.ControlPosition) {
         map.addControl?.(new maps.ZoomControl(), maps.ControlPosition.TOPRIGHT);
       }

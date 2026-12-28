@@ -8,11 +8,13 @@ import kr.co.mycheongyak.member.interest.application.MemberInterestService;
 import kr.co.mycheongyak.member.profile.application.MemberProfileService;
 import kr.co.mycheongyak.personalization.application.CalendarMvpService.CalendarScope;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Region;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.ScheduleType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -93,5 +95,36 @@ class CalendarMvpServiceTest {
         assertThatThrownBy(() -> service.calendarDay(new AnalysisIdentity.Anonymous(),
                 CalendarScope.FAVORITES, date, null, null))
                 .isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.status()).isEqualTo(401));
+    }
+
+    @Test
+    void candidateUsesOnlyDistinctMatchingNoticeIdsOnce() {
+        var day = LocalDate.of(2028, 2, 29);
+        var caller = new AnalysisIdentity.Member(33);
+        when(announcements.findOfficialSchedules(day, day)).thenReturn(List.of(
+                new OfficialSchedule(1, "서울", 10, null, "RECEIPT", day, null, null, "SEOUL"),
+                new OfficialSchedule(1, "서울", 11, 2L, "RECEIPT", day, null, null, "SEOUL"),
+                new OfficialSchedule(2, "경기", 12, null, "RECEIPT", day, null, null, "GYEONGGI"),
+                new OfficialSchedule(3, "발표", 13, null, "WINNER", day, null, null, "SEOUL"),
+                new OfficialSchedule(4, "미충족", 14, null, "RECEIPT", day, null, null, "SEOUL")));
+        var ids = Set.of(1L, 4L);
+        when(recommendations.findCandidateAnnouncementIds(caller, ids)).thenReturn(Set.of(1L));
+
+        var events = service.calendarDay(caller, CalendarScope.CANDIDATE, day,
+                List.of(Region.SEOUL), ScheduleType.RECEIPT);
+
+        assertThat(events.items()).extracting(item -> item.schedule().id()).containsExactly("10", "11");
+        verify(announcements).findOfficialSchedules(day, day);
+        verify(recommendations).findCandidateAnnouncementIds(caller, ids);
+        org.mockito.Mockito.verifyNoMoreInteractions(recommendations);
+    }
+
+    @Test
+    void omittedScopeUsesAllWithoutRecommendation() {
+        var day = LocalDate.of(2028, 2, 29);
+        when(announcements.findOfficialSchedules(day, day)).thenReturn(List.of(
+                new OfficialSchedule(1, "서울", 10, null, "WINNER", day, null, null, "SEOUL")));
+        assertThat(service.calendarDay(new AnalysisIdentity.Anonymous(), null, day, null, null).items()).hasSize(1);
+        org.mockito.Mockito.verifyNoInteractions(recommendations);
     }
 }

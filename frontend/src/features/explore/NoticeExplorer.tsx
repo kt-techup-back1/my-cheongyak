@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
+import type { Region } from '../../shared/api/queries';
+import { regionName } from '../../shared/domain/labels';
 import { inspection, useInspectionContext } from '../../shared/inspection/port';
 import { countText } from '../../shared/lib/format';
 import { LoadingRows } from '../../shared/ui/Feedback';
@@ -10,6 +12,7 @@ import { NoticeFilterPanel } from './NoticeFilterPanel';
 import { NoticeMap } from './NoticeMap';
 import { NoticeResults } from './NoticeResults';
 import { keywordRegion } from './recommendation-filter';
+import { regionSummaryAllowed } from './region-summary';
 import { RetryButton } from './RetryButton';
 import {
   useNoticeSearch,
@@ -104,8 +107,14 @@ export function NoticeExplorer() {
   const listSource = checking ? 'loading' : list.source;
   const notices = !checking && list.source === 'backend' ? list.notices : undefined;
   const settled = listSource !== 'loading';
+  // 지도의 지역 말풍선을 눌러 바꾼 목록은 지도에서 계속 봅니다.
+  const keepMap = useRef(false);
   // 핀 위치는 목록을 본 뒤에 하나씩 찾으므로, 한쪽만 보이는 좁은 화면에서는 목록을 먼저 보여줍니다.
   useEffect(() => {
+    if (settled && keepMap.current) {
+      keepMap.current = false;
+      return;
+    }
     if (settled && viewSwitch.current && getComputedStyle(viewSwitch.current).display !== 'none') {
       update({ view: 'list' });
     }
@@ -133,7 +142,14 @@ export function NoticeExplorer() {
     const reloadable = open.list.source === 'backend' || open.list.source === 'loading';
     if (reloadable && region !== open.region) open.load(0, region);
   }
+  function selectRegion(region: Region) {
+    keepMap.current = region !== open.region;
+    applyFilters({ region: [regionName[region]] });
+  }
   const page = personal ? matches.page : open.page;
+  const listKey = personal
+    ? JSON.stringify([page, search.query, search.region, search.supply, search.group])
+    : `${open.region}:${page}`;
   const goTo = (next: number) =>
     personal ? matches.goTo(next) : open.load(next, serverRegion(search.region));
 
@@ -252,7 +268,14 @@ export function NoticeExplorer() {
         ))}
       </div>
       <div className="variant-results" data-view={search.view} {...handlers}>
-        <NoticeMap notices={notices && visibleNotices} onSelect={setPinned} />
+        <NoticeMap
+          notices={notices && visibleNotices}
+          onSelect={setPinned}
+          listKey={listKey}
+          regionSummary={regionSummaryAllowed(source, search)}
+          onRegionSelect={selectRegion}
+          regionListKey={(region) => `${region}:0`}
+        />
         <section className="variant-list" aria-label="공고 목록">
           <div className="variant-list-header">
             <p id="count" aria-live="polite">

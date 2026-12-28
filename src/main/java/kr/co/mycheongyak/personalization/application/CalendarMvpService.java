@@ -10,8 +10,6 @@ import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CalendarEvent;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CalendarEvents;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DayCount;
-import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryQuery;
-import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryScope;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Region;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Schedule;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.ScheduleArea;
@@ -22,6 +20,7 @@ import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** 공식 공고 일정 한 집합을 월 요약과 일별 상세로 변환하는 캘린더 서비스입니다. */
 @Service
@@ -41,9 +40,6 @@ public class CalendarMvpService {
 
     public CalendarDays calendar(AnalysisIdentity identity, CalendarScope scope, LocalDate from, LocalDate to,
                                  List<Region> regions, ScheduleType eventType) {
-        if (to.isBefore(from) || java.time.temporal.ChronoUnit.DAYS.between(from, to) >= 366) {
-            throw ApiException.invalidRequest();
-        }
         var schedules = schedules(identity, scope, from, to, regions, eventType);
         return new CalendarDays(from.datesUntil(to.plusDays(1))
                 .map(day -> new DayCount(day, (int) schedules.stream()
@@ -64,54 +60,35 @@ public class CalendarMvpService {
                                              ScheduleType eventType) {
         Set<String> selected = effectiveRegions(identity, regions);
         // 정정 대체본과 비활성 공고는 공고 도메인의 공개 조회에서 제외합니다.
-        var official = announcements.findOfficialSchedules(from, to);
-        Set<Long> allowed = scopeIds(identity, scope);
-        if (allowed != null && allowed.isEmpty()) {
-            return List.of();
-        }
-        return official.stream()
+        var official = announcements.findOfficialSchedules(from, to).stream()
                 .filter(row -> selected.isEmpty() || selected.contains(row.region()))
                 .filter(row -> eventType == null || eventType.name().equals(row.eventType()))
-                .filter(row -> allowed == null || allowed.contains(row.announcementId()))
                 .toList();
+        if (scope == null || scope == CalendarScope.ALL) {
+            return official;
+        }
+        Set<Long> allowed;
+        if (scope == CalendarScope.FAVORITES) {
+            if (!(identity instanceof AnalysisIdentity.Member member)) {
+                throw ApiException.authenticationRequired();
+            }
+            allowed = new HashSet<>(interests.findBookmarkedAnnouncementIds(member.memberId()));
+        } else {
+            // 접수 마감 뒤 발표·계약도 남도록 추천 목록의 마감 필터와 정렬을 거치지 않습니다.
+            var ids = official.stream().map(OfficialSchedule::announcementId).collect(Collectors.toSet());
+            allowed = recommendations.findCandidateAnnouncementIds(identity, ids);
+        }
+        return official.stream().filter(row -> allowed.contains(row.announcementId())).toList();
     }
 
     private Set<String> effectiveRegions(AnalysisIdentity identity, List<Region> regions) {
         if (regions != null) {
-            return regions.stream().map(Enum::name).collect(java.util.stream.Collectors.toSet());
+            return regions.stream().map(Enum::name).collect(Collectors.toSet());
         }
         if (identity instanceof AnalysisIdentity.Member member) {
             return new HashSet<>(profiles.readPreferences(member.memberId()).preferredRegions());
         }
         return Set.of();
-    }
-
-    private Set<Long> scopeIds(AnalysisIdentity identity, CalendarScope scope) {
-        if (scope == CalendarScope.ALL) {
-            return null;
-        }
-        if (scope == CalendarScope.FAVORITES) {
-            if (!(identity instanceof AnalysisIdentity.Member member)) {
-                throw ApiException.authenticationRequired();
-            }
-            return new HashSet<>(interests.findBookmarkedAnnouncementIds(member.memberId()));
-        }
-        // 추천은 기존 검색 계약을 재사용하며 일정 자체는 공식 공고 조회에서 가져옵니다.
-        var first = recommendations.search(identity, candidateQuery(0));
-        var ids = new HashSet<Long>();
-        int pages = (int) (((long) first.totalElements() + 49) / 50);
-        for (int page = 0; page < pages; page++) {
-            var found = page == 0 ? first : recommendations.search(identity, candidateQuery(page));
-            for (var item : found.items()) {
-                ids.add(Long.parseLong(item.id()));
-            }
-        }
-        return ids;
-    }
-
-    private static DiscoveryQuery candidateQuery(int page) {
-        return new DiscoveryQuery(DiscoveryScope.CANDIDATE, null, null, null, null, null,
-                null, null, null, null, null, null, page, 50);
     }
 
     private static boolean overlaps(OfficialSchedule row, LocalDate day) {

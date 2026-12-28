@@ -43,7 +43,8 @@ class GuestApiProfileIntegrationTest {
     private static final String DRAFT = "/guest/draft";
     private static final JsonMapper JSON = new JsonMapper();
 
-    private static final Set<String> PUBLIC_READS = Set.of("listAnnouncements", "getAnnouncement");
+    private static final Set<String> PUBLIC_READS = Set.of("listAnnouncements", "getAnnouncement",
+            "getAnnouncementMapSummary");
     private static final Set<String> GUEST = Set.of("createGuestDraft", "getGuestDraft", "replaceGuestDraft",
             "deleteGuestDraft", "analyzeGuestEligibility");
     /** 비회원 입력과 같은 설정을 따르지만 프로필 없는 운영에서는 설정을 켜도 닫혀 있는 API입니다(#378). */
@@ -68,7 +69,8 @@ class GuestApiProfileIntegrationTest {
         try (var app = start(profiles); var client = HttpClient.newHttpClient()) {
             loadMunrae(app);
 
-            var list = send(client, app, "GET", "/announcements?region=SEOUL", null, null);
+            // 같은 DB에 local 가상 공고가 있을 수 있고 그 공고일은 매일 바뀝니다. 문래가 다음 페이지로 밀리지 않게 최대 크기로 조회합니다.
+            var list = send(client, app, "GET", "/announcements?region=SEOUL&size=50", null, null);
             assertThat(list.statusCode()).isEqualTo(200);
             String notice = find(JSON.readTree(list.body()).path("items"), "id", "1024").path("id").asString();
 
@@ -275,7 +277,7 @@ class GuestApiProfileIntegrationTest {
             if (profiles.equals("demo")) {
                 var docs = HttpRequest.newBuilder(uri(app, "/").resolve("/dev/openapi")).build();
                 assertThat(client.send(docs, HttpResponse.BodyHandlers.ofString()).body())
-                        .contains("getAnnouncement").doesNotContain(GUEST_ANALYSIS);
+                        .contains("getAnnouncement", "getAnnouncementMapSummary").doesNotContain(GUEST_ANALYSIS);
             }
             assertThat(page(client, app)).contains("data-draft=\"off\"");
         }

@@ -1,0 +1,61 @@
+{
+    "collectedAt": "2026-12-26",
+    "notes": [
+        "getOPTLttotPblancDetail and getOPTLttotPblancMdl live responses filtered by PBLANC_NO."
+    ],
+    "optionalSupply": {
+        "announcement": {
+            "BSNS_MBY_NM": "아이월드 주식회사",
+            "CNTRCT_CNCLS_BGNDE": "20260202",
+            "CNTRCT_CNCLS_ENDDE": "20260202",
+            "GNRL_RCEPT_BGNDE": null,
+            "GNRL_RCEPT_ENDDE": null,
+            "HMPG_ADRES": "https://sujain-roicent.co.kr",
+            "HOUSE_MANAGE_NO": "2026940007",
+            "HOUSE_NM": "인하대역 수자인 로이센트",
+            "HOUSE_SECD": "11",
+            "HOUSE_SECD_NM": "임의공급",
+            "HSSPLY_ADRES": "인천광역시 미추홀구 용현동 604-7번지 일원 (용현·학익 2-2블록 인하대역 1구역 내)",
+            "HSSPLY_ZIP": "22188",
+            "MDHS_TELNO": "0328750959",
+            "MVN_PREARNGE_YM": "202904",
+            "PBLANC_NO": "2026940007",
+            "PBLANC_URL": "https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026940007&pblancNo=2026940007",
+            "PRZWNER_PRESNATN_DE": "20260126",
+            "RCRIT_PBLANC_DE": "20260119",
+            "SPSPLY_RCEPT_BGNDE": null,
+            "SPSPLY_RCEPT_ENDDE": null,
+            "SUBSCRPT_AREA_CODE": "400",
+            "SUBSCRPT_AREA_CODE_NM": "인천",
+            "SUBSCRPT_RCEPT_BGNDE": "20260121",
+            "SUBSCRPT_RCEPT_ENDDE": "20260121",
+            "TOT_SUPLY_HSHLDCO": 20
+        },
+        "models": [
+            {
+                "HOUSE_MANAGE_NO": "2026940007",
+                "HOUSE_TY": "084.9355A",
+                "LTTOT_TOP_AMOUNT": "67,990",
+                "MODEL_NO": "01",
+                "PBLANC_NO": "2026940007",
+                "SUPLY_HSHLDCO": 3
+            },
+            {
+                "HOUSE_MANAGE_NO": "2026940007",
+                "HOUSE_TY": "084.9450B",
+                "LTTOT_TOP_AMOUNT": "69,370",
+                "MODEL_NO": "02",
+                "PBLANC_NO": "2026940007",
+                "SUPLY_HSHLDCO": 13
+            },
+            {
+                "HOUSE_MANAGE_NO": "2026940007",
+                "HOUSE_TY": "101.8981 ",
+                "LTTOT_TOP_AMOUNT": "80,990",
+                "MODEL_NO": "03",
+                "PBLANC_NO": "2026940007",
+                "SUPLY_HSHLDCO": 4
+            }
+        ]
+    }
+}

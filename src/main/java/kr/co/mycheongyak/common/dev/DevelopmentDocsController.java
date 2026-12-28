@@ -51,6 +51,8 @@ class DevelopmentDocsController {
     private static final Set<String> SIGN_IN = Set.of("signUp", "login", "reissue", "logout");
     private static final Set<String> NOTIFICATIONS = Set.of("listMyNotifications", "markMyNotificationRead",
             "getMyNotificationSettings", "replaceMyNotificationSettings");
+    /** 설정과 관계없이 목록과 함께 열리지만 첫 통합 계약에는 없는 API입니다(#419). */
+    private static final Set<String> PUBLIC_READS = Set.of("getAnnouncementMapSummary");
     private final JsonNode contract;
 
     /**
@@ -64,6 +66,7 @@ class DevelopmentDocsController {
         // ApiSecurity가 API를 여는 조건과 같은 설정을 봅니다. 문서와 실제 접근 범위를 맞추기 위해서입니다.
         if (demo) {
             var full = read("contracts/openapi.yaml");
+            addImplementedOperations(document, full, PUBLIC_READS);
             if (environment.getProperty("my-cheongyak.guest.api-enabled", Boolean.class, false)) {
                 addApprovedOperations(document, full);
             }

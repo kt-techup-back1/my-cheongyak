@@ -236,7 +236,8 @@ public class LhPresubscriptionSyncJob implements LhPresubscriptionCollector {
         // 기간이 없던 요청도 실제 조회한 기간을 남깁니다. 비워 두면 조회하지 않은 옛 공고까지 누락 처리됩니다.
         Scope queriedScope = new Scope(scope.key(), from, to, scope.regions());
         return SyncJobSupport.buildBatch(SOURCE_NAME, COUNT_BASIS, queriedScope, clock, outcome,
-            totalReceivedRows, seenKeys.size(), expectedRows, pageEvidences, notices, reviewedCancellations);
+            totalReceivedRows, seenKeys.size(), expectedRows, pageEvidences, Set.of(), notices,
+            reviewedCancellations);
     }
 
     private static Set<String> normalizeRegions(Set<String> rawRegions) {

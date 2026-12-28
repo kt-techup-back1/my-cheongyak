@@ -8,6 +8,7 @@ import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient;
 import kr.co.mycheongyak.integration.cheongyakhome.CheongyakHomeClient.RawPage;
@@ -267,18 +268,27 @@ class MunraeOfficialImportEligibilityIntegrationTest {
         assertThat(jdbc.queryForObject("select notice_fingerprint from announcement where id = 1024", String.class))
                 .isNotEqualTo(OFFICIAL_FINGERPRINT);
 
-        Map<String, EligibilityResult> results = analyzeAllSupplies(member, 1024L);
-        for (String type : VERIFIED_SUPPLY_TYPES) {
-            assertThat(results.get(type).noticeRuleSetKey()).as(mutation + " " + type).isNull();
-            assertThat(results.get(type).status()).as(mutation + " " + type).isEqualTo("NEEDS_REVIEW");
-            assertThat(results.get(type).reason()).as(mutation + " " + type).isEqualTo("RULE_NOT_VERIFIED");
-        }
+        assertOnlyCommonGeneralRules(analyzeAllSupplies(member, 1024L));
     }
 
     @Test
     void otherSeoulNoticeDoesNotReceiveMunraeRules() {
+        assertNewPrivateAptAnalysis("Y", RegulationStatus.REGULATED);
+    }
+
+    @Test
+    void newlyCollectedUnregulatedPrivateAptUsesCommonGeneralRules() {
+        assertNewPrivateAptAnalysis("N", RegulationStatus.NOT_REGULATED);
+    }
+
+    private void assertNewPrivateAptAnalysis(String adjustmentArea, RegulationStatus expected) {
         var member = insertEligibleMember();
         ObjectNode otherDetail = officialMunraeDetail()
+                .put("HOUSE_SECD", "01")
+                .put("HOUSE_DTL_SECD", "01")
+                .put("RENT_SECD", "0")
+                .put("SPECLT_RDN_EARTH_AT", "N")
+                .put("MDAT_TRGET_AREA_SECD", adjustmentArea)
                 .put("HOUSE_MANAGE_NO", "2026000999")
                 .put("PBLANC_NO", "2026000999")
                 .put("HOUSE_NM", "서울 다른 단지")
@@ -290,22 +300,53 @@ class MunraeOfficialImportEligibilityIntegrationTest {
 
         syncNotice(otherDetail, otherModels);
 
-        Long noticeId = jdbc.queryForObject(
-                "select id from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000999'",
-                Long.class);
-        assertThat(noticeId).isNotNull();
+        var stored = jdbc.queryForMap("""
+                select id, housing_type, speculative_overheated, adjustment_area
+                from announcement where source = 'CHEONGYAKHOME' and house_manage_no = '2026000999'
+                """);
+        assertThat(stored).containsEntry("housing_type", "PRIVATE_APT")
+                .containsEntry("speculative_overheated", "N")
+                .containsEntry("adjustment_area", adjustmentArea);
+        long noticeId = ((Number) stored.get("id")).longValue();
         Map<String, RuleSetCatalog.Selection> selections = selectRulesForAllSupplies(noticeId);
+        assertThat(selections.get("GENERAL").commonGeneralRegulation()).isEqualTo(expected);
         for (String type : ALL_SUPPLY_TYPES) {
             assertThat(selections.get(type).noticeRuleSetKey()).as("selectMember " + type).isNull();
         }
 
-        jdbc.update("update announcement set housing_type = 'PRIVATE_APT' where id = ?", noticeId);
-        Map<String, EligibilityResult> results = analyzeAllSupplies(member, noticeId);
+        var results = analyzeAllSupplies(member, noticeId);
+        assertOnlyCommonGeneralRules(results);
+        var checks = results.get("GENERAL").checks();
+        assertThat(checks).anyMatch(c -> "DISQUALIFIED_WIN".equals(c.conditionCode()) && "MET".equals(c.status()));
+        if (expected == RegulationStatus.REGULATED) {
+            assertThat(checks).anyMatch(c -> "HOUSEHOLDER".equals(c.conditionCode()) && "MET".equals(c.status()));
+        } else {
+            assertThat(checks).extracting(c -> c.conditionCode())
+                    .doesNotContain("HOUSEHOLDER", "HOUSEHOLD_UNDER_TWO_HOMES", "NO_RECENT_WIN");
+        }
+    }
+
+    // 06-1 §2. 지문이 다르면 문래의 거주기간·특별공급 규칙은 재사용하지 않는다.
+    private static void assertOnlyCommonGeneralRules(Map<String, EligibilityResult> results) {
+        assertThat(results).containsOnlyKeys(ALL_SUPPLY_TYPES);
         for (String type : VERIFIED_SUPPLY_TYPES) {
             assertThat(results.get(type).noticeRuleSetKey()).as(type).isNull();
-            assertThat(results.get(type).status()).as(type).isEqualTo("NEEDS_REVIEW");
-            assertThat(results.get(type).reason()).as(type).isEqualTo("RULE_NOT_VERIFIED");
+            if (!"GENERAL".equals(type)) {
+                assertThat(results.get(type).status()).as(type).isEqualTo("NEEDS_REVIEW");
+                assertThat(results.get(type).reason()).as(type).isEqualTo("RULE_NOT_VERIFIED");
+            }
         }
+        var general = results.get("GENERAL");
+        assertThat(general.lawRuleSetKey()).isEqualTo("LAW:HSR:MOLIT-1592:PRIVATE_GENERAL");
+        assertThat(general.status()).isEqualTo("MET");
+        assertThat(general.reason()).isEqualTo("ALL_REQUIRED_CONDITIONS_MET");
+        assertThat(general.rankGroup()).isEqualTo("FIRST");
+        assertThat(general.priorityGroup()).isEqualTo("UNKNOWN");
+        assertThat(general.checks()).filteredOn(c -> "REGIONAL_RESIDENCE_PRIORITY".equals(c.conditionCode()))
+                .singleElement().satisfies(check -> {
+                    assertThat(check.status()).isEqualTo("UNKNOWN");
+                    assertThat(check.unknownCause()).isEqualTo("RULE_NOT_VERIFIED");
+                });
     }
 
     private void loadMunraeFixture() {

@@ -1,7 +1,9 @@
 package kr.co.mycheongyak.housing.application;
 
+import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Cancellation;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.CancellationConfirmation;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
@@ -24,15 +26,18 @@ import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -312,7 +317,8 @@ class AnnouncementImportApplyTest {
                 mock(NoticeSupplyRepository.class),
                 mock(NoticeQuantityRepository.class),
                 mock(NoticeScheduleRepository.class),
-                tx));
+                tx,
+                Clock.systemUTC()));
         doThrow(new IllegalStateException("cancellation save failed"))
                 .when(service).applyCancellation(eq("CHEONGYAKHOME"),
                         argThat(c -> c != null && c.key() != null && "2026000560".equals(c.key().houseManageNo())));
@@ -504,6 +510,47 @@ class AnnouncementImportApplyTest {
         assertThat(missing.revision()).isEqualTo(3L);
     }
 
+    /** 한국 시간으로 날짜가 바뀐 직후(UTC로는 전날)에는 그날 게시된 취소 공고를 확정하고, 확인 시각을 시계대로 남기는지 확인합니다(#420). */
+    @Test
+    void confirmCancellationAcceptsNoticePublishedTodayAtKoreanMidnight() {
+        Instant koreanMidnight = Instant.parse("2026-12-27T15:00:00Z"); // 한국 시간 2026-12-28 00:00
+        var announcements = mock(AnnouncementRepository.class);
+        var active = announcement("ACTIVE", 1L);
+        when(announcements.findById(10L)).thenReturn(Optional.of(active));
+        var service = newService(announcements, executingTransactionTemplate(),
+                Clock.fixed(koreanMidnight, ZoneOffset.UTC));
+
+        service.confirmCancellation(7L, 10L, confirmationPublishedOn(LocalDate.of(2026, 12, 28)));
+
+        assertThat(active.sourceStatus()).isEqualTo("CANCELED_CONFIRMED");
+        assertThat(active.revision()).isEqualTo(2L);
+        assertThat(active.cancellationEvidence()).containsEntry("verifiedAt", "2026-12-27T15:00:00Z");
+        verify(announcements).save(active);
+    }
+
+    /** 한국 시간으로 날짜가 바뀌기 직전에는 다음 날 게시된 취소 공고를 400으로 거절하고 공고를 바꾸지 않는지 확인합니다(#420). */
+    @Test
+    void confirmCancellationRejectsNoticePublishedTomorrowJustBeforeKoreanMidnight() {
+        var announcements = mock(AnnouncementRepository.class);
+        var active = announcement("ACTIVE", 1L);
+        when(announcements.findById(10L)).thenReturn(Optional.of(active));
+        var service = newService(announcements, executingTransactionTemplate(),
+                Clock.fixed(Instant.parse("2026-12-27T14:59:00Z"), ZoneOffset.UTC)); // 한국 시간 2026-12-27 23:59
+
+        var error = catchThrowableOfType(ApiException.class, () -> service.confirmCancellation(
+                7L, 10L, confirmationPublishedOn(LocalDate.of(2026, 12, 28))));
+
+        assertThat(error).isNotNull();
+        assertThat(error.status()).isEqualTo(400);
+        assertThat(active.sourceStatus()).isEqualTo("ACTIVE");
+        assertThat(active.revision()).isEqualTo(1L);
+        verify(announcements, never()).save(any());
+    }
+
+    private static CancellationConfirmation confirmationPublishedOn(LocalDate publishedOn) {
+        return new CancellationConfirmation("https://example.org/cancel", publishedOn, true);
+    }
+
     private static AnnouncementBatch batch(Outcome outcome, List<PageEvidence> pages) {
         return new AnnouncementBatch(
                 "CHEONGYAKHOME",
@@ -582,6 +629,11 @@ class AnnouncementImportApplyTest {
     }
 
     private static AnnouncementImportService newService(AnnouncementRepository announcements) {
+        return newService(announcements, mock(TransactionTemplate.class), Clock.systemUTC());
+    }
+
+    private static AnnouncementImportService newService(AnnouncementRepository announcements,
+                                                        TransactionTemplate transaction, Clock clock) {
         return new AnnouncementImportService(
                 announcements,
                 mock(AnnouncementImportBatchRepository.class),
@@ -590,6 +642,7 @@ class AnnouncementImportApplyTest {
                 mock(NoticeSupplyRepository.class),
                 mock(NoticeQuantityRepository.class),
                 mock(NoticeScheduleRepository.class),
-                mock(TransactionTemplate.class));
+                transaction,
+                clock);
     }
 }

@@ -3,16 +3,47 @@ package kr.co.mycheongyak.eligibility.application;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.DeferralCause;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 import kr.co.mycheongyak.eligibility.domain.FamilySupply;
+import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog.PostRewinning;
 
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** 문래 회원 신청 자격만 집계한다. 순위·가점·지역 우선 결과는 별도로 유지한다. */
+/** 회원 신청 자격만 집계한다. 순위·가점·지역 우선 결과는 별도로 유지한다. */
 record MemberEligibilityDecision(String status, String reason, List<DeferralCause> causes) {
     static MemberEligibilityDecision decide(FamilySupply family, List<ConditionCheck> checks,
                                              String basis, boolean missingProfile, boolean future) {
+        return aggregate(requiredCodes(family), checks, basis, missingProfile, future, false);
+    }
+
+    static MemberEligibilityDecision remainingPost(List<ConditionCheck> checks, String basis,
+                                                    boolean missingProfile, boolean future, PostRewinning rewinning) {
+        var required = new HashSet<>(List.of("MINIMUM_ADULT_AGE", "DOMESTIC_RESIDENCE", "HOUSEHOLD_HOMELESS",
+                "APPLICATION_RESIDENCE", "SUPPLY_ORDER_RESTRICTION", "DISQUALIFIED_WIN"));
+        if (rewinning != PostRewinning.NOT_APPLICABLE) {
+            required.add("REWINNING_RESTRICTION");
+        }
+        // 동일 주택의 기존 당첨·추가입주자 선정 여부 등은 현재 답변으로 확인할 수 없다.
+        return aggregate(required, checks, basis, missingProfile, future, true);
+    }
+
+    static MemberEligibilityDecision optionalSupply(List<ConditionCheck> checks, String basis,
+                                                     boolean missingProfile, boolean future) {
+        var required = new HashSet<>(List.of("MINIMUM_ADULT_AGE", "DOMESTIC_RESIDENCE", "SUPPLY_ORDER_RESTRICTION"));
+        return aggregate(required, checks, basis, missingProfile, future, false);
+    }
+
+    static MemberEligibilityDecision illegalResupply(List<ConditionCheck> checks, String basis,
+                                                      boolean missingProfile, boolean future) {
+        var required = new HashSet<>(List.of("MINIMUM_ADULT_AGE", "APPLICATION_RESIDENCE", "HOUSEHOLDER",
+                "HOUSEHOLD_HOMELESS", "REWINNING_RESTRICTION", "SUPPLY_ORDER_RESTRICTION", "DISQUALIFIED_WIN"));
+        return aggregate(required, checks, basis, missingProfile, future, false);
+    }
+
+    private static MemberEligibilityDecision aggregate(Set<String> remaining, List<ConditionCheck> checks,
+                                                        String basis, boolean missingProfile, boolean future,
+                                                        boolean partial) {
         var causes = EnumSet.noneOf(DeferralCause.class);
         if (missingProfile) {
             causes.add(DeferralCause.USER_INPUT_MISSING);
@@ -33,11 +64,9 @@ record MemberEligibilityDecision(String status, String reason, List<DeferralCaus
             causes.add(DeferralCause.RULE_UNVERIFIED);
         }
 
-        var remaining = requiredCodes(family);
         boolean homeReview = checks.stream().anyMatch(c -> "CHILDBIRTH_HOME_REVIEW".equals(c.conditionCode())
                 && !"MET".equals(c.status()));
         boolean failed = false;
-        boolean partial = false;
         for (var check : checks) {
             String code = check.conditionCode();
             if (!remaining.remove(code) && !"APPLICATION".equals(check.scope())) {

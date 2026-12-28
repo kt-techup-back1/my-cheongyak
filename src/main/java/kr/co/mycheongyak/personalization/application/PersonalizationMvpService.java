@@ -5,6 +5,8 @@ import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DiscoveryQuery;
 import org.springframework.stereotype.Service;
 
+import java.util.Set;
+
 /** 공개 및 회원 조회 계약을 조합하는 맞춤 추천의 시작점입니다. 대시보드는 {@link DashboardMvpService}입니다. */
 @Service
 public class PersonalizationMvpService {
@@ -16,5 +18,13 @@ public class PersonalizationMvpService {
 
     public DiscoveryPage search(AnalysisIdentity identity, DiscoveryQuery query) {
         return recommendations.search(identity, query);
+    }
+
+    /**
+     * 주어진 공고 중 맞춤 후보인 ID만 돌려줍니다. 후보 기준은 {@link #search}와 같고 접수가 마감된 공고도 포함합니다.
+     * 활성 상태가 아니거나 정정으로 대체된 공고는 빠집니다.
+     */
+    public Set<Long> findCandidateAnnouncementIds(AnalysisIdentity identity, Set<Long> announcementIds) {
+        return recommendations.findCandidateAnnouncementIds(identity, announcementIds);
     }
 }

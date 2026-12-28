@@ -16,7 +16,10 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -46,12 +49,14 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** 청약홈 API 호출 → 데이터 변환 → 수집 결과 기록을 DB 없이 확인합니다. 외부 API는 로컬 HTTP 대역이나 Mock을 씁니다. */
+@ExtendWith(OutputCaptureExtension.class)
 class CheongyakHomeFlowTest {
     private static final String DETAIL_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail";
     private static final int EMPTY_PORT = 0; // 비어있는 포트 아무거나
@@ -460,6 +465,49 @@ class CheongyakHomeFlowTest {
         assertEquals(LocalDate.of(2026, 12, 21), batch.announcements().get(0).noticeDate());
         assertEquals(RemainingSupplyKind.OPTIONAL_SUPPLY,
                 batch.announcements().get(0).recruitment().remainingSupplyKind());
+    }
+
+    @Test
+    void optionalStageSkipsIncheonBeforeModelLookupAndKeepsCompleteEvidence() throws Exception {
+        var client = mock(CheongyakHomeClient.class);
+        var importer = mock(AnnouncementImportService.class);
+        var json = new ObjectMapper();
+        var fixtures = java.nio.file.Path.of("fixtures");
+        var seoul = json.readTree(fixtures.resolve("cheongyakhome-optional-2026940273-sample.json")
+                .toFile()).get("optionalSupply");
+        var gyeonggi = json.readTree(fixtures.resolve("cheongyakhome-remaining-optional-sample.json")
+                .toFile()).get("optionalSupply");
+        var incheon = json.readTree(fixtures.resolve("cheongyakhome-optional-2026940007-sample.json")
+                .toFile()).get("optionalSupply");
+        var rows = List.of(seoul.get("announcement"), incheon.get("announcement"), gyeonggi.get("announcement"));
+        when(client.fetchOptionalAnnouncements(null, null, 1))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 3, rows));
+        for (var sample : List.of(seoul, gyeonggi)) {
+            var row = sample.get("announcement");
+            var models = new java.util.ArrayList<JsonNode>();
+            sample.get("models").forEach(models::add);
+            when(client.fetchOptionalModels(row.get("HOUSE_MANAGE_NO").asString(), row.get("PBLANC_NO").asString(), 1))
+                    .thenReturn(new CheongyakHomeClient.RawPage(1, true, models.size(), models));
+        }
+
+        var run = new ManualImportRun(62, java.util.UUID.randomUUID());
+        var stage = ManualImportRun.Stage.APPLYHOME_OPTIONAL;
+        var job = new AnnouncementSyncJob(client, new CheongyakHomeMapper(), importer);
+        job.syncWithEvidence(run, stage, new Scope("manual-optional", null, null, Set.of("서울", "경기")), List.of());
+
+        verify(client).fetchOptionalModels("2026940273", "2026940273", 1);
+        verify(client).fetchOptionalModels("2026940275", "2026940275", 1);
+        verify(client, never()).fetchOptionalModels(eq("2026940007"), any(), anyInt());
+        var captured = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        verify(importer).applyWithEvidence(eq(run), eq(stage), captured.capture());
+        var batch = captured.getValue();
+        assertEquals("CHEONGYAKHOME_OPTIONAL", batch.source());
+        assertEquals(Outcome.COMPLETE, batch.evidence().outcome());
+        assertEquals(3, batch.evidence().receivedRows());
+        assertEquals(3, batch.evidence().distinctKeys());
+        assertEquals(3, batch.evidence().expectedRows());
+        assertEquals(List.of("2026940273", "2026940275"),
+                batch.announcements().stream().map(notice -> notice.key().noticeNo()).sorted().toList());
     }
 
     /** 자동 수집을 끄면 외부를 호출하지 않고, 켜면 한국 날짜 기준 기간으로 수집하는지 확인합니다. */
@@ -932,6 +980,29 @@ class CheongyakHomeFlowTest {
         assertEquals(Outcome.PARTIAL, captor.getValue().evidence().outcome());
         assertEquals(1, captor.getValue().announcements().size());
         assertEquals("GOOD", captor.getValue().announcements().getFirst().key().houseManageNo());
+    }
+
+    /** 변환에 실패한 공고의 식별자와 예외 종류만 로그에 남기고, 예외 메시지(원문 값)는 남기지 않는지 확인합니다(#418). */
+    @Test
+    void logsOnlyIdentifierAndExceptionTypeWhenMappingFails(CapturedOutput output) throws Exception {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        CheongyakHomeMapper mapper = mock(CheongyakHomeMapper.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, mapper, importService);
+        JsonNode badRow = new ObjectMapper().readTree(
+                "{\"HOUSE_MANAGE_NO\":\"BAD\",\"PBLANC_NO\":\"BAD\",\"SUBSCRPT_AREA_CODE_NM\":\"서울\"}");
+        when(client.fetchAnnouncements(any(), any(), anyString(), eq(1)))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 1, List.of(badRow)));
+        when(client.fetchModels(anyString(), anyString(), anyInt()))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        when(mapper.toNotice(eq(badRow), anyList())).thenThrow(new IllegalArgumentException("bad quantity"));
+        when(importService.apply(any())).thenReturn(new SyncResult(0, 0, 0, 0, 0));
+
+        job.sync(new Scope("map-fail-log", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), Set.of("서울")),
+                List.of());
+
+        assertTrue(output.getOut().contains("houseManageNo=BAD noticeNo=BAD exception=IllegalArgumentException"));
+        assertFalse(output.getAll().contains("bad quantity"));
     }
 
     /** 공고번호 자리에 엉뚱한 구조가 와도 그 공고만 건너뛰는지 확인합니다. */

@@ -53,6 +53,7 @@ class ScaffoldingProfileIntegrationTest {
             int port = ((WebServerApplicationContext) app).getWebServer().getPort();
             assertThat(get(client, port, "/api/v1/announcements/0").statusCode()).isEqualTo(400);
             assertThat(get(client, port, "/api/v1/announcements").statusCode()).isEqualTo(200);
+            assertThat(get(client, port, "/api/v1/announcements/map/summary").statusCode()).isEqualTo(200);
             // 비회원 입력·분석은 demo에서 열려 있습니다(#325). 초안이 없으면 404, 분석은 POST만 받아 405입니다.
             assertThat(get(client, port, "/api/v1/guest/draft").statusCode()).isEqualTo(profiles.isEmpty() ? 403 : 404);
             assertThat(get(client, port, "/api/v1/announcements/1024/supplies/2050/eligibility").statusCode())
@@ -69,7 +70,7 @@ class ScaffoldingProfileIntegrationTest {
                 assertThat(contract.statusCode()).isEqualTo(200);
                 var paths = new JsonMapper().readTree(contract.body()).path("paths");
                 assertThat(paths.propertyNames()).containsExactlyInAnyOrder("/announcements",
-                        "/announcements/{announcementId}", "/guest/draft",
+                        "/announcements/map/summary", "/announcements/{announcementId}", "/guest/draft",
                         "/announcements/{announcementId}/supplies/{supplyId}/eligibility",
                         "/recommendations", "/eligibility/summary",
                         "/announcements/{announcementId}/supplies/{supplyId}/score",

@@ -14,21 +14,6 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class MvpFeatureAcceptanceTest {
     @Test
-    @Disabled("미구현: #186 달력의 날짜별 건수와 상세 목록 일치")
-    void calendarMonthAndDayUseSameOfficialEvents() {
-        // TODO(심민승, #186): 달력의 날짜별 건수와 그 날짜의 상세 목록이 일치하는지 확인합니다.
-        //   - 예방하려는 오류: 달력에는 '2건'인데 눌러 보면 1건만 나오거나, 정정 전 날짜가 남는 문제.
-
-        // Given: 월말·월초에 걸친 접수 일정, 정정으로 날짜가 바뀐 일정, 기간 밖 일정이 있음
-
-        // When: GET /announcements/calendar로 월을 조회하고, 각 날짜를 GET /announcements/calendar/{date}로 조회
-
-        // Then: 날짜별 건수 = 상세 항목 수
-        //   정정 전 일정과 기간 밖 일정은 없음
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 날짜별 건수가 상세 항목 수와 같고 정정 전 일정은 없음");
-    }
-
-    @Test
     @Disabled("미구현: #187 정정 한 번에 알림 한 건")
     void correctionAndRevisionOfOneIncidentCreateOneNotification() {
         // TODO(심민승, #187): 정정 한 번에 알림이 한 건만 생기는지 확인합니다.
@@ -56,22 +41,6 @@ class MvpFeatureAcceptanceTest {
 
         // Then: 옛 금액은 반환하지 않고 UNKNOWN과 '정정 재확인' 안내를 반환
         fail("아직 작성하지 않은 테스트입니다. 확인할 것: 옛 금액 대신 UNKNOWN과 정정 재확인 안내");
-    }
-
-    @Test
-    @Disabled("미구현: #191 정보가 부족하면 가점 총점을 만들지 않음")
-    void scoreSeparatesConfirmedTotalAndPartialPoints() {
-        // TODO(박상민, #191): 정보가 부족할 때 가점 총점을 지어내지 않는지 확인합니다.
-        //   - 예방하려는 오류: 통장 가입일을 모르는데 0점으로 더해 실제보다 낮은 총점을 보여 주는 문제.
-        //   - 추가 테스트 항목: 64점·84점 경계, 배우자 통장 50% 가산, 미래 기준일.
-
-        // Given: 무주택 기간은 확인되지만 통장 가입기간은 알 수 없는 회원
-
-        // When: POST /announcements/{announcementId}/supplies/{supplyId}/score 호출
-
-        // Then: totalPoints=null, partialConfirmedPoints에 확인된 점수만 있음
-        //   현재 상태로 가정한 항목은 assumedCurrentStateGroups에 표시
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: totalPoints는 null, 확인된 점수만 partialConfirmedPoints에 표시");
     }
 
     @Test
@@ -103,20 +72,5 @@ class MvpFeatureAcceptanceTest {
         // Then: candidateCount와 projectedCandidateCount에 각각 집계
         //   비회원 응답에는 회원 데이터가 없고 회원 데이터 조회도 하지 않음
         fail("아직 작성하지 않은 테스트입니다. 확인할 것: 두 건수를 따로 세고 비회원에게 회원 정보는 없음");
-    }
-
-    @Test
-    @Disabled("미구현: #215 근거가 확인된 잔여세대 공고만 판정")
-    void remainingSupplyKeepsUnverifiedRulePending() {
-        // TODO(박상민, #215): 검증한 근거가 있는 잔여세대 공고만 판정하는지 확인합니다.
-        //   - 예방하려는 오류: 공고마다 다른 임의공급 조건을 일반 규칙으로 판정해 '신청 가능'으로 잘못 안내하는 문제.
-        //   - 추가 테스트 항목: 잔여 특별공급은 UNSUPPORTED_SUPPLY인지.
-
-        // Given: 서울·경기 임의공급 공고 표본 2건 중 하나는 검증 근거가 등록돼 있고, 다른 하나는 근거가 없음
-
-        // When: 두 공고의 공급에 자격 분석 호출
-
-        // Then: 근거가 있는 공고는 검증한 규칙으로 판정, 없는 공고는 보류
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 검증 근거가 없는 공고는 판정 보류");
     }
 }

@@ -17,6 +17,11 @@ import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.ManualImportRun.Stage;
 import kr.co.mycheongyak.integration.cheongyakhome.AnnouncementSyncJob;
 import kr.co.mycheongyak.integration.lh.LhAnnouncementSyncJob;
+import kr.co.mycheongyak.integration.lh.LhClient;
+import kr.co.mycheongyak.integration.lh.LhMapper;
+import kr.co.mycheongyak.integration.lhpresubscription.LhPresubscriptionClient;
+import kr.co.mycheongyak.integration.lhpresubscription.LhPresubscriptionMapper;
+import kr.co.mycheongyak.integration.lhpresubscription.LhPresubscriptionSyncJob;
 import kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue;
 import kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue.Completion;
 import kr.co.mycheongyak.integration.sync.application.LhPresubscriptionCollector;
@@ -38,6 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -58,7 +64,10 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * LH 공고 통합 수집과 계보·승격·수동 수집 큐의 PostgreSQL 통합 테스트(#189).
@@ -347,6 +356,59 @@ class LhAnnouncementSyncIntegrationTest {
                 .containsExactly("LH_NEW");
         assertThat(jdbc.queryForObject(
                 "select count(*) from announcement where source = 'LH'", Long.class)).isEqualTo(1L);
+    }
+
+    /** 정상 응답으로 0건이 오면 LH 일반 공고의 상태와 revision을 유지한다(#418). */
+    @Test
+    void emptyLhResponseKeepsExistingNoticeActive() {
+        Scope scope = new Scope("LH-빈응답", null, null, Set.of("서울"));
+        lhSyncJob.syncWithEvidence(scope, List.of());
+
+        LIST_RESPONSE.set(EMPTY_GYEONGGI_LIST);
+        RecordedSync sync = lhSyncJob.syncWithEvidence(scope, List.of());
+
+        assertThat(sync.outcome()).isEqualTo(Outcome.PARTIAL);
+        assertThat(sync.counts().missing()).isZero();
+        assertThat(jdbc.queryForMap("select source_status, revision from announcement"))
+                .containsEntry("source_status", "ACTIVE").containsEntry("revision", 1L);
+    }
+
+    /** 서울만 0건이고 경기는 행이 온 LH 수집에서도 서울 공고를 유지한다(#418). */
+    @Test
+    void emptyLhRegionKeepsThatRegionActive() {
+        insertSimpleNotice("LH", "2026000055", "SEOUL");
+        var client = mock(LhClient.class);
+        when(client.fetchAnnouncements(any(), eq(LhClient.RegionCode.SEOUL), any(), any(), any(), eq(1)))
+                .thenReturn(new LhClient.RawPage(1, true, 0, List.of()));
+        when(client.fetchAnnouncements(any(), eq(LhClient.RegionCode.GYEONGGI), any(), any(), any(), eq(1)))
+                .thenReturn(new LhClient.RawPage(1, true, 1, List.of(new ObjectMapper().readTree(
+                        "{\"PAN_ID\":\"1\",\"UPP_AIS_TP_CD\":\"01\",\"AIS_TP_CD_NM\":\"토지\"}"))));
+        var job = new LhAnnouncementSyncJob(client, mock(LhMapper.class), importer, Clock.systemUTC());
+
+        RecordedSync sync = job.syncWithEvidence(
+                new Scope("LH-지역빈응답", null, null, Set.of("서울", "경기")), List.of());
+
+        assertThat(sync.outcome()).isEqualTo(Outcome.PARTIAL);
+        assertThat(jdbc.queryForMap("select source_status, revision from announcement"))
+                .containsEntry("source_status", "ACTIVE").containsEntry("revision", 1L);
+    }
+
+    /** 정상 응답으로 0건이 오면 LH 사전청약 공고의 상태와 revision을 유지한다(#418). */
+    @Test
+    void emptyPresubscriptionResponseKeepsExistingNoticeActive() {
+        insertSimpleNotice("LH_PRESUBSCRIPTION", "2026000066", "SEOUL");
+        var client = mock(LhPresubscriptionClient.class);
+        when(client.fetchAnnouncements(any(), any(), eq(1)))
+                .thenReturn(new LhClient.RawPage(1, true, 0, List.of()));
+        var job = new LhPresubscriptionSyncJob(client, mock(LhPresubscriptionMapper.class), importer,
+                Clock.systemUTC());
+
+        RecordedSync sync = job.syncWithEvidence(new Scope("LH-사전청약-빈응답", LocalDate.of(2026, 10, 1),
+                LocalDate.of(2026, 12, 1), Set.of("서울")), List.of());
+
+        assertThat(sync.outcome()).isEqualTo(Outcome.PARTIAL);
+        assertThat(jdbc.queryForMap("select source_status, revision from announcement"))
+                .containsEntry("source_status", "ACTIVE").containsEntry("revision", 1L);
     }
 
     /** 9. 유형 코드(UPP_AIS_TP_CD)만 빠진 재수집은 PARTIAL로 기록되고 기존 공고는 ACTIVE로 유지된다. */

@@ -1111,6 +1111,85 @@ li:has(> .notice-checks) .notice-row {
 .map-selection button {
   flex-shrink: 0;
 }
+/* 탭하기 전의 지도는 한 손가락 쓸기가 페이지를 움직입니다. SDK가 안쪽 요소에 거는 touch-action: none을
+   덮어씁니다. 두 손가락 확대는 SDK가 받도록 pinch-zoom은 넣지 않습니다(scroll-guard). */
+.kakao-map[data-touch='locked'],
+.kakao-map[data-touch='locked'] * {
+  touch-action: pan-x pan-y !important;
+}
+.map-touch-hint {
+  /* 지도 일부만 화면에 보여도 눈에 띄게 가운데에 둡니다. */
+  position: absolute;
+  inset: 50% 0.75rem auto;
+  translate: 0 -50%;
+  z-index: 100;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  text-align: center;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+}
+.map-touch-hint[data-shown] {
+  visibility: visible;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .map-touch-hint {
+    transition:
+      opacity 150ms ease-out,
+      visibility 150ms;
+  }
+}
+/* 지도 영역은 넘치는 부분을 자르므로 포커스 테두리를 안쪽에 그립니다. */
+.kakao-map:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+/* 지역 말풍선을 보이는 동안 핀은 위치를 지키되 감춥니다. 감춘 핀은 키보드로도 닿지 않습니다. */
+.kakao-map[data-regions] .notice-pin-anchor {
+  display: none;
+}
+.kakao-map .region-bubble {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 3px 10px rgb(28 45 37 / 0.24);
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+}
+.kakao-map .region-bubble-name {
+  font-weight: 800;
+}
+.kakao-map .region-bubble-open {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.kakao-map .region-bubble-upcoming {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.kakao-map .region-bubble-closing {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-small);
+  background: var(--warning-surface);
+  color: var(--warning-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
 .notice-pin-anchor {
   position: relative;
   width: 0;
@@ -1238,6 +1317,7 @@ li:has(> .notice-checks) .notice-row {
   }
 }
 .kakao-map {
+  position: relative;
   width: 100%;
   height: clamp(27rem, 54vh, 34rem);
   background: var(--soft);

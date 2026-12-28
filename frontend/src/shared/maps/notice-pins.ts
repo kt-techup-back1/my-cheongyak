@@ -21,6 +21,8 @@ export interface ShowNoticePinsOptions {
   initialFocusedId?: string;
   /** 기본값 true. 축척 재묶음처럼 좌표 집합이 같을 때는 false로 지도 범위를 유지합니다. */
   fitViewport?: boolean;
+  /** 핀에 맞춰 지도 범위를 옮긴 뒤 부릅니다. */
+  onFit?: () => void;
 }
 
 export interface NoticePinController {
@@ -151,6 +153,7 @@ export function showNoticePins(
         map.setCenter(first.position);
         map.setLevel(SINGLE_LEVEL);
       }
+      options.onFit?.();
     });
     observer.observe(viewport);
   }

@@ -3,6 +3,7 @@ import type { AnnouncementSummary, MatchItem } from '../../shared/api/types';
 import { filterNotices, serverRegion } from './filter-notices';
 import { analysisPath, facilityText } from './match-text';
 import { recommendationFilter } from './recommendation-filter';
+import { regionSummaryAllowed } from './region-summary';
 import type { NoticeSearch } from './search';
 
 const search: NoticeSearch = {
@@ -119,4 +120,15 @@ it('충족한 근거의 명의·공급·주택형으로 분석 화면을 연다'
     ),
   ).toBe('/analysis/1024/2051?applicant=SPOUSE');
   expect(analysisPath(matchItem({ candidateBases: [] }))).toBe('/analysis/1024');
+});
+
+it('지역 말풍선은 공개 목록이고 지역 외 필터가 없을 때만 보인다', () => {
+  expect(regionSummaryAllowed('no-answers', search)).toBe(true);
+  expect(regionSummaryAllowed('no-answers', { ...search, region: ['서울'] })).toBe(true);
+  expect(regionSummaryAllowed('no-answers', { ...search, query: '문래' })).toBe(false);
+  expect(regionSummaryAllowed('no-answers', { ...search, supply: ['일반공급'] })).toBe(false);
+  expect(regionSummaryAllowed('no-answers', { ...search, group: 'closed' })).toBe(true);
+  expect(regionSummaryAllowed('no-answers', { ...search, query: '  ' })).toBe(true);
+  expect(regionSummaryAllowed('personal', search)).toBe(false);
+  expect(regionSummaryAllowed('checking', search)).toBe(false);
 });

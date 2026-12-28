@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw/http';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { handlers } from '../mocks/handlers';
-import { openScreen, signOutScreen } from '../mocks/open-screen';
+import { openScreen, signInScreen, signOutScreen } from '../mocks/open-screen';
 import type {
   KakaoAddressResult,
   KakaoPlacePagination,
@@ -13,8 +13,23 @@ import type {
 /* 실제 카카오맵을 부르지 않도록 화면이 쓰는 SDK 기능만 흉내 냅니다. */
 class FakeMap {
   setBounds = vi.fn();
-  setCenter = vi.fn();
-  setLevel = vi.fn();
+  level = 8;
+  center = { latitude: 37.5665, longitude: 126.978 };
+  setCenter = vi.fn((center: FakeMap['center']) => {
+    this.center = center;
+  });
+  setLevel = vi.fn((level: number) => {
+    const changed = level !== this.level;
+    this.level = level;
+    if (changed) this.emit('zoom_changed');
+  });
+  getLevel() {
+    return this.level;
+  }
+  getCenter() {
+    const { latitude, longitude } = this.center;
+    return { getLat: () => latitude, getLng: () => longitude };
+  }
   setZoomable = vi.fn();
   addControl = vi.fn();
   relayout = vi.fn();
@@ -276,6 +291,15 @@ afterEach(() => {
 afterAll(() => server.close());
 
 const shown = () => overlays.filter((overlay) => !overlay.removed);
+/** 포인터를 쓰기 전의 휠이 SDK가 듣는 지도 안쪽까지 가는지 봅니다. */
+function sdkReceivesWheel(viewport: HTMLElement): boolean {
+  const inner = viewport.appendChild(document.createElement('div'));
+  const listener = vi.fn();
+  inner.addEventListener('wheel', listener);
+  inner.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+  inner.remove();
+  return listener.mock.calls.length > 0;
+}
 /** 문구는 렌더에서, 핀과 범위는 그 뒤의 effect에서 바뀌므로 남은 effect까지 실행하고 돌아옵니다. */
 async function status(text: string) {
   await waitFor(() => expect(screen.getByText(/^카카오맵 ·/)).toHaveTextContent(text));
@@ -305,6 +329,9 @@ it('목록의 공고 위치를 핀으로 찍고 모두 보이게 맞춘 뒤, 핀
   await status('카카오맵 · 표시 2건');
   expect(shown()).toHaveLength(2);
   expect(maps).toHaveLength(1);
+  expect(maps[0]!.setZoomable).toHaveBeenLastCalledWith(true);
+  expect(sdkReceivesWheel(maps[0]!.element)).toBe(false);
+  expect(maps[0]!.element.dataset.touch).toBe('locked');
   const [bounds] = maps[0]!.setBounds.mock.lastCall as [FakeLatLngBounds];
   expect(bounds.points).toHaveLength(2);
 
@@ -872,6 +899,9 @@ it('공고 상세에서 공고 대표 주소가 비어 있어도 단지 주소�
 
   openScreen('/notice/1');
   await waitFor(() => expect(screen.getByText('카카오맵 · 단지 주소 기준 위치')).toBeVisible());
+  expect(maps[0]!.setZoomable).toHaveBeenLastCalledWith(true);
+  expect(sdkReceivesWheel(maps[0]!.element)).toBe(false);
+  expect(maps[0]!.element.dataset.touch).toBe('locked');
   expect(screen.getByRole('link', { name: /카카오맵에서 주소 검색/ })).toHaveAttribute(
     'href',
     'https://map.kakao.com/link/search/%EC%84%9C%EC%9A%B8%ED%8A%B9%EB%B3%84%EC%8B%9C%20%EC%A4%91%EA%B5%AC%20%EC%8B%9C%ED%97%98%EB%A1%9C%207',
@@ -1277,4 +1307,133 @@ it('나열 주소 대표 공고는 단지별 검색으로 넘어가 모든 단�
   expect(addressQueries).not.toContain('서울특별시 영등포구 문래로 1·문래로 2');
   expect(addressQueries).not.toContain('서울특별시 영등포구 문래로 1.문래로 2');
   expect(addressQueries).not.toContain('서울특별시 영등포구 문래로 1 · 문래로 2');
+});
+
+/* #419: 멀리서 보면 핀 대신 지역별 공고 수를 보여준다. */
+const summary = {
+  asOf: '2026-12-28',
+  closingWithinDays: 3,
+  regions: [
+    { region: 'SEOUL', openCount: 2, upcomingCount: 4, closingSoonCount: 1, unknownCount: 0 },
+    { region: 'GYEONGGI', openCount: 0, upcomingCount: 0, closingSoonCount: 0, unknownCount: 0 },
+  ],
+};
+const seoul = '3일 내 마감 1건 서울 접수 중 2건 예정 4건, 이 지역 공고 보기';
+const gyeonggi = '경기 접수 중 0건 예정 0건, 이 지역 공고 보기';
+const bubble = (name: string) => screen.queryByRole('button', { name });
+const serveSummary = () =>
+  server.use(http.get('/api/v1/announcements/map/summary', () => HttpResponse.json(summary)));
+const viewport = () => screen.getByRole('region', { name: '카카오맵 서울·경기' });
+/** 사용자가 확대·축소 버튼을 누른 것처럼 축척만 바꿉니다. */
+async function zoom(level: number) {
+  act(() => {
+    maps[0]!.level = level;
+    maps[0]!.emit('zoom_changed');
+  });
+  await act(async () => {});
+}
+
+it('멀리서는 지역 말풍선을, 가까이에서는 핀을 보여주고 지도 범위를 유지한다', async () => {
+  serveSummary();
+  open(announcement('1'), announcement('2'));
+  await status('표시 2건');
+  expect(bubble(seoul)).not.toBeInTheDocument();
+
+  await zoom(11);
+  expect(await screen.findByRole('button', { name: seoul })).toHaveTextContent('접수 중 2건');
+  expect(bubble(gyeonggi)).toHaveTextContent('접수 중 0건');
+  expect(viewport()).toHaveAttribute('data-regions', 'true');
+  await status('지역별 접수 중·예정 공고 수');
+
+  await zoom(9);
+  expect(bubble(seoul)).not.toBeInTheDocument();
+  expect(viewport()).not.toHaveAttribute('data-regions');
+  expect(maps[0]!.setBounds).toHaveBeenCalledOnce();
+});
+
+it('집계를 받지 못하면 0건으로 보이지 않고 핀을 유지한 채 다시 조회한다', async () => {
+  let failed = true;
+  server.use(
+    http.get('/api/v1/announcements/map/summary', () =>
+      failed
+        ? HttpResponse.json({ code: 'INTERNAL_ERROR', message: '오류' }, { status: 500 })
+        : HttpResponse.json(summary),
+    ),
+  );
+  const { user } = open(announcement('1'));
+  await status('표시 1건');
+  await zoom(11);
+
+  expect(await screen.findByText(/지역별 공고 수를 불러오지 못했습니다/)).toBeVisible();
+  expect(bubble(seoul)).not.toBeInTheDocument();
+  expect(screen.queryByText(/접수 중 0건/)).not.toBeInTheDocument();
+  expect(viewport()).not.toHaveAttribute('data-regions');
+
+  failed = false;
+  await user.click(screen.getByRole('button', { name: '공고 수 다시 조회' }));
+  expect(await screen.findByRole('button', { name: seoul })).toBeVisible();
+});
+
+it('말풍선을 누르면 그 지역으로 확대하고 목록의 지역 필터를 바꾼다', async () => {
+  serveSummary();
+  const regions: (string | null)[] = [];
+  server.use(
+    http.get('/api/v1/announcements', ({ request }) => {
+      const region = new URL(request.url).searchParams.get('region');
+      regions.push(region);
+      const items = region === 'GYEONGGI' ? [announcement('7')] : [announcement('1')];
+      const shownItems = items.map((item) => ({ ...item, region: region ?? 'SEOUL' }));
+      return HttpResponse.json({ items: shownItems, page: 0, size: 20, totalElements: 1 });
+    }),
+  );
+  const { user } = openScreen('/explore');
+  await status('표시 1건');
+  await zoom(11);
+  const fitted = maps[0]!.setCenter.mock.calls.length;
+
+  await user.click(await screen.findByRole('button', { name: gyeonggi }));
+  await waitFor(() => expect(regions).toContain('GYEONGGI'));
+  await waitFor(() => expect(requested).toContain('7'));
+  await act(async () => {});
+
+  expect(maps[0]!.setLevel).toHaveBeenLastCalledWith(9);
+  // 새 지역의 핀에 맞춰 누른 범위를 덮어쓰지 않습니다.
+  expect(maps[0]!.setCenter).toHaveBeenCalledTimes(fitted + 1);
+  expect(bubble(gyeonggi)).not.toBeInTheDocument();
+  expect(document.getElementById('region')).toHaveValue('경기');
+
+  // 지역 필터만 걸린 상태로 다시 멀어지면 말풍선을 유지합니다.
+  await zoom(11);
+  expect(bubble(seoul)).toBeVisible();
+});
+
+it('지역 외 필터가 걸리면 핀을 유지하고, 풀면 지도 범위를 둔 채 말풍선으로 돌아온다', async () => {
+  serveSummary();
+  const { user } = open(announcement('1'), announcement('2'));
+  await status('표시 2건');
+  await zoom(11);
+  expect(await screen.findByRole('button', { name: seoul })).toBeVisible();
+
+  await user.type(screen.getByRole('searchbox', { name: '공고 검색' }), '1번');
+  await status('표시 1건');
+  expect(bubble(seoul)).not.toBeInTheDocument();
+  expect(viewport()).not.toHaveAttribute('data-regions');
+
+  await user.clear(screen.getByRole('searchbox', { name: '공고 검색' }));
+  await status('지역별 접수 중·예정 공고 수');
+  expect(bubble(seoul)).toBeVisible();
+  expect(maps[0]!.level).toBe(11);
+  expect(maps[0]!.setBounds).toHaveBeenCalledOnce();
+  expect(maps[0]!.setCenter).not.toHaveBeenCalled();
+});
+
+it('맞춤 추천을 보는 중에는 멀리서도 말풍선 없이 핀을 유지한다', async () => {
+  serveSummary();
+  signInScreen();
+  openScreen('/explore');
+  await status('표시 1건');
+  await zoom(11);
+
+  expect(bubble(seoul)).not.toBeInTheDocument();
+  expect(viewport()).not.toHaveAttribute('data-regions');
 });

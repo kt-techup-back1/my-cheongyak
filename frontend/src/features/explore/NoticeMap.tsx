@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import type { Region } from '../../shared/api/queries';
 import { kakaoMapsJsKey } from '../../shared/config/runtime';
 import { kakaoMapSearchUrl } from '../../shared/lib/links';
 import {
@@ -16,6 +17,7 @@ import {
 } from '../../shared/maps/pin-summary';
 import { RetryButton } from './RetryButton';
 import { useNoticeLocations, type NoticeLocationEntry } from './useNoticeLocations';
+import { useRegionBubbles } from './useRegionBubbles';
 
 const OVERLAP_Y = 48;
 const MIN_PIN_WIDTH = 64;
@@ -48,6 +50,14 @@ interface PinGroup {
   location: Coordinates;
   ids: string[];
   display: PinDisplay;
+}
+
+/** 지도를 옮겼는지 비교하기 위한 값입니다. 축척이나 중심을 읽을 수 없으면 옮기지 않은 것으로 봅니다. */
+function viewOf({ map }: MountedMap): string | undefined {
+  const center = map.getCenter?.();
+  return (
+    center && `${map.getLevel?.()}:${center.getLat().toFixed(4)},${center.getLng().toFixed(4)}`
+  );
 }
 
 /** 지도를 쓸 수 없으면 핀 없이 배경만 보여줍니다. */
@@ -169,9 +179,23 @@ interface Props {
   notices: Notice[] | undefined;
   /** 핀을 고르거나 해제하면 목록에서 강조할 공고를 알립니다. */
   onSelect: (id: string | undefined) => void;
+  /** 어떤 서버 목록을 보는지 나타냅니다. 같으면 화면 안 필터만 바뀐 것입니다. */
+  listKey: string;
+  /** 지역 말풍선을 보여도 되는 목록인지 여부입니다. */
+  regionSummary: boolean;
+  onRegionSelect: (region: Region) => void;
+  /** 말풍선으로 고른 지역 목록의 listKey입니다. 새 핀에 맞춰 누른 범위를 덮어쓰지 않습니다. */
+  regionListKey: (region: Region) => string;
 }
 
-export function NoticeMap({ notices, onSelect }: Props) {
+export function NoticeMap({
+  notices,
+  onSelect,
+  listKey,
+  regionSummary,
+  onRegionSelect,
+  regionListKey,
+}: Props) {
   const appKey = kakaoMapsJsKey();
   const viewport = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<NoticePinController | undefined>(undefined);
@@ -180,6 +204,8 @@ export function NoticeMap({ notices, onSelect }: Props) {
   const focusedNoticeIdsRef = useRef<string[] | undefined>(undefined);
   const selectedKeyRef = useRef<string | undefined>(undefined);
   const lastFittedLocationsRef = useRef<string>('');
+  const fittedRef = useRef<{ view: string | undefined; listKey: string } | undefined>(undefined);
+  const heldListRef = useRef<{ from: string; to: string } | undefined>(undefined);
   const [mounted, setMounted] = useState<MountedMap>();
   const [failure, setFailure] = useState<string>();
   const [clusterVersion, setClusterVersion] = useState(0);
@@ -223,6 +249,18 @@ export function NoticeMap({ notices, onSelect }: Props) {
 
   const [selection, setSelection] = useState<string[]>();
 
+  const regions = useRegionBubbles(
+    live ? mounted : undefined,
+    regionSummary,
+    (region, viaKeyboard) => {
+      heldListRef.current = { from: listKey, to: regionListKey(region) };
+      // 누른 말풍선은 사라지므로 키보드 사용자의 위치를 지도에 남깁니다.
+      if (viaKeyboard) viewport.current?.focus({ preventScroll: true });
+      setSelection(undefined);
+      onRegionSelect(region);
+    },
+  );
+
   // 필터·검색·페이지 변경으로 공고 목록이 바뀌어 선택 공고가 사라지면 상태를 비워 재오픈을 막습니다.
   useEffect(() => {
     const visible = new Set(idList ? idList.split(',') : []);
@@ -253,7 +291,15 @@ export function NoticeMap({ notices, onSelect }: Props) {
   useEffect(() => {
     if (!live || !mounted || !viewport.current) return;
     const pins = JSON.parse(signature) as PinGroup[];
-    const fitViewport = locationSignature !== lastFittedLocationsRef.current;
+    const held = heldListRef.current;
+    if (held && listKey !== held.from && listKey !== held.to) heldListRef.current = undefined;
+    // 사용자가 지도를 옮긴 뒤 화면 안 필터만 바꾸면 옮긴 범위를 그대로 둡니다.
+    const fitted = fittedRef.current;
+    const keepUserView = fitted?.listKey === listKey && fitted.view !== viewOf(mounted);
+    const fitViewport =
+      locationSignature !== lastFittedLocationsRef.current &&
+      heldListRef.current?.to !== listKey &&
+      !keepUserView;
     lastFittedLocationsRef.current = locationSignature;
     const pendingFocusIds = focusedNoticeIdsRef.current;
     focusedNoticeIdsRef.current = undefined;
@@ -272,7 +318,14 @@ export function NoticeMap({ notices, onSelect }: Props) {
           setSelection(pinIds);
         },
       })),
-      { initialSelectedId: selectedKeyRef.current, initialFocusedId, fitViewport },
+      {
+        initialSelectedId: selectedKeyRef.current,
+        initialFocusedId,
+        fitViewport,
+        onFit: () => {
+          fittedRef.current = { view: viewOf(mounted), listKey };
+        },
+      },
     );
     controllerRef.current = controller;
     return () => {
@@ -283,7 +336,7 @@ export function NoticeMap({ notices, onSelect }: Props) {
       controller.clear();
       if (controllerRef.current === controller) controllerRef.current = undefined;
     };
-  }, [live, mounted, signature, locationSignature]);
+  }, [live, mounted, signature, locationSignature, listKey]);
 
   useEffect(() => {
     selectedKeyRef.current = selectedKey;
@@ -319,11 +372,12 @@ export function NoticeMap({ notices, onSelect }: Props) {
     controllerRef.current?.focusPin(pinKey);
   };
 
+  const mapText = regions.shown ? '지역별 접수 중·예정 공고 수(전체 공고 기준)' : pinStatus();
   const status = failure
     ? `${failure} 참고 지도를 표시합니다.`
     : appKey
       ? mounted
-        ? `카카오맵 · ${pinStatus()}`
+        ? `카카오맵 · ${mapText}`
         : '카카오맵 불러오는 중'
       : '참고 지도';
   return (
@@ -335,6 +389,14 @@ export function NoticeMap({ notices, onSelect }: Props) {
             위치 다시 조회
           </RetryButton>
         )}
+        {regions.error && (
+          <>
+            <p role="alert">지역별 공고 수를 불러오지 못했습니다.</p>
+            <RetryButton error={regions.error} onRetry={regions.retry}>
+              공고 수 다시 조회
+            </RetryButton>
+          </>
+        )}
         <a href={kakaoMapSearchUrl('서울특별시')} target="_blank" rel="noopener noreferrer">
           카카오맵에서 열기 ↗
         </a>
@@ -345,9 +407,11 @@ export function NoticeMap({ notices, onSelect }: Props) {
           className="kakao-map"
           aria-label="카카오맵 서울·경기"
           role="region"
+          tabIndex={-1}
+          data-regions={regions.shown || undefined}
           hidden={!live}
         />
-        {live && selected && (
+        {live && selected && !regions.shown && (
           <div
             ref={selectionRef}
             className="map-selection"
