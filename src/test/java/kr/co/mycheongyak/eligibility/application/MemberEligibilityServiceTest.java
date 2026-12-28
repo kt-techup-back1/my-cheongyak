@@ -10,6 +10,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingTy
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.housing.application.EligibilitySource.Model;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.housing.application.EligibilitySource.RemainingSupplyKind;
 import kr.co.mycheongyak.housing.application.EligibilitySource.Schedule;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
@@ -838,11 +839,171 @@ class MemberEligibilityServiceTest {
         return profile(sale, null);
     }
 
+    @Test
+    void sameNonHeadHasDifferentRanksByRegulation() {
+        var input = profile(NOTICE.minusDays(1), false, false, NOTICE);
+        var regulated = service.evaluate(collected(RegulationStatus.REGULATED), input, ApplicantRole.SELF, NOTICE, true);
+        var exempt = service.evaluate(collected(RegulationStatus.NOT_REGULATED), input, ApplicantRole.SELF, NOTICE, true);
+
+        assertThat(regulated.rankGroup()).isEqualTo("SECOND");
+        assertThat(check(regulated, "HOUSEHOLDER").status()).isEqualTo("NOT_MET");
+        assertThat(exempt.rankGroup()).isEqualTo("FIRST");
+        assertThat(exempt.checks()).extracting(ConditionCheck::conditionCode)
+                .doesNotContain("HOUSEHOLDER", "HOUSEHOLD_UNDER_TWO_HOMES", "NO_RECENT_WIN");
+        assertThat(check(exempt, "DISQUALIFIED_WIN").status()).isEqualTo("MET");
+    }
+
+    @Test
+    void unregulatedExemptionDoesNotRemoveDisqualifiedWinRestriction() {
+        var input = profile(NOTICE.minusDays(1), null, true, NOTICE);
+        var source = collected(RegulationStatus.NOT_REGULATED);
+        var cancellations = new DisqualifiedWinPolicy.Answers(
+                new DisqualifiedWinPolicy.History(true, NOTICE.minusMonths(6)), null);
+        var result = service.evaluate(source, input, ApplicantRole.SELF, NOTICE, cancellations, true);
+
+        assertThat(check(result, "REWINNING_RESTRICTION").status()).isEqualTo("MET");
+        assertThat(check(result, "DISQUALIFIED_WIN").status()).isEqualTo("NOT_MET");
+        assertThat(result.status()).isEqualTo("NOT_MET");
+        assertThat(result.rankGroup()).isEqualTo("UNKNOWN");
+        assertThat(service.evaluate(source, input, ApplicantRole.SELF, NOTICE, true).rankGroup()).isEqualTo("UNKNOWN");
+        var unconfirmed = service.evaluate(source, profile(NOTICE.minusDays(1)), ApplicantRole.SELF, NOTICE, cancellations, true);
+        assertThat(check(unconfirmed, "DISQUALIFIED_WIN").status()).isEqualTo("UNKNOWN");
+        assertThat(unconfirmed.rankGroup()).isEqualTo("UNKNOWN");
+    }
+
+    @Test
+    void commonScoreReportsConfirmedShortfallAndRegulatedPeriodOnly() {
+        var input = profile(NOTICE.minusDays(1), false, true, NOTICE);
+        var joined = NOTICE.minusMonths(18);
+        var account = new ProfileAnswersSnapshot.Subscription(true,
+                ProfileAnswersSnapshot.AccountType.HOUSING_SUBSCRIPTION_SAVINGS, joined, null, joined,
+                null, null, 2_900_000L, false);
+        var answers = new ProfileAnswersSnapshot(input.applyingWith(), input.maritalStatus(), input.applicant(),
+                input.confirmationDates(), input.residence(), account, null, List.of(), List.of(), List.of());
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(answers));
+        when(announcements.requireEligibilitySource(1, 2, null)).thenReturn(collected(RegulationStatus.REGULATED),
+                collected(RegulationStatus.NOT_REGULATED), collected(RegulationStatus.UNKNOWN));
+
+        var regulated = service.score(MEMBER, 1, 2);
+        assertThat(regulated.rank()).isEqualTo("SECOND");
+        assertThat(regulated.improvementHints()).anyMatch(h -> "SUBSCRIPTION_ACCOUNT_PERIOD".equals(h.conditionCode())
+                && joined.plusMonths(24).equals(h.estimatedEligibleOn()));
+        assertThat(regulated.improvementHints()).anyMatch(h -> "SUBSCRIPTION_ACCOUNT_AMOUNT".equals(h.conditionCode())
+                && "3000000".equals(h.targetValue()));
+        var unregulated = service.score(MEMBER, 1, 2);
+        assertThat(unregulated.improvementHints()).allMatch(h -> h.estimatedEligibleOn() == null);
+        assertThat(unregulated.improvementHints()).anyMatch(h -> "3000000".equals(h.targetValue()));
+        var unknown = service.score(MEMBER, 1, 2);
+        assertThat(unknown.rank()).isEqualTo("UNKNOWN");
+        assertThat(unknown.improvementHints()).extracting(h -> h.conditionCode())
+                .doesNotContain("SUBSCRIPTION_ACCOUNT_AMOUNT", "SUBSCRIPTION_ACCOUNT_PERIOD");
+    }
+
+    @Test
+    void commonScoreAggregatesModelsWithoutAssumingNoticeSpecificScoring() {
+        var base = collected(RegulationStatus.REGULATED);
+        var larger = new EligibilitySource(1, 1, "collected", NOTICE, base.officialUrl(), "SEOUL", "ACTIVE",
+                "PRIVATE", List.of("11"), 2, "GENERAL", new Model(4, new BigDecimal("102"), 1, "CONFIRMED"),
+                List.of(), base.recruitment(), base.housingType(), base.regulatedArea());
+        var candidate = mock(AnnouncementQueryService.CandidateNotice.class);
+        when(candidate.announcementId()).thenReturn(1L);
+        when(candidate.revision()).thenReturn(1L);
+        when(candidate.eligibilitySources()).thenReturn(List.of(base)).thenReturn(List.of(base, larger));
+        when(announcements.findActiveCandidatesByIds(List.of(1L))).thenReturn(List.of(candidate));
+        when(announcements.requireEligibilitySource(1, 2, null)).thenReturn(base);
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(NOTICE.minusDays(1), false, true, NOTICE)));
+
+        var single = service.score(MEMBER, 1, 2);
+        assertThat(single.rank()).isEqualTo("FIRST");
+        assertThat(single.status()).isEqualTo(EligibilityMvpContract.ScoreResultStatus.NEEDS_REVIEW);
+        assertThat(single.items()).isNotEmpty();
+        var mixed = service.score(MEMBER, 1, 2);
+        assertThat(mixed.rank()).isEqualTo("UNKNOWN");
+        assertThat(mixed.improvementHints()).extracting(h -> h.conditionCode())
+                .doesNotContain("SUBSCRIPTION_ACCOUNT_AMOUNT");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "41110, 2026-11-14, UNKNOWN, CHANGED_AFTER_REFERENCE_DATE",
+            "41110, , NOT_ANSWERED, ",
+            ", 2026-11-13, NOT_ANSWERED, ",
+            "41130, 2026-11-13, UNKNOWN, RULE_NOT_VERIFIED",
+            "41110, 2026-11-13, NOT_MET, "
+    })
+    void selectsOtherAreaReceiptOnlyForConfirmedCityAtNotice(String city, LocalDate since,
+                                                            String expectedStatus, String expectedCause) {
+        var base = collected(RegulationStatus.REGULATED);
+        var other = new Schedule(4104, "PRIORITY_1_RECEIPT", RECEIPT, RECEIPT, "OTHER_AREA");
+        var seongnam = new EligibilitySource(1, 1, "seongnam", NOTICE, base.officialUrl(), "GYEONGGI", "ACTIVE",
+                "PRIVATE", List.of("41130"), 2, "GENERAL", base.model(), List.of(FIRST_LOCAL, other),
+                base.recruitment(), base.housingType(), base.regulatedArea());
+        var input = profile(NOTICE.minusDays(1), false, true, NOTICE);
+        // 경기도에는 계속 거주했지만 현재 주소는 수원시 장안구다.
+        var residence = new ProfileAnswersSnapshot.Residence("41", "41111", ProfileAnswersSnapshot.OverseasStay.NO,
+                null, true, "41", NOTICE.minusYears(3), city, since);
+        var member = new ProfileAnswersSnapshot(input.applyingWith(), input.maritalStatus(), input.applicant(),
+                input.confirmationDates(), residence, input.subscription(), null, List.of(), List.of(), List.of());
+
+        var result = service.evaluate(seongnam, member, ApplicantRole.SELF, NOTICE, true);
+
+        assertThat(check(result, "APPLICATION_RESIDENCE").status()).isEqualTo("MET");
+        assertThat(result.rankGroup()).isEqualTo("FIRST");
+        var priority = check(result, "REGIONAL_RESIDENCE_PRIORITY");
+        assertThat(priority.status()).isEqualTo(expectedStatus);
+        assertThat(priority.unknownCause()).isEqualTo(expectedCause);
+        if ("NOT_MET".equals(expectedStatus)) {
+            assertThat(result.priorityGroup()).isEqualTo("METROPOLITAN_OTHER");
+            assertThat(result.receiptRouteScheduleIds()).containsExactly("4104");
+        } else {
+            assertThat(result.priorityGroup()).isEqualTo("UNKNOWN");
+            assertThat(result.receiptRouteScheduleIds()).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SEOUL", "GYEONGGI"})
+    void assumesIncheonResidenceOnlyForMembersUnderCommonRules(String region) {
+        var base = collected(RegulationStatus.REGULATED);
+        var source = new EligibilitySource(1, 1, "collected", NOTICE, base.officialUrl(), region, "ACTIVE",
+                "PRIVATE", null, 2, "GENERAL", base.model(), List.of(), base.recruitment(), base.housingType(),
+                base.regulatedArea());
+        var input = profile(NOTICE.minusDays(1), false, true, NOTICE);
+        var residence = new ProfileAnswersSnapshot.Residence("28", null, ProfileAnswersSnapshot.OverseasStay.NO,
+                null, true, null, null, null, null);
+        var profile = new ProfileAnswersSnapshot(input.applyingWith(), input.maritalStatus(), input.applicant(),
+                input.confirmationDates(), residence, input.subscription(), null, List.of(), List.of(), List.of());
+
+        var member = service.evaluate(source, profile, ApplicantRole.SELF, NOTICE, true);
+        var guest = service.evaluate(source, profile, ApplicantRole.SELF, NOTICE, false);
+
+        assertThat(member.noticeRuleSetKey()).isNull();
+        assertThat(check(member, "APPLICATION_RESIDENCE").status()).isEqualTo("MET");
+        assertThat(check(member, "APPLICATION_RESIDENCE").assumedCurrentState()).isTrue();
+        assertThat(check(member, "REGIONAL_RESIDENCE_PRIORITY").status()).isEqualTo("NOT_MET");
+        assertThat(check(member, "REGIONAL_RESIDENCE_PRIORITY").assumedCurrentState()).isTrue();
+        assertThat(member.priorityGroup()).isEqualTo("METROPOLITAN_OTHER");
+        assertThat(member.assumedCurrentStateGroups()).contains(EligibilityResult.AssumedGroup.SUBSCRIPTION);
+        assertThat(check(guest, "APPLICATION_RESIDENCE").status()).isEqualTo("NOT_ANSWERED");
+        assertThat(guest.priorityGroup()).isEqualTo("UNKNOWN");
+    }
+
+    private static EligibilitySource collected(RegulationStatus status) {
+        var base = source(NOTICE, HousingType.PRIVATE_APT);
+        return new EligibilitySource(1, 1, "collected", NOTICE, base.officialUrl(), "SEOUL", "ACTIVE",
+                "PRIVATE", List.of("11"), 2, "GENERAL", base.model(), List.of(), base.recruitment(),
+                base.housingType(), new EligibilitySource.RegulatedArea(status, status));
+    }
+
     private static ProfileAnswersSnapshot profile(LocalDate sale, Boolean cancelled) {
-        var applicant = new ProfileAnswersSnapshot.Applicant(NOTICE.minusYears(30), true, false, true, sale,
+        return profile(sale, cancelled, true, null);
+    }
+
+    private static ProfileAnswersSnapshot profile(LocalDate sale, Boolean cancelled, boolean head, LocalDate housingDate) {
+        var applicant = new ProfileAnswersSnapshot.Applicant(NOTICE.minusYears(30), head, false, true, sale,
                 false, 1, 0, true, (short) 0, true, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, cancelled, null);
-        var dates = new ProfileAnswersSnapshot.ConfirmationDates(NOTICE, NOTICE, null, null,
+        var dates = new ProfileAnswersSnapshot.ConfirmationDates(NOTICE, NOTICE, housingDate, null,
                 sale.isAfter(NOTICE) ? sale : NOTICE, null, null);
         var residence = new ProfileAnswersSnapshot.Residence("11", null, ProfileAnswersSnapshot.OverseasStay.NO,
                 null, true, "11", NOTICE.minusYears(3), null, null);

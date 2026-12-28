@@ -1,6 +1,9 @@
 package kr.co.mycheongyak.eligibility.domain;
 
 import kr.co.mycheongyak.housing.application.EligibilitySource;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
+import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Residence;
+import kr.co.mycheongyak.member.answer.application.ResidenceCodes;
 import tools.jackson.databind.node.JsonNodeFactory;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -53,10 +56,11 @@ public class EligibilityEvaluator {
                 node.put("recognizedAmountWon", account.accountDepositWon().longValue());
             }
         }
-        return evaluateInput(source, input, rules, member);
+        return evaluateInput(source, input, rules, member, residence);
     }
 
-    private Evaluation evaluateInput(EligibilitySource source, JsonNode input, RuleSetCatalog.Selection rules, boolean member) {
+    private Evaluation evaluateInput(EligibilitySource source, JsonNode input, RuleSetCatalog.Selection rules,
+                                     boolean member, Residence address) {
         var family = FamilySupply.from(source.supplyType());
         if (family == null && !RuleSetCatalog.supports(source)) {
             return held("UNSUPPORTED_SUPPLY");
@@ -80,18 +84,26 @@ public class EligibilityEvaluator {
         }
         checks.add(check("MINIMUM_ADULT_AGE", "성년", "APPLICATION", age, url));
         var notice = catalog.verifiedNotice(source, rules);
-        if (notice == null) {
+        var regulation = rules.commonGeneralRegulation();
+        if (notice == null && (family != null || regulation == null || regulation == RegulationStatus.UNKNOWN
+                || !rules.equals(catalog.select(source)))) {
             return family == null ? new Evaluation(checks, reason(missingModelArea, checks), "UNKNOWN")
                     : held("RULE_NOT_VERIFIED");
         }
 
         JsonNode residence = input.path("residence");
         JsonNode sido = residence.path("current").path("sidoCode");
-        var residenceEvaluation = residenceAtNotice(residence, sido, date, notice.residence(), member);
+        var regions = notice == null ? RuleSetCatalog.commonResidenceRules(source.region()) : notice.residence();
+        var residenceEvaluation = residenceAtNotice(residence, sido, date, regions, member);
         Outcome application = residenceEvaluation.outcome();
         Outcome priority = application;
         String priorityGroup = "UNKNOWN";
-        if (application == Outcome.MET && notice.isLocalSido(sido.asString())) {
+        if (application == Outcome.MET && notice == null) {
+            priority = commonPriority(source, address);
+            if (priority == Outcome.NOT_MET) {
+                priorityGroup = "METROPOLITAN_OTHER";
+            }
+        } else if (application == Outcome.MET && notice.isLocalSido(sido.asString())) {
             boolean local = onOrBefore(sidoStart(residence, sido), date.minusYears(notice.localYears()));
             priority = Outcome.from(local);
             priorityGroup = local ? "LOCAL" : "METROPOLITAN_OTHER";
@@ -101,7 +113,7 @@ public class EligibilityEvaluator {
         }
 
         AccountEvaluation account = evaluateAccount(source.model(), notice, input.path("subscriptionAccount"),
-                application, sido, date, family);
+                application, sido, date, family, regulation);
 
         checks.add(residenceEvaluation.residenceCheck("APPLICATION_RESIDENCE", "신청 대상 지역", "APPLICATION",
                 application, url, "현재 인천 거주 정보를 기준으로 공고일에도 신청 대상 지역에 거주한 것으로 추정합니다."));
@@ -115,6 +127,42 @@ public class EligibilityEvaluator {
                 check("SUBSCRIPTION_ACCOUNT_PERIOD", "청약통장 가입기간", "SUBSCRIPTION_ACCOUNT", account.period(), url),
                 check("SUBSCRIPTION_ACCOUNT_AMOUNT", "청약통장 예치금", "SUBSCRIPTION_ACCOUNT", account.amount(), url)));
         return new Evaluation(checks, reason(missingModelArea, checks), family == null ? priorityGroup : "UNKNOWN");
+    }
+
+    private static Outcome commonPriority(EligibilitySource source, Residence address) {
+        String sido = address.currentSidoCode();
+        if ("SEOUL".equals(source.region())) {
+            return "11".equals(sido) ? Outcome.LOCAL_PERIOD_UNKNOWN : Outcome.NOT_MET;
+        }
+        if (!"41".equals(sido)) {
+            return Outcome.NOT_MET;
+        }
+        var areas = source.housingAreaCodes();
+        if (areas == null || areas.isEmpty()) {
+            return Outcome.SOURCE_MISSING;
+        }
+        // 경기도 내 이사는 시도 계속거주 기간만으로 공고일 당시의 시를 확인할 수 없다.
+        String city = address.continuousHousingAreaCode();
+        LocalDate since = address.continuousHousingAreaSince();
+        if (address.currentSigunguCode() == null || city == null || since == null) {
+            return Outcome.NOT_ANSWERED;
+        }
+        if (!city.startsWith("41") || city.length() != 5
+                || !city.equals(ResidenceCodes.housingArea(address.currentSigunguCode()))) {
+            return Outcome.UNVERIFIED;
+        }
+        if (since.isAfter(source.noticeDate())) {
+            return Outcome.CITY_CHANGED;
+        }
+        for (String area : areas) {
+            if (area.length() != 5 || !area.startsWith("41") || ResidenceCodes.housingArea(area) == null) {
+                return Outcome.SOURCE_MISSING;
+            }
+            if (city.equals(ResidenceCodes.housingArea(area))) {
+                return Outcome.LOCAL_PERIOD_UNKNOWN;
+            }
+        }
+        return Outcome.NOT_MET;
     }
 
     public static ConditionCheck remainingAge(EligibilitySource source, LocalDate birthDate,
@@ -202,28 +250,33 @@ public class EligibilityEvaluator {
 
     private static AccountEvaluation evaluateAccount(EligibilitySource.Model model, RuleSetCatalog.NoticeRules notice,
                                                      JsonNode account, Outcome residence, JsonNode sido, LocalDate date,
-                                                     FamilySupply family) {
+                                                     FamilySupply family, RegulationStatus regulation) {
         if (model == null) {
             return new AccountEvaluation(Outcome.NOT_ANSWERED, Outcome.NOT_ANSWERED, Outcome.NOT_ANSWERED);
         }
 
+        var periodRule = notice == null ? RuleSetCatalog.GENERAL_ACCOUNT : notice.accountPeriod();
         JsonNode type = account.path("type");
         Outcome accountType = accountInput(account, type);
         if (accountType == null) {
-            accountType = notice.accountPeriod().appliesTo(type.asString()) ? Outcome.MET : Outcome.UNVERIFIED;
+            accountType = periodRule.appliesTo(type.asString()) ? Outcome.MET : Outcome.UNVERIFIED;
         }
         JsonNode joined = account.path("qualifyingJoinedOn");
         Outcome period = accountInput(account, joined);
         if (period == null) {
             var latest = family == FamilySupply.MULTI_CHILD || family == FamilySupply.NEWLYWED
-                    ? date.minusMonths(6) : notice.accountPeriod().latestJoinDate(date);
+                    ? date.minusMonths(6) : periodRule.latestJoinDate(date);
             period = accountType == Outcome.MET ? Outcome.from(onOrBefore(joined, latest)) : accountType;
+            if (notice == null && regulation == RegulationStatus.NOT_REGULATED
+                    && period == Outcome.NOT_MET && onOrBefore(joined, date.minusMonths(12))) {
+                period = Outcome.EXTENSION_UNKNOWN;
+            }
         }
         return new AccountEvaluation(accountType, period,
-                deposit(model, notice.deposit(), account, residence, sido, accountType));
+                deposit(model, notice, account, residence, sido, accountType));
     }
 
-    private static Outcome deposit(EligibilitySource.Model model, RuleSetCatalog.DepositRule rule,
+    private static Outcome deposit(EligibilitySource.Model model, RuleSetCatalog.NoticeRules notice,
                                    JsonNode account, Outcome residence, JsonNode sido, Outcome accountType) {
         if (model.exclusiveAreaM2() == null) {
             return Outcome.SOURCE_MISSING;
@@ -239,8 +292,8 @@ public class EligibilityEvaluator {
         if (residence != Outcome.MET) {
             return residence;
         }
-        // 문래 공고 별표 2. 신청 명의자의 공고일 거주지별 예치금을 적용한다.
-        Long minimum = rule.minimumFor(sido.asString(), model.exclusiveAreaM2());
+        Long minimum = notice == null ? RuleSetCatalog.commonDepositMinimum(sido.asString(), model.exclusiveAreaM2())
+                : notice.deposit().minimumFor(sido.asString(), model.exclusiveAreaM2());
         return minimum == null ? Outcome.UNVERIFIED : Outcome.from(amount.longValue() >= minimum);
     }
 
@@ -269,6 +322,10 @@ public class EligibilityEvaluator {
 
     private enum Outcome {
         MET("MET", "검증된 조건을 충족합니다.", null),
+        CITY_CHANGED("UNKNOWN", "공고일 이후 거주지가 변경되어 공고일 당시 거주 시·군을 확인해야 합니다.",
+                "CHANGED_AFTER_REFERENCE_DATE"),
+        LOCAL_PERIOD_UNKNOWN("UNKNOWN", "공고 원문에서 해당지역 우선 거주기간을 확인해야 합니다.", "RULE_NOT_VERIFIED"),
+        EXTENSION_UNKNOWN("UNKNOWN", "공고 원문에서 1순위 가입기간 연장 여부를 확인해야 합니다.", "RULE_NOT_VERIFIED"),
         NOT_MET("NOT_MET", "검증된 조건을 충족하지 않습니다.", null),
         NOT_ANSWERED("NOT_ANSWERED", "판정에 필요한 답변이 없습니다.", null),
         SOURCE_MISSING("UNKNOWN", "공고 근거가 부족합니다.", "SOURCE_MISSING"),
