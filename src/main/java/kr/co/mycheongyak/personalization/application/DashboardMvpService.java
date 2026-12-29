@@ -20,6 +20,7 @@ import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardScoreItem;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardScoreScoreCompleteness;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardScoreStatus;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardUnavailableSection;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DayCount;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Region;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.SourceStatus;
@@ -37,6 +38,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -49,11 +51,20 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+import static kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardUnavailableSection.CANDIDATE_COUNT;
+import static kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardUnavailableSection.CLOSING_SOON;
+import static kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardUnavailableSection.INTEREST_COUNT;
+import static kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardUnavailableSection.NEW_MATCH_COUNT;
+import static kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardUnavailableSection.PROFILE_COMPLETE;
+import static kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardUnavailableSection.PROJECTED_CANDIDATE_COUNT;
+import static kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardUnavailableSection.SCORE;
+import static kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardUnavailableSection.UPCOMING_EVENTS;
+
 /**
  * 첫 화면용 요약입니다(FR-12, #194). 다른 도메인은 공개 Service로만 읽습니다.
  *
  * <p>트랜잭션을 열지 않습니다. 하위 조회가 각자의 트랜잭션에서 끝나므로 하나가 실패해도 나머지는 읽을 수 있습니다.
- * 실패한 항목은 0이나 빈 목록이 아니라 null로 두고 {@link Section}으로 알립니다.
+ * 실패한 항목은 0이나 빈 목록이 아니라 null로 두고 {@code unavailableSections}에 이름을 담습니다.
  */
 @Service
 public class DashboardMvpService {
@@ -88,62 +99,60 @@ public class DashboardMvpService {
     }
 
     public Dashboard dashboard(AnalysisIdentity identity) {
-        // TODO(김한욱, #194): 실패한 항목을 응답에 싣는 계약이 정해지면 collect 결과를 돌려줍니다.
-        throw ApiException.notImplemented();
-    }
-
-    Collected collect(AnalysisIdentity identity) {
         var today = LocalDate.now(clock.withZone(SEOUL));
-        var unavailable = EnumSet.noneOf(Section.class);
+        var unavailable = EnumSet.noneOf(DashboardUnavailableSection.class);
         Long memberId = identity instanceof AnalysisIdentity.Member member ? member.memberId() : null;
 
-        var counts = read(Section.CANDIDATES, unavailable, () -> hasInput(identity)
+        var counts = read(unavailable, () -> hasInput(identity)
                 ? Optional.of(recommendations.countCandidates(identity))
-                : Optional.<RecommendationSearch.CandidateCounts>empty());
-        var score = read(Section.SCORE, unavailable, () -> hasInput(identity)
+                : Optional.<RecommendationSearch.CandidateCounts>empty(), CANDIDATE_COUNT, PROJECTED_CANDIDATE_COUNT);
+        var score = read(unavailable, () -> hasInput(identity)
                 ? Optional.of(toScore(eligibility.profileScore(identity)))
-                : Optional.<DashboardScore>empty());
-        Integer newMatches = read(Section.NEW_MATCHES, unavailable, () -> memberId == null
-                ? 0 : Math.toIntExact(notifications.countUnreadNewMatches(memberId)));
-        var events = read(Section.UPCOMING_EVENTS, unavailable,
-                () -> upcomingEvents(identity, memberId == null ? CalendarScope.ALL : CalendarScope.FAVORITES, today));
-        var closing = read(Section.CLOSING_SOON, unavailable, () -> closingSoon(today));
-        Integer interestCount = memberId == null ? null : read(Section.INTERESTS, unavailable,
-                () -> interests.findBookmarkedAnnouncementIds(memberId).size());
+                : Optional.<DashboardScore>empty(), SCORE, PROFILE_COMPLETE);
+        Integer newMatches = read(unavailable, () -> memberId == null
+                ? 0 : Math.toIntExact(notifications.countUnreadNewMatches(memberId)), NEW_MATCH_COUNT);
+        var events = read(unavailable,
+                () -> upcomingEvents(identity, memberId == null ? CalendarScope.ALL : CalendarScope.FAVORITES, today),
+                UPCOMING_EVENTS);
+        var closing = read(unavailable, () -> closingSoon(today), CLOSING_SOON);
+        Integer interestCount = memberId == null ? null : read(unavailable,
+                () -> interests.findBookmarkedAnnouncementIds(memberId).size(), INTEREST_COUNT);
 
         // 입력이 없으면 분석 대상이 없어 후보는 0건이고, 예상 후보와 가점은 없습니다.
-        return new Collected(new Dashboard(
+        return new Dashboard(
                 counts == null ? null : counts.map(RecommendationSearch.CandidateCounts::confirmed).orElse(0),
                 counts == null ? null : counts.map(RecommendationSearch.CandidateCounts::projected).orElse(null),
                 score == null ? null : score.orElse(null),
                 newMatches, events, closing, interestCount,
                 score == null ? null : score.map(value -> value.status() == DashboardScoreStatus.AVAILABLE)
-                        .orElse(false)),
-                Collections.unmodifiableSet(unavailable));
+                        .orElse(false),
+                List.copyOf(unavailable));
     }
 
     /**
      * 아직 없는 기능과 일시적인 장애만 항목 실패로 바꿉니다. 인증·인가 오류와 잘못된 SQL 같은 프로그래밍 오류는
      * 그대로 던집니다.
      */
-    private static <T> T read(Section section, Set<Section> unavailable, Supplier<T> query) {
+    private static <T> T read(Set<DashboardUnavailableSection> unavailable, Supplier<T> query,
+                              DashboardUnavailableSection... fields) {
         try {
             return query.get();
         } catch (ApiException ex) {
             if (ex.status() < 500) {
                 throw ex;
             }
-            return failed(section, unavailable, ex);
+            return failed(unavailable, ex, fields);
         } catch (TransientDataAccessException | DataAccessResourceFailureException
                  | CannotCreateTransactionException ex) {
-            return failed(section, unavailable, ex);
+            return failed(unavailable, ex, fields);
         }
     }
 
-    private static <T> T failed(Section section, Set<Section> unavailable, RuntimeException ex) {
+    private static <T> T failed(Set<DashboardUnavailableSection> unavailable, RuntimeException ex,
+                                DashboardUnavailableSection[] fields) {
         // 예외 메시지에는 SQL 값이 섞일 수 있어 종류만 남깁니다.
-        log.warn("대시보드 항목 조회 실패: section={}, cause={}", section, ex.getClass().getSimpleName());
-        unavailable.add(section);
+        log.warn("대시보드 항목 조회 실패: fields={}, cause={}", Arrays.toString(fields), ex.getClass().getSimpleName());
+        Collections.addAll(unavailable, fields);
         return null;
     }
 
@@ -204,12 +213,5 @@ public class DashboardMvpService {
                 score.items().stream()
                         .map(item -> new DashboardScoreItem(item.name(), item.points(), item.reason())).toList(),
                 score.ruleVersion(), score.referenceDate());
-    }
-
-    enum Section {
-        CANDIDATES, SCORE, NEW_MATCHES, UPCOMING_EVENTS, CLOSING_SOON, INTERESTS
-    }
-
-    record Collected(Dashboard values, Set<Section> unavailable) {
     }
 }

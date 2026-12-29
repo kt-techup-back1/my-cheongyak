@@ -16,13 +16,13 @@ import kr.co.mycheongyak.member.interest.application.MemberInterestService;
 import kr.co.mycheongyak.member.notification.application.MemberNotificationService;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import kr.co.mycheongyak.personalization.application.CalendarMvpService.CalendarScope;
-import kr.co.mycheongyak.personalization.application.DashboardMvpService.Section;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CalendarDays;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CalendarEvent;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.CalendarEvents;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardScore;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardScoreAssumedCurrentStateGroupItem;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardScoreStatus;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardUnavailableSection;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DayCount;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Schedule;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.ScheduleType;
@@ -90,10 +90,9 @@ class DashboardMvpServiceTest {
 
     @Test
     void memberDashboardCombinesEachSection() {
-        var result = service.collect(MEMBER);
+        var values = service.dashboard(MEMBER);
 
-        assertThat(result.unavailable()).isEmpty();
-        var values = result.values();
+        assertThat(values.unavailableSections()).isEmpty();
         assertThat(values.candidateCount()).isEqualTo(3);
         assertThat(values.projectedCandidateCount()).isEqualTo(2);
         assertThat(values.newMatchCount()).isEqualTo(4);
@@ -105,7 +104,7 @@ class DashboardMvpServiceTest {
 
     @Test
     void scorePassesThroughProfileScoreIncludingAssumedGroups() {
-        var result = service.collect(MEMBER).values().score();
+        var result = service.dashboard(MEMBER).score();
 
         assertThat(result).isEqualTo(new DashboardScore(DashboardScoreStatus.AVAILABLE, 40,
                 List.of(DashboardScoreAssumedCurrentStateGroupItem.HOUSEHOLD,
@@ -118,7 +117,7 @@ class DashboardMvpServiceTest {
     void missingRequiredInputIsNeedsReviewWithoutZeroPoints() {
         when(eligibility.profileScore(MEMBER)).thenReturn(score(ScoreResultStatus.NEEDS_REVIEW, null));
 
-        var values = service.collect(MEMBER).values();
+        var values = service.dashboard(MEMBER);
 
         assertThat(values.score().status()).isEqualTo(DashboardScoreStatus.NEEDS_REVIEW);
         assertThat(values.score().totalPoints()).isNull();
@@ -128,10 +127,10 @@ class DashboardMvpServiceTest {
 
     @Test
     void anonymousNeverCallsMemberServices() {
-        var result = service.collect(ANONYMOUS);
+        var values = service.dashboard(ANONYMOUS);
 
-        assertThat(result.unavailable()).isEmpty();
-        var values = result.values();
+        // 입력 없음과 비회원의 null·0은 조회 실패가 아닙니다.
+        assertThat(values.unavailableSections()).isEmpty();
         assertThat(values.candidateCount()).isZero();
         assertThat(values.projectedCandidateCount()).isNull();
         assertThat(values.score()).isNull();
@@ -146,7 +145,9 @@ class DashboardMvpServiceTest {
     void guestIsAnalyzedWithoutMemberData() {
         var guest = new AnalysisIdentity.Guest(mock(GuestAnswers.class));
 
-        var values = service.collect(guest).values();
+        var values = service.dashboard(guest);
+
+        assertThat(values.unavailableSections()).isEmpty();
 
         assertThat(values.candidateCount()).isEqualTo(3);
         assertThat(values.score()).isNotNull();
@@ -159,8 +160,9 @@ class DashboardMvpServiceTest {
     void memberWithoutProfileHasNoAnalysisButKeepsMemberData() {
         when(answers.findMemberAnswers(42)).thenReturn(Optional.empty());
 
-        var values = service.collect(MEMBER).values();
+        var values = service.dashboard(MEMBER);
 
+        assertThat(values.unavailableSections()).isEmpty();
         assertThat(values.candidateCount()).isZero();
         assertThat(values.projectedCandidateCount()).isNull();
         assertThat(values.score()).isNull();
@@ -178,11 +180,11 @@ class DashboardMvpServiceTest {
         when(calendar.calendar(any(), any(), any(), any(), isNull(), isNull()))
                 .thenThrow(ApiException.notImplemented());
 
-        var result = service.collect(MEMBER);
+        var values = service.dashboard(MEMBER);
 
-        assertThat(result.unavailable())
-                .containsExactlyInAnyOrder(Section.CANDIDATES, Section.NEW_MATCHES, Section.UPCOMING_EVENTS);
-        var values = result.values();
+        assertThat(values.unavailableSections()).containsExactly(DashboardUnavailableSection.CANDIDATE_COUNT,
+                DashboardUnavailableSection.PROJECTED_CANDIDATE_COUNT, DashboardUnavailableSection.NEW_MATCH_COUNT,
+                DashboardUnavailableSection.UPCOMING_EVENTS);
         assertThat(values.candidateCount()).isNull();
         assertThat(values.projectedCandidateCount()).isNull();
         assertThat(values.newMatchCount()).isNull();
@@ -198,15 +200,16 @@ class DashboardMvpServiceTest {
         when(interests.findBookmarkedAnnouncementIds(42)).thenThrow(new QueryTimeoutException("timeout"));
         when(announcements.findOfficialSchedules(any(), any())).thenThrow(new QueryTimeoutException("timeout"));
 
-        var result = service.collect(MEMBER);
+        var values = service.dashboard(MEMBER);
 
-        assertThat(result.unavailable())
-                .containsExactlyInAnyOrder(Section.SCORE, Section.INTERESTS, Section.CLOSING_SOON);
-        assertThat(result.values().score()).isNull();
-        assertThat(result.values().profileComplete()).isNull();
-        assertThat(result.values().interestCount()).isNull();
-        assertThat(result.values().closingSoon()).isNull();
-        assertThat(result.values().candidateCount()).isEqualTo(3);
+        assertThat(values.unavailableSections()).containsExactly(DashboardUnavailableSection.SCORE,
+                DashboardUnavailableSection.CLOSING_SOON, DashboardUnavailableSection.INTEREST_COUNT,
+                DashboardUnavailableSection.PROFILE_COMPLETE);
+        assertThat(values.score()).isNull();
+        assertThat(values.profileComplete()).isNull();
+        assertThat(values.interestCount()).isNull();
+        assertThat(values.closingSoon()).isNull();
+        assertThat(values.candidateCount()).isEqualTo(3);
     }
 
     static Stream<RuntimeException> errorsThatMustNotBeHidden() {
@@ -220,7 +223,7 @@ class DashboardMvpServiceTest {
     void authorizationAndProgrammingErrorsPropagate(RuntimeException error) {
         when(interests.findBookmarkedAnnouncementIds(42)).thenThrow(error);
 
-        assertThatThrownBy(() -> service.collect(MEMBER)).isSameAs(error);
+        assertThatThrownBy(() -> service.dashboard(MEMBER)).isSameAs(error);
     }
 
     @Test
@@ -235,7 +238,7 @@ class DashboardMvpServiceTest {
         when(calendar.calendarDay(MEMBER, CalendarScope.FAVORITES, second, null, null))
                 .thenReturn(events(second, 4));
 
-        var result = service.collect(MEMBER).values().upcomingEvents();
+        var result = service.dashboard(MEMBER).upcomingEvents();
 
         assertThat(result).extracting(event -> event.schedule().startsOn())
                 .containsExactly(first, first, first, second, second);
@@ -253,7 +256,7 @@ class DashboardMvpServiceTest {
         when(announcements.findActiveCandidatesByIds(anyCollection())).thenReturn(IntStream.rangeClosed(1, 6)
                 .mapToObj(id -> notice(id).title("공고" + id).build()).toList());
 
-        var result = service.collect(ANONYMOUS).values().closingSoon();
+        var result = service.dashboard(ANONYMOUS).closingSoon();
 
         assertThat(result).extracting(PersonalizationMvpContract.AnnouncementSummary::id)
                 .containsExactly("6", "5", "4", "3", "2");

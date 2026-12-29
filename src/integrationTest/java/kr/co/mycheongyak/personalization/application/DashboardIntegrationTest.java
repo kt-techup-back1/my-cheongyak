@@ -2,7 +2,9 @@ package kr.co.mycheongyak.personalization.application;
 
 import jakarta.persistence.EntityManagerFactory;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
-import kr.co.mycheongyak.personalization.application.DashboardMvpService.Section;
+import kr.co.mycheongyak.common.validation.RequestSchemaValidator;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Dashboard;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.DashboardUnavailableSection;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +25,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import tools.jackson.databind.json.JsonMapper;
 
 import javax.sql.DataSource;
 import java.sql.DriverManager;
@@ -59,6 +63,8 @@ class DashboardIntegrationTest {
     @Autowired DashboardMvpService dashboard;
     @Autowired EntityManagerFactory entities;
     @Autowired JdbcTemplate jdbc;
+    @Autowired JsonMapper json;
+    @Autowired RequestSchemaValidator schemas;
 
     @BeforeAll
     static void seed(@Autowired DataSource dataSource) {
@@ -84,23 +90,25 @@ class DashboardIntegrationTest {
         newMatch(first);
         long second = member();
 
-        var mine = dashboard.collect(new AnalysisIdentity.Member(first));
-        var other = dashboard.collect(new AnalysisIdentity.Member(second));
-        var anonymous = dashboard.collect(new AnalysisIdentity.Anonymous());
+        var mine = validated(new AnalysisIdentity.Member(first));
+        var other = validated(new AnalysisIdentity.Member(second));
+        var anonymous = validated(new AnalysisIdentity.Anonymous());
 
-        assertThat(mine.values().candidateCount()).isEqualTo(1);
-        assertThat(mine.values().interestCount()).isEqualTo(1);
-        assertThat(mine.values().newMatchCount()).isEqualTo(1);
-        assertThat(mine.values().score()).isNotNull();
-        assertThat(other.values().candidateCount()).isZero();
-        assertThat(other.values().interestCount()).isZero();
-        assertThat(other.values().newMatchCount()).isZero();
-        assertThat(other.values().score()).isNull();
-        assertThat(anonymous.values().interestCount()).isNull();
-        assertThat(anonymous.values().score()).isNull();
-        assertThat(anonymous.values().newMatchCount()).isZero();
-        assertThat(mine.unavailable()).containsExactly(Section.UPCOMING_EVENTS);
-        assertThat(mine.values().upcomingEvents()).isNull();
+        assertThat(mine.candidateCount()).isEqualTo(1);
+        assertThat(mine.interestCount()).isEqualTo(1);
+        assertThat(mine.newMatchCount()).isEqualTo(1);
+        assertThat(mine.score()).isNotNull();
+        assertThat(other.candidateCount()).isZero();
+        assertThat(other.interestCount()).isZero();
+        assertThat(other.newMatchCount()).isZero();
+        assertThat(other.score()).isNull();
+        assertThat(anonymous.interestCount()).isNull();
+        assertThat(anonymous.score()).isNull();
+        assertThat(anonymous.newMatchCount()).isZero();
+        assertThat(mine.unavailableSections()).containsExactly(DashboardUnavailableSection.UPCOMING_EVENTS);
+        assertThat(anonymous.unavailableSections()).containsExactly(DashboardUnavailableSection.UPCOMING_EVENTS);
+        assertThat(other.unavailableSections()).containsExactly(DashboardUnavailableSection.UPCOMING_EVENTS);
+        assertThat(mine.upcomingEvents()).isNull();
     }
 
     @Test
@@ -113,14 +121,14 @@ class DashboardIntegrationTest {
             blocker.setAutoCommit(false);
             blocker.createStatement().execute("lock table notification in access exclusive mode");
 
-            var result = dashboard.collect(new AnalysisIdentity.Member(member));
+            var result = validated(new AnalysisIdentity.Member(member));
 
-            assertThat(result.unavailable())
-                    .containsExactlyInAnyOrder(Section.NEW_MATCHES, Section.UPCOMING_EVENTS);
-            assertThat(result.values().newMatchCount()).isNull();
-            assertThat(result.values().candidateCount()).isEqualTo(1);
-            assertThat(result.values().closingSoon()).hasSize(1);
-            assertThat(result.values().interestCount()).isZero();
+            assertThat(result.unavailableSections()).containsExactly(
+                    DashboardUnavailableSection.NEW_MATCH_COUNT, DashboardUnavailableSection.UPCOMING_EVENTS);
+            assertThat(result.newMatchCount()).isNull();
+            assertThat(result.candidateCount()).isEqualTo(1);
+            assertThat(result.closingSoon()).hasSize(1);
+            assertThat(result.interestCount()).isZero();
             blocker.rollback();
         }
     }
@@ -138,7 +146,7 @@ class DashboardIntegrationTest {
         jdbc.update("update announcement set superseded_by_announcement_id = "
                 + "(select id from announcement where title = '정정 공고') where id = 1024");
 
-        var values = dashboard.collect(new AnalysisIdentity.Member(member)).values();
+        var values = validated(new AnalysisIdentity.Member(member));
 
         assertThat(values.closingSoon()).extracting(PersonalizationMvpContract.AnnouncementSummary::title)
                 .containsExactly("정정 공고");
@@ -157,27 +165,34 @@ class DashboardIntegrationTest {
         try {
             copyNotice("-few", "소량", 20);
             long start = statistics.getPrepareStatementCount();
-            dashboard.collect(identity);
+            validated(identity);
             long few = statistics.getPrepareStatementCount() - start;
 
             copyNotice("-many", "다량", 150);
             start = statistics.getPrepareStatementCount();
-            dashboard.collect(identity);
+            validated(identity);
             assertThat(statistics.getPrepareStatementCount() - start).isEqualTo(few);
 
             copyNotice("-bulk", "대량", 228);
-            dashboard.collect(identity);
+            validated(identity);
             start = statistics.getPrepareStatementCount();
             long began = System.nanoTime();
-            var result = dashboard.collect(identity);
+            var result = validated(identity);
             long millis = (System.nanoTime() - began) / 1_000_000;
             System.out.printf("dashboard active=%d candidates=%d millis=%d sql=%d%n",
                     jdbc.queryForObject("select count(*) from announcement where source_status = 'ACTIVE' "
                             + "and superseded_by_announcement_id is null", Integer.class),
-                    result.values().candidateCount(), millis, statistics.getPrepareStatementCount() - start);
+                    result.candidateCount(), millis, statistics.getPrepareStatementCount() - start);
         } finally {
             statistics.setStatisticsEnabled(false);
         }
+    }
+
+    /** HTTP 응답과 같은 직렬화 결과가 OpenAPI 스키마를 지키는지 함께 확인합니다. */
+    private Dashboard validated(AnalysisIdentity identity) {
+        var result = dashboard.dashboard(identity);
+        schemas.validateResponse("Dashboard", json.valueToTree(result));
+        return result;
     }
 
     /** 문래 공고를 단지·주택형·공급·수량·일정까지 복제합니다. */

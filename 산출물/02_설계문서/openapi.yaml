@@ -16,7 +16,6 @@ x-scaffolding-contract:
     - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
-    - getDashboard
     - estimateFinances
   demo:
     operationIds:
@@ -3168,12 +3167,12 @@ components:
       - interestCount
       - profileComplete
       properties:
-        candidateCount: {type: integer, minimum: 0, description: 모집 예정 또는 접수 중인 검증된 공급의 현재·과거 기준일 후보(D1 추정 포함)를 공고당 한 번 집계합니다. 미래 기준일 예상 분석은 제외합니다.}
-        projectedCandidateCount: {type: integer, minimum: 0, nullable: true, description: '미래 기준일 현재 정보 기준 예상 후보 공고 수(확정 candidateCount와 분리).'}
+        candidateCount: {type: integer, minimum: 0, nullable: true, description: '모집 예정 또는 접수 중인 검증된 공급의 현재·과거 기준일 후보(D1 추정 포함)를 공고당 한 번 집계합니다. 미래 기준일 예상 분석은 제외합니다. null이고 unavailableSections에 있으면 조회 실패입니다.'}
+        projectedCandidateCount: {type: integer, minimum: 0, nullable: true, description: '미래 기준일 현재 정보 기준 예상 후보 공고 수(확정 candidateCount와 분리). null이고 unavailableSections에 있으면 조회 실패입니다.'}
         score:
           type: object
           nullable: true
-          description: 저장된 프로필(비회원은 임시 입력)만으로 오늘(KST) 기준 산정한 기본 청약 가점입니다. 특정 공고의 가점제 적용 여부·지원 자격·순위가 아니며, 공고별 분석은 analyzeScore를 사용합니다. 입력이 없으면 null입니다.
+          description: 저장된 프로필(비회원은 임시 입력)만으로 오늘(KST) 기준 산정한 기본 청약 가점입니다. 특정 공고의 가점제 적용 여부·지원 자격·순위가 아니며, 공고별 분석은 analyzeScore를 사용합니다. 입력이 없으면 null입니다. null이고 unavailableSections에 있으면 조회 실패입니다.
           required:
           - status
           - totalPoints
@@ -3218,9 +3217,11 @@ components:
                   reason: {type: string}
             ruleVersion: {type: string, nullable: true}
             referenceDate: {type: string, format: date, nullable: true}
-        newMatchCount: {type: integer, minimum: 0}
+        newMatchCount: {type: integer, minimum: 0, nullable: true, description: 'null이고 unavailableSections에 있으면 조회 실패입니다.'}
         upcomingEvents:
           type: array
+          nullable: true
+          description: null이고 unavailableSections에 있으면 조회 실패입니다.
           items:
             type: object
             required:
@@ -3233,9 +3234,26 @@ components:
               schedule: {$ref: '#/components/schemas/Schedule'}
         closingSoon:
           type: array
+          nullable: true
+          description: null이고 unavailableSections에 있으면 조회 실패입니다.
           items: {$ref: '#/components/schemas/AnnouncementSummary'}
-        interestCount: {type: integer, minimum: 0, nullable: true, description: 비회원이면 null입니다.}
-        profileComplete: {type: boolean, description: 분석 입력이 없거나 불완전하면 입력을 안내하는 화면에 사용합니다.}
+        interestCount: {type: integer, minimum: 0, nullable: true, description: '비회원이면 null입니다. null이고 unavailableSections에 있으면 조회 실패입니다.'}
+        profileComplete: {type: boolean, nullable: true, description: '분석 입력이 없거나 불완전하면 입력을 안내하는 화면에 사용합니다. null이고 unavailableSections에 있으면 조회 실패입니다.'}
+        unavailableSections:
+          type: array
+          uniqueItems: true
+          description: 조회에 실패해 값이 null인 필드 이름입니다. 실패가 없으면 빈 배열이며, 입력이 없거나 비회원이라 비어 있는 값은 넣지 않습니다.
+          items:
+            type: string
+            enum:
+            - candidateCount
+            - projectedCandidateCount
+            - score
+            - newMatchCount
+            - upcomingEvents
+            - closingSoon
+            - interestCount
+            - profileComplete
     FinanceAssumptions:
       type: object
       properties:
