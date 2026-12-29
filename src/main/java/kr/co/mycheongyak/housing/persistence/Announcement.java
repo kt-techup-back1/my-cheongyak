@@ -166,7 +166,8 @@ public class Announcement {
         }
     }
 
-    private static boolean isCoordinateGap(NoticeMissingField missing) {
+    /** 서버가 좌표를 확인하지 못했다는 기록인지, 원천에서 빠진 필드인지 구분합니다. */
+    public static boolean isCoordinateGap(NoticeMissingField missing) {
         return missing.field().startsWith(GAP_PREFIX) && missing.field().endsWith(GAP_SUFFIX);
     }
 

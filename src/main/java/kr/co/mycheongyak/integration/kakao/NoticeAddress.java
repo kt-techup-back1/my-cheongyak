@@ -61,6 +61,21 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
         return ENDS_WITH_NUMBER.matcher(text).find() && NUMBERED.matcher(text).results().count() == 1;
     }
 
+    /**
+     * 응답이 같은 시·군·구인지 확인합니다. 공고는 화성시·용인시처럼 일반구가 있는 시도 시까지만 적기도 하므로,
+     * 공고에 구가 없을 때만 응답의 구를 허용합니다. 공고에 적힌 구가 응답에 없거나 다르면 같은 곳으로 보지 않습니다.
+     */
+    boolean sameSigungu(NoticeAddress found) {
+        return sigungu != null && found.sigungu != null && (sigungu.equals(found.sigungu)
+                || (sigungu.endsWith("시") && found.sigungu.startsWith(sigungu + " ")));
+    }
+
+    /** 시·도와 시·군·구를 뺀 나머지 주소입니다. */
+    String withinSigungu() {
+        String rest = sido == null ? text : text.substring(sido.length()).strip();
+        return sigungu == null ? rest : rest.substring(sigungu.length()).strip();
+    }
+
     /** 도로명 건물번호나 지번이 들어 있는지 확인합니다. */
     boolean numbered() {
         return NUMBERED.matcher(text).find();

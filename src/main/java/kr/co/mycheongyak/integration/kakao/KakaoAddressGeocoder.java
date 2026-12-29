@@ -20,7 +20,6 @@ import java.math.RoundingMode;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -29,7 +28,7 @@ import java.util.regex.Pattern;
  * 카카오 로컬 주소·키워드 검색으로 공고 주소를 검증한 좌표로 바꿉니다(#256).
  *
  * <p>번호까지 있는 주소는 주소 검색으로 찾고, 찾지 못하면 단지 이름으로 키워드 검색을 한 번 더 합니다.
- * 응답의 시·도와 시·군·구가 공고와 같고 위치가 하나로 정해질 때만 채택하며, 동·시청 같은 대표 지점은 쓰지 않습니다.
+ * 응답의 시·도와 시·군·구가 공고와 같고(공고가 일반구를 생략한 경우 포함) 위치가 하나로 정해질 때만 채택하며, 동·시청 같은 대표 지점은 쓰지 않습니다.
  * 재시도하지 않습니다. REST 키는 헤더로만 보내고 키·주소는 로그에 남기지 않습니다.
  */
 @Component
@@ -111,15 +110,15 @@ class KakaoAddressGeocoder implements AddressGeocoder {
         }
     }
 
-    /** 조건에 맞는 위치가 정확히 하나일 때만 돌려줍니다. 다음 페이지가 있으면 하나라고 확인할 수 없습니다. */
-    private Located search(String uri, String query, Predicate<JsonNode> matches) {
+    /** 조건에 맞는 위치가 없으면 null이고, 여러 곳이거나 다음 페이지가 있어 하나로 정할 수 없으면 Unresolved입니다. */
+    private Result search(String uri, String query, Predicate<JsonNode> matches) {
         JsonNode body = http.get().uri(uri, query).header(HttpHeaders.AUTHORIZATION, "KakaoAK " + restKey)
                 .retrieve().body(JsonNode.class);
         if (body == null || !body.path("documents").isArray() || !body.path("meta").path("is_end").isBoolean()) {
             throw new IllegalStateException("카카오 검색 응답 형식이 다릅니다.");
         }
         if (!body.path("meta").path("is_end").asBoolean()) {
-            return null;
+            return new Unresolved(SOURCE);
         }
         Set<Located> points = new HashSet<>();
         for (JsonNode document : body.path("documents")) {
@@ -127,7 +126,10 @@ class KakaoAddressGeocoder implements AddressGeocoder {
                 points.add(new Located(coordinate(document, "y"), coordinate(document, "x"), SOURCE));
             }
         }
-        return points.size() == 1 ? points.iterator().next() : null;
+        if (points.isEmpty()) {
+            return null;
+        }
+        return points.size() == 1 ? points.iterator().next() : new Unresolved(SOURCE);
     }
 
     private static BigDecimal coordinate(JsonNode document, String field) {
@@ -160,8 +162,7 @@ class KakaoAddressGeocoder implements AddressGeocoder {
 
         private boolean sameAddress(String found) {
             var actual = NoticeAddress.parse(found);
-            return sameDistrict(actual) && actual.text().equals(sido + " "
-                    + notice.text().substring(notice.sido() == null ? 0 : notice.sido().length()).strip());
+            return sameDistrict(actual) && actual.withinSigungu().equals(notice.withinSigungu());
         }
 
         private boolean matchesPlace(JsonNode place, String name) {
@@ -178,7 +179,7 @@ class KakaoAddressGeocoder implements AddressGeocoder {
         }
 
         private boolean sameDistrict(NoticeAddress actual) {
-            return sido.equals(actual.sido()) && Objects.equals(notice.sigungu(), actual.sigungu());
+            return sido.equals(actual.sido()) && notice.sameSigungu(actual);
         }
     }
 }

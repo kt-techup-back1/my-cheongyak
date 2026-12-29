@@ -279,7 +279,9 @@ public class AnnouncementQueryService {
                 .map(schedule -> new AnnouncementDetail.Schedule(schedule.id().toString(),
                         Objects.toString(schedule.supplyId(), null), schedule.type(),
                         schedule.startsOn(), schedule.endsOn(), schedule.area())).toList();
+        // 상세 응답에는 좌표가 없어, 좌표 변환 실패 기록은 원천 데이터 누락으로 안내하지 않습니다(#256).
         var missingFields = notice.missingFields().stream()
+                .filter(missing -> !Announcement.isCoordinateGap(missing))
                 .map(missing -> new AnnouncementDetail.MissingField(missing.field(), missing.cause())).toList();
         // 전체 취소가 확정된 공고에만 공식 취소 링크를 공개합니다.
         var evidence = notice.cancellationEvidence();

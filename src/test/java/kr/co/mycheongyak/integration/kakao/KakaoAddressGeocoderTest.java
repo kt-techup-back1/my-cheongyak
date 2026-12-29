@@ -108,6 +108,55 @@ class KakaoAddressGeocoderTest {
         assertThat(geocoder().locate(ORI_RO)).isEqualTo(UNRESOLVED);
     }
 
+    /** 화성·부천·용인처럼 일반구가 있는 시의 공고는 구를 생략하기도 합니다. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "경기도 화성시 오산동 100|경기 화성시 동탄구 오산동 100|true",
+            "경기도 화성시 동탄대로 123-4|경기 화성시 동탄구 동탄대로 123-4|true",
+            "경기도 화성시 남양읍 남양리 1-1번지 일원|경기 화성시 만세구 남양읍 남양리 1-1|true",
+            "경기도 화성시 동탄구 오산동 100|경기 화성시 동탄구 오산동 100|true",
+            "경기도 화성시 병점구 오산동 100|경기 화성시 동탄구 오산동 100|false",
+            "경기도 화성시 동탄구 오산동 100|경기 화성시 오산동 100|false",
+            "경기도 화성시 오산동 100|경기 오산시 오산동 100|false",
+            "경기도 화성시 오산동 100|경기 화성시 동탄구 오산동 100-1|false",
+            "경기도 화성시 오산동 100|경기 화성시 동탄구 청계동 100|false",
+            "경기도 화성시 남양읍 남양리 1-1|경기 화성시 만세구 남양리 1-1|false"})
+    void omittedGeneralDistrictIsTheSameCityOnlyWhenTheRestIsEqual(String notice, String found, boolean accepted) {
+        addressBody = page(address("REGION_ADDR", found, "127.1", "37.2"));
+
+        assertThat(geocoder().locate(new Query("경기도", notice, null)) instanceof Located).isEqualTo(accepted);
+    }
+
+    @Test
+    void sameAddressInTwoGeneralDistrictsIsAmbiguousAndNameSearchDoesNotDecide() {
+        addressBody = page(address("ROAD_ADDR", "경기 화성시 동탄구 중앙로 10", "127.1", "37.2"),
+                address("ROAD_ADDR", "경기 화성시 병점구 중앙로 10", "127.0", "37.2"));
+        keywordBody = page(place("테스트 단지", "경기 화성시 동탄구 오산동 100"));
+
+        assertThat(geocoder().locate(new Query("경기도", "경기도 화성시 중앙로 10", "테스트 단지"))).isEqualTo(UNRESOLVED);
+        assertThat(requests).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "경기도 화성시 오산동|경기 화성시 동탄구 오산동 100|true",
+            "경기도 화성시 병점구 오산동|경기 화성시 동탄구 오산동 100|false",
+            "경기도 화성시 동탄구 오산동|경기 화성시 오산동 100|false",
+            "경기도 화성시 오산동|경기 화성시 동탄구 청계동 100|false"})
+    void nameSearchFollowsTheSameDistrictRule(String notice, String found, boolean accepted) {
+        keywordBody = page(place("테스트 단지", found));
+
+        assertThat(geocoder().locate(new Query("경기도", notice, "테스트 단지")) instanceof Located).isEqualTo(accepted);
+    }
+
+    @Test
+    void sameNameInTwoGeneralDistrictsIsAmbiguous() {
+        keywordBody = page(place("테스트 단지", "경기 화성시 동탄구 오산동 100"),
+                place("테스트 단지", "경기 화성시 병점구 병점동 100").replace("126.8", "126.9"));
+
+        assertThat(geocoder().locate(new Query("경기도", "경기도 화성시 공공주택지구", "테스트 단지"))).isEqualTo(UNRESOLVED);
+    }
+
     @Test
     void severalPositionsOrMorePagesAreAmbiguous() {
         String first = address("ROAD_ADDR", "서울 구로구 오리로 1165", "126.8", "37.4");

@@ -221,6 +221,9 @@ class ComplexGeocodingIntegrationTest {
                 List.of(), List.of(new MissingField("HSSPLY_ZIP", "SOURCE_EMPTY")))));
 
         assertThat(missingFields(id)).containsExactly("HSSPLY_ZIP", GAP.formatted("A"));
+        // 상세 응답에는 좌표가 없으므로 내부 좌표 기록은 "원천 데이터 누락"으로 보이지 않습니다.
+        assertThat(queries.getAnnouncement(id).missingFields()).extracting(field -> field.field())
+                .containsExactly("HSSPLY_ZIP");
     }
 
     @Test

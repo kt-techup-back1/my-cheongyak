@@ -92,6 +92,25 @@ class ComplexGeocodingServiceTest {
         verify(geocoder, times(6)).locate(any());
     }
 
+    /** 특정 주소만 계속 실패해도 뒤의 공고가 다음 실행에서 조회되어야 합니다. */
+    @Test
+    void complexesThatKeepFailingDoNotBlockTheOthersForever() {
+        missing(8);
+        when(geocoder.locate(any())).thenAnswer(call -> {
+            String address = call.<Query>getArgument(0).address();
+            return List.of("주소 7", "주소 8").contains(address) ? UNRESOLVED : Unavailable.LOOKUP_FAILED;
+        });
+
+        for (int run = 0; run < 3; run++) {
+            service.fillMissing();
+        }
+
+        verify(geocoder).locate(new Query("서울특별시", "주소 7", "단지"));
+        verify(geocoder).locate(new Query("서울특별시", "주소 8", "단지"));
+        // 실패한 단지도 포기하지 않고, 먼저 실패한 단지부터 다시 조회합니다.
+        verify(geocoder, times(2)).locate(new Query("서울특별시", "주소 1", "단지"));
+    }
+
     @Test
     void quotaExceededStopsCallsImmediately() {
         missing(5);

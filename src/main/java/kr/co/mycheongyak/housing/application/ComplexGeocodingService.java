@@ -23,11 +23,15 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
@@ -57,6 +61,8 @@ public class ComplexGeocodingService {
     private final GeocodingSettings settings;
     private final Clock clock;
     private final AtomicBoolean running = new AtomicBoolean();
+    /** 응답을 받지 못한 단지 ID입니다. 오래된 실패부터 두며, 재시작하면 비워집니다. running을 얻은 실행만 바꿉니다. */
+    private final Set<Long> failed = new LinkedHashSet<>();
 
     ComplexGeocodingService(AddressGeocoder geocoder, AnnouncementRepository announcements,
                             NoticeComplexRepository complexes, ManualImportFence fence,
@@ -86,9 +92,13 @@ public class ComplexGeocodingService {
 
     private void fill() {
         Instant startedAt = clock.instant();
-        var targets = complexes.findMissingCoordinates(SOURCES, SIDO.keySet(),
+        var found = complexes.findMissingCoordinates(SOURCES, SIDO.keySet(),
                 startedAt.minus(settings.retryAfter()).atOffset(ZoneOffset.UTC),
                 Limit.of(settings.maxComplexesPerRun()));
+        // 같은 주소만 계속 실패해도 나머지가 밀리지 않도록, 실패했던 단지는 다른 단지 뒤에 먼저 실패한 순서로 둡니다.
+        var failures = new ArrayList<>(failed);
+        var targets = found.stream()
+                .sorted(Comparator.comparingInt(target -> failures.indexOf(target.complexId()))).toList();
         // 한 공고의 단지를 모아 한 번에 저장해야 revision이 한 번만 오릅니다.
         Map<Long, List<MissingCoordinates>> byNotice = targets.stream().collect(
                 Collectors.groupingBy(MissingCoordinates::announcementId, LinkedHashMap::new, Collectors.toList()));
@@ -174,7 +184,8 @@ public class ComplexGeocodingService {
         }
 
         private Result locate(MissingCoordinates target) {
-            Result result = ask(new Query(SIDO.get(target.region()), target.address(), target.name()));
+            Result result = ask(target.complexId(),
+                    new Query(SIDO.get(target.region()), target.address(), target.name()));
             switch (result) {
                 case Located point -> located++;
                 case Unresolved none -> unresolved++;
@@ -183,7 +194,7 @@ public class ComplexGeocodingService {
             return result;
         }
 
-        private Result ask(Query query) {
+        private Result ask(Long complexId, Query query) {
             Result known = answered.get(query);
             if (known != null) {
                 return known;
@@ -192,7 +203,9 @@ public class ComplexGeocodingService {
                 return Unavailable.LOOKUP_FAILED;
             }
             Result result = geocoder.locate(query);
+            failed.remove(complexId);
             if (result instanceof Unavailable) {
+                failed.add(complexId);
                 consecutiveFailures++;
                 stopped = result == Unavailable.QUOTA_EXCEEDED
                         || consecutiveFailures >= settings.maxConsecutiveFailures();
