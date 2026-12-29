@@ -20,6 +20,10 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.VerifiedCoordinates;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.ComplexGeocodingService;
+import kr.co.mycheongyak.housing.application.HousingMvpContract.MapPin;
+import kr.co.mycheongyak.housing.application.HousingMvpContract.Point;
+import kr.co.mycheongyak.housing.application.HousingMvpService;
+import kr.co.mycheongyak.housing.application.HousingMvpService.MapQuery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -80,6 +84,7 @@ class ComplexGeocodingIntegrationTest {
     @Autowired ComplexGeocodingService geocoding;
     @Autowired AnnouncementImportService importer;
     @Autowired AnnouncementQueryService queries;
+    @Autowired HousingMvpService housing;
     @Autowired JdbcTemplate jdbc;
 
     @BeforeEach
@@ -97,6 +102,9 @@ class ComplexGeocodingIntegrationTest {
     void collectedAddressBecomesVerifiedCoordinatesInEveryPublicRead() {
         long id = collect("A", ADDRESS).announcementId();
         String fingerprint = fingerprint(id);
+        var mapQuery = new MapQuery(null, "SEOUL", null, null, null, null, null, null, null,
+                new BigDecimal("126.8"), new BigDecimal("37.4"), new BigDecimal("126.9"), new BigDecimal("37.5"));
+        assertThat(housing.listMapPins(mapQuery).items()).isEmpty();
 
         geocoding.fillMissing();
 
@@ -105,15 +113,28 @@ class ComplexGeocodingIntegrationTest {
                 .containsEntry("latitude", POINT.latitude()).containsEntry("longitude", POINT.longitude());
         assertThat(row.get("coordinate_verified_at")).isNotNull();
         long complexId = (Long) row.get("id");
-        assertThat(queries.findVerifiedComplexLocations(new BigDecimal("126.8"), new BigDecimal("37.4"),
-                new BigDecimal("126.9"), new BigDecimal("37.5"))).singleElement()
-                .satisfies(pin -> assertThat(pin.complexId()).isEqualTo(complexId));
+        assertThat(housing.listMapPins(mapQuery).items()).containsExactly(
+                new MapPin(Long.toString(id), Long.toString(complexId), new Point(POINT.longitude(), POINT.latitude())));
         assertThat(queries.requireComplexLocation(id, complexId).latitude()).isEqualByComparingTo(POINT.latitude());
         assertThat(queries.findActiveCandidatesByIds(List.of(id)).getFirst().complexes().getFirst().latitude())
                 .isEqualByComparingTo(POINT.latitude());
         assertThat(revision(id)).isEqualTo(2);
         assertThat(fingerprint(id)).isEqualTo(fingerprint);
         assertThat(missingFields(id)).isEmpty();
+    }
+
+    @Test
+    void automaticallyGroupedComplexWithUnrelatedCoordinatesIsNotExposed() {
+        long id = collect("A", ADDRESS).announcementId();
+        long complexId = (Long) complex(id).get("id");
+        jdbc.update("""
+                update notice_complex
+                set latitude = ?, longitude = ?, coordinate_source = 'FIXTURE', coordinate_verified_at = now()
+                where id = ?
+                """, POINT.latitude(), POINT.longitude(), complexId);
+
+        assertThat(queries.requireComplexLocation(id, complexId).latitude()).isNull();
+        assertThat(queries.findActiveCandidatesByIds(List.of(id)).getFirst().complexes().getFirst().latitude()).isNull();
     }
 
     @Test
