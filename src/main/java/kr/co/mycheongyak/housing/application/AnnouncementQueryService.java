@@ -420,11 +420,17 @@ public class AnnouncementQueryService {
         var notice = repository.findById(announcementId).orElseThrow(ApiException::resourceNotFound);
         var model = notice.models().stream().filter(candidate -> candidate.id() == modelId)
                 .findFirst().orElseThrow(ApiException::resourceNotFound);
-        return new ModelPrice(announcementId, modelId, notice.revision(), model.topPriceWon());
+        return new ModelPrice(announcementId, modelId, notice.revision(), model.topPriceWon(),
+                AnnouncementImportService.HousingType.valueOf(notice.housingType()),
+                notice.supersededByAnnouncementId() != null);
     }
 
-    /** 공고에서 가격을 확인하지 못했으면 가격은 null입니다. */
-    public record ModelPrice(long announcementId, long modelId, long revision, Long priceWon) {
+    /**
+     * 공고에서 가격을 확인하지 못했으면 가격은 null입니다. 주택 유형은 분양과 임대를 구분할 때 씁니다.
+     * {@code superseded}가 true이면 정정공고로 대체된 이전 공고의 가격입니다.
+     */
+    public record ModelPrice(long announcementId, long modelId, long revision, Long priceWon,
+                             AnnouncementImportService.HousingType housingType, boolean superseded) {
     }
 
     private static EligibilitySource.Model requireEligibilityModel(Announcement notice, Long supplyId, Long modelId) {
