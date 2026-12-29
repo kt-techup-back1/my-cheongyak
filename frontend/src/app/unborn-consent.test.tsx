@@ -174,7 +174,7 @@ it('다자녀 조건에 태아 수만 비어 있으면 동의 질문으로 보�
   await waitFor(() => expect(consent).toHaveFocus());
 });
 
-const next = () => button('저장 후 계속');
+const next = () => button('계속');
 /** 생년월일 → 지역 → 해외 체류 다음이 태아 수입니다. */
 async function openGuestQuestion() {
   const opened = openScreen('/profile');
@@ -215,6 +215,25 @@ it('비회원이 철회하면 저장된 답변에서 태아 수만 바로 지운
   await screen.findByText('동의를 철회하고 저장된 태아 수를 지웠습니다.');
   expect(await draft()).toEqual({ birthDate: '1990-01-01' });
   expect(screen.getByLabelText(CONSENT)).not.toBeChecked();
+});
+
+it('철회에 실패하면 다음 질문으로 넘어가도 지우지 못했다는 안내가 남는다', async () => {
+  await api(DRAFT, 'POST', { unbornChildCount: 1 });
+  const { user } = await openGuestQuestion();
+  server.use(
+    http.put('/api/v1/guest/draft', () =>
+      HttpResponse.json({ code: 'UPSTREAM_UNAVAILABLE' }, { status: 502 }),
+    ),
+  );
+  await user.click(button(WITHDRAW));
+  const status = document.querySelector('#draft-status')!;
+  await waitFor(() => expect(status).toHaveAttribute('data-tone', 'error'));
+  const failure = status.textContent;
+  expect(failure).not.toBe('');
+  await user.click(next());
+  expect(screen.queryByRole('heading', { name: '뱃속의 아이가 있나요?' })).toBeNull();
+  expect(status).toHaveTextContent(failure);
+  expect((await draft()).unbornChildCount).toBe(1);
 });
 
 it('철회할 때 임시 답변이 이미 만료됐으면 화면의 값도 비운다', async () => {
