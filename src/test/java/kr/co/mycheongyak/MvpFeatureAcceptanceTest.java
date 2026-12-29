@@ -57,19 +57,4 @@ class MvpFeatureAcceptanceTest {
         // Then: 옛 금액은 반환하지 않고 UNKNOWN과 '정정 재확인' 안내를 반환
         fail("아직 작성하지 않은 테스트입니다. 확인할 것: 옛 금액 대신 UNKNOWN과 정정 재확인 안내");
     }
-
-    @Test
-    @Disabled("미구현: #193 지도에는 위치가 확인된 최신 공고만 표시")
-    void mapPinsExcludeUnknownAndSupersededCoordinates() {
-        // TODO(김동윤, #193): 위치가 확실한 최신 공고만 지도에 표시되는지 확인합니다.
-        //   - 예방하려는 오류: 잘못된 위치의 핀이나 정정 전 공고 핀이 지도에 남는 문제.
-        //   - 추가 테스트 항목: 범위 경계 위 좌표는 포함, 상한 초과는 truncated=true, 뒤집힌 범위는 400.
-
-        // Given: 같은 지도 범위에 검증 좌표 공고, 미검증 좌표 공고, 좌표 없는 공고, 정정으로 대체된 공고가 있음
-
-        // When: GET /announcements/map을 그 범위로 호출
-
-        // Then: 검증 좌표를 가진 최신 공고의 단지 핀만 반환
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 미확인·없는 좌표와 정정 전 공고의 핀은 없음");
-    }
 }
