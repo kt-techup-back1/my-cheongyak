@@ -16,7 +16,6 @@ x-scaffolding-contract:
     - getCalendarSummary
     - getCalendarDay
     - getDashboard
-    - estimateFinances
   demo:
     operationIds:
     - listAnnouncements
@@ -1435,7 +1434,10 @@ paths:
       x-requirements:
       - FR-09
       summary: 주택형별 필요 자금 안내
-      description: 정책값은 적용일과 출처가 검증된 경우에 제공합니다. 미확인값은 null이며 실제 대출 승인을 보장하지 않습니다.
+      description: >-
+        정책값은 적용일과 출처가 검증된 경우에 제공합니다. 미확인값은 null이며 실제 대출 승인을 보장하지 않습니다.
+        assumedLoanWon과 loanRatioPercent를 함께 보내면 작은 금액을 적용합니다. 비율로 구한 대출금은 원 미만을 버리고 월 단순 이자는 원 단위로 반올림합니다.
+        분양 공고에서 가정한 대출금이나 계약금이 분양가보다 크면 400입니다. 공식 정책값이 없으면 사용자 가정으로 계산하고 status는 NEEDS_REVIEW입니다.
       security: []
       parameters:
       - name: announcementId
