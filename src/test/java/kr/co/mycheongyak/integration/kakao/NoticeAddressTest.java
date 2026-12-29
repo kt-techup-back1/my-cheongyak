@@ -36,6 +36,12 @@ class NoticeAddressTest {
             "서울특별시 종로구 종로1가 10|서울특별시 종로구 종로1가 10",
             "경기도 안산시 단원구 신길동 일원 안산신길2 공공주택지구 내 A-6블록"
                     + "|경기도 안산시 단원구 신길동 일원 안산신길2 공공주택지구 내 A-6블록",
+            "서울특별시 강남구 테헤란로10일원|서울특별시 강남구 테헤란로 10",
+            "서울특별시 강남구 테헤란로10외 2필지|서울특별시 강남구 테헤란로 10",
+            "서울특별시 영등포구 신길10 재정비촉진구역|서울특별시 영등포구 신길10 재정비촉진구역",
+            "서울특별시 영등포구 신길1 재개발|서울특별시 영등포구 신길1 재개발",
+            "서울특별시 구로구 구로1 재건축|서울특별시 구로구 구로1 재건축",
+            "서울특별시 구로구 구로12 주택정비사업|서울특별시 구로구 구로12 주택정비사업",
             "서울특별시 영등포구 신길1 재정비촉진구역|서울특별시 영등포구 신길1 재정비촉진구역"})
     void roadNameAndNumberAreSpacedLikeKakao(String raw, String expected) {
         assertThat(NoticeAddress.parse(raw).text()).isEqualTo(expected);
@@ -51,6 +57,11 @@ class NoticeAddressTest {
             "경기도 과천시 옥탑로 59 (갈현동) 262-1|경기도 과천시 옥탑로 59 262-1",
             "서울특별시 강남구 테헤란로 10 ~ 20|서울특별시 강남구 테헤란로 10 ~ 20",
             "서울특별시 강남구 테헤란로 10~20|서울특별시 강남구 테헤란로 10~20",
+            "서울특별시 강남구 테헤란로 10 동쪽|서울특별시 강남구 테헤란로 10 동쪽",
+            "서울특별시 강남구 테헤란로 10 북측|서울특별시 강남구 테헤란로 10 북측",
+            "서울특별시 강남구 테헤란로 10 앞|서울특별시 강남구 테헤란로 10 앞",
+            "서울특별시 강남구 테헤란로 10, 뒤|서울특별시 강남구 테헤란로 10, 뒤",
+            "서울특별시 강남구 테헤란로 10 앞산마을|서울특별시 강남구 테헤란로 10",
             "서울특별시 강남구 역삼동 700 테스트 단지|서울특별시 강남구 역삼동 700 테스트 단지"})
     void complexNameAfterTheBuildingNumberIsDropped(String raw, String expected) {
         assertThat(NoticeAddress.parse(raw).withoutTrailingName().text()).isEqualTo(expected);
@@ -58,6 +69,7 @@ class NoticeAddressTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
+            "감일 9단지 B5블록 10단지 B5블록|true", "감일 9단지 B5블록 9단지B5블록|false",
             "시흥목감9단지 B5블록|false", "수원세류2단지 2BL|false", "시흥목감12단지A4블록|false",
             "감일 A1블록 A4블록|true", "감일 1단지 2단지|true",
             "감일 9단지 B5블록 10단지 B6블록|true", "감일 9단지 B5블록 10단지|true", "감일 1단지, B2블록|true"})

@@ -37,7 +37,8 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
     private static final Pattern ROAD_NUMBER = Pattern.compile(BEFORE + ROAD + " " + NUMBER + AFTER);
     /** 건물번호 뒤에 덧붙인 단지명입니다. '10 ~ 20'이나 '10 인근'의 번호는 공고의 위치라고 볼 수 없어 제외합니다. */
     private static final Pattern TRAILING_NAME = Pattern.compile(
-            "^[ ,]+(?!(?:인근|부근|주변|옆|맞은편|건너편|일원|일대|및|외|등)(?![가-힣]))[가-힣A-Za-z]");
+            "^[ ,]+(?!(?:인근|부근|주변|옆|앞|뒤|[동서남북앞뒤][쪽측편]|맞은편|건너편|일원|일대|및|외|등)(?![가-힣]))"
+                    + "[가-힣A-Za-z]");
     private static final Pattern LOCALITIES = Pattern.compile(BEFORE + LOCALITY_NAME + "(?![가-힣0-9])");
     private static final Pattern BLOCKS = Pattern.compile(
             "(?<![A-Za-z0-9-])[A-Za-z]{0,3}-?\\d+(?:-\\d+)? ?(?:블록|블럭|단지|(?i:BL)(?![A-Za-z]))");
@@ -47,7 +48,7 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
 
     /** '목감9단지 B5블록'처럼 같은 단지의 번호와 블록을 이어 적은 표기에서 앞의 단지 번호입니다. */
     private static final Pattern NUMBER_BEFORE_BLOCK = Pattern.compile(
-            "(?<!\\d)\\d+단지 ?(?=[A-Za-z]{0,3}-?\\d+(?:-\\d+)? ?(?:블록|블럭|(?i:BL)(?![A-Za-z])))");
+            "(?<!\\d)\\d+단지(?= ?[A-Za-z]{0,3}-?\\d+(?:-\\d+)? ?(?:블록|블럭|(?i:BL)(?![A-Za-z])))");
 
     static NoticeAddress parse(String raw) {
         String text = normalize(raw == null ? "" : raw);
@@ -104,7 +105,7 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
 
     /** 이름이나 주소가 블록·단지를 둘 이상 나열하는지 확인합니다. */
     static boolean listsSeveralBlocks(String text) {
-        return SHARED_UNIT.matcher(text).find()
+        return SHARED_UNIT.matcher(text).find() || distinct(NUMBER_BEFORE_BLOCK, text) > 1
                 || distinct(BLOCKS, NUMBER_BEFORE_BLOCK.matcher(text).replaceAll("")) > 1;
     }
 
@@ -122,7 +123,6 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
         int space = text.indexOf(' ');
         String first = space < 0 ? text : text.substring(0, space);
         text = SIDO_FULL_NAMES.getOrDefault(first, first) + text.substring(first.length());
-        text = spacedLikeKakao(text);
         // 연속한 공백은 위에서 한 칸으로 줄었습니다.
         while (true) {
             String next = withoutTrailingMarks(text)
@@ -130,7 +130,8 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
                     .replaceAll("(\\d|번지| )(?:일원|일대|일부|지상|지하)$", "$1")
                     .replaceAll("(\\d) ?번지$", "$1");
             if (next.equals(text)) {
-                return text;
+                // '테헤란로10일원'처럼 접미 표현을 떼어야 번호로 끝나는 주소가 있어 마지막에 맞춥니다.
+                return spacedLikeKakao(text);
             }
             text = next;
         }
@@ -138,11 +139,12 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
 
     /**
      * 카카오와 같은 띄어쓰기로 맞춥니다. '창훈로 20번길 21'은 도로명을 붙이고, '오리로1165'는 번호를 띄웁니다.
-     * '신길1 재정비촉진구역'처럼 도로명이 아닌 구역·지구 이름은 그대로 둡니다.
+     * '신길10 재정비촉진구역', '구로1 재개발'처럼 도로명이 아닌 구역·사업 이름은 그대로 둡니다.
      */
     private static String spacedLikeKakao(String text) {
         return text.replaceAll("(?<=[가-힣0-9]로) (?=\\d{1,4}(?:번길|길)(?: |$))", "")
-                .replaceAll("(?<=[가-힣0-9][로길])(?!\\d [가-힣]{0,20}(?:구역|지구))(?=\\d{1,5}(?:-\\d{1,5})?(?:[ ,]|$))", " ");
+                .replaceAll("(?<=[가-힣0-9][로길])(?!\\d{1,5} [가-힣]{0,20}(?:구역|지구|재개발|재건축|정비사업))"
+                        + "(?=\\d{1,5}(?:-\\d{1,5})?(?:[ ,]|$))", " ");
     }
 
     private static String withoutTrailingMarks(String text) {

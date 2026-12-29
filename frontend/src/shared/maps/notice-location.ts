@@ -76,13 +76,13 @@ function sameText(left: string | undefined, right: string | undefined): boolean 
 
 /**
  * 카카오와 같은 띄어쓰기로 맞춥니다. '창훈로 20번길 21'은 도로명을 붙이고, '오리로1165'는 번호를 띄웁니다.
- * '신길1 재정비촉진구역'처럼 도로명이 아닌 구역·지구 이름은 그대로 둡니다.
+ * '신길10 재정비촉진구역', '구로1 재개발'처럼 도로명이 아닌 구역·사업 이름은 그대로 둡니다.
  */
 function spaceLikeKakao(address: string): string {
   return address
     .replace(/([가-힣0-9]로) (?=\d{1,4}(?:번길|길)(?: |$))/g, '$1')
     .replace(
-      /([가-힣0-9][로길])(?!\d [가-힣]{0,20}(?:구역|지구))(?=\d{1,5}(?:-\d{1,5})?(?:[ ,]|$))/g,
+      /([가-힣0-9][로길])(?!\d{1,5} [가-힣]{0,20}(?:구역|지구|재개발|재건축|정비사업))(?=\d{1,5}(?:-\d{1,5})?(?:[ ,]|$))/g,
       '$1 ',
     );
 }
@@ -100,7 +100,6 @@ export function normalizeNoticeAddress(address: string): string {
       .replace(/\s+/g, ' ')
       .trim(),
   ).replace(/(\d)\s*-\s*(\d)/g, '$1-$2');
-  normalized = spaceLikeKakao(normalized);
 
   for (;;) {
     const next = normalized
@@ -112,7 +111,8 @@ export function normalizeNoticeAddress(address: string): string {
     if (next === normalized) break;
     normalized = next;
   }
-  return normalized;
+  // '테헤란로10일원'처럼 접미 표현을 떼어야 번호로 끝나는 주소가 있어 마지막에 맞춥니다.
+  return spaceLikeKakao(normalized);
 }
 
 /** 원문 주소에 적힌 시·도, 시·군·구, 동·리를 공고 지역 필터링 없이 그대로 파싱합니다. */
@@ -255,7 +255,7 @@ const ROAD_NUMBER_PATTERN = new RegExp(
 const ROAD_NUMBER_MATCH_PATTERN = new RegExp(ROAD_NUMBER_PATTERN, 'g');
 /** 건물번호 뒤에 덧붙인 단지명입니다. '10 ~ 20'이나 '10 인근'의 번호는 공고의 위치라고 볼 수 없어 제외합니다. */
 const TRAILING_NAME_PATTERN =
-  /^[ ,]+(?!(?:인근|부근|주변|옆|맞은편|건너편|일원|일대|및|외|등)(?![가-힣]))[가-힣A-Za-z]/;
+  /^[ ,]+(?!(?:인근|부근|주변|옆|앞|뒤|[동서남북앞뒤][쪽측편]|맞은편|건너편|일원|일대|및|외|등)(?![가-힣]))[가-힣A-Za-z]/;
 const JIBUN_NUMBER_END_PATTERN = new RegExp(
   `(?:^|\\s)${JIBUN_LOCALITY_TOKEN}\\s+(?:산\\s*)?${BUILDING_NUMBER_TOKEN}$`,
 );
@@ -270,6 +270,41 @@ function countSpecificAddressNumbers(trimmed: string): number {
   return roadCount + jibunCount;
 }
 
+const BLOCK_TOKEN = '[A-Za-z]{0,3}-?\\d+(?:-\\d+)? ?(?:블록|블럭|[Bb][Ll](?![A-Za-z]))';
+const BLOCK_PATTERN = new RegExp(
+  `(?:^|[^A-Za-z0-9-])(${BLOCK_TOKEN}|[A-Za-z]{0,3}-?\\d+(?:-\\d+)? ?단지)`,
+  'g',
+);
+/** 'A1·A2블록', '1, 2단지'처럼 단위를 한 번만 적은 나열입니다. */
+const SHARED_UNIT_PATTERN = new RegExp(
+  `\\d ?(?:[,·ㆍ/&~]|및) ?[A-Za-z]{0,3}-?\\d+ ?(?:블록|블럭|단지|[Bb][Ll](?![A-Za-z]))`,
+);
+/** '목감9단지 B5블록'처럼 같은 단지의 번호와 블록을 이어 적은 표기에서 앞의 단지 번호입니다. */
+const NUMBER_BEFORE_BLOCK_PATTERN = new RegExp(`(\\d+단지)(?= ?${BLOCK_TOKEN})`, 'g');
+const LOCALITY_PATTERN = /(?:^|[^가-힣0-9])([가-힣][가-힣0-9]*(?:동\d*가?|가|리))(?![가-힣0-9])/g;
+
+const distinctCount = (pattern: RegExp, text: string) =>
+  new Set(Array.from(text.matchAll(pattern), (match) => match[1] ?? match[0].trim())).size;
+
+/** 이름이나 주소가 블록·단지를 둘 이상 나열하는지 확인합니다. */
+function listsSeveralBlocks(text: string): boolean {
+  return (
+    SHARED_UNIT_PATTERN.test(text) ||
+    distinctCount(NUMBER_BEFORE_BLOCK_PATTERN, text) > 1 ||
+    distinctCount(BLOCK_PATTERN, text.replace(NUMBER_BEFORE_BLOCK_PATTERN, '')) > 1
+  );
+}
+
+/** 동·번호·블록을 둘 이상 나열한 주소입니다. 한 좌표가 공고 전체를 대표할 수 없습니다. */
+export function listsSeveralPlaces(address: string | null | undefined): boolean {
+  const normalized = normalizeNoticeAddress(address ?? '');
+  return (
+    distinctCount(LOCALITY_PATTERN, normalized) > 1 ||
+    countSpecificAddressNumbers(normalized) > 1 ||
+    listsSeveralBlocks(normalized)
+  );
+}
+
 /** 도로명 건물번호 뒤에 단지명을 덧붙인 주소에서 단지명을 뺍니다. 번호를 둘 이상 나열한 주소는 그대로 둡니다. */
 function withoutTrailingName(normalized: string): string {
   const road = ROAD_NUMBER_PATTERN.exec(normalized);
@@ -280,6 +315,7 @@ function withoutTrailingName(normalized: string): string {
 
 /** 원문 주소를 addressSearch에 보낼 문자열로 바꿉니다. 번호 하나로 좁혀지지 않으면 null입니다. */
 export function toAddressQuery(raw: string | null | undefined): string | null {
+  if (listsSeveralPlaces(raw)) return null;
   const query = withoutTrailingName(normalizeNoticeAddress(raw ?? ''));
   return isSpecificAddressQuery(query) ? query : null;
 }
@@ -443,7 +479,11 @@ export function buildKeywordCandidates(
   );
   const complexes = input.complexes ?? [];
   const complexAdmins = complexes.map((complex) => ({
-    name: complex.name,
+    name:
+      listsSeveralPlaces(complex.address ?? input.noticeAddress) ||
+      listsSeveralBlocks(cleanComplexName(complex.name ?? ''))
+        ? null
+        : complex.name,
     admin: mergeAdminArea(
       complex.address ? extractAdminArea(complex.address, input.region) : {},
       noticeAdmin,
@@ -479,7 +519,7 @@ export function buildKeywordCandidates(
   for (const complex of complexAdmins) {
     pushCandidate(complex.name, complex.admin);
   }
-  pushCandidate(input.title, noticeAdmin);
+  if (!listsSeveralPlaces(input.noticeAddress)) pushCandidate(input.title, noticeAdmin);
 
   return candidates;
 }
