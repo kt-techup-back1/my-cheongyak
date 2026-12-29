@@ -22,6 +22,7 @@ import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MapPin;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItem;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemAnalysisState;
+import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemEvaluationBasis;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.MatchItemNoticeLifecycleStatus;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Point;
 import kr.co.mycheongyak.personalization.application.PersonalizationMvpContract.Region;
@@ -45,6 +46,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -94,7 +96,7 @@ final class RecommendationSearch {
             throw ApiException.notImplemented();
         }
         var today = LocalDate.now(clock.withZone(SEOUL));
-        var found = analyze(identity, findNotices(query, today), today).stream()
+        var found = analyze(identity, findNotices(notice -> matches(notice, query, today)), today).stream()
                 .filter(item -> inScope(item, query)).toList();
         boolean personalized = hasAnswers(identity);
         var categories = personalized ? preferredFacilities(identity) : List.<FacilityCategory>of();
@@ -121,12 +123,29 @@ final class RecommendationSearch {
                 .filter(Analyzed::candidate).map(Analyzed::id).collect(Collectors.toUnmodifiableSet());
     }
 
-    private List<CandidateNotice> findNotices(DiscoveryQuery query, LocalDate today) {
+    /**
+     * 접수 중이거나 예정인 공고의 확정 충족 수와 미래 기준일 예상 후보 수입니다(대시보드, 04 기능 정의서 3-0절).
+     * 확정 충족은 확인이 더 필요한 공고를 세지 않으므로 추천 후보 탭의 수보다 작을 수 있습니다. 도보는 확인하지 않습니다.
+     */
+    CandidateCounts countCandidates(AnalysisIdentity identity) {
+        var today = LocalDate.now(clock.withZone(SEOUL));
+        var analyzed = analyze(identity, findNotices(notice -> {
+            var state = notice.receiptState(today);
+            return state == ReceiptState.OPEN || state == ReceiptState.UPCOMING;
+        }), today);
+        int confirmed = (int) analyzed.stream()
+                .filter(item -> item.analysis().state() == MatchItemAnalysisState.ELIGIBLE).count();
+        int projected = (int) analyzed.stream().filter(item -> item.candidate()
+                && item.analysis().evaluationBasis() == MatchItemEvaluationBasis.PROJECTED_FUTURE).count();
+        return new CandidateCounts(confirmed, projected);
+    }
+
+    private List<CandidateNotice> findNotices(Predicate<CandidateNotice> wanted) {
         var found = new ArrayList<CandidateNotice>();
         long cursor = 0;
         while (true) {
             var batch = announcements.findActiveCandidates(cursor, BATCH_SIZE);
-            batch.stream().filter(notice -> matches(notice, query, today)).forEach(found::add);
+            batch.stream().filter(wanted).forEach(found::add);
             if (batch.size() < BATCH_SIZE) {
                 return found;
             }
@@ -263,6 +282,9 @@ final class RecommendationSearch {
                         ? MatchItemNoticeLifecycleStatus.CLOSED : MatchItemNoticeLifecycleStatus.ACTIVE,
                 analysis.candidateBases(), analysis.confirmationItems(), living.status(), living.matched(),
                 living.averageSeconds());
+    }
+
+    record CandidateCounts(int confirmed, int projected) {
     }
 
     /** @param deadline 오늘 이후 가장 가까운 접수 마감. 확인되지 않으면 null */

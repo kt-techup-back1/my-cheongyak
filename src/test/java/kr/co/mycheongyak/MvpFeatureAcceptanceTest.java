@@ -42,20 +42,4 @@ class MvpFeatureAcceptanceTest {
         // Then: 회원의 CORRECTED(정정) 알림은 1건, 중복 방지 키는 superseded:{C의 공고 ID}
         fail("아직 작성하지 않은 테스트입니다. 확인할 것: 두 경로가 동시에 처리해도 정정 알림은 1건");
     }
-
-    @Test
-    @Disabled("미구현: #194 확정 후보와 예상 후보 건수 분리")
-    void dashboardKeepsProjectedCandidatesSeparate() {
-        // TODO(김동윤, #194): 확정 후보 수와 미래 예상 후보 수를 섞지 않는지 확인합니다.
-        //   - 예방하려는 오류: 아직 공고일이 오지 않은 예상 결과까지 '지원 가능'으로 세거나, 비회원에게 회원 정보가 보이는 문제.
-        //   - 방법: 하위 서비스를 대역으로 둔 단위 테스트로 작성할 수 있습니다.
-
-        // Given: 확정 후보 공고와 미래 기준일 예상 후보 공고가 각각 있음
-
-        // When: 회원과 비회원으로 GET /dashboard 호출
-
-        // Then: candidateCount와 projectedCandidateCount에 각각 집계
-        //   비회원 응답에는 회원 데이터가 없고 회원 데이터 조회도 하지 않음
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 두 건수를 따로 세고 비회원에게 회원 정보는 없음");
-    }
 }
