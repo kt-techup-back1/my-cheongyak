@@ -143,6 +143,18 @@ class LocationApiTest {
     }
 
     @Test
+    void addressVerifiedGroupedComplexCanReadFacilities() throws Exception {
+        long nearby = facility("PARK", LAT + 0.001);
+        jdbc.update("update notice_complex set association_status = 'NOTICE_GROUP', coordinate_source = 'KAKAO_LOCAL' "
+                + "where id = ?", complex);
+
+        var list = get(facilitiesPath());
+
+        assertThat(list.path("status").asString()).isEqualTo("AVAILABLE");
+        assertThat(ids(list)).containsExactly(nearby);
+    }
+
+    @Test
     void unverifiedLocationIsNotEvaluatedAndNeverReachesProvider() throws Exception {
         long id = facility("PARK", LAT + 0.001);
         complex = complex(announcement, false);
@@ -397,19 +409,14 @@ class LocationApiTest {
                 returning id""", Long.class, key, key, key);
     }
 
-    /** 단지 연결 상태와 관계없이 좌표·출처·확인 시각이 모두 있을 때만 위치가 확인된 단지입니다(#256). */
+    /** 수동 확인한 단지에서 좌표 유무에 따른 시설·도보 API 동작을 시험합니다. */
     private long complex(long announcementId, boolean located) {
-        return complex(announcementId, located ? "NOTICE_GROUP" : "VERIFIED", located ? LAT : null, located ? LON : null);
-    }
-
-    /** 좌표가 null이면 주소를 조회했지만 위치를 정하지 못했다는 기록입니다. */
-    private long complex(long announcementId, String association, Double latitude, Double longitude) {
         return jdbc.queryForObject("""
                 insert into notice_complex (announcement_id, complex_key, association_status, name, address,
                     latitude, longitude, coordinate_source, coordinate_verified_at)
-                values (?, ?, ?, '단지', '주소', ?, ?, 'TEST', now() - interval '1 day')
-                returning id""", Long.class, announcementId, UUID.randomUUID().toString(), association,
-                latitude, longitude);
+                values (?, ?, 'VERIFIED', '단지', '주소', ?, ?, 'TEST', now() - interval '1 day')
+                returning id""", Long.class, announcementId, UUID.randomUUID().toString(),
+                located ? LAT : null, located ? LON : null);
     }
 
     private long facility(String category, double latitude) {
