@@ -46,6 +46,7 @@ const gatedEndpoints: Partial<Record<EndpointKey, string>> = {
   interests: 'ACCESS_DENIED',
   saveInterest: 'ACCESS_DENIED',
   removeInterest: 'ACCESS_DENIED',
+  recommendations: 'ACCESS_DENIED',
   facilities: 'ACCESS_DENIED',
   walkingRoute: 'ACCESS_DENIED',
   draft: 'FORBIDDEN',

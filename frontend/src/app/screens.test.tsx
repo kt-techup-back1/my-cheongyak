@@ -126,7 +126,7 @@ it('답변을 입력해 저장하고, 고치면 수정으로 보낸다', async (
   await user.click(screen.getByRole('button', { name: /뒤로/ }));
   expect(screen.getByLabelText('생년월일 년')).toHaveValue('1999');
   for (let step = 0; step < 6; step += 1) await next();
-  await user.type(screen.getByLabelText(/인정 금액/), '300');
+  await user.type(screen.getByLabelText(/예치금/), '300');
   await user.click(screen.getByRole('button', { name: '임시 저장' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/explore'));
   expect(requests).toContain('POST /api/v1/guest/draft');
@@ -135,7 +135,7 @@ it('답변을 입력해 저장하고, 고치면 수정으로 보낸다', async (
   await screen.findByText(/복원했습니다/);
   expect(screen.getByLabelText('생년월일 일')).toHaveValue('20');
   for (let step = 0; step < 6; step += 1) await next();
-  expect(screen.getByLabelText(/인정 금액/)).toHaveValue(300);
+  expect(screen.getByLabelText(/예치금/)).toHaveValue(300);
   await user.click(screen.getByRole('button', { name: '임시 저장' }));
   await waitFor(() => expect(requests).toContain('PUT /api/v1/guest/draft'));
 });

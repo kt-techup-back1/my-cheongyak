@@ -1,6 +1,6 @@
 import type { Residence, SubscriptionAnswer, WinningRecord } from '../../shared/api/types';
 import { bind, DateInput, NumberInput, SelectInput, YesNoInput } from './inputs';
-import { depositAgainReason, needsDepositAgain } from './model';
+import { depositAgainReason, needsDepositAgain } from '../../shared/domain/guest-answers';
 import { accountNames, cities, cityName, provinces, winningNames } from './names';
 
 /** 본인과 배우자가 함께 쓰는 질문입니다. prefix로 분석 결과에서 찾아올 질문 이름을 구분합니다. */

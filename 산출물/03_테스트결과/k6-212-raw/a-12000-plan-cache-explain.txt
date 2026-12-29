@@ -1,0 +1,97 @@
+Pager usage is off.
+PREPARE
+PREPARE
+=== force_custom_plan: visible_page(SEOUL, 20, 0) ===
+SET
+                                                                         QUERY PLAN                                                                         
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..10.06 rows=20 width=680) (actual time=0.011..0.030 rows=20 loops=1)
+   Buffers: shared hit=17
+   ->  Index Scan using announcement_latest_region_idx on announcement  (cost=0.29..1968.58 rows=4026 width=680) (actual time=0.011..0.029 rows=20 loops=1)
+         Index Cond: (region = 'SEOUL'::text)
+         Filter: (source_status <> 'CANCELED_CONFIRMED'::text)
+         Buffers: shared hit=17
+ Planning:
+   Buffers: shared hit=310
+ Planning Time: 0.542 ms
+ Execution Time: 0.048 ms
+(10 rows)
+
+=== force_generic_plan: visible_page(SEOUL, 20, 0) ===
+SET
+                                                                         QUERY PLAN                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=258.70..517.12 rows=585 width=680) (actual time=0.010..0.032 rows=20 loops=1)
+   Buffers: shared hit=37
+   ->  Index Scan using announcement_latest_visible_idx on announcement  (cost=0.29..2583.58 rows=5848 width=680) (actual time=0.010..0.030 rows=20 loops=1)
+         Filter: (($1 IS NULL) OR (region = $1))
+         Rows Removed by Filter: 31
+         Buffers: shared hit=37
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.044 ms
+ Execution Time: 0.039 ms
+(10 rows)
+
+=== force_custom_plan: visible_page(NULL, 20, 0) ===
+SET
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..4.67 rows=20 width=680) (actual time=0.007..0.011 rows=20 loops=1)
+   Buffers: shared hit=15
+   ->  Index Scan using announcement_latest_visible_idx on announcement  (cost=0.29..2554.48 rows=11638 width=680) (actual time=0.007..0.011 rows=20 loops=1)
+         Buffers: shared hit=15
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.026 ms
+ Execution Time: 0.017 ms
+(8 rows)
+
+=== force_generic_plan: visible_page(NULL, 20, 0) ===
+SET
+                                                                         QUERY PLAN                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=258.70..517.12 rows=585 width=680) (actual time=0.007..0.012 rows=20 loops=1)
+   Buffers: shared hit=15
+   ->  Index Scan using announcement_latest_visible_idx on announcement  (cost=0.29..2583.58 rows=5848 width=680) (actual time=0.006..0.011 rows=20 loops=1)
+         Filter: (($1 IS NULL) OR (region = $1))
+         Buffers: shared hit=15
+ Planning Time: 0.004 ms
+ Execution Time: 0.020 ms
+(7 rows)
+
+=== force_custom_plan: visible_count(SEOUL) ===
+SET
+                                                                QUERY PLAN                                                                
+------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=716.07..716.08 rows=1 width=8) (actual time=1.420..1.420 rows=1 loops=1)
+   Buffers: shared hit=526
+   ->  Seq Scan on announcement  (cost=0.00..706.00 rows=4026 width=0) (actual time=0.002..1.300 rows=4016 loops=1)
+         Filter: ((superseded_by_announcement_id IS NULL) AND (source_status <> 'CANCELED_CONFIRMED'::text) AND (region = 'SEOUL'::text))
+         Rows Removed by Filter: 7984
+         Buffers: shared hit=526
+ Planning:
+   Buffers: shared hit=5
+ Planning Time: 0.034 ms
+ Execution Time: 1.435 ms
+(10 rows)
+
+=== force_generic_plan: visible_count(SEOUL) ===
+SET
+                                                                   QUERY PLAN                                                                    
+-------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=720.62..720.63 rows=1 width=8) (actual time=1.088..1.088 rows=1 loops=1)
+   Buffers: shared hit=526
+   ->  Seq Scan on announcement  (cost=0.00..706.00 rows=5848 width=0) (actual time=0.002..0.987 rows=4016 loops=1)
+         Filter: ((superseded_by_announcement_id IS NULL) AND (source_status <> 'CANCELED_CONFIRMED'::text) AND (($1 IS NULL) OR (region = $1)))
+         Rows Removed by Filter: 7984
+         Buffers: shared hit=526
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.026 ms
+ Execution Time: 1.092 ms
+(10 rows)
+
+DEALLOCATE
+DEALLOCATE
+SET

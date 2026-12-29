@@ -5,7 +5,7 @@ import { useAuth } from '../shared/auth/AuthProvider';
 import { isDraftEnabled } from '../shared/config/runtime';
 import { isKeptView } from '../shared/lib/keep-view';
 import { animatePage } from '../shared/lib/motion';
-import { AccountLink } from '../shared/ui/Links';
+import { AccountLink, PrivacyLink } from '../shared/ui/Links';
 import { MailLinkPage } from '../pages/MailLinkPage';
 import { fromLegacyAddress, isMailLink } from './legacy-address';
 
@@ -110,6 +110,7 @@ export function Layout({ tools, aside, notice }: Props) {
       <footer className="site-footer">
         <Link to="/guide">청약 신청 안내</Link>
         <Link to="/dashboard">내 청약 준비</Link>
+        <PrivacyLink />
       </footer>
     </>
   );

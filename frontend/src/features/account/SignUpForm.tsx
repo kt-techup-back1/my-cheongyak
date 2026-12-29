@@ -6,6 +6,7 @@ import type { Credentials } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/AuthProvider';
 import { useAction } from '../../shared/lib/use-action';
 import { ErrorFeedback } from '../../shared/ui/Feedback';
+import { PrivacyLink } from '../../shared/ui/Links';
 import { TextField } from '../../shared/ui/TextField';
 import { emailRules, passwordRules } from './credentials';
 import { PasswordField } from './PasswordField';
@@ -108,6 +109,9 @@ export function SignUpForm({ onJoined }: Props) {
         error={errors.byEmail?.message}
       />
       <p>이메일 알림은 가입 뒤 이메일 소유를 확인해야 보냅니다.</p>
+      <p>
+        가입하면 계정을 만드는 데 필요한 정보를 저장합니다. <PrivacyLink />
+      </p>
       {error && <ErrorFeedback message={error} />}
       <div className="form-actions">
         <button className="button" type="submit" disabled={busy}>

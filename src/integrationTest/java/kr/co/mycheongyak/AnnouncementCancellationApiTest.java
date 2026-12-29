@@ -47,8 +47,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "my-cheongyak.origin=http://localhost:8080",
-        "mycheongyak.rate-limit.policies.signup.requests=100",
-        "mycheongyak.rate-limit.policies.auth.requests=100"})
+        "my-cheongyak.rate-limit.policies.signup.requests=100",
+        "my-cheongyak.rate-limit.policies.auth.requests=100"})
 @ActiveProfiles("test")
 class AnnouncementCancellationApiTest {
     private static final String ORIGIN = "http://localhost:8080";

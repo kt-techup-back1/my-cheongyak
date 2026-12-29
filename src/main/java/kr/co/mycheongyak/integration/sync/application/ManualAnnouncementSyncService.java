@@ -20,7 +20,6 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
-import java.util.function.Consumer;
 
 /**
  * 관리자 수동 수집 요청과 원천 실행의 시작점입니다.
@@ -40,13 +39,14 @@ import java.util.function.Consumer;
  * <h2>원천별 처리</h2>
  * <ul>
  *   <li>{@link Source#APPLYHOME}: 큐에 등록 후 {@link Stage#APPLYHOME_MAIN} 실행권으로 청약홈 수집 Job 실행</li>
- *   <li>{@link Source#MYHOME}: 큐에 등록 후 {@link Stage#LH_NEW} 실행권으로 LH 수집 Job 실행</li>
+ *   <li>{@link Source#LH}: 큐에 등록 후 {@link Stage#LH_NEW} 실행권으로 LH 일반 수집 Job 실행</li>
+ *   <li>{@link Source#LH_PRESUBSCRIPTION}: 큐에 등록 후 {@link Stage#LH_PRESUBSCRIPTION} 실행권으로 LH 사전청약 수집 Job 실행</li>
+ *   <li>{@link Source#MYHOME}: 마이홈 주 수집기 연결 전까지 {@link Source#LH}와 같은 수집을 실행하는 기존 요청 호환용</li>
  * </ul>
  *
- * <h2>합의 필요 · 주의</h2>
- * 현재 OpenAPI 계약과 DB {@code announcement_sync_request.source} 제약은 {@code APPLYHOME}·{@code MYHOME}만 허용합니다.
- * LH 일반·사전청약 단독 원천 추가는 #258에서 계약·DB와 함께 확장하며,
- * 마이홈 주 수집기 연결 전까지 {@link Source#MYHOME} 실행은 LH 단계만 수행합니다.
+ * <h2>주의</h2>
+ * {@link Source#MYHOME}과 {@link Source#LH}는 같은 수집이라 둘 중 하나가 진행 중이면 다른 하나도 409입니다.
+ * DB 부분 유니크 인덱스가 두 원천을 한 자리로 봅니다(V8). 마이홈 주 수집기를 연결하면 이 제한을 함께 다시 정합니다.
  */
 @Service
 public class ManualAnnouncementSyncService {
@@ -58,6 +58,7 @@ public class ManualAnnouncementSyncService {
     private final AnnouncementSyncQueue queue;
     private final AnnouncementSyncJob cheongyakHomeSyncJob;
     private final LhAnnouncementSyncJob lhSyncJob;
+    private final LhPresubscriptionCollector lhPresubscriptionCollector;
     private final Clock clock;
     private final Executor executor;
     private final OffsetDateTime startupAt;
@@ -69,9 +70,10 @@ public class ManualAnnouncementSyncService {
     public ManualAnnouncementSyncService(AnnouncementSyncQueue queue,
                                          AnnouncementSyncJob cheongyakHomeSyncJob,
                                          LhAnnouncementSyncJob lhSyncJob,
+                                         LhPresubscriptionCollector lhPresubscriptionCollector,
                                          Clock clock,
                                          Executor executor) {
-        this(queue, cheongyakHomeSyncJob, lhSyncJob, clock, executor, false);
+        this(queue, cheongyakHomeSyncJob, lhSyncJob, lhPresubscriptionCollector, clock, executor, false);
     }
 
     /**
@@ -80,6 +82,7 @@ public class ManualAnnouncementSyncService {
      * @param queue                수동 수집 요청 큐
      * @param cheongyakHomeSyncJob 청약홈 수집 Job
      * @param lhSyncJob            LH 일반 공고 수집 Job
+     * @param lhPresubscriptionCollector LH 사전청약 공고 수집기
      * @param clock                요청·종료 시각 기준 시계
      * @param executor             수집을 실행할 스레드 풀
      * @param remainingSyncEnabled 잔여세대·임의공급 단계 활성화 여부(#215 판정 가드 병합 전 기본 false)
@@ -88,6 +91,7 @@ public class ManualAnnouncementSyncService {
     public ManualAnnouncementSyncService(AnnouncementSyncQueue queue,
                                          AnnouncementSyncJob cheongyakHomeSyncJob,
                                          LhAnnouncementSyncJob lhSyncJob,
+                                         LhPresubscriptionCollector lhPresubscriptionCollector,
                                          Clock clock,
                                          @Qualifier("announcementSyncExecutor") Executor executor,
                                          @Value("${my-cheongyak.cheongyakhome.remaining-enabled:false}")
@@ -95,6 +99,7 @@ public class ManualAnnouncementSyncService {
         this.queue = queue;
         this.cheongyakHomeSyncJob = cheongyakHomeSyncJob;
         this.lhSyncJob = lhSyncJob;
+        this.lhPresubscriptionCollector = lhPresubscriptionCollector;
         this.clock = clock;
         this.executor = executor;
         this.startupAt = OffsetDateTime.now(clock);
@@ -104,8 +109,8 @@ public class ManualAnnouncementSyncService {
     /**
      * 관리자 수동 수집 요청을 접수하고 해당 원천 수집기를 실행합니다.
      *
-     * <p>큐를 쓰는 원천({@link Source#APPLYHOME}, {@link Source#MYHOME})은 진행 중인 요청이 있으면
-     * 409({@link ApiException#stateConflict()})로 거절합니다. 요청 등록이 커밋된 뒤 실행권을 받아
+     * <p>같은 원천의 진행 중인 요청이 있으면 409({@link ApiException#stateConflict()})로 거절합니다.
+     * {@link Source#MYHOME}과 {@link Source#LH}는 서로도 같은 원천으로 봅니다. 요청 등록이 커밋된 뒤 실행권을 받아
      * 수집은 전용 스레드에서 진행하므로, 이 메서드는 등록·실행권 획득까지만 수행하고
      * 정상 종료 시 {@code finish}, 예외 발생 시 {@code fail}로 상태를 마감합니다.
      *
@@ -118,14 +123,25 @@ public class ManualAnnouncementSyncService {
         if (request == null || request.source() == null) {
             throw new IllegalArgumentException("수집 원천이 필요합니다.");
         }
-        Source source = request.source();
+        runQueued(request.source(), administratorId);
+    }
+
+    /** 원천이 이번 실행에서 수행할 단계입니다. 접수와 기동 복구가 함께 씁니다. */
+    private Set<Stage> stagesOf(Source source) {
+        return switch (source) {
+            case APPLYHOME -> remainingSyncEnabled ? APPLYHOME_STAGES : Set.of(Stage.APPLYHOME_MAIN);
+            case MYHOME, LH -> Set.of(Stage.LH_NEW);
+            case LH_PRESUBSCRIPTION -> Set.of(Stage.LH_PRESUBSCRIPTION);
+        };
+    }
+
+    /** 발급받은 실행권으로 원천의 수집 Job을 실행합니다. */
+    private void collect(Source source, ManualImportRun run) {
         Scope scope = new Scope("수동-" + source.name(), null, null, DEFAULT_REGIONS);
         switch (source) {
-            case APPLYHOME -> runQueued(source, administratorId, applyHomeStages(),
-                run -> runApplyHome(run, scope));
-            // #258에서 LH 원천을 분리하기 전까지의 임시 동작: MYHOME 요청을 LH 일반 공고(LH_NEW)로 실행합니다.
-            case MYHOME -> runQueued(source, administratorId, Set.of(Stage.LH_NEW),
-                run -> lhSyncJob.syncWithEvidence(run, scope, List.of()));
+            case APPLYHOME -> runApplyHome(run, scope);
+            case MYHOME, LH -> lhSyncJob.syncWithEvidence(run, scope, List.of());
+            case LH_PRESUBSCRIPTION -> lhPresubscriptionCollector.syncWithEvidence(run, scope, List.of());
         }
     }
 
@@ -137,19 +153,16 @@ public class ManualAnnouncementSyncService {
      *
      * @param source          큐에 등록할 원천
      * @param administratorId 요청한 관리자 회원 ID
-     * @param stages          이번 실행에 포함할 단계 집합
-     * @param runner          발급받은 실행권으로 실제 수집을 수행할 함수
      * @throws ApiException 같은 원천의 요청이 이미 진행 중이거나 실행권을 얻지 못했을 때(409)
      */
-    private void runQueued(Source source, long administratorId, Set<Stage> stages,
-                           Consumer<ManualImportRun> runner) {
+    private void runQueued(Source source, long administratorId) {
         OffsetDateTime startedAt = OffsetDateTime.now(clock);
         long requestId = queue.enqueue(source, administratorId, startedAt)
             .orElseThrow(ApiException::stateConflict);
-        ManualImportRun run = queue.start(requestId, stages, startedAt)
+        ManualImportRun run = queue.start(requestId, stagesOf(source), startedAt)
             .orElseThrow(ApiException::stateConflict);
         try {
-            executor.execute(() -> runAndFinish(requestId, run, runner));
+            executor.execute(() -> runAndFinish(requestId, run, source));
         } catch (RuntimeException ex) {
             queue.fail(requestId, OffsetDateTime.now(clock));
             throw ex;
@@ -157,9 +170,9 @@ public class ManualAnnouncementSyncService {
     }
 
     /** 수집 실행권으로 수집을 수행하고 종료 상태를 기록합니다. 예외는 실패 기록 뒤에 남깁니다. */
-    private void runAndFinish(long requestId, ManualImportRun run, Consumer<ManualImportRun> runner) {
+    private void runAndFinish(long requestId, ManualImportRun run, Source source) {
         try {
-            runner.accept(run);
+            collect(source, run);
             finishOrWarn(requestId, run);
         } catch (RuntimeException ex) {
             queue.fail(requestId, OffsetDateTime.now(clock));
@@ -204,20 +217,13 @@ public class ManualAnnouncementSyncService {
     public int recoverQueued() {
         int recovered = 0;
         for (var queued : queue.findQueued(10)) {
-            Source source = queued.source();
-            Scope scope = new Scope("수동-" + source.name(), null, null, DEFAULT_REGIONS);
-            Set<Stage> stages = source == Source.APPLYHOME ? applyHomeStages() : Set.of(Stage.LH_NEW);
-            ManualImportRun run = queue.start(queued.requestId(), stages, OffsetDateTime.now(clock))
+            ManualImportRun run = queue.start(queued.requestId(), stagesOf(queued.source()), OffsetDateTime.now(clock))
                 .orElse(null);
             if (run == null) {
                 continue;
             }
             try {
-                if (source == Source.APPLYHOME) {
-                    runApplyHome(run, scope);
-                } else {
-                    lhSyncJob.syncWithEvidence(run, scope, List.of());
-                }
+                collect(queued.source(), run);
                 finishOrWarn(queued.requestId(), run);
                 recovered++;
             } catch (RuntimeException ex) {
@@ -226,10 +232,6 @@ public class ManualAnnouncementSyncService {
             }
         }
         return recovered;
-    }
-
-    private Set<Stage> applyHomeStages() {
-        return remainingSyncEnabled ? APPLYHOME_STAGES : Set.of(Stage.APPLYHOME_MAIN);
     }
 
     private void runApplyHome(ManualImportRun run, Scope scope) {
@@ -261,11 +263,10 @@ public class ManualAnnouncementSyncService {
     public record SyncRequest(Source source) {
     }
 
-    // TODO(강영훈, #258): LH·LH_PRESUBSCRIPTION 원천을 추가하고 OpenAPI·영속성 enum·DB CHECK를 함께 맞춥니다.
     /**
      * 수동 수집 대상 원천입니다.
      */
     public enum Source {
-        APPLYHOME, MYHOME
+        APPLYHOME, MYHOME, LH, LH_PRESUBSCRIPTION
     }
 }

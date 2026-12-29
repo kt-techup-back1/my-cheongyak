@@ -25,6 +25,12 @@ type Endpoint = {
 
 export const endpoints = {
   list: { method: 'GET', path: '/announcements', auth: 'none', private: false },
+  mapSummary: {
+    method: 'GET',
+    path: '/announcements/map/summary',
+    auth: 'none',
+    private: false,
+  },
   detail: { method: 'GET', path: '/announcements/{announcementId}', auth: 'none', private: false },
   draft: { method: 'GET', path: '/guest/draft', auth: 'none', private: true },
   save: { method: 'POST', path: '/guest/draft', auth: 'none', private: true },
@@ -36,6 +42,7 @@ export const endpoints = {
     auth: 'optional',
     private: true,
   },
+  recommendations: { method: 'POST', path: '/recommendations', auth: 'optional', private: true },
   signUp: { method: 'POST', path: '/auth/signup', auth: 'none', private: true },
   login: { method: 'POST', path: '/auth/login', auth: 'none', private: true },
   logout: { method: 'POST', path: '/auth/logout', auth: 'none', private: true },

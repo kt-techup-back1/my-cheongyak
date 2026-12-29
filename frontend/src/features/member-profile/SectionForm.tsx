@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { request } from '../../shared/api/client';
-import { ApiError, errorMessage } from '../../shared/api/errors';
-import { profileQuery } from '../../shared/api/queries';
+import { errorMessage } from '../../shared/api/errors';
 import type { Profile } from '../../shared/api/types';
+import { isUnbornEnabled } from '../../shared/config/runtime';
 import { useAction } from '../../shared/lib/use-action';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { ErrorFeedback, LoadingRows } from '../../shared/ui/Feedback';
+import { UnbornChildField } from '../../shared/ui/UnbornChildField';
 import { NumberInput } from './inputs';
 import {
   awaitsDisposal,
@@ -15,11 +15,11 @@ import {
   missingForConfirmation,
   profileProblem,
   todayInSeoul,
-  toRequest,
   type ConfirmationGroup,
 } from './model';
 import { sectionFields } from './section-fields';
 import type { ProfileSection } from './sections';
+import { needsReload, type ProfileSource } from './source';
 
 const groupOf: Partial<Record<ProfileSection, ConfirmationGroup>> = {
   basic: 'subscription',
@@ -31,6 +31,7 @@ const groupOf: Partial<Record<ProfileSection, ConfirmationGroup>> = {
 const saveError = (error: unknown) =>
   errorMessage(error, {
     400: '입력값을 확인해 주세요. 날짜와 혼인 상태가 서로 맞는지, 가족 정보를 저장할 수 없는 환경은 아닌지 확인이 필요합니다.',
+    404: '저장 기간이 지났거나 답변이 지워졌습니다. 입력한 내용은 저장하지 않았습니다.',
     409: '다른 곳에서 먼저 바뀌었습니다. 입력한 내용은 저장하지 않았습니다.',
   });
 
@@ -46,9 +47,7 @@ const describeError = (error: unknown) =>
       }`
     : saveError(error);
 const isConflict = (error: unknown): boolean =>
-  error instanceof ConfirmationError
-    ? isConflict(error.cause)
-    : error instanceof ApiError && error.code === 'STATE_CONFLICT';
+  error instanceof ConfirmationError ? isConflict(error.cause) : needsReload(error);
 
 /**
  * 서버는 확인일이 이전과 같으면 새로 확인한 것으로 보지 않고 비웁니다. 같은 날 고쳐서 다시 확인했다면
@@ -72,6 +71,7 @@ function withConfirmation(saved: Profile, draft: Profile, group: ConfirmationGro
 }
 
 interface EditorProps {
+  source: ProfileSource;
   base: Profile;
   section: ProfileSection;
   question: string | null;
@@ -79,7 +79,7 @@ interface EditorProps {
   onReload: () => void;
 }
 
-function Editor({ base: loaded, section, question, onSaved, onReload }: EditorProps) {
+function Editor({ source, base: loaded, section, question, onSaved, onReload }: EditorProps) {
   // 답변만 저장되고 확인일이 실패하면 저장된 응답에서 이어 갑니다.
   const [base, setBase] = useState(loaded);
   const [draft, setDraft] = useState(loaded);
@@ -120,8 +120,8 @@ function Editor({ base: loaded, section, question, onSaved, onReload }: EditorPr
           }
         : draft;
     void run(async () => {
-      const saved = await request('replaceProfile', { body: toRequest(base, next) });
       const name = confirmed && group ? confirmationGroups[group] : undefined;
+      const saved = await source.save(base, next, name);
       if (
         group &&
         name &&
@@ -131,13 +131,26 @@ function Editor({ base: loaded, section, question, onSaved, onReload }: EditorPr
         setBase(saved);
         setDraft(rest);
         try {
-          await request('replaceProfile', { body: toRequest(saved, rest) });
+          await source.save(saved, rest, name);
         } catch (reason) {
           throw new ConfirmationError('확인일 저장 실패', { cause: reason });
         }
       }
       onSaved();
     });
+  }
+
+  /** 저장 버튼을 기다리지 않고 저장된 태아 수만 지웁니다. 고치던 다른 답은 보내지 않고 화면에 남깁니다. */
+  async function withdrawUnborn() {
+    let result: string | undefined;
+    setConflict(false);
+    await run(async () => {
+      const saved = await source.save(base, { ...base, unbornChildCount: null });
+      setBase(saved);
+      setDraft((current) => ({ ...current, unbornChildCount: null }));
+      result = '동의를 철회하고 저장된 태아 수를 지웠습니다.';
+    });
+    return result;
   }
 
   function submit(event: FormEvent) {
@@ -158,7 +171,25 @@ function Editor({ base: loaded, section, question, onSaved, onReload }: EditorPr
 
   return (
     <form ref={form} aria-busy={busy || undefined} onSubmit={submit}>
-      <Fields profile={draft} onChange={setDraft} />
+      <Fields profile={draft} retention={source.familyRetention} onChange={setDraft} />
+      {section === 'household' && isUnbornEnabled() && (
+        <>
+          <h2>태아 수</h2>
+          <UnbornChildField
+            value={draft.unbornChildCount}
+            stored={base.unbornChildCount != null}
+            disabled={busy}
+            retention={source.unbornRetention}
+            onChange={(unbornChildCount) => setDraft({ ...draft, unbornChildCount })}
+            onWithdraw={withdrawUnborn}
+          />
+        </>
+      )}
+      {section === 'household' && !isUnbornEnabled() && base.unbornChildCount != null && (
+        <p className="note">
+          지금은 태아 수를 받지 않습니다. 저장하면 전에 저장한 태아 수는 지워집니다.
+        </p>
+      )}
       {group && (
         <div className="confirm-answers" data-question="confirmation">
           <label>
@@ -232,7 +263,7 @@ function Editor({ base: loaded, section, question, onSaved, onReload }: EditorPr
         >
           <p>
             저장한 배우자의 청약통장, 소득, 당첨 이력과 배우자가 혼자 가진 주택이 지워지고 되돌릴 수
-            없습니다. 함께 가진 주택은 소유 관계를 다시 확인할 때까지 보관합니다.
+            없습니다. {source.jointHomes}
           </p>
         </ConfirmDialog>
       )}
@@ -242,9 +273,9 @@ function Editor({ base: loaded, section, question, onSaved, onReload }: EditorPr
 
 type Props = Omit<EditorProps, 'base' | 'onReload'>;
 
-/** 항목 하나만 고쳐도 서버에는 프로필 전체를 보냅니다. 그래서 열 때마다 최신 정보를 먼저 불러옵니다. */
+/** 항목 하나만 고쳐도 서버에는 답변 전체를 보냅니다. 그래서 열 때마다 최신 정보를 먼저 불러옵니다. */
 export function SectionForm(props: Props) {
-  const { data, dataUpdatedAt, error, isFetching, refetch } = useQuery(profileQuery());
+  const { data, dataUpdatedAt, error, isFetching, refetch } = useQuery(props.source.query());
   if (isFetching) {
     return (
       <>

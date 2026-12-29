@@ -24,6 +24,7 @@ beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 beforeEach(() => {
   resetMember();
   requests.length = 0;
+  document.documentElement.dataset.email = 'on';
 });
 afterEach(() => {
   signOutScreen();
@@ -192,3 +193,69 @@ it('내 계정에서 이메일 확인 메일을 받는다', async () => {
   await screen.findByText(/24시간 안에/);
   expect(sent('POST /auth/email-verification/request')[0]?.token).toBe('Bearer mock-access');
 });
+
+/** 메일을 열지 않는 환경(demo·운영)입니다. 값이 없거나 이상해도 같게 다룹니다. */
+it.each([undefined, 'off', 'true'])(
+  '메일이 꺼진 환경(data-email=%s)에서는 메일 요청 버튼과 링크를 보여 주지 않는다',
+  async (value) => {
+    if (value === undefined) delete document.documentElement.dataset.email;
+    else document.documentElement.dataset.email = value;
+    const { user } = openScreen('/account');
+    await screen.findByLabelText('이메일');
+    expect(screen.queryByRole('link', { name: '비밀번호를 잊었어요' })).toBeNull();
+    await fillLogin(user);
+    await submit(user, '로그인');
+    await screen.findByRole('heading', { level: 1, name: '내 계정' });
+    expect(screen.queryByRole('button', { name: '확인 메일 받기' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: '이메일 확인' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '비밀번호 바꾸기' })).toBeNull();
+  },
+);
+
+it('메일이 꺼진 환경에서 재설정 주소로 들어오면 요청 폼 대신 안내와 돌아갈 길을 보여 준다', async () => {
+  document.documentElement.dataset.email = 'off';
+  const { user, router } = openScreen('/account/password');
+  await screen.findByText(/지금은 재설정 메일을 보낼 수 없습니다/);
+  expect(screen.queryByRole('button', { name: '재설정 메일 받기' })).toBeNull();
+  await user.click(screen.getByRole('link', { name: '로그인으로 돌아가기' }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/account'));
+});
+
+it('메일이 꺼진 환경에서 받은 재설정 링크는 열리고, 다시 받으라고 안내하지 않는다', async () => {
+  document.documentElement.dataset.email = 'off';
+  server.use(
+    http.post('/api/v1/auth/password-reset/confirm', () =>
+      HttpResponse.json({ code: 'ACCESS_DENIED' }, { status: 403 }),
+    ),
+  );
+  const { user } = openScreen(`/#reset-password/${mockTokens.reset}`);
+  await user.type(await screen.findByLabelText('새 비밀번호'), 'changed');
+  await submit(user, '비밀번호 바꾸기');
+  expect(await screen.findByRole('alert')).toHaveTextContent('사용할 수 없는 기능');
+  expect(screen.queryByRole('link', { name: '재설정 메일 다시 받기' })).toBeNull();
+});
+
+it.each([
+  ['reset-password', '비밀번호 바꾸기'],
+  ['verify-email', '이메일 확인하기'],
+])('메일이 꺼진 환경에서 쓸 수 없는 %s 링크는 새 메일을 권하지 않는다', async (kind, button) => {
+  document.documentElement.dataset.email = 'off';
+  const { user } = openScreen(`/#${kind}/${'x'.repeat(43)}`);
+  if (kind === 'reset-password') {
+    await user.type(await screen.findByLabelText('새 비밀번호'), 'changed');
+  }
+  await user.click(await screen.findByRole('button', { name: button }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('만료됐거나 이미 사용한 링크');
+  expect(document.body.textContent).not.toContain('다시 받');
+});
+
+it.each(['reset-password', 'verify-email'])(
+  '메일이 꺼진 환경에서 형식이 다른 %s 링크는 로그인·내 계정으로 안내한다',
+  async (kind) => {
+    document.documentElement.dataset.email = 'off';
+    openScreen(`/#${kind}/short`);
+    await screen.findByText(/링크가 올바르지 않습니다/);
+    expect(screen.getByRole('link', { name: '내 계정으로 가기' })).toBeVisible();
+    expect(document.body.textContent).not.toContain('다시 받');
+  },
+);

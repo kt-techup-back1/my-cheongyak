@@ -47,6 +47,11 @@ export const catalog: Record<InspectionKey, Item> = {
       ['totalElements', '서버 조회 건수', 'count'],
     ],
   }),
+  mapSummary: live('mapSummary', {
+    title: '지역별 공고 수',
+    action: '지도를 멀리서 보기',
+    outputs: [['regions', '지역 말풍선', 'variant-map']],
+  }),
   detail: live('detail', {
     title: '공고 상세',
     action: '공고 번호 입력 후 상세 조회',
@@ -84,6 +89,14 @@ export const catalog: Record<InspectionKey, Item> = {
     title: '자격 분석',
     action: '공급 유형·주택형 선택 후 분석',
     outputs: [['checks', '조건별 판정', 'eligibility-result']],
+  }),
+  recommendations: live('recommendations', {
+    title: '맞춤 추천',
+    action: '회원이거나 답변을 저장한 뒤 공고 탐색',
+    outputs: [
+      ['items', '공고 목록', 'results'],
+      ['totalElements', '서버 조회 건수', 'count'],
+    ],
   }),
   signUp: live('signUp', {
     title: '이메일 가입',

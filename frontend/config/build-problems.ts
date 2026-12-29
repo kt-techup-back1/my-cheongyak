@@ -5,7 +5,11 @@ import { join } from 'node:path';
 const serverAttributes = [
   'data-inspection="off"',
   'data-draft="on"',
-  'data-naver-map-client-id=""',
+  'data-email="off"',
+  'data-sign-in="off"',
+  'data-unborn="off"',
+  'data-family="off"',
+  'data-kakao-maps-js-key=""',
 ];
 /** Mock 화면 문구와 MSW 워커 이름입니다. 하나라도 있으면 Mock이 섞인 것입니다. */
 const mockMarks = ['mockServiceWorker', 'Mock 모드'];

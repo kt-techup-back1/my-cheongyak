@@ -1,12 +1,15 @@
 package kr.co.mycheongyak;
 
+import jakarta.persistence.EntityManagerFactory;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.AnalysisCounts;
 import kr.co.mycheongyak.eligibility.application.EligibilityMvpContract.AnalysisGroupType;
 import kr.co.mycheongyak.eligibility.application.MemberEligibilityService;
+import kr.co.mycheongyak.eligibility.application.SupplyEligibilityResult;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.guest.application.GuestAnswersValidator;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
+import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +38,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doReturn;
@@ -66,6 +70,71 @@ class EligibilitySummaryIntegrationTest {
     private void atSeoulTime(String instant) {
         var seoul = ZoneId.of("Asia/Seoul");
         doReturn(Clock.fixed(Instant.parse(instant), seoul)).when(clock).withZone(seoul);
+    }
+
+    @Test
+    void batchOnlyExecutesProfileQueries(@Autowired JdbcTemplate jdbc, @Autowired EntityManagerFactory entities) {
+        var member = generalSupplyApplicant(jdbc);
+        var candidates = announcements.findActiveCandidatesByIds(List.of(1024L));
+        var statistics = entities.unwrap(SessionFactory.class).getStatistics();
+        boolean enabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long start = statistics.getPrepareStatementCount();
+            assertThat(profiles.findMemberAnswers(member.memberId())).isPresent();
+            long profileQueries = statistics.getPrepareStatementCount() - start;
+            assertThat(profileQueries).isPositive();
+
+            start = statistics.getPrepareStatementCount();
+            var results = eligibility.analyzeNotices(member, candidates);
+            assertThat(results.get(1024L)).hasSizeGreaterThan(1);
+            assertThat(statistics.getPrepareStatementCount() - start).isEqualTo(profileQueries);
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
+    }
+
+    @Test
+    void batchMatchesIndividualSupplyAcrossModelsAndReferenceDates(@Autowired JdbcTemplate jdbc) {
+        var member = generalSupplyApplicant(jdbc);
+        var candidates = announcements.findActiveCandidatesByIds(List.of(1024L, Long.MAX_VALUE));
+        for (var instant : List.of("2026-11-12T15:00:00Z", "2026-11-12T14:59:59Z")) {
+            atSeoulTime(instant);
+            var results = eligibility.analyzeNotices(member, candidates);
+            assertThat(results).containsOnlyKeys(1024L);
+            var general = results.get(1024L).stream().filter(row -> row.supplyId() == 2050L
+                    && row.applicant() == SupplyEligibilityResult.Applicant.SELF).toList();
+            assertThat(general).hasSize(3);
+            assertThat(general).extracting(SupplyEligibilityResult::housingModelId).doesNotHaveDuplicates();
+            for (var row : general) {
+                var single = eligibility.analyzeSupply(member, 1024, 2050, row.housingModelId());
+                assertThat(row.status()).isEqualTo(single.status());
+                assertThat(row.reason()).isEqualTo(single.reason());
+                assertThat(row.referenceDate()).isEqualTo(single.referenceDate());
+                assertThat(row.evaluationBasis()).isEqualTo(single.evaluationBasis());
+                assertThat(row.deferralCauses()).isEqualTo(single.deferralCauses());
+                assertThat(row.assumedCurrentStateGroups()).isEqualTo(single.assumedCurrentStateGroups());
+                assertThat(row.checks()).isNotEmpty().usingRecursiveComparison()
+                        .ignoringFieldsMatchingRegexes(".*evidenceUrl").isEqualTo(single.checks());
+            }
+        }
+    }
+
+    @Test
+    void missingProfileKeepsIndividualDecisionAndMissingNoticeIsAbsent() {
+        atSeoulTime("2026-11-12T15:00:00Z");
+        var member = new AnalysisIdentity.Member(Long.MAX_VALUE);
+        var candidates = announcements.findActiveCandidatesByIds(List.of(1024L, Long.MAX_VALUE));
+        var results = eligibility.analyzeNotices(member, candidates);
+        assertThat(results).containsOnlyKeys(1024L);
+        var single = eligibility.analyzeSupply(member, 1024, 2050, 3101L);
+        assertThat(results.get(1024L))
+                .filteredOn(row -> row.supplyId() == 2050L && Long.valueOf(3101).equals(row.housingModelId()))
+                .singleElement().satisfies(row -> {
+                    assertThat(row.status()).isEqualTo("NEEDS_REVIEW");
+                    assertThat(row.reason()).isEqualTo(single.reason());
+                    assertThat(row.deferralCauses()).isEqualTo(single.deferralCauses());
+                });
     }
 
     @Test

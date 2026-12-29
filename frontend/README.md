@@ -41,7 +41,11 @@ SERVICE_ORIGIN=http://localhost:24173 ./gradlew bootRun
 | `FRONTEND_PORT` | `24173` | 화면 포트. 바꾸면 백엔드의 `SERVICE_ORIGIN`도 맞춥니다 |
 | `FRONTEND_INSPECTION` | 켜짐 | `off`면 API 검증 버튼을 숨깁니다 |
 | `FRONTEND_DRAFT` | 켜짐 | `off`면 답변·분석을 열지 않는 환경(demo·운영)을 재현합니다 |
-| `NAVER_MAPS_WEB_CLIENT_ID` | 없음 | 네이버지도 브라우저용 Client ID |
+| `FRONTEND_EMAIL` | 켜짐 | `off`면 메일 확인·재설정을 열지 않는 환경(demo·운영 기본)을 재현합니다. 값을 정했다면 `on`일 때만 켭니다 |
+| `FRONTEND_SIGN_IN` | 켜짐 | `off`면 가입·로그인을 닫은 환경(첫 공개 배포)을 재현합니다. 값을 정했다면 `on`일 때만 켭니다 |
+| `FRONTEND_UNBORN` | 꺼짐 | `on`이면 태아 수를 별도 동의와 함께 묻는 환경을 재현합니다. 백엔드도 `MYCHEONGYAK_PRIVACY_SENSITIVEPROFILECOLLECTIONENABLED=true`로 켜야 저장됩니다 |
+| `FRONTEND_FAMILY` | 꺼짐 | `on`이면 비회원에게도 가구·배우자·주택 정보를 묻는 환경(demo 기본)을 재현합니다. 백엔드도 `my-cheongyak.privacy.family-profile-collection-enabled=true`로 켜야 저장됩니다 |
+| `KAKAO_MAPS_JS_KEY` | 없음 | 카카오맵 JavaScript 키 |
 
 전환 전 화면은 `npm --prefix frontend start`(검증 모드는 `run legacy:dev`)로 엽니다.
 
@@ -90,22 +94,20 @@ src/mocks     Mock 개발 모드 전용. 운영 빌드에 들어가지 않음
 `--project=server`는 먼저 `run build`를 실행하고, 표본 1024가 있는 로컬 DB와 `SERVICE_ORIGIN=http://localhost:24173`인 백엔드를 켠 뒤 실행합니다. 답변을 저장하고 가상 회원을 가입시키므로 공용 DB에서는 실행하지 않습니다. 설치된 Chrome을 사용합니다. `E2E_JAR_ORIGIN`에 실행 중인 서버 주소를 지정하면 미리보기 서버 대신 화면을 담은 JAR을 직접 검사합니다. 이때 백엔드의 `SERVICE_ORIGIN`도 같은 주소여야 하며 CI가 이 방식을 씁니다.
 
 - 포트를 바꾸려면 `E2E_SERVER_PORT`(기본 24173), `E2E_MOCK_PORT`(기본 24175), `BACKEND_ORIGIN`을 지정하고 백엔드의 `SERVICE_ORIGIN`도 맞춥니다.
-- 시나리오마다 새 회원을 가입시키므로, 로컬 백엔드의 `mycheongyak.rate-limit.policies.*.requests`를 높여야 429 없이 끝납니다.
-- 가족 정보 시나리오는 백엔드에 `mycheongyak.privacy.family-profile-collection-enabled=true`가 필요합니다. 로컬 기본값은 꺼짐입니다.
+- 시나리오마다 새 회원을 가입시키므로, 로컬 백엔드의 `my-cheongyak.rate-limit.policies.*.requests`를 높여야 429 없이 끝납니다. 추천(`recommendation`)은 기본값(1분 20회)으로 통과하도록 작성했으므로, 추천 시나리오를 더할 때는 비회원 대신 새 회원을 쓰세요.
+- 가족 정보 시나리오는 백엔드에 `my-cheongyak.privacy.family-profile-collection-enabled=true`가 필요합니다. 로컬 기본값은 꺼짐입니다.
 - 회원 분석 시나리오는 표본 1024의 `housing_type`이 `PRIVATE_APT`여야 합니다. 표본(`fixtures/munrae.sql`)에 들어 있지만, 1024가 이미 있으면 다시 넣지 않으므로 그 전에 만든 로컬 DB는 새로 만듭니다.
 
 가상 공고(`shared/samples`)는 아직 연결하지 않은 일정 화면과 그 상세(`/example/…`)에만 쓰고 항상 예시라고 표시합니다. 공고 목록은 `501 NOT_IMPLEMENTED`에도 예시로 바꾸지 않고 미구현이라고 안내합니다. 빈 목록과 요청 실패도 각 상태를 그대로 보여줍니다.
 
 [API 매핑과 검증 기록](docs/integration.md) · [디자인 시스템 및 UI 가이드](docs/design.md)
 
-## 네이버지도 연결
+## 카카오맵 연결
 
-네이버 클라우드 **Maps** 애플리케이션에서 **Web Dynamic Map**과 **Geocoding**을 선택하고 Web 서비스 URL에 `http://localhost`를 등록합니다. Tailscale처럼 다른 호스트를 통해 접속하면 해당 서비스 주소도 등록합니다. 포트와 경로를 제외한 호스트 주소를 입력합니다. 발급받은 브라우저용 Client ID를 지정해 실행합니다. [네이버 지도 서비스 URL 안내](https://guide.ncloud-docs.com/docs/en/application-maps-troubleshoot) · [Geocoder 공식 가이드](https://navermaps.github.io/maps.js.ncp/docs/tutorial-Geocoder-Geocoding.html)
+카카오디벨로퍼스 앱에서 카카오맵 API를 활성화하고 JavaScript 키의 SDK 도메인에 실제 접속 주소를 등록합니다. Vite 기본 개발 주소는 `http://localhost:24173`입니다. [카카오맵 공식 설정 안내](https://developers.kakao.com/docs/ko/kakaomap/common)
 
 ```sh
-NAVER_MAPS_WEB_CLIENT_ID=발급받은_Client_ID npm --prefix frontend run dev
+KAKAO_MAPS_JS_KEY=발급받은_JavaScript_키 npm --prefix frontend run dev
 ```
 
-마이청약 공고 탐색에서 실제 지도를 확대·이동할 수 있습니다. Client ID가 없거나 인증·로드에 실패하면 참고 지도 배경을 표시합니다. 실제 공고 상세에서는 백엔드의 `noticeAddress`로 네이버 Geocoder를 호출해 일치하는 주소의 좌표에 핀을 표시합니다. 주소를 확인할 수 없으면 공고 주소와 네이버지도 검색 링크를 가능한 범위에서 제공합니다. SDK에는 브라우저용 Client ID만 전달합니다.
-
-Vite 미리보기 서버는 로컬 HTTP에서 사용할 네이버 지도 호스트를 허용합니다. Spring Boot에서는 HTTPS로 제공하고, 같은 환경 변수에 Client ID를 지정한 뒤 서비스 주소를 Maps 애플리케이션에 등록하세요. 키 없이 실행하면 참고 지도와 주소를 표시합니다.
+Spring Boot도 같은 환경변수를 사용합니다. 브라우저에는 JavaScript 키만 전달합니다. 도보 경로에 사용하는 REST API 키는 서버 설정에 둡니다. 카카오맵 연결이 없으면 탐색에서는 참고 지도를, 상세에서는 공고 주소와 카카오맵 검색 링크를 제공합니다.

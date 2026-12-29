@@ -40,8 +40,8 @@ class ProfileFieldRoundTripIntegrationTest {
         properties.add("spring.datasource.username", POSTGRES::getUsername);
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("spring.flyway.enabled", () -> true);
-        properties.add("mycheongyak.privacy.family-profile-collection-enabled", () -> true);
-        properties.add("mycheongyak.privacy.sensitive-profile-collection-enabled", () -> true);
+        properties.add("my-cheongyak.privacy.family-profile-collection-enabled", () -> true);
+        properties.add("my-cheongyak.privacy.sensitive-profile-collection-enabled", () -> true);
     }
 
     /** factAsOfDate는 그룹 확인일과 함께 보내면 사라지므로 따로 확인합니다. */

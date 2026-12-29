@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router';
-import { isInspectionEnabled } from '../../shared/config/runtime';
+import { isFamilyEnabled, isInspectionEnabled } from '../../shared/config/runtime';
+import { depositAgainReason, needsDepositAgain } from '../../shared/domain/guest-answers';
 import { inspection, useInspectionContext } from '../../shared/inspection/port';
 import { animatePage } from '../../shared/lib/motion';
+import { PrivacyLink, type ReturnState } from '../../shared/ui/Links';
 import { PageHeading } from '../../shared/ui/PageHeading';
 import {
   demoProfile,
   emptyDate,
   emptyProfile,
   fromAnswers,
-  toAnswers,
+  mergeAnswers,
   type ProfileValues,
 } from './answers';
 import { QuestionField } from './fields';
@@ -30,9 +32,34 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
     defaultValues: emptyProfile,
   });
   const [sidoCode, accountType] = useWatch({ control, name: ['sidoCode', 'accountType'] });
-  const { message, setMessage, busy, restore, store, remove } = useDraftRequests({
-    onRestored: ({ answers }) => reset(fromAnswers(answers)),
-    onRemoved: () => reset(emptyProfile),
+  /** 전에는 인정 금액을 물었습니다. 뜻이 달라 예치금으로 옮기지 않고 다시 묻습니다. */
+  const [depositNeeded, setDepositNeeded] = useState(false);
+  /** 사용자가 직접 고를 때만 켭니다. 답을 다시 불러오거나 앞 질문으로 가면 다시 고르게 합니다. */
+  const [confirmed, setConfirmed] = useState(false);
+  const [confirmedOn, setConfirmedOn] = useState<string>();
+  const {
+    message,
+    setMessage,
+    busy,
+    unbornStored,
+    storedAnswers,
+    restore,
+    store,
+    remove,
+    withdrawUnborn,
+  } = useDraftRequests({
+    onRestored: ({ answers }) => {
+      reset(fromAnswers(answers));
+      setDepositNeeded(needsDepositAgain(answers.subscriptionAccount));
+      setConfirmed(false);
+      setConfirmedOn(answers.factConfirmationDates?.subscriptionConfirmedOn ?? undefined);
+    },
+    onRemoved: () => {
+      reset(emptyProfile);
+      setDepositNeeded(false);
+      setConfirmed(false);
+      setConfirmedOn(undefined);
+    },
     onStored,
   });
   useInspectionContext(['draft', 'save', 'replace', 'remove'], { draft: () => void restore() });
@@ -52,6 +79,7 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
   function moveTo(next: number) {
     moved.current = true;
     setPosition(next);
+    setConfirmed(false);
   }
   useEffect(() => {
     if (!moved.current) return;
@@ -75,8 +103,8 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
       moveTo(step + 1);
       return;
     }
-    const answers = toAnswers(getValues());
-    if (!answers) {
+    const answers = mergeAnswers(storedAnswers(), getValues(), confirmed);
+    if (!Object.keys(answers).length) {
       const text = '항목을 하나 이상 입력해 주세요.';
       setMessage({ text });
       inspection.select('save');
@@ -98,6 +126,18 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
       '서비스 모드에서 저장 답변 삭제 버튼을 누르면 요청이 전송됩니다.',
     );
     if (!blocked) void remove();
+  }
+
+  async function withdraw() {
+    const blocked = blockedByInspection(
+      'save',
+      '동의 철회 기능은 서비스 모드에 있습니다. API 검증 패널에서는 조회를 다시 실행할 수 있습니다.',
+      '서비스 모드에서 동의 철회 버튼을 누르면 요청이 전송됩니다.',
+    );
+    if (blocked) return undefined;
+    const result = await withdrawUnborn();
+    if (result) setValue('unbornChildCount', '');
+    return result;
   }
 
   if (!question) return null;
@@ -176,22 +216,61 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
               control={control}
               disabled={busy}
               headingId={headingId}
+              unbornStored={unbornStored}
+              onWithdraw={withdraw}
               onChoose={(name) => {
                 // 거주 시작일은 선택한 시·도의 값이라, 시·도를 바꾸면 다시 입력받습니다.
                 if (name === 'sidoCode') setValue('sidoSince', emptyDate);
               }}
             />
             <p className="profile-question-tip">{question.tip}</p>
+            {question.name === 'deposit' && depositNeeded && (
+              <p className="note">{depositAgainReason}</p>
+            )}
           </section>
+          {last && (
+            <div className="confirm-answers">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  disabled={busy}
+                  onChange={({ target }) => setConfirmed(target.checked)}
+                />
+                통장·거주 답변을 오늘 기준으로 확인했어요 (선택)
+              </label>
+              <p>
+                사는 시·도, 거주 시작일, 해외 체류, 청약통장 답변에만 해당합니다.{' '}
+                {confirmedOn
+                  ? `마지막 확인일 ${confirmedOn}. 답을 바꾸고 확인하지 않으면 확인일이 지워집니다.`
+                  : '확인하지 않아도 저장되지만, 분석에서 예치금은 "답변 없음"으로 남습니다.'}
+              </p>
+            </div>
+          )}
           <div className="form-actions">
             <button key={last ? 'save' : 'next'} className="button" type="submit" disabled={busy}>
               {last ? '임시 저장' : '저장 후 계속'}
             </button>
           </div>
         </form>
+        <p>
+          답변은 청약 자격을 분석하는 데 쓰고 7일 뒤 만료됩니다. <PrivacyLink />
+        </p>
         <p id="draft-status" role="status" data-tone={message.tone}>
           {message.text}
         </p>
+      </section>
+      <section className="note" aria-labelledby="profile-details-title">
+        <h2 id="profile-details-title">더 많은 조건을 확인하고 싶다면 (선택)</h2>
+        <p>
+          {isFamilyEnabled()
+            ? '가구·배우자·주택·소득 정보를 더 답하면 무주택, 가점, 특별공급 조건까지 분석합니다.'
+            : '세대주 여부와 소득·자산 정보를 더 답하면 더 많은 조건을 분석합니다.'}{' '}
+          위에서 고치던 답은 먼저 임시 저장해 주세요.
+        </p>
+        <Link to="/profile/details" state={{ returnTo } satisfies ReturnState}>
+          추가 정보 입력하기
+        </Link>
       </section>
     </>
   );

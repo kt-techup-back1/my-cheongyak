@@ -72,6 +72,8 @@ jobs:
           bash ./gradlew --no-daemon --no-build-cache clean check assemble
       - name: Build single-service Docker image
         run: docker build --tag my-cheongyak:ci .
+      - name: Verify image contents
+        run: deploy/verify-image.sh my-cheongyak:ci
       - name: Verify actual test counts and line coverage
         id: reports
         shell: bash

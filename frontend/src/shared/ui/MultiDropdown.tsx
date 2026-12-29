@@ -13,6 +13,8 @@ interface Props {
   selected: string[];
   /** 좁은 화면에서 "필터 더 보기"를 눌러야 보이는 항목입니다. */
   extra?: boolean;
+  /** 서버가 값을 하나만 받는 필터입니다. */
+  single?: boolean;
   onApply: (selected: string[]) => void;
 }
 
@@ -20,8 +22,8 @@ function summarize(labels: string[]) {
   return labels.length > 1 ? `${labels[0]} 외 ${labels.length - 1}개` : (labels[0] ?? '전체');
 }
 
-/** 여러 값을 고르고 "적용"을 눌러야 반영되는 필터입니다. 적용하지 않고 닫으면 고른 값을 버립니다. */
-export function MultiDropdown({ id, title, options, selected, extra, onApply }: Props) {
+/** 값을 고르고 "적용"을 눌러야 반영되는 필터입니다. 적용하지 않고 닫으면 고른 값을 버립니다. */
+export function MultiDropdown({ id, title, options, selected, extra, single, onApply }: Props) {
   const [pending, setPending] = useState(selected);
   const { open, trigger, panel, onBeforeToggle, close } = useDropdown(320, () =>
     setPending(selected),
@@ -80,13 +82,14 @@ export function MultiDropdown({ id, title, options, selected, extra, onApply }: 
       >
         <header>
           <strong>{title}</strong>
-          <small>복수 선택 가능</small>
+          <small>{single ? '하나만 선택 가능' : '복수 선택 가능'}</small>
         </header>
         <div className="filter-options" role="group" aria-label={`${title} 선택`}>
           <label className="filter-option">
             <input
               ref={popoverFocus(true)}
-              type="checkbox"
+              type={single ? 'radio' : 'checkbox'}
+              name={`filter-${id}`}
               checked={pending.length === 0}
               onChange={() => setPending([])}
             />
@@ -95,12 +98,17 @@ export function MultiDropdown({ id, title, options, selected, extra, onApply }: 
           {options.map(({ value, label }) => (
             <label key={value} className="filter-option">
               <input
-                type="checkbox"
+                type={single ? 'radio' : 'checkbox'}
+                name={`filter-${id}`}
                 value={value}
                 checked={pending.includes(value)}
                 onChange={({ target }) =>
                   setPending((values) =>
-                    target.checked ? [...values, value] : values.filter((item) => item !== value),
+                    single
+                      ? [value]
+                      : target.checked
+                        ? [...values, value]
+                        : values.filter((item) => item !== value),
                   )
                 }
               />

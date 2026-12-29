@@ -26,10 +26,11 @@ import java.nio.charset.StandardCharsets;
 class FrontendController {
     private static final String CSP = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
             + "base-uri 'none'; form-action 'self'";
+    // HTTP localhost에서 SDK가 만드는 카카오 리소스 URL도 HTTPS로 요청합니다.
     private static final String MAP_CSP = CSP
-            + "; script-src 'self' https://oapi.map.naver.com https://ssl.pstatic.net https://nrbe.pstatic.net"
-            + " https://map.pstatic.net; img-src 'self' data: blob: https://*.map.naver.com https://*.pstatic.net"
-            + "; connect-src 'self' https://*.map.naver.com https://*.pstatic.net https://maps.apigw.ntruss.com"
+            + "; upgrade-insecure-requests; script-src 'self' https://dapi.kakao.com https://*.kakaocdn.net"
+            + "; img-src 'self' data: blob: https://*.kakaocdn.net"
+            + "; connect-src 'self' https://dapi.kakao.com https://*.kakaocdn.net"
             + "; style-src 'self' 'unsafe-inline'";
     /** bootRun에서 화면 빌드에 실패했거나 건너뛰었고, 전에 성공한 결과도 없을 때 보여 줍니다. */
     private static final String NOT_BUILT = """
@@ -47,13 +48,13 @@ class FrontendController {
 
     FrontendController(Environment environment, @Value("classpath:frontend/index.html") Resource index)
             throws IOException {
-        String clientId = environment.getProperty("NAVER_MAPS_WEB_CLIENT_ID", "").strip();
-        if (!clientId.isEmpty() && !clientId.matches("[A-Za-z0-9_-]{1,100}")) {
-            throw new IllegalArgumentException("NAVER_MAPS_WEB_CLIENT_ID 형식을 확인하세요.");
+        String mapKey = environment.getProperty("my-cheongyak.frontend.kakao-maps-js-key", "").strip();
+        if (!mapKey.isEmpty() && !mapKey.matches("[A-Za-z0-9_-]{1,100}")) {
+            throw new IllegalArgumentException("KAKAO_MAPS_JS_KEY 형식을 확인하세요.");
         }
         if (index.exists()) {
             page = response(HttpStatus.OK, render(index.getContentAsString(StandardCharsets.UTF_8), environment,
-                    clientId), !clientId.isEmpty());
+                    mapKey), !mapKey.isEmpty());
         } else {
             LoggerFactory.getLogger(FrontendController.class).warn("화면 빌드 결과가 없어 안내 화면을 제공합니다.");
             page = response(HttpStatus.SERVICE_UNAVAILABLE, NOT_BUILT, false);
@@ -62,18 +63,34 @@ class FrontendController {
 
     /** 주소를 추가하면 {@code ApiSecurity}의 허용 목록과 {@code ScaffoldingProfileIntegrationTest}도 함께 고칩니다. */
     @GetMapping(value = {"/", "/prototype-layout", "/first-integration", "/explore", "/calendar", "/notice/**",
-            "/example/**", "/analysis/**", "/profile/**", "/guide", "/dashboard", "/account/**", "/signup/**",
-            "/saved/**", "/not-found"}, produces = MediaType.TEXT_HTML_VALUE)
+            "/example/**", "/analysis/**", "/profile/**", "/guide", "/privacy", "/dashboard", "/account/**",
+            "/signup/**", "/saved/**", "/not-found"}, produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> page() {
         return page;
     }
 
-    private static String render(String html, Environment environment, String clientId) {
+    private static String render(String html, Environment environment, String mapKey) {
         String inspection = environment.matchesProfiles(ScaffoldingProfiles.DOCUMENTATION) ? "on" : "off";
         String draft = environment.getProperty("my-cheongyak.guest.api-enabled", Boolean.class, false) ? "on" : "off";
+        // 메일 API Controller의 등록 조건(havingValue = "true")과 같게 봅니다. 그 밖의 값은 버튼을 숨깁니다.
+        boolean emailOpen = "true".equalsIgnoreCase(environment.getProperty("my-cheongyak.auth.email-enabled"));
+        String email = emailOpen ? "on" : "off";
+        // 가입·로그인 Controller(MemberSignInController)도 같은 조건입니다. 닫혀 있으면 화면이 로그인·가입 링크를 숨깁니다.
+        boolean signInOpen = "true".equalsIgnoreCase(environment.getProperty("my-cheongyak.auth.sign-in-enabled"));
+        String signIn = signInOpen ? "on" : "off";
+        // ProfileCollectionPolicy가 태아 수를 받는 설정과 같은 값입니다. 꺼져 있으면 화면이 동의와 입력란을 숨깁니다.
+        String unborn = environment.getProperty("my-cheongyak.privacy.sensitive-profile-collection-enabled",
+                Boolean.class, false) ? "on" : "off";
+        // 같은 정책의 가족 정보 설정입니다. 꺼져 있으면 비회원 화면이 가족 질문을 숨기고 저장할 때 뺍니다.
+        String family = environment.getProperty("my-cheongyak.privacy.family-profile-collection-enabled",
+                Boolean.class, false) ? "on" : "off";
         return html.replace("data-inspection=\"off\"", "data-inspection=\"" + inspection + "\"")
                 .replace("data-draft=\"on\"", "data-draft=\"" + draft + "\"")
-                .replace("data-naver-map-client-id=\"\"", "data-naver-map-client-id=\"" + clientId + "\"");
+                .replace("data-email=\"off\"", "data-email=\"" + email + "\"")
+                .replace("data-sign-in=\"off\"", "data-sign-in=\"" + signIn + "\"")
+                .replace("data-unborn=\"off\"", "data-unborn=\"" + unborn + "\"")
+                .replace("data-family=\"off\"", "data-family=\"" + family + "\"")
+                .replace("data-kakao-maps-js-key=\"\"", "data-kakao-maps-js-key=\"" + mapKey + "\"");
     }
 
     private static ResponseEntity<String> response(HttpStatus status, String html, boolean mapsEnabled) {

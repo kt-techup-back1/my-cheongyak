@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
 
-/** 구현이 끝난 이메일 가입·로그인과 재발급·로그아웃입니다. 미구현 인증 API({@code MemberAuthController})와 노출 프로필이 다릅니다. */
+/** 구현이 끝난 이메일 가입·로그인과 재발급·로그아웃입니다. 카카오·탈퇴 API({@code MemberAuthController})와 노출 프로필이 다릅니다. */
 @RestController
 @RequestMapping("/api/v1")
 @ConditionalOnProperty(name = "my-cheongyak.auth.sign-in-enabled", havingValue = "true")

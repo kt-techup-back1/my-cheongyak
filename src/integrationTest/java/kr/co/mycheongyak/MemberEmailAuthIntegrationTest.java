@@ -71,7 +71,7 @@ class MemberEmailAuthIntegrationTest {
         properties.add("my-cheongyak.origin", () -> ORIGIN);
         for (String policy : List.of("signup", "account", "auth", "reissue", "write", "read", "global",
                 "email", "email-target", "token")) {
-            properties.add("mycheongyak.rate-limit.policies." + policy + ".requests", () -> 1000);
+            properties.add("my-cheongyak.rate-limit.policies." + policy + ".requests", () -> 1000);
         }
     }
 

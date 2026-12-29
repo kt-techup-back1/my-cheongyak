@@ -28,6 +28,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 
@@ -83,12 +84,22 @@ public class LocationMvpService {
         if (location.latitude() == null) {
             return new FacilityList(FacilityListStatus.NEEDS_REVIEW, List.of());
         }
+        var categories = category == null ? List.of(FacilityCategory.values()) : List.of(category);
+        return new FacilityList(FacilityListStatus.AVAILABLE, findNearby(location, categories));
+    }
+
+    /**
+     * 이미 읽은 검증 좌표에서 1,500m 안의 시설을 가까운 순으로 돌려줍니다. 공고를 다시 조회하지 않아
+     * 추천(#195)처럼 여러 단지를 볼 때 유형 수만큼만 조회합니다.
+     *
+     * @param location 좌표가 확인된 단지
+     */
+    public List<NearbyFacility> findNearby(ComplexLocation location, Collection<FacilityCategory> categories) {
         double latitude = location.latitude().doubleValue();
         double latitudeDelta = RADIUS_METERS / METERS_PER_DEGREE;
         double longitudeDelta = latitudeDelta / Math.cos(Math.toRadians(latitude));
         double longitude = location.longitude().doubleValue();
-        var categories = category == null ? List.of(FacilityCategory.values()) : List.of(category);
-        var items = categories.stream()
+        return categories.stream()
                 .flatMap(type -> findCandidates(type,
                         BigDecimal.valueOf(latitude - latitudeDelta), BigDecimal.valueOf(latitude + latitudeDelta),
                         BigDecimal.valueOf(longitude - longitudeDelta),
@@ -99,7 +110,6 @@ public class LocationMvpService {
                 .sorted(Comparator.comparing(NearbyFacility::straightMeters)
                         .thenComparingLong(item -> Long.parseLong(item.id())))
                 .toList();
-        return new FacilityList(FacilityListStatus.AVAILABLE, items);
     }
 
     /**

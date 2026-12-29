@@ -11,6 +11,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
  * <p>{@code @Scheduled}에 {@code scheduler}를 적지 않으면 스레드 1개짜리 {@code taskScheduler}를 씁니다.
  * 같은 수집 Job의 최근·전체 수집은 동시에 실행하면 한쪽이 건너뛰어지므로 한 줄로 실행해야 합니다.
  * 알림·메일 작업은 {@code @Scheduled(scheduler = SchedulingConfig.NOTIFICATION_SCHEDULER)}로 지정합니다.
+ * 만료 데이터 파기처럼 짧게 끝나고 수집에 막히면 안 되는 작업도 같은 스케줄러를 씁니다.
  * 스레드 수는 {@code spring.task.scheduling.pool.size}로 바꿀 수 없고, 종료 설정은 Boot 속성을 그대로 따릅니다.
  */
 @Configuration(proxyBeanMethods = false)

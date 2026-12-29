@@ -5,6 +5,8 @@
 - 구현·인수 기준은 [MVP 기능 정의서](../산출물/02_설계문서/04_MVP_기능정의서.md)와 [첫 통합 OpenAPI](../산출물/02_설계문서/openapi-first-integration.yaml)입니다. 회원·지도·알림 등은 [전체 MVP 초안](../산출물/02_설계문서/openapi.yaml)에서 검토합니다.
 - 담당자와 작업 상태의 기준은 [GitHub Issues](https://github.com/kt-techup-back1/my-cheongyak/issues), 제출·발표 일정은 [산출물 안내](../산출물/README.md), 기술 버전은 빌드·설정 파일(`build.gradle`, [Gradle Wrapper](../gradle/wrapper/gradle-wrapper.properties), `compose.yaml`)입니다. 이 문서는 그 값을 다시 적지 않습니다.
 
+> 아래 작업 분담과 기대 결과는 첫 통합 당시의 기준입니다. #386부터 비회원 분석은 회원과 같은 분석을 써서 종합 결과가 `MET`·`NOT_MET`일 수 있고, null은 미입력으로 분석합니다([청약 규칙 "판정과 입력"](../산출물/02_설계문서/06_청약규칙.md#판정과-입력)).
+
 **읽는 순서** · ① 첫 통합 OpenAPI와 이 문서로 공개 7개 API와 네 작업의 시작 파일을 확인합니다. 전체 OpenAPI는 공통 계약의 호환성과 후속 범위를 확인하는 문서입니다. ② [ERD](../산출물/02_설계문서/02_ERD_스키마정의서.md), [청약 규칙](../산출물/02_설계문서/06_청약규칙.md), [보안](../산출물/02_설계문서/03_보안요구사항.md), 기능 정의서에서 저장·판정·오류·AC-01~06의 의미를 확인합니다. ③ [아키텍처](../산출물/02_설계문서/05_시스템아키텍처_기술스택.md), [CI/CD 운영 기준](CI_CD.md), [협업 가이드](GUIDE.md)를 적용합니다.
 
 ## 작업 분리와 완료 기준
@@ -282,5 +284,5 @@ DB·영속성 계층은 김한욱님이 #178에서 먼저 만들고 실제 Postg
 | 첫 흐름 통합과 Postman E2E | 12/14 통합 검증에서 첫 통합 7개 API의 Postman 컬렉션·실행 결과 1차를 확보하고, 12/24~01/04 전체 흐름으로 확장(전원 공동, 결과는 `산출물/03_테스트결과/`) | [#78](https://github.com/kt-techup-back1/my-cheongyak/issues/78) |
 | 전체 MVP 착수 전 (회원·JWT) | 실제 JWT 인증·인가는 중간 발표 직후 최우선으로 착수해 12/24 전 완료(김한욱, 카카오 로그인 포함). F-07 Access/Refresh 폐기·만료·재발급·카카오 연결 만료를 확정 | [#80](https://github.com/kt-techup-back1/my-cheongyak/issues/80), [#81](https://github.com/kt-techup-back1/my-cheongyak/issues/81), [#82](https://github.com/kt-techup-back1/my-cheongyak/issues/82) |
 | 전체 MVP 착수 전 (외부 API) | API 이용 권한·데이터 원천 확정. 조사 이슈 #33·#39는 종료됐고 팀 앱 권한, 시설 운영 상태·출입구, 메일 수신, 공고 정정·취소 등 운영 인수가 남음 | [외부 API 검증 및 연동 권장안](MVP_EXTERNAL_API_RESEARCH.md) |
-| 전체 MVP 목표 | 43개 API(2026-12-17 관리자 취소 확정 추가, 2026-12-15 카카오 연결 완료 추가, 공통 신청 안내 API는 화면 정적 콘텐츠로 이전해 제거)와 KT 필수·선택 과업 6개의 완료 증거·담당 연결. F-10 응답 enum 확장은 소비자 호환 테스트로 확인 | [산출물 안내의 체크리스트](../산출물/README.md), [#87](https://github.com/kt-techup-back1/my-cheongyak/issues/87) |
+| 전체 MVP 목표 | 44개 API(2026-12-27 지역별 공고 수 추가(#419), 2026-12-17 관리자 취소 확정 추가, 2026-12-15 카카오 연결 완료 추가, 공통 신청 안내 API는 화면 정적 콘텐츠로 이전해 제거)와 KT 필수·선택 과업 6개의 완료 증거·담당 연결. F-10 응답 enum 확장은 소비자 호환 테스트로 확인 | [산출물 안내의 체크리스트](../산출물/README.md), [#87](https://github.com/kt-techup-back1/my-cheongyak/issues/87) |
 | 팀 확인 | 서버 출처·쿠키·요청 제한·정기 파기 주기 / 경기 공고의 원문·정정본과 특례 대조 범위, 후속 MVP 착수 조건 | [보안 요구사항](../산출물/02_설계문서/03_보안요구사항.md), [청약 규칙](../산출물/02_설계문서/06_청약규칙.md) |

@@ -34,13 +34,16 @@ function withAuth(change: (current: Auth) => void) {
  */
 export function signOutScreen() {
   cleanup();
-  withAuth((current) => current.signOut());
+  endMemberSession();
 }
 
+/** 떠 있는 화면은 그대로 두고 로그인만 끝냅니다. */
+export const endMemberSession = () => withAuth((current) => current.signOut());
+
 /** 회원으로 화면을 열 때 씁니다. 화면을 그리기 전에 로그인해 비회원 요청이 섞이지 않게 합니다. */
-export const signInScreen = () =>
+export const signInScreen = (accessToken = 'mock-access') =>
   withAuth((current) =>
-    current.signIn({ accessToken: 'mock-access', tokenType: 'Bearer', expiresInSeconds: 900 }),
+    current.signIn({ accessToken, tokenType: 'Bearer', expiresInSeconds: 900 }),
   );
 
 /** 화면 테스트에서 주소를 열어 실제 화면 구성 그대로 그립니다. */

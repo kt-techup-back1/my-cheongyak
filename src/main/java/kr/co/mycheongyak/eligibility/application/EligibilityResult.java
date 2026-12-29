@@ -8,8 +8,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * 분석 응답. 필드 이름과 의미는 OpenAPI {@code FirstEligibilityResult}와 1:1로 맞춥니다.
- * 회원 문래 일반공급의 순위는 신청 자격과 별도로 계산하며, 미확인 순위는 UNKNOWN입니다.
+ * 분석 응답. 필드 이름과 의미는 OpenAPI {@code EligibilityResult}와 1:1로 맞추며 회원·비회원이 함께 씁니다.
+ * 문래 일반공급의 순위는 신청 자격과 별도로 계산하며, 미확인 순위는 UNKNOWN입니다.
  * 0점과 "계산 안 함"은 다른 뜻이라 score를 0으로 채우지 않습니다.
  */
 public record EligibilityResult(String announcementId, String supplyId, String housingModelId,

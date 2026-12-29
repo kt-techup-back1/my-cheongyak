@@ -17,7 +17,7 @@
 
 ## 2. 아키텍처·구현·협업 원칙
 
-- **아키텍처**: Java·Spring Boot·PostgreSQL·Flyway·JPA 기반 모듈형 모놀리스(`kr.co.mycheongyak`: `common`, `housing`, `member`(`guest`·`answer`·`account`·`profile`·`interest`·`notification`), `eligibility`, `location`, `personalization`, `integration`(`cheongyakhome`·`myhome`·`sync`·`kakao`·`mail`)). 패키지 책임과 허용 의존 방향은 [아키텍처 2절](산출물/02_설계문서/05_시스템아키텍처_기술스택.md)이 기준입니다.
+- **아키텍처**: Java·Spring Boot·PostgreSQL·Flyway·JPA 기반 모듈형 모놀리스(`kr.co.mycheongyak`: `common`, `housing`, `member`(`guest`·`answer`·`account`·`profile`·`interest`·`notification`·`purge`), `eligibility`, `location`, `personalization`, `integration`(`cheongyakhome`·`myhome`·`sync`·`kakao`·`mail`)). 패키지 책임과 허용 의존 방향은 [아키텍처 2절](산출물/02_설계문서/05_시스템아키텍처_기술스택.md)이 기준입니다.
 - **계층 규칙**: `web → application → persistence` 단방향만 허용하며, 다른 도메인은 `application`(Service)으로만 호출합니다(`ArchitectureTest` 강제). 모든 Service에 interface를 기계적으로 만들지 않습니다.
 - **인증 정보 수신**: 회원은 Controller에서 `@AuthenticationPrincipal AuthenticatedMember`로만 받습니다. 커스텀 인증 어노테이션·ArgumentResolver를 만들지 않고, 요청 본문·쿼리·경로의 회원 ID를 신뢰하지 않습니다([보안 요구사항](산출물/02_설계문서/03_보안요구사항.md) "인증 정보 수신").
 - **DB·영속성 전담**: ERD·Flyway·Entity·Repository·쿼리·인덱스·제약은 김한욱이 전담합니다. 다른 작업자(AI 에이전트 포함)는 `db/migration/`·`**/persistence/**`를 직접 바꾸지 않고 [변경 요청 절차](docs/GUIDE.md#db와-영속성-변경-요청)를 따릅니다. 김한욱의 요청으로 하는 작업은 예외입니다.

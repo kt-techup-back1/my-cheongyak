@@ -1,8 +1,10 @@
 package kr.co.mycheongyak.member.interest.application;
 
 import kr.co.mycheongyak.common.ApiException;
-import kr.co.mycheongyak.member.interest.persistence.MemberInterestRepository;
 import kr.co.mycheongyak.member.interest.persistence.MemberInterest;
+import kr.co.mycheongyak.member.interest.persistence.MemberInterestRepository;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,7 +56,18 @@ public class MemberInterestService {
     @Transactional
     public Interest save(long memberId, long announcementId, InterestUpdate update) {
         var status = MemberInterest.Status.valueOf(update.status().name());
-        if (interests.upsert(memberId, announcementId, status, update.bookmarked(), OffsetDateTime.now(clock)) == 0) {
+        int affected;
+        try {
+            affected = interests.upsert(memberId, announcementId, status, update.bookmarked(), OffsetDateTime.now(clock));
+        } catch (DataIntegrityViolationException ex) {
+            // 인증과 저장 사이에 탈퇴가 커밋되면 신규 행의 회원 외래 키가 유효하지 않습니다.
+            if (ex.getCause() instanceof ConstraintViolationException violation
+                    && "member_interest_member_id_fkey".equals(violation.getConstraintName())) {
+                throw ApiException.authenticationRequired();
+            }
+            throw ex;
+        }
+        if (affected == 0) {
             throw ApiException.resourceNotFound();
         }
         return toInterest(interests.findByMemberIdAndAnnouncementId(memberId, announcementId).orElseThrow());

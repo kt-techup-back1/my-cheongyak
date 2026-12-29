@@ -74,7 +74,12 @@ export function NoticeDetail({ notice, interest, preferredFacilities }: Props) {
               </div>
             </header>
             <div className="neighborhood-grid">
-              <NoticeLocation address={address} />
+              <NoticeLocation
+                address={address}
+                region={notice.region}
+                title={notice.title}
+                complexes={notice.complexes}
+              />
               <div className="neighborhood-sidebar">
                 <NearbyFacilities notice={notice} preferred={preferredFacilities} />
                 <QualificationCard noticeId={notice.id} />

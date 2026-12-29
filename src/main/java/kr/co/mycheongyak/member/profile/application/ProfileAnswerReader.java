@@ -1,6 +1,7 @@
 package kr.co.mycheongyak.member.profile.application;
 
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
+import kr.co.mycheongyak.member.answer.application.ProfileCollectionPolicy;
 import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.AccountType;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.AcquisitionReason;
@@ -59,10 +60,12 @@ public class ProfileAnswerReader {
     private final MemberWinningRecordRepository winnings;
     private final GuestDraftService guests;
     private final ProfileDraftMapper mapper;
+    private final ProfileCollectionPolicy privacy;
 
     ProfileAnswerReader(MemberProfileRepository profiles, MemberProfileSpouseRepository spouses,
                         MemberHouseholdMemberRepository households, MemberOwnedHomeRepository homes,
-                        MemberWinningRecordRepository winnings, GuestDraftService guests, ProfileDraftMapper mapper) {
+                        MemberWinningRecordRepository winnings, GuestDraftService guests, ProfileDraftMapper mapper,
+                        ProfileCollectionPolicy privacy) {
         this.profiles = profiles;
         this.spouses = spouses;
         this.households = households;
@@ -70,6 +73,7 @@ public class ProfileAnswerReader {
         this.winnings = winnings;
         this.guests = guests;
         this.mapper = mapper;
+        this.privacy = privacy;
     }
 
     /**
@@ -115,8 +119,9 @@ public class ProfileAnswerReader {
         return fromGuestAnswers(guests.requireActiveAnswers(cookie));
     }
 
+    /** 저장한 뒤 수집 설정이 꺼진 항목은 분석 전체를 거절하지 않고 미입력으로 봅니다. */
     public ProfileAnswersSnapshot fromGuestAnswers(GuestAnswers answers) {
-        var draft = mapper.map(answers.json());
+        var draft = mapper.map(privacy.withoutDisallowed(ProfileDraftMapper.withAccountOwnership(answers.json())));
         var spouse = draft.spouse();
         return new ProfileAnswersSnapshot(enumValue(draft.applyingWith(), ApplyingWith.class),
                 enumValue(draft.maritalStatus(), MaritalStatus.class), convert(draft.facts()), convert(draft.dates()),

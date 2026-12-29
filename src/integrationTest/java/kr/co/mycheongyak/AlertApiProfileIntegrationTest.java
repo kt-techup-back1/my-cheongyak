@@ -1,5 +1,7 @@
 package kr.co.mycheongyak;
 
+import kr.co.mycheongyak.personalization.application.DeadlineMailWorker;
+import kr.co.mycheongyak.personalization.application.DeadlineNotifications;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -28,7 +30,7 @@ class AlertApiProfileIntegrationTest {
     private static final String ORIGIN = "http://localhost:8080";
     private static final String STATUS = "{\"status\":\"INTERESTED\",\"bookmarked\":true}";
 
-    /** 이 설정과 무관하게 운영·demo에서 닫혀 있어야 하는 API입니다. 비회원 입력은 GuestApiProfileIntegrationTest가 검사합니다. */
+    /** 운영에서 계속 차단할 API. demo는 이 중 알림 API만 공개한다. */
     private static final List<Call> STILL_CLOSED = List.of(
             new Call("GET", "/notifications"),
             new Call("PUT", "/notifications/1/read"),
@@ -72,7 +74,7 @@ class AlertApiProfileIntegrationTest {
         }
     }
 
-    /** Given demo 기본 설정 · When 관심 API 호출 · Then 운영 공개 전에 검증할 수 있고 알림 API는 닫혀 있습니다. */
+    /** Given demo 기본 설정 · When 관심 API 호출 · Then 관심 API를 열고 알림은 단독 demo에서만 공개합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"demo", "development,demo"})
     void demoOpensInterestApisForVerificationBeforeProduction(String profiles) throws Exception {
@@ -80,7 +82,13 @@ class AlertApiProfileIntegrationTest {
             verifyInterestApisOpen(client, app);
             String token = signUpAndLogIn(client, app);
             for (Call call : STILL_CLOSED) {
-                assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(403);
+                if (profiles.equals("demo") && call.path().startsWith("/notifications")) {
+                    assertThat(send(client, app, call, null).statusCode()).as("%s", call).isEqualTo(401);
+                    int expected = call.path().endsWith("/read") ? 404 : 200;
+                    assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(expected);
+                } else {
+                    assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(403);
+                }
             }
         }
     }
@@ -91,20 +99,35 @@ class AlertApiProfileIntegrationTest {
     void switchClosesInterestApisOutsideProductionToo(String profiles) throws Exception {
         try (var app = start(profiles, "--ALERT_API_ENABLED=false"); var client = HttpClient.newHttpClient()) {
             String token = signUpAndLogIn(client, app);
+            if (profiles.equals("demo")) {
+                var request = HttpRequest.newBuilder(uri(app, "/").resolve("/dev/openapi")).GET().build();
+                var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+                assertThat(response.statusCode()).isEqualTo(200);
+                var paths = new JsonMapper().readTree(response.body()).path("paths").propertyNames();
+                assertThat(paths).isNotEmpty().noneMatch(path -> path.startsWith("/notifications"));
+                for (Call call : STILL_CLOSED) {
+                    if (call.path().startsWith("/notifications")) {
+                        assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(403);
+                    }
+                }
+            }
             for (Call call : interestCalls(1)) {
                 assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(403);
             }
         }
     }
 
-    /** Given 개발 환경 · When 설정과 무관하게 알림 API 호출 · Then 기존처럼 열려 있고 미구현(501)입니다. */
+    /** Given 개발 환경 · When 설정과 무관하게 알림 API 호출 · Then 로그인 회원에게 수신 설정을 제공합니다. */
     @ParameterizedTest
     @ValueSource(strings = {"true", "false"})
     void developmentNotificationApisIgnoreTheSwitch(String enabled) throws Exception {
         try (var app = start("test", "--ALERT_API_ENABLED=" + enabled); var client = HttpClient.newHttpClient()) {
             String token = signUpAndLogIn(client, app);
             var call = new Call("GET", "/notifications/settings");
-            assertThat(send(client, app, call, token).statusCode()).isEqualTo(501);
+            var response = send(client, app, call, token);
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+            assertThat(new JsonMapper().readTree(response.body()).path("items").size()).isEqualTo(12);
             assertThat(send(client, app, call, null).statusCode()).isEqualTo(401);
         }
     }
@@ -123,6 +146,52 @@ class AlertApiProfileIntegrationTest {
             var response = send(client, app, calls.get(i), token);
             assertThat(response.statusCode()).as("%s", calls.get(i)).isEqualTo(expected.get(i));
             assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"development,demo", "shared-dev,demo", "demo,prod"})
+    void mixedDemoNeverCreatesOrClaimsEvenWithBothSwitchesOn(String profiles) throws Exception {
+        try (var app = start(profiles, "--my-cheongyak.alerts.api-enabled=true",
+                "--DEMO_MAIL_ENABLED=true", "--DEMO_DEADLINE_ENABLED=true",
+                "--my-cheongyak.resend.api-key=", "--spring.flyway.url=" + POSTGRES.getJdbcUrl(),
+                "--spring.flyway.user=" + POSTGRES.getUsername(), "--spring.flyway.password=" + POSTGRES.getPassword());
+             var client = HttpClient.newHttpClient()) {
+            String token = signUpAndLogIn(client, app);
+            for (Call call : STILL_CLOSED) {
+                if (call.path().startsWith("/notifications")) {
+                    assertThat(send(client, app, call, token).statusCode()).as("%s", call).isEqualTo(403);
+                }
+            }
+            var request = HttpRequest.newBuilder(uri(app, "/").resolve("/dev/openapi")).GET().build();
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(200);
+            var paths = new JsonMapper().readTree(response.body()).path("paths").propertyNames();
+            assertThat(paths).isNotEmpty().noneMatch(path -> path.startsWith("/notifications"));
+            var jdbc = app.getBean(JdbcTemplate.class);
+            long member = jdbc.queryForObject("""
+                    insert into member (created_at, updated_at) values (now(), now()) returning id
+                    """, Long.class);
+            long notification = jdbc.queryForObject("""
+                    insert into notification (member_id, announcement_id, type, event_key, created_at)
+                    values (?, ?, 'RECEIPT_DEADLINE', 'deadline:2025-12-25:D3', now()) returning id
+                    """, Long.class, member, insertAnnouncement(app));
+            jdbc.update("""
+                    insert into notification_email_delivery (notification_id, status, attempt_count, next_attempt_at)
+                    values (?, 'PENDING', 0, now() - interval '1 minute')
+                    """, notification);
+            var generators = app.getBeanProvider(DeadlineNotifications.class);
+            assertThat(generators.getIfAvailable()).isNull();
+            assertThat(jdbc.queryForObject("select count(*) from notification where member_id = ?", Long.class, member))
+                    .isOne();
+            var workers = app.getBeanProvider(DeadlineMailWorker.class);
+            workers.ifAvailable(DeadlineMailWorker::scheduled);
+            assertThat(workers.getIfAvailable()).isNull();
+            assertThat(jdbc.queryForObject("""
+                    select status = 'PENDING' and attempt_count = 0 and first_attempted_at is null
+                           and lease_token is null and lease_until is null
+                    from notification_email_delivery where notification_id = ?
+                    """, Boolean.class, notification)).isTrue();
         }
     }
 
@@ -183,8 +252,12 @@ class AlertApiProfileIntegrationTest {
     private static HttpResponse<String> send(HttpClient client, ConfigurableApplicationContext app, Call call,
                                              String token) throws Exception {
         boolean body = call.method().equals("PUT") || call.method().equals("POST");
+        String payload = call.path().equals("/notifications/settings") ? "{\"items\":[]}" : STATUS;
+        if (call.path().endsWith("/read")) {
+            body = false;
+        }
         var request = HttpRequest.newBuilder(uri(app, call.path())).header("Content-Type", "application/json")
-                .method(call.method(), body ? HttpRequest.BodyPublishers.ofString(STATUS)
+                .method(call.method(), body ? HttpRequest.BodyPublishers.ofString(payload)
                         : HttpRequest.BodyPublishers.noBody());
         if (token != null) {
             request.header("Authorization", "Bearer " + token);

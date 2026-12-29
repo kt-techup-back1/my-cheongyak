@@ -1,6 +1,5 @@
 package kr.co.mycheongyak;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -11,6 +10,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -21,7 +21,6 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assertions.fail;
 
 /** 실행 환경별 JWT 설정 요구와 가입·로그인 노출 범위를 실제 앱으로 확인합니다(#81). */
 @Testcontainers
@@ -76,10 +75,51 @@ class SignInProfileIntegrationTest {
             }
             assertThat(post(client, app, "/auth/reissue", "").statusCode()).isEqualTo(401);
             assertThat(post(client, app, "/auth/logout", "").statusCode()).isEqualTo(204);
+            assertThat(page(client, app)).contains("data-email=\"off\"");
             var foreign = HttpRequest.newBuilder(uri(app, "/auth/login")).header("Origin", "http://other.example.test")
                     .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
             assertThat(client.send(foreign, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
         }
+    }
+
+    /** 카카오 키가 없어도 앱은 뜨고 카카오 로그인 API만 503이며, 쿠키나 거래를 만들지 않습니다(#180). */
+    @Test
+    void missingKakaoKeysCloseOnlyKakaoLogin() throws Exception {
+        try (var app = start("test", "--KAKAO_REST_API_KEY=", "--KAKAO_CLIENT_SECRET=", "--KAKAO_ADMIN_KEY=",
+                "--KAKAO_LOGIN_REDIRECT_URI="); var client = HttpClient.newHttpClient()) {
+            String token = "A".repeat(43);
+            for (String path : List.of("/auth/kakao?mode=LOGIN", "/auth/kakao/callback?code=fixture&state=" + token)) {
+                var response = kakao(client, app, path);
+                assertThat(response.statusCode()).as(path).isEqualTo(503);
+                assertThat(response.body()).as(path).contains("DEPENDENCY_UNAVAILABLE");
+                assertThat(response.headers().firstValue("Cache-Control")).as(path).hasValue("no-store");
+                assertThat(response.headers().firstValue("Set-Cookie")).as(path).isEmpty();
+            }
+            assertThat(post(client, app, "/auth/login", "{\"email\":\"none@example.test\",\"password\":\"fixture\"}")
+                    .statusCode()).isEqualTo(401);
+        }
+    }
+
+    /** 카카오 로그인은 키가 있어도 개발 프로필 밖에서는 열리지 않습니다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "demo"})
+    void kakaoLoginStaysClosedOutsideDevelopment(String profiles) throws Exception {
+        try (var app = start(profiles, "--SIGN_IN_ENABLED=true", "--KAKAO_REST_API_KEY=fixture",
+                "--KAKAO_CLIENT_SECRET=fixture", "--KAKAO_LOGIN_REDIRECT_URI=http://localhost:8080/callback",
+                "--my-cheongyak.jwt.issuer=production-like", "--my-cheongyak.jwt.audience=production-like",
+                "--my-cheongyak.jwt.secret-base64=" + TestJwtKey.BASE64);
+                var client = HttpClient.newHttpClient()) {
+            assertThat(kakao(client, app, "/auth/kakao").statusCode()).isEqualTo(403);
+            assertThat(kakao(client, app, "/auth/kakao/callback?code=fixture&state=fixture").statusCode()).isEqualTo(403);
+            assertThat(post(client, app, "/auth/kakao/link", "{\"consent\":true}").statusCode()).isEqualTo(403);
+        }
+    }
+
+    private static HttpResponse<String> kakao(HttpClient client, ConfigurableApplicationContext app, String path)
+            throws Exception {
+        return client.send(HttpRequest.newBuilder(uri(app, path))
+                .header("Cookie", "mycheongyak_kakao_tx=" + "A".repeat(43)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     /** 이메일 인증 API는 가입·로그인과 별개로 EMAIL_AUTH_ENABLED=true일 때만 운영에서 열립니다(#181). */
@@ -97,6 +137,7 @@ class SignInProfileIntegrationTest {
                     "{\"token\":\"unknown\"}").statusCode()).isEqualTo(400);
             assertThat(post(client, app, "/auth/email-verification/request", "").statusCode()).isEqualTo(401);
             assertThat(post(client, app, "/auth/login", "{}").statusCode()).isEqualTo(403);
+            assertThat(page(client, app)).contains("data-email=\"on\"");
         }
     }
 
@@ -107,6 +148,7 @@ class SignInProfileIntegrationTest {
         try (var app = start(profiles); var client = HttpClient.newHttpClient()) {
             assertThat(post(client, app, "/auth/password-reset/request", "{}").statusCode()).isEqualTo(403);
             assertThat(post(client, app, "/auth/email-verification/confirm", "{}").statusCode()).isEqualTo(403);
+            assertThat(page(client, app)).contains("data-email=\"off\"");
         }
     }
 
@@ -158,17 +200,37 @@ class SignInProfileIntegrationTest {
 
     /** 가입·로그인이 켜진 demo의 Swagger에는 두 API가 보이고, 꺼진 demo에서는 보이지 않는지 확인합니다. */
     @Test
-    @Disabled("미구현: #213 demo Swagger의 가입·로그인 표시")
-    void demoSwaggerListsSignInOnlyWhileItIsEnabled() {
-        // TODO(김한욱, #213): /dev/openapi 응답의 operation 목록을 설정별로 비교합니다.
-        //   - 호출 가능한 API와 문서의 API가 같은지 ScaffoldingProfileIntegrationTest의 demo 검사와 함께 확인합니다.
+    void demoSwaggerListsSignInOnlyWhileItIsEnabled() throws Exception {
+        var signIn = List.of("signUp", "login", "reissue", "logout");
+        for (boolean enabled : List.of(true, false)) {
+            // Given: demo 프로필을 SIGN_IN_ENABLED=true와 false로 각각 실행합니다.
+            try (var app = start("demo", "--SIGN_IN_ENABLED=" + enabled); var client = HttpClient.newHttpClient()) {
+                // When: /dev/openapi를 읽습니다.
+                var response = client.send(HttpRequest.newBuilder(uri(app, "/").resolve("/dev/openapi")).build(),
+                        HttpResponse.BodyHandlers.ofString());
+                var listed = new ArrayList<String>();
+                new JsonMapper().readTree(response.body()).path("paths").forEach(path -> path.forEach(operation ->
+                        listed.add(operation.path("operationId").asString())));
 
-        // Given: demo 프로필을 SIGN_IN_ENABLED=true와 false로 각각 실행합니다.
+                // Then: true면 이 설정으로 열리는 네 API가 있고, false면 없으며, 미구현(501) API는 어느 쪽에도 없습니다.
+                assertThat(listed).contains("getAnnouncement").doesNotContainAnyElementsOf(notImplemented());
+                if (enabled) {
+                    assertThat(listed).containsAll(signIn);
+                } else {
+                    assertThat(listed).doesNotContainAnyElementsOf(signIn);
+                }
+            }
+        }
+    }
 
-        // When: /dev/openapi를 읽습니다.
-
-        // Then: true면 signUp·login이 있고, false면 없으며, 미구현(501) API는 어느 쪽에도 없습니다.
-        fail("기능 구현 후 활성화합니다.");
+    private static List<String> notImplemented() throws Exception {
+        try (var input = SignInProfileIntegrationTest.class.getResourceAsStream("/contracts/openapi.yaml")) {
+            var ids = new ArrayList<String>();
+            new YAMLMapper().readTree(input).at("/x-scaffolding-contract/notImplemented/operationIds")
+                    .forEach(id -> ids.add(id.asString()));
+            assertThat(ids).isNotEmpty();
+            return ids;
+        }
     }
 
     private static ConfigurableApplicationContext start(String profiles, String... extra) {
@@ -184,6 +246,11 @@ class SignInProfileIntegrationTest {
     private static URI uri(ConfigurableApplicationContext app, String path) {
         int port = ((WebServerApplicationContext) app).getWebServer().getPort();
         return URI.create("http://localhost:" + port + "/api/v1" + path);
+    }
+
+    private static String page(HttpClient client, ConfigurableApplicationContext app) throws Exception {
+        var request = HttpRequest.newBuilder(uri(app, "/").resolve("/")).GET().build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString()).body();
     }
 
     private static HttpResponse<String> post(HttpClient client, ConfigurableApplicationContext app, String path,

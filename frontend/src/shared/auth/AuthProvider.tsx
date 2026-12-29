@@ -19,6 +19,8 @@ import {
   type SessionStatus,
 } from './session';
 
+export type { SessionStatus };
+
 interface Auth {
   /** restoring: 새로고침 뒤 로그인을 되살리는 중입니다. */
   status: SessionStatus;

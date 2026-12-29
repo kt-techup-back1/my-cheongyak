@@ -1,6 +1,6 @@
 import { createContext, use, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 
-export type NoticeGroup = 'all' | 'candidate' | 'excluded';
+export type NoticeGroup = 'all' | 'candidate' | 'excluded' | 'closed';
 export type NoticeOrder = 'server' | 'name';
 export type NoticeView = 'list' | 'map';
 

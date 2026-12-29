@@ -6,7 +6,7 @@ import { useAuth } from '../shared/auth/AuthProvider';
 import { useInspectionContext } from '../shared/inspection/port';
 import type { ReturnState } from '../shared/ui/Links';
 import { PageHeading } from '../shared/ui/PageHeading';
-import { MemberProfilePage, ProfileEditPage, ProfileImportPage } from './MemberProfilePages';
+import { ProfileDetailsPage, ProfileEditPage, ProfileImportPage } from './MemberProfilePages';
 
 function ProfileUnavailable() {
   useInspectionContext(['draft']);
@@ -23,6 +23,17 @@ function ProfileUnavailable() {
   );
 }
 
+const Restoring = () => (
+  <PageHeading title="내 청약 정보" description="로그인 상태를 확인하고 있습니다." />
+);
+
+export function ProfileDetailsRoute() {
+  const { status } = useAuth();
+  if (!isDraftEnabled()) return <ProfileUnavailable />;
+  if (status === 'restoring') return <Restoring />;
+  return <ProfileDetailsPage guest={status === 'signedOut'} />;
+}
+
 /** 회원 프로필도 비회원 답변과 같은 환경에서만 열립니다. */
 export const ProfileEditRoute = () =>
   isDraftEnabled() ? <ProfileEditPage /> : <ProfileUnavailable />;
@@ -32,10 +43,8 @@ export const ProfileImportRoute = () =>
 export function ProfilePage(props: { restore?: boolean }) {
   const { status } = useAuth();
   if (!isDraftEnabled()) return <ProfileUnavailable />;
-  if (status === 'signedIn') return <MemberProfilePage />;
-  if (status === 'restoring') {
-    return <PageHeading title="내 청약 정보" description="로그인 상태를 확인하고 있습니다." />;
-  }
+  if (status === 'signedIn') return <ProfileDetailsPage />;
+  if (status === 'restoring') return <Restoring />;
   return <GuestProfilePage {...props} />;
 }
 

@@ -11,11 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.time.OffsetDateTime;
 
-// TODO(김한욱, #226): 만료된 비회원 입력·일회성 토큰·카카오 거래를 하루 1회 파기합니다.
-/**
- * 임시 답변 저장소입니다. {@code GuestDraftService}만 사용합니다.
- * 만료 행의 정기 정리는 주기가 정해지지 않아 메서드를 두지 않았습니다(03 보안 요구사항 2절).
- */
+/** 임시 답변 저장소입니다. {@code GuestDraftService}만 사용합니다. */
 public interface GuestDraftRepository extends Repository<GuestDraft, Long> {
     GuestDraft save(GuestDraft draft);
     @Modifying
@@ -54,4 +50,12 @@ public interface GuestDraftRepository extends Repository<GuestDraft, Long> {
 
     /** 삭제한 행 수를 돌려줍니다. 호출하는 서비스 메서드에 트랜잭션이 필요합니다. */
     long deleteByTokenHash(String tokenHash);
+
+    /** DB 시각으로 만료된 행을 지웁니다. 이관 등이 잠근 행은 기다리지 않고 건너뜁니다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            delete from guest_draft where id in (
+                select id from guest_draft where expires_at <= now() for update skip locked)
+            """, nativeQuery = true)
+    int deleteExpired();
 }

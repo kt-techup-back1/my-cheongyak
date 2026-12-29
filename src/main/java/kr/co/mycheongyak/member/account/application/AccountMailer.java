@@ -14,7 +14,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * 비밀번호 재설정·이메일 확인 메일을 만들고 백그라운드에서 보냅니다.
+ * 비밀번호 재설정·이메일 확인·카카오 연결 안내 메일을 만들고 백그라운드에서 보냅니다.
  *
  * <p>발송 실패는 재시도하지 않고 실패로만 기록합니다(사용자가 다시 요청). 로그에는 주소·토큰·예외 메시지를 남기지 않습니다.
  */
@@ -69,6 +69,13 @@ class AccountMailer {
                 "아래 링크에서 이메일 주소를 확인해 주세요. 링크는 24시간 동안 한 번만 쓸 수 있습니다.\n\n"
                         + origin + "/#verify-email/" + token
                         + "\n\n요청하지 않았다면 이 메일을 무시하세요.");
+    }
+
+    /** 연결 사실을 모르는 계정 주인에게 알리는 보안 안내라 알림 수신 설정과 관계없이 보냅니다. */
+    Mail kakaoLinked(String recipient) {
+        return new Mail(recipient, "[마이청약] 카카오 계정 연결",
+                "회원님의 마이청약 계정에 카카오 계정이 연결됐습니다. 이제 카카오로도 로그인할 수 있습니다.\n\n"
+                        + "직접 연결하지 않았다면 바로 비밀번호를 바꾸고 서비스 운영자에게 알려 주세요.");
     }
 
     record Mail(String recipient, String subject, String message) {

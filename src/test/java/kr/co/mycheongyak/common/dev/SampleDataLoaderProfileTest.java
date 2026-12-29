@@ -2,6 +2,7 @@ package kr.co.mycheongyak.common.dev;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -36,5 +37,18 @@ class SampleDataLoaderProfileTest {
     void canBeTurnedOff() {
         runner.withPropertyValues("spring.profiles.active=local", "my-cheongyak.sample-data.enabled=false")
                 .run(context -> assertThat(context).doesNotHaveBean(SampleDataLoader.class));
+    }
+
+    /** 시연 표본은 demo에서 명시적으로 켤 때만 넣고, 운영·공용 DB에서는 켜는 값이 있어도 넣지 않는지 확인합니다. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"demo|true|true", "demo|false|false", "demo||false", "''|true|false",
+            "local|true|false", "test|true|false", "shared-dev|true|false", "demo,shared-dev|true|false"})
+    void demoSampleNeedsTheDemoProfileAndAnExplicitSwitch(String profiles, String enabled, boolean registered) {
+        new ApplicationContextRunner().withBean(DataSource.class, () -> mock(DataSource.class))
+                .withUserConfiguration(DemoSampleDataLoader.class)
+                .withPropertyValues("spring.profiles.active=" + profiles,
+                        "my-cheongyak.demo-sample-data.enabled=" + (enabled == null ? "" : enabled))
+                .run(context -> assertThat(context.getBeansOfType(DemoSampleDataLoader.class))
+                        .hasSize(registered ? 1 : 0));
     }
 }

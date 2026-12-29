@@ -4,9 +4,11 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecordedSync;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResult;
+import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.integration.lh.LhClient.RawPage;
 import kr.co.mycheongyak.integration.lh.LhClient.RawResponse;
 import org.junit.jupiter.api.Test;
@@ -21,6 +23,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -162,5 +165,29 @@ class LhPresubscriptionSyncJobTest {
         ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
         verify(importService).apply(captor.capture());
         assertEquals(Outcome.FAILED, captor.getValue().evidence().outcome());
+    }
+
+    @Test
+    void manualRunPassesPresubscriptionStageAndRecordsQueriedPeriod() {
+        LhPresubscriptionClient client = mock(LhPresubscriptionClient.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-11-30T16:00:00Z"), ZoneOffset.UTC); // KST 2026-12-01
+        LhPresubscriptionSyncJob job = new LhPresubscriptionSyncJob(
+            client, mock(LhPresubscriptionMapper.class), importService, fixedClock);
+        ReflectionTestUtils.setField(job, "fullSyncWindowDays", 365);
+        LocalDate from = LocalDate.of(2025, 12, 1);
+        LocalDate to = LocalDate.of(2026, 12, 1);
+        when(client.fetchAnnouncements(from, to, 1)).thenReturn(new RawPage(1, true, 0, List.of()));
+        ManualImportRun run = new ManualImportRun(10L, UUID.randomUUID());
+        RecordedSync expected = new RecordedSync(1L, Outcome.COMPLETE, new SyncResult(0, 0, 0, 0, 0));
+        ArgumentCaptor<AnnouncementBatch> captor = ArgumentCaptor.forClass(AnnouncementBatch.class);
+        when(importService.applyWithEvidence(eq(run), eq(ManualImportRun.Stage.LH_PRESUBSCRIPTION), captor.capture()))
+            .thenReturn(expected);
+
+        RecordedSync actual = job.syncWithEvidence(run, new Scope("manual", null, null, Set.of("서울")), List.of());
+
+        // 기간 없이 요청해도 실제로 조회한 기간을 남겨야, 조회하지 않은 옛 공고를 누락 처리하지 않습니다.
+        assertEquals(expected, actual);
+        assertEquals(new Scope("manual", from, to, Set.of("서울")), captor.getValue().scope());
     }
 }

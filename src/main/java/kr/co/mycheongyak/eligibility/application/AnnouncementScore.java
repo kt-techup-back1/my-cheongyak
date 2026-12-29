@@ -24,7 +24,12 @@ import java.util.List;
 /** 06-1 §4. 민영 84점표의 적용 근거와 점수 항목의 산정 완료도를 구분한다. */
 final class AnnouncementScore {
     record Requirements(Long depositMinimum, LocalDate accountPeriodMetOn, LocalDate residenceMetOn,
-                        boolean regulatedArea, DependentRules dependentRules) { }
+                        boolean regulatedArea, DependentRules dependentRules, boolean commonGeneral) {
+        Requirements(Long depositMinimum, LocalDate accountPeriodMetOn, LocalDate residenceMetOn,
+                     boolean regulatedArea, DependentRules dependentRules) {
+            this(depositMinimum, accountPeriodMetOn, residenceMetOn, regulatedArea, dependentRules, false);
+        }
+    }
 
     private AnnouncementScore() {
     }
@@ -44,7 +49,7 @@ final class AnnouncementScore {
             return missingEvidence(profile, source, rank, url, requirements.dependentRules());
         }
         if ("GENERAL".equals(source.supplyType()) && profile != null
-                && eligibility.noticeRuleSetKey() != null
+                && (eligibility.noticeRuleSetKey() != null || requirements.commonGeneral())
                 && eligibility.evaluationBasis() == EligibilityResult.EvaluationBasis.CONFIRMED) {
             String exclusion = generalExclusion(profile, eligibility, requirements.regulatedArea());
             if (exclusion != null) {
@@ -109,7 +114,9 @@ final class AnnouncementScore {
             return "1주택 보유 세대는 이 공고의 일반공급 가점제 대상에서 제외됩니다.";
         }
         var date = eligibility.referenceDate();
-        var policy = new ReferenceDatePolicy(date, profile.confirmationDates());
+        var dates = profile.confirmationDates();
+        var policy = new ReferenceDatePolicy(date, dates == null
+                ? new ProfileAnswersSnapshot.ConfirmationDates(null, null, null, null, null, null, null) : dates);
         var keys = new HouseholdHomePolicy(policy, new Article53(date, Article53.Purpose.GENERAL, null))
                 .winningMemberKeys(profile);
         boolean pointWin = profile.winnings().stream()

@@ -1,9 +1,11 @@
+import { todayInSeoul } from '../../shared/lib/format';
 import type {
   HouseholdMember,
   OwnedHome,
   Profile,
   SubscriptionAnswer,
 } from '../../shared/api/types';
+import { isUnbornEnabled } from '../../shared/config/runtime';
 
 export type Spouse = NonNullable<Profile['spouse']>;
 type Marital = Profile['maritalStatus'];
@@ -106,6 +108,8 @@ export function toRequest(base: Profile, draft: Profile): Profile {
   });
   if (base.revision == null) delete request.revision;
   else request.revision = base.revision;
+  // 태아 수를 받지 않는 서버는 이 값이 있으면 저장 전체를 거절합니다.
+  if (!isUnbornEnabled()) delete request.unbornChildCount;
 
   if (request.spouse) {
     request.spouse = withoutHiddenAnswers(request.spouse);
@@ -202,14 +206,6 @@ export const confirmationGroups = {
 export type ConfirmationGroup = keyof typeof confirmationGroups;
 
 type Requirement = [label: string, answer: unknown];
-
-export function needsDepositAgain(account: Profile['subscriptionAccount']): boolean {
-  if (!account || account.hasAccount === false || account.type === 'NONE') return false;
-  return account.recognizedAmountWon != null && account.depositWon == null;
-}
-
-export const depositAgainReason =
-  '청약통장에 인정된 납입 금액과 예치금은 다를 수 있습니다. 예치금 조건을 확인하려면 예치금을 입력해 주세요.';
 
 function subscriptionRequirements(profile: Profile): Requirement[] {
   const { subscriptionAccount: account, residence } = profile;
@@ -311,6 +307,4 @@ export const missingForConfirmation = (group: ConfirmationGroup, profile: Profil
     .filter(([, answer]) => answer == null || answer === '')
     .map(([label]) => label);
 
-/** 한국 날짜입니다. 서버도 한국 날짜로 미래 여부를 판단합니다. */
-export const todayInSeoul = () =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+export { todayInSeoul };

@@ -14,12 +14,12 @@ import java.util.Set;
  *
  * <h2>왜 직접 검사하나요?</h2>
  * 이 답변은 자격 판정의 입력입니다. 잘못된 지역 코드나 불가능한 날짜가 저장되면 이후 판정이 틀어지므로
- * 저장 전에 한 곳에서 거절합니다. 또 "생략"과 "null"을 살려야 해서 일반 객체 변환({@code @RequestBody} DTO) 대신
- * JSON 트리를 직접 살펴봅니다({@link GuestAnswers} 설명 참고).
+ * 저장 전에 한 곳에서 거절합니다. 정해진 키 외의 키를 거절하고, 받은 답변을 모양 그대로 저장해야 해서
+ * 일반 객체 변환({@code @RequestBody} DTO) 대신 JSON 트리를 직접 살펴봅니다({@link GuestAnswers} 설명 참고).
  *
  * <h2>공통 규칙</h2>
  * <ul>
- *   <li>모든 항목은 선택입니다. 키가 없거나 값이 null이면 통과하고, 판정 단계에서 NOT_ANSWERED·UNKNOWN이 됩니다.
+ *   <li>모든 항목은 선택입니다. 키가 없거나 값이 null이면 통과하고, 판정 단계에서는 둘 다 미입력(NOT_ANSWERED)입니다.
  *       예외: {@code residence.continuousSince}는 생략만 허용하고 null은 400입니다(배열이어야 함, 테스트로 고정된 현재 동작).</li>
  *   <li>정해진 키 외의 키(오타 포함)는 400입니다. 예: {@code "birthdate"}(소문자 d).</li>
  *   <li>날짜는 {@code YYYY-MM-DD} 형식의 실제 날짜만 허용합니다. 2026-02-30, 0000년은 400입니다.</li>

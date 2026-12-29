@@ -20,6 +20,7 @@ import kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue;
 import kr.co.mycheongyak.integration.sync.application.AnnouncementSyncQueue.Completion;
 import kr.co.mycheongyak.integration.sync.application.ManualAnnouncementSyncService.Source;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -48,6 +49,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 @ActiveProfiles("test")
 @Testcontainers
+@ExtendWith(AwaitStartupRecovery.class)
 class ManualImportContractTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.12-alpine");
@@ -440,8 +442,10 @@ class ManualImportContractTest {
     }
 
     private static AnnouncementBatch batch(String source, String scope, OffsetDateTime at, Outcome outcome, Notice... notices) {
+        // 공고 없이 부르면 "다른 행은 왔고 대상 공고만 빠진" 수집입니다. 0건 수신은 누락 판정을 보류합니다(#418).
+        int received = Math.max(1, notices.length);
         return new AnnouncementBatch(source, new Scope(scope, null, null, Set.of("SEOUL")), at.toInstant(),
-                new Evidence(outcome, notices.length, notices.length, null, null, List.of()),
+                new Evidence(outcome, received, received, null, null, List.of()),
                 List.of(notices), List.of());
     }
 

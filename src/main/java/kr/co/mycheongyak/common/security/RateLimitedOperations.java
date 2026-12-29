@@ -23,7 +23,7 @@ final class RateLimitedOperations {
     private static final Set<String> EMAIL = Set.of("requestPasswordReset", "requestEmailVerification");
     private static final Set<String> TOKEN = Set.of("confirmPasswordReset", "confirmEmailVerification");
     private static final Set<String> COMPUTE = Set.of("analyzeGuestEligibility", "summarizeEligibility", "analyzeScore",
-            "searchRecommendations", "estimateFinances", "listNearbyFacilities");
+            "estimateFinances", "listNearbyFacilities");
     private static final Set<String> EXTERNAL = Set.of("startKakaoLogin", "completeKakaoLogin", "getWalkingRoute");
 
     private final List<Operation> operations;
@@ -80,6 +80,7 @@ final class RateLimitedOperations {
         return switch (id) {
             case "signUp" -> "signup";
             case "requestAnnouncementSync" -> "admin";
+            case "searchRecommendations" -> "recommendation";
             default -> verb == HttpMethod.GET ? "read" : "write";
         };
     }

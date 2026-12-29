@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import type { ConditionCheck, EligibilityResult, Profile } from '../../shared/api/types';
-import { priorityName } from '../../shared/domain/labels';
+import { deferralCauseName, priorityName } from '../../shared/domain/labels';
 import { UNKNOWN } from '../../shared/lib/format';
 import { ExternalLink, ProfileLink, ProfileQuestionLink } from '../../shared/ui/Links';
 import { questionFor } from './profile-question';
@@ -21,14 +21,6 @@ const resultNames: Record<EligibilityResult['status'], string> = {
   MET: '신청 자격 충족',
   NOT_MET: '신청 자격 미충족',
   NEEDS_REVIEW: '추가 확인 필요',
-};
-
-const causeNames: Record<NonNullable<EligibilityResult['deferralCauses']>[number], string> = {
-  USER_INPUT_MISSING: '내 청약 정보에 답하지 않은 항목이 있습니다.',
-  NOTICE_DATA_MISSING: '공고에서 확인하지 못한 정보가 있습니다.',
-  RULE_UNVERIFIED: '아직 검증하지 않은 규칙이 있습니다.',
-  UNSUPPORTED_SUPPLY: '분석을 지원하지 않는 공급 유형입니다.',
-  FUTURE_REFERENCE_DATE: '모집공고일이 아직 오지 않았습니다.',
 };
 
 const unknownNames: Record<NonNullable<ConditionCheck['unknownCause']>, string> = {
@@ -83,8 +75,10 @@ function unknownRankNote(result: EligibilityResult, modelSelected: boolean): str
 interface ConditionProps {
   check: ConditionCheck;
   target: ReturnType<typeof questionFor>;
+  /** 비회원은 통장 답변을 기본 질문에서도 확인할 수 있습니다. */
+  guest: boolean;
 }
-function Condition({ check, target }: ConditionProps) {
+function Condition({ check, target, guest }: ConditionProps) {
   return (
     <li data-condition={check.conditionCode}>
       <div className="condition-title">
@@ -103,6 +97,15 @@ function Condition({ check, target }: ConditionProps) {
           </ProfileQuestionLink>
         </p>
       )}
+      {guest &&
+        check.conditionCode === 'SUBSCRIPTION_ACCOUNT_AMOUNT' &&
+        target?.question === 'confirmation' && (
+          <p>
+            시·군·구나 통장 가입일을 모르면{' '}
+            <ProfileLink restore>기본 질문에서 확인하기</ProfileLink>를 눌러 마지막 질문의 확인 칸을
+            고르고 저장해 주세요.
+          </p>
+        )}
       <ExternalLink url={check.evidenceUrl}>근거 공고문 ↗</ExternalLink>
     </li>
   );
@@ -112,13 +115,27 @@ interface Props {
   result: EligibilityResult;
   /** 청약통장 조건은 주택형을 골라야 판정합니다. */
   modelSelected: boolean;
-  /** 회원의 저장한 답변입니다. 답하지 않은 질문으로 바로 가는 링크를 만듭니다. */
-  profile: Profile | undefined;
+  /** 저장한 답변입니다. 답하지 않은 질문으로 바로 가는 링크를 만듭니다. */
+  profile: Profile;
+  /** 지금 답할 수 있는 항목입니다. 받지 않는 질문으로는 보내지 않습니다. */
+  sections: readonly string[];
+  /** 로그인하지 않고 저장한 답변입니다. */
+  guest?: boolean;
 }
 
-export function EligibilityReport({ result, modelSelected, profile }: Props) {
+export function EligibilityReport({
+  result,
+  modelSelected,
+  profile,
+  sections,
+  guest = false,
+}: Props) {
   const accountSkipped =
     !modelSelected && result.checks.some(({ scope }) => scope === 'SUBSCRIPTION_ACCOUNT');
+  const targetFor = (check: ConditionCheck) => {
+    const target = questionFor(check, result.applicant, profile);
+    return target && sections.includes(target.section) ? target : undefined;
+  };
   const causes = result.deferralCauses ?? [];
   const rankNote = unknownRankNote(result, modelSelected);
   return (
@@ -136,7 +153,7 @@ export function EligibilityReport({ result, modelSelected, profile }: Props) {
       {causes.length > 1 && (
         <ul aria-label="확인이 더 필요한 이유">
           {causes.map((cause) => (
-            <li key={cause}>{causeNames[cause] ?? cause}</li>
+            <li key={cause}>{deferralCauseName(cause)}</li>
           ))}
         </ul>
       )}
@@ -178,7 +195,8 @@ export function EligibilityReport({ result, modelSelected, profile }: Props) {
                 <Condition
                   key={check.conditionCode}
                   check={check}
-                  target={profile && questionFor(check, result.applicant, profile)}
+                  target={targetFor(check)}
+                  guest={guest}
                 />
               ))}
             </ul>

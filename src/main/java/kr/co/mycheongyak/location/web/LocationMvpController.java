@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** 단지와 시설의 공개 ID 형식을 검증합니다. 실제 소속 확인은 위치 서비스가 수행합니다. */
 @RestController
 @RequestMapping("/api/v1/announcements/{announcementId}/complexes/{complexId}/facilities")
-@Profile(ScaffoldingProfiles.DEVELOPMENT)
+@Profile(ScaffoldingProfiles.GUEST_ANALYSIS)
 class LocationMvpController {
     private final LocationMvpService locations;
 

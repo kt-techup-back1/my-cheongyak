@@ -1,4 +1,5 @@
 import type { ConditionCheck, EligibilityResult, Profile } from '../../shared/api/types';
+import { isUnbornEnabled } from '../../shared/config/runtime';
 
 type Section = 'basic' | 'household' | 'housing' | 'income' | 'spouse';
 export interface Target {
@@ -69,6 +70,10 @@ function requirements(code: string, applicant: EligibilityResult['applicant'], p
     confirmed('household'),
   ];
   const members: Question[] = [...family, confirmed('household')];
+  // 동의가 필요한 질문이라 다른 답을 모두 채운 뒤에만 안내합니다.
+  const children: Question[] = isUnbornEnabled()
+    ? [...members, ['household', 'unbornChildCount', profile.unbornChildCount]]
+    : members;
 
   const questions: Record<string, Question[]> = {
     MINIMUM_ADULT_AGE: [own('basic', 'birthDate', person.birthDate)],
@@ -99,8 +104,8 @@ function requirements(code: string, applicant: EligibilityResult['applicant'], p
       confirmed('housing'),
     ],
     FIRST_SINGLE_AREA: members,
-    'SP-MULTI': members,
-    'SP-NEW': members,
+    'SP-MULTI': children,
+    'SP-NEW': children,
     'SP-ELDER': members,
     'SP-MARRY': [
       ['household', 'maritalStatus', profile.maritalStatus],

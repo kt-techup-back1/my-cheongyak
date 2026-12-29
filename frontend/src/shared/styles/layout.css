@@ -5,7 +5,7 @@
 }
 
 /* :not()은 전환 전 규칙과 같은 우선순위를 지키려고 남깁니다. */
-[data-layout] :is(button, input, select, .button):not(.map-pin) {
+[data-layout] :is(button, input, select, .button):not(.map-pin):not(.notice-pin) {
   border-radius: var(--radius-control);
 }
 [data-layout] .calendar-day {
@@ -927,7 +927,7 @@
   margin-block: 0.25rem;
 }
 .notice-eligibility-badge,
-.notice-priority-badge {
+.notice-basis-badge {
   display: inline-flex;
   align-items: center;
   padding: 0.15rem 0.5rem;
@@ -946,16 +946,38 @@
   color: #b91c1c;
   border: 1px solid color-mix(in srgb, #dc2626 35%, transparent);
 }
-.notice-eligibility-badge[data-bucket='review'],
-.notice-eligibility-badge[data-bucket='pending'] {
+.notice-eligibility-badge[data-bucket='review'] {
   background: var(--panel-muted);
   color: var(--muted);
   border: 1px solid var(--line);
 }
-.notice-priority-badge {
+.notice-basis-badge {
   background: var(--panel-muted);
   color: var(--ink);
   border: 1px solid var(--line);
+}
+li:has(> .notice-checks) .notice-row {
+  border-bottom: 0;
+  padding-bottom: 0.4rem;
+}
+.notice-checks {
+  padding: 0 0.95rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.notice-checks summary {
+  width: fit-content;
+  padding-block: 0.3rem;
+  color: var(--primary);
+  font-weight: 650;
+  cursor: pointer;
+}
+.notice-checks ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
 }
 .profile-date-parts {
   display: flex;
@@ -1049,13 +1071,259 @@
 .map-provider a {
   flex-shrink: 0;
 }
-.naver-map {
+.map-stage {
+  position: relative;
+}
+.map-selection {
+  position: absolute;
+  inset: auto 0.75rem 2rem;
+  z-index: 100;
+  display: flex;
+  align-items: start;
+  gap: 0.75rem;
+  max-height: 50%;
+  overflow: auto;
+  padding: 0.6rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.map-selection ul {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.map-selection a {
+  display: block;
+  padding-block: 0.3rem;
+}
+.map-selection-meta {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+.map-selection button {
+  flex-shrink: 0;
+}
+/* 탭하기 전의 지도는 한 손가락 쓸기가 페이지를 움직입니다. SDK가 안쪽 요소에 거는 touch-action: none을
+   덮어씁니다. 두 손가락 확대는 SDK가 받도록 pinch-zoom은 넣지 않습니다(scroll-guard). */
+.kakao-map[data-touch='locked'],
+.kakao-map[data-touch='locked'] * {
+  touch-action: pan-x pan-y !important;
+}
+.map-touch-hint {
+  /* 지도 일부만 화면에 보여도 눈에 띄게 가운데에 둡니다. */
+  position: absolute;
+  inset: 50% 0.75rem auto;
+  translate: 0 -50%;
+  z-index: 100;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  text-align: center;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+}
+.map-touch-hint[data-shown] {
+  visibility: visible;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .map-touch-hint {
+    transition:
+      opacity 150ms ease-out,
+      visibility 150ms;
+  }
+}
+/* 지도 영역은 넘치는 부분을 자르므로 포커스 테두리를 안쪽에 그립니다. */
+.kakao-map:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+/* 지역 말풍선을 보이는 동안 핀은 위치를 지키되 감춥니다. 감춘 핀은 키보드로도 닿지 않습니다. */
+.kakao-map[data-regions] .notice-pin-anchor {
+  display: none;
+}
+.kakao-map .region-bubble {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 3px 10px rgb(28 45 37 / 0.24);
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+}
+.kakao-map .region-bubble-name {
+  font-weight: 800;
+}
+.kakao-map .region-bubble-open {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.kakao-map .region-bubble-upcoming {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.kakao-map .region-bubble-closing {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-small);
+  background: var(--warning-surface);
+  color: var(--warning-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.notice-pin-anchor {
+  position: relative;
+  width: 0;
+  height: 0;
+  overflow: visible;
+}
+.kakao-map .notice-pin {
+  position: absolute;
+  left: 0;
+  bottom: 0.38rem;
+  transform: translateX(-50%);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.05rem;
+  min-width: 3.4rem;
+  min-height: 2.25rem;
+  padding: 0.28rem 0.52rem;
+  border: 1.5px solid var(--surface);
+  border-radius: 0.55rem;
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 3px 10px rgb(28 45 37 / 0.24);
+  font-family: inherit;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease;
+}
+.kakao-map .notice-pin::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid var(--primary);
+  pointer-events: none;
+}
+.kakao-map .notice-pin-area {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.kakao-map .notice-pin-price {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.kakao-map .notice-pin[data-state='unknown'] {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--control-border);
+}
+.kakao-map .notice-pin[data-state='unknown']::after {
+  border-top-color: var(--control-border);
+}
+@media (hover: hover) {
+  .kakao-map .notice-pin:hover:not(:disabled) {
+    background: var(--primary-hover);
+    transform: translateX(-50%) translateY(-2px);
+  }
+  .kakao-map .notice-pin:hover:not(:disabled)::after {
+    border-top-color: var(--primary-hover);
+  }
+  .kakao-map .notice-pin[data-state='unknown']:hover:not(:disabled) {
+    background: var(--control-hover);
+  }
+}
+.kakao-map .notice-pin[data-selected='true'],
+.kakao-map .notice-pin[data-selected='true']:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--on-primary);
+  border-color: var(--surface);
+  box-shadow:
+    0 0 0 2px var(--primary),
+    0 6px 14px rgb(28 45 37 / 0.3);
+}
+.kakao-map .notice-pin[data-selected='true']::after,
+.kakao-map .notice-pin[data-selected='true']:hover:not(:disabled)::after {
+  border-top-color: var(--ink);
+}
+.kakao-map .notice-pin:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kakao-map .notice-pin,
+  .kakao-map .notice-pin:hover:not(:disabled) {
+    transition: none;
+    transform: translateX(-50%);
+  }
+}
+@media (max-width: 40rem) {
+  .kakao-map .notice-pin {
+    min-width: 3rem;
+    padding: 0.24rem 0.44rem;
+  }
+  .kakao-map .notice-pin-area {
+    font-size: 0.68rem;
+  }
+  .kakao-map .notice-pin-price {
+    font-size: 0.78rem;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .kakao-map .notice-pin {
+    border-color: var(--surface);
+    box-shadow: 0 3px 12px rgb(0 0 0 / 0.45);
+  }
+  .kakao-map .notice-pin[data-selected='true'] {
+    box-shadow:
+      0 0 0 2px var(--soft),
+      0 6px 16px rgb(0 0 0 / 0.55);
+  }
+}
+.kakao-map {
+  position: relative;
   width: 100%;
   height: clamp(27rem, 54vh, 34rem);
   background: var(--soft);
 }
 @container service (width <= 40rem) {
-  .naver-map {
+  .kakao-map {
     height: 19rem;
   }
 }
@@ -1187,7 +1455,7 @@
   color: var(--muted);
   font-size: 0.72rem;
 }
-.notice-location .naver-map:not([hidden]) {
+.notice-location .kakao-map:not([hidden]) {
   flex: 1 0 auto;
 }
 .notice-location figcaption {
@@ -1786,6 +2054,28 @@
   min-height: 0;
   margin: 0;
   accent-color: var(--primary);
+}
+.unborn-consent {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.unborn-consent > .note,
+.unborn-consent > .confirm-answers {
+  margin-block: 0;
+}
+.unborn-consent > .note {
+  font-size: 0.88rem;
+}
+.unborn-consent > [role='status']:empty {
+  display: none;
+}
+.unborn-stored {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
 }
 .answer-changes {
   width: 100%;

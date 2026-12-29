@@ -14,12 +14,13 @@ package kr.co.mycheongyak.common.dev;
  *   <tr><td>local</td><td>내 PC + Docker Compose DB</td><td>열림</td><td>열림</td></tr>
  *   <tr><td>shared-dev</td><td>팀 공용 Supabase DB</td><td>열림</td><td>열림</td></tr>
  *   <tr><td>development, test</td><td>개발 서버, 통합 테스트</td><td>열림</td><td>열림</td></tr>
- *   <tr><td>demo</td><td>발표 시연</td><td>닫힘(403)</td><td>계약의 {@code demo.operationIds}에 승인한 API만 표시(현재 공고 목록·상세, 비회원 답변, 자격 분석)</td></tr>
+ *   <tr><td>demo</td><td>발표 시연</td><td>닫힘(403)</td><td>계약의 {@code demo.operationIds}에 승인한 API만 표시(현재 공고 목록·상세, 비회원 답변, 자격 분석. 추천·자격 요약·가점·시설·도보와 가입·로그인은 켜져 있을 때 추가)</td></tr>
  *   <tr><td>(지정 없음)</td><td>운영과 같은 가장 엄격한 기본값</td><td>닫힘(403)</td><td>닫힘(403)</td></tr>
  * </table>
  * <p>가입·로그인은 프로필이 아니라 {@code my-cheongyak.auth.sign-in-enabled} 설정으로 엽니다. 개발·demo는 켜져 있고,
  * 지정 없음(운영)은 demo에서 동작을 검증한 뒤 {@code SIGN_IN_ENABLED=true}로 켭니다.
  * 비회원 임시 답변·자격 분석은 {@code my-cheongyak.guest.api-enabled}로 엽니다. 개발·demo는 켜져 있고 운영은 꺼져 있습니다.
+ * 맞춤 추천·자격 요약·가점·주변 시설·도보 경로도 같은 설정을 따르지만, 운영에서는 설정을 켜도 열리지 않습니다(#378).
  * 관심 공고는 {@code my-cheongyak.alerts.api-enabled}로 엽니다. 개발·demo는 켜져 있고 운영은 꺼져 있습니다.
  * 이메일 확인·비밀번호 재설정은 {@code my-cheongyak.auth.email-enabled}로 따로 엽니다. 개발은 켜져 있고 demo·운영은 꺼져 있습니다.
  *
@@ -42,6 +43,9 @@ public final class ScaffoldingProfiles {
     public static final String DEVELOPMENT = "(local | shared-dev | development | test) & !demo";
     /** Swagger와 API 검증 화면을 여는 환경. 개발 환경 + demo(demo는 승인한 API만 표시). */
     public static final String DOCUMENTATION = "(" + DEVELOPMENT + ") | demo";
+
+    /** 비회원 추천·분석·시설 API를 열 수 있는 환경(#378). 실제 공개는 {@code my-cheongyak.guest.api-enabled}가 정합니다. */
+    public static final String GUEST_ANALYSIS = "(" + DEVELOPMENT + ") | demo";
 
     private ScaffoldingProfiles() { }
 }

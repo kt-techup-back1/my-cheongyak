@@ -37,7 +37,9 @@ import javax.sql.DataSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doReturn;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// 테스트 전체가 한 IP로 300회 넘게 요청해 전체 한도(분당 300회)에 걸립니다(#391). 요청 제한은 검사 대상이 아니라 이 값만 높입니다.
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "my-cheongyak.rate-limit.policies.global.requests=1000")
 @ActiveProfiles("test")
 @Testcontainers
 class HouseholdEligibilityIntegrationTest {
@@ -64,6 +66,66 @@ class HouseholdEligibilityIntegrationTest {
 
     @LocalServerPort
     int port;
+
+    @Test
+    void sameNonHeadRanksSecondOnlyInRegulatedGeneralSupply(@Autowired JdbcTemplate jdbc) throws Exception {
+        var profile = generalProfile("2026-11-13").put("isHouseholder", false);
+        String token = saveGeneralProfile(jdbc, profile);
+        String regulatedPath = generalSupplyPath(jdbc, 33101, "Y");
+        String unregulatedPath = generalSupplyPath(jdbc, 33102, "N");
+
+        var regulated = MemberEligibilityResponseContract.success(post(token, regulatedPath, ORIGIN));
+        var unregulated = MemberEligibilityResponseContract.success(post(token, unregulatedPath, ORIGIN));
+
+        for (var result : java.util.List.of(regulated, unregulated)) {
+            assertThat(result.required("applicant").asString()).isEqualTo("SELF");
+            assertThat(result.required("noticeRuleSetKey").isNull()).isTrue();
+            assertThat(status(result, "SUBSCRIPTION_ACCOUNT_PERIOD")).isEqualTo("MET");
+            assertThat(status(result, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("MET");
+            assertThat(status(result, "DISQUALIFIED_WIN")).isEqualTo("MET");
+        }
+        assertThat(status(regulated, "HOUSEHOLDER")).isEqualTo("NOT_MET");
+        assertThat(status(regulated, "HOUSEHOLD_UNDER_TWO_HOMES")).isEqualTo("MET");
+        assertThat(status(regulated, "NO_RECENT_WIN")).isEqualTo("MET");
+        assertThat(regulated.required("rankGroup").asString()).isEqualTo("SECOND");
+        assertThat(unregulated.required("rankGroup").asString()).isEqualTo("FIRST");
+        for (var check : unregulated.required("checks")) {
+            assertThat(check.required("conditionCode").asString())
+                    .isNotIn("HOUSEHOLDER", "HOUSEHOLD_UNDER_TWO_HOMES", "NO_RECENT_WIN");
+        }
+    }
+
+    // 문래와 같은 공고일·면적을 쓰되 별도 지문으로 공고별 규칙이 선택되지 않게 한다.
+    private static String generalSupplyPath(JdbcTemplate jdbc, long notice, String overheated) {
+        String key = "rank-" + notice;
+        long complex = notice + 10;
+        long supply = notice + 20;
+        long model = notice + 30;
+        jdbc.update("""
+                insert into announcement (id, source, house_manage_no, notice_no, title, region, notice_date,
+                    official_url, source_status, revision, notice_fingerprint, updated_at, last_seen_at,
+                    housing_classification, housing_type, speculative_overheated, adjustment_area)
+                select ?, source, ?, ?, '일반공급 순위 테스트', region, notice_date, official_url, source_status,
+                    1, ?, now(), now(), housing_classification, housing_type, ?, 'N'
+                from announcement where id = 1024
+                """, notice, key, key, "fixture:" + key, overheated);
+        jdbc.update("""
+                insert into notice_complex (id, announcement_id, complex_key, association_status, name, address)
+                select ?, ?, ?, association_status, name, address from notice_complex where announcement_id = 1024
+                """, complex, notice, key);
+        jdbc.update("insert into announcement_supply (id, announcement_id, type) values (?, ?, 'GENERAL')", supply, notice);
+        jdbc.update("""
+                insert into housing_model (id, announcement_id, notice_complex_id, model_key, model_no, name,
+                    exclusive_area_m2, top_price_won, special_household_total, source_supply_counts)
+                select ?, ?, ?, model_key, model_no, name, exclusive_area_m2, top_price_won,
+                    special_household_total, source_supply_counts from housing_model where id = 3101
+                """, model, notice, complex);
+        jdbc.update("""
+                insert into housing_model_supply (announcement_id, housing_model_id, supply_id, household_count, status)
+                values (?, ?, ?, 51, 'CONFIRMED')
+                """, notice, model, supply);
+        return notice + "/supplies/" + supply + "/eligibility?housingModelId=" + model;
+    }
 
     @Test
     void incompleteApplicantProfileCanAnalyzeAllSpecialSupplies(@Autowired JdbcTemplate jdbc) throws Exception {

@@ -24,7 +24,8 @@ public record ManualImportRun(long requestId, UUID token) {
         MYHOME_MAIN(true, "MYHOME"),
         LH_NEW(true, "LH"),
         LH_DETAIL(false, "LH"),
-        LH_SUPPLY(false, "LH");
+        LH_SUPPLY(false, "LH"),
+        LH_PRESUBSCRIPTION(true, "LH_PRESUBSCRIPTION");
 
         private final boolean required;
         private final java.util.Set<String> sources;
@@ -40,13 +41,6 @@ public record ManualImportRun(long requestId, UUID token) {
 
         public boolean required() {
             return required;
-        }
-
-        public boolean applyHome() {
-            return switch (this) {
-                case APPLYHOME_MAIN, APPLYHOME_REMAINING, APPLYHOME_OPTIONAL -> true;
-                case MYHOME_MAIN, LH_NEW, LH_DETAIL, LH_SUPPLY -> false;
-            };
         }
     }
 }

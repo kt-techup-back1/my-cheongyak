@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation, type Location } from 'react-router';
+import { isSignInEnabled } from '../config/runtime';
 import { safeExternalUrl } from '../lib/links';
 
 export function ExternalLink({ url, children }: { url?: string | null; children: ReactNode }) {
@@ -10,6 +11,13 @@ export function ExternalLink({ url, children }: { url?: string | null; children:
     </a>
   ) : null;
 }
+
+/** 입력하던 내용은 화면 메모리에만 있으므로, 잃지 않도록 처리방침은 항상 새 창으로 엽니다. */
+export const PrivacyLink = () => (
+  <Link to="/privacy" target="_blank" rel="noopener">
+    개인정보 처리방침(새 창)
+  </Link>
+);
 
 export function BackLink({ to, children }: { to: string; children: string }) {
   return (
@@ -45,7 +53,7 @@ interface ProfileQuestionLinkProps {
   children: ReactNode;
 }
 
-/** 회원이 질문 하나에 바로 답하고, 저장하면 보던 화면으로 돌아옵니다. */
+/** 질문 하나에 바로 답하고, 저장하면 보던 화면으로 돌아옵니다. */
 export function ProfileQuestionLink({ section, question, children }: ProfileQuestionLinkProps) {
   const { pathname, search } = useLocation();
   const state: ReturnState = { returnTo: pathname + search };
@@ -68,5 +76,7 @@ const accountScreens = ['/account', '/account/password', '/signup'];
 export function AccountLink({ to = '/account', ...props }: AccountLinkProps) {
   const { pathname, search, state } = useLocation() as Location<ReturnState | null>;
   const returnTo = accountScreens.includes(pathname) ? state?.returnTo : pathname + search;
+  // 계정 화면으로 가는 길은 모두 이 링크를 거칩니다.
+  if (!isSignInEnabled()) return null;
   return <Link {...props} to={to} state={returnTo ? { returnTo } : null} />;
 }
