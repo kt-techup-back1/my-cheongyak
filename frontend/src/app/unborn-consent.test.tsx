@@ -174,7 +174,7 @@ it('다자녀 조건에 태아 수만 비어 있으면 동의 질문으로 보�
   await waitFor(() => expect(consent).toHaveFocus());
 });
 
-const next = () => button('저장 후 계속');
+const next = () => button('계속');
 /** 생년월일 → 지역 → 해외 체류 다음이 태아 수입니다. */
 async function openGuestQuestion() {
   const opened = openScreen('/profile');

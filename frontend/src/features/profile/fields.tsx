@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useController, type Control } from 'react-hook-form';
 import { guestUnbornRetention } from '../../shared/domain/guest-answers';
+import { todayInSeoul } from '../../shared/lib/format';
 import { UnbornChildField } from '../../shared/ui/UnbornChildField';
 import { isEmptyDate, toIsoDate, type ProfileValues } from './answers';
 import type { Question } from './questions';
@@ -22,11 +23,18 @@ const units = [
 function DateField({ question, control, disabled }: FieldProps<'date'>) {
   const { field } = useController({ control, name: question.name });
   const first = useRef<HTMLInputElement>(null);
-  const invalid = !isEmptyDate(field.value) && !toIsoDate(field.value);
+  const iso = toIsoDate(field.value);
+  // 생년월일·거주 시작일·통장 가입일은 모두 지난 날짜입니다.
+  const problem =
+    !iso && !isEmptyDate(field.value)
+      ? '연·월·일을 올바르게 입력해 주세요.'
+      : iso && iso > todayInSeoul()
+        ? '오늘이나 그 이전 날짜를 입력해 주세요.'
+        : '';
   // 세 칸을 함께 검사한 결과를 브라우저 기본 안내로 보여줍니다.
   useEffect(() => {
-    first.current?.setCustomValidity(invalid ? '연·월·일을 올바르게 입력해 주세요.' : '');
-  }, [invalid]);
+    first.current?.setCustomValidity(problem);
+  }, [problem]);
   return (
     <div className="profile-date-parts">
       {units.map(([part, unit, placeholder]) => (

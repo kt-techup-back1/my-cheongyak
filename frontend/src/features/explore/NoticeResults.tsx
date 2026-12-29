@@ -9,7 +9,13 @@ interface NoticeResultsProps {
 
 export function NoticeResults({ items, highlighted }: NoticeResultsProps) {
   if (!items.length) {
-    return <p className="variant-empty">이 페이지에는 검색 조건에 맞는 공고가 없습니다.</p>;
+    return (
+      <p className="variant-empty">
+        이 페이지에는 검색 조건에 맞는 공고가 없습니다. 공고명과 공급 방식은 이 페이지 안에서만
+        찾습니다. 다른 페이지로 넘기거나 <Link to="/profile">내 조건을 입력</Link>하면 전체 공고에서
+        찾을 수 있습니다.
+      </p>
+    );
   }
   return (
     <ul className="notice-list">

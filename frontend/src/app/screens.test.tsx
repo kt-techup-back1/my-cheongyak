@@ -27,7 +27,7 @@ afterAll(() => server.close());
 
 /** 답변 화면은 저장한 답변을 조회하는 동안 입력을 잠급니다. */
 const ready = () =>
-  waitFor(() => expect(screen.getByRole('button', { name: '저장 후 계속' })).toBeEnabled());
+  waitFor(() => expect(screen.getByRole('button', { name: '계속' })).toBeEnabled());
 const failWith = (path: string, status: number, code: string, headers?: Record<string, string>) =>
   server.use(http.all(path, () => HttpResponse.json({ code }, { status, headers })));
 
@@ -93,6 +93,72 @@ it('목록을 불러오는 중에 지역을 바꿔도 새 지역으로 다시 �
   expect(regions).toEqual([null, 'GYEONGGI']);
 });
 
+it('검색어로 시·도 이름만 적으면 그 지역의 전체 공고에서 찾고, 지우면 전체로 돌아온다', async () => {
+  const regions: (string | null)[] = [];
+  server.use(
+    http.get('/api/v1/announcements', ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const region = params.get('region');
+      regions.push(region);
+      return HttpResponse.json({
+        items: [],
+        page: Number(params.get('page')),
+        size: 20,
+        totalElements: region ? 204 : 1163,
+      });
+    }),
+  );
+  const { user } = open('/explore');
+  await screen.findByText(/조회된 공고 1,163건/);
+  const keyword = screen.getByRole('searchbox');
+  await user.type(keyword, '서울');
+  await screen.findByText(/조회된 공고 204건/);
+  expect(screen.getByText(/'서울'은 지역으로 찾았습니다/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '다음' }));
+  await waitFor(() => expect(regions).toHaveLength(3));
+  await user.clear(keyword);
+  await screen.findByText(/조회된 공고 1,163건/);
+  expect(regions).toEqual([null, 'SEOUL', 'SEOUL', null]);
+});
+
+it('공고명이 이 페이지에 없으면 전체 공고에서 찾는 방법을 알린다', async () => {
+  const { user } = open('/explore');
+  await screen.findByText(/조회된 공고/);
+  await user.type(screen.getByRole('searchbox'), '없는공고이름');
+  const empty = await screen.findByText(/이 페이지에는 검색 조건에 맞는 공고가 없습니다/);
+  expect(empty).toHaveTextContent('이 페이지 안에서만');
+  expect(within(empty).getByRole('link', { name: '내 조건을 입력' })).toHaveAttribute(
+    'href',
+    '/profile',
+  );
+});
+
+it('지난 날짜를 묻는 질문에 오늘 이후 날짜를 넣으면 다음으로 넘어가지 않는다', async () => {
+  const { user } = open('/profile');
+  await ready();
+  const year = screen.getByLabelText<HTMLInputElement>('생년월일 년');
+  await user.type(year, '2099');
+  await user.type(screen.getByLabelText('생년월일 월'), '05');
+  await user.type(screen.getByLabelText('생년월일 일'), '20');
+  expect(year.validationMessage).toBe('오늘이나 그 이전 날짜를 입력해 주세요.');
+  await user.click(screen.getByRole('button', { name: '계속' }));
+  expect(screen.getByLabelText('생년월일 년')).toBeInTheDocument();
+  await user.clear(year);
+  await user.type(year, '1999');
+  expect(year.validationMessage).toBe('');
+});
+
+it.each([
+  [400, 'BAD_REQUEST'],
+  [404, 'ANNOUNCEMENT_NOT_FOUND'],
+])('없는 공고 번호(%s)는 다시 시도하라고 하지 않는다', async (status, code) => {
+  failWith('/api/v1/announcements/0', status, code);
+  open('/notice/0');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '해당 번호의 공고를 찾을 수 없습니다.',
+  );
+});
+
 it('화면을 옮기면 본문으로 초점을 옮기고 현재 메뉴를 표시한다', async () => {
   const { user, router } = open('/');
   expect(document.body).toHaveFocus();
@@ -120,7 +186,7 @@ it('답변을 입력해 저장하고, 고치면 수정으로 보낸다', async (
   await user.type(screen.getByLabelText('생년월일 년'), '1999');
   await user.type(screen.getByLabelText('생년월일 월'), '04');
   await user.type(screen.getByLabelText('생년월일 일'), '20');
-  const next = () => user.click(screen.getByRole('button', { name: '저장 후 계속' }));
+  const next = () => user.click(screen.getByRole('button', { name: '계속' }));
   await next();
   await user.click(screen.getByRole('radio', { name: '경기도' }));
   await user.click(screen.getByRole('button', { name: /뒤로/ }));
@@ -147,7 +213,7 @@ async function fillAnswers(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('생년월일 월'), '04');
   await user.type(screen.getByLabelText('생년월일 일'), '20');
   while (!screen.queryByRole('button', { name: '임시 저장' })) {
-    await user.click(screen.getByRole('button', { name: '저장 후 계속' }));
+    await user.click(screen.getByRole('button', { name: '계속' }));
   }
 }
 const sent = (method: string) =>
@@ -194,7 +260,7 @@ it('빈 답변은 서버로 보내지 않는다', async () => {
   const { user } = open('/profile');
   await ready();
   for (let step = 0; step < 5; step += 1) {
-    await user.click(screen.getByRole('button', { name: '저장 후 계속' }));
+    await user.click(screen.getByRole('button', { name: '계속' }));
   }
   await user.click(screen.getByRole('button', { name: '임시 저장' }));
   await screen.findByText('항목을 하나 이상 입력해 주세요.');

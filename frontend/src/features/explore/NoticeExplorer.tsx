@@ -6,12 +6,11 @@ import { inspection, useInspectionContext } from '../../shared/inspection/port';
 import { countText } from '../../shared/lib/format';
 import { LoadingRows } from '../../shared/ui/Feedback';
 import { SingleDropdown } from '../../shared/ui/SingleDropdown';
-import { filterNotices, serverRegion } from './filter-notices';
+import { filterNotices, keywordRegion, listRegion } from './filter-notices';
 import { MatchResults } from './MatchResults';
 import { NoticeFilterPanel } from './NoticeFilterPanel';
 import { NoticeMap } from './NoticeMap';
 import { NoticeResults } from './NoticeResults';
-import { keywordRegion } from './recommendation-filter';
 import { regionSummaryAllowed } from './region-summary';
 import { RetryButton } from './RetryButton';
 import {
@@ -89,15 +88,13 @@ export function NoticeExplorer() {
   const checking = source === 'checking';
   // 비회원은 답변이 있는지 확인하는 동안 공개 목록도 함께 요청해 기다리는 시간을 줄입니다.
   const open = useNoticeList(
-    serverRegion(search.region),
+    listRegion(search),
     !personal && (!checking || status === 'signedOut'),
   );
   const matches = useRecommendations(search, status, personal);
   const viewSwitch = useRef<HTMLDivElement>(null);
 
-  const reload = personal
-    ? matches.reload
-    : () => open.load(open.page, serverRegion(search.region));
+  const reload = personal ? matches.reload : () => open.load(open.page, listRegion(search));
   useInspectionContext(
     ['detail', personal ? 'recommendations' : 'list', 'map'],
     personal ? { recommendations: reload } : { list: reload },
@@ -135,10 +132,10 @@ export function NoticeExplorer() {
     if (Object.keys(change).some((key) => key !== 'query')) {
       matches.searchNow(change.query ?? search.query);
     }
-    if (!personal) reloadForRegion(change.region ?? search.region);
+    if (!personal) reloadForRegion({ ...search, ...change });
   }
-  function reloadForRegion(labels: string[]) {
-    const region = serverRegion(labels);
+  function reloadForRegion(next: Pick<NoticeFilters, 'region' | 'query'>) {
+    const region = listRegion(next);
     const reloadable = open.list.source === 'backend' || open.list.source === 'loading';
     if (reloadable && region !== open.region) open.load(0, region);
   }
@@ -151,7 +148,7 @@ export function NoticeExplorer() {
     ? JSON.stringify([page, search.query, search.region, search.supply, search.group])
     : `${open.region}:${page}`;
   const goTo = (next: number) =>
-    personal ? matches.goTo(next) : open.load(next, serverRegion(search.region));
+    personal ? matches.goTo(next) : open.load(next, listRegion(search));
 
   function renderResults() {
     if (checking) return <LoadingRows />;
@@ -183,13 +180,13 @@ export function NoticeExplorer() {
 
   function sourceNote() {
     if (checking) return publicNotes.loading;
-    if (!personal) {
-      return (listSource === 'backend' && reasonNotes[source]) || publicNotes[listSource];
-    }
-    const region = keywordRegion(search, matches.keyword);
-    return listSource === 'backend' && region
-      ? `${personalNotes.backend} '${matches.keyword.trim()}'은 지역으로 찾았습니다.`
-      : personalNotes[listSource];
+    const note = personal
+      ? personalNotes[listSource]
+      : (listSource === 'backend' && reasonNotes[source]) || publicNotes[listSource];
+    const keyword = personal ? matches.keyword : search.query;
+    return listSource === 'backend' && keywordRegion(search, keyword)
+      ? `${note} '${keyword.trim()}'은 지역으로 찾았습니다.`
+      : note;
   }
 
   const typing = personal && matches.typing;
@@ -239,7 +236,7 @@ export function NoticeExplorer() {
           onClick={() => {
             resetFilters();
             matches.searchNow('');
-            if (!personal) reloadForRegion([]);
+            if (!personal) reloadForRegion({ region: [], query: '' });
           }}
         >
           조건 초기화

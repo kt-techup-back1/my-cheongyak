@@ -249,7 +249,7 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
           )}
           <div className="form-actions">
             <button key={last ? 'save' : 'next'} className="button" type="submit" disabled={busy}>
-              {last ? '임시 저장' : '저장 후 계속'}
+              {last ? '임시 저장' : '계속'}
             </button>
           </div>
         </form>
