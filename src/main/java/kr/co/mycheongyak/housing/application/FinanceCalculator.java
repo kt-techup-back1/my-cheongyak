@@ -77,8 +77,8 @@ final class FinanceCalculator {
             contractSource = FinanceResultContractSource.USER_ASSUMPTION;
         }
         if (evidence.price().superseded()) {
-            boolean hasAmounts = price != null || !official.isEmpty();
-            notes.add(hasAmounts ? SUPERSEDED + " 표시한 금액은 정정 전 공고 기준입니다." : SUPERSEDED);
+            boolean hasOfficialAmounts = price != null || official.stream().anyMatch(row -> row.amountWon() != null);
+            notes.add(hasOfficialAmounts ? SUPERSEDED + " 공고에서 가져온 금액은 정정 전 공고 기준입니다." : SUPERSEDED);
         }
         if (officialContract != null && input.assumedContractWon() != null) {
             notes.add("입력한 계약금 대신 공고에서 확인한 공식 계약금을 적용했습니다.");

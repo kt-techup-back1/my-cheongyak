@@ -125,7 +125,39 @@ class FinanceEstimateApiTest {
         var body = estimate(EXAMPLE);
 
         assertThat(body.path("priceWon").longValue()).isEqualTo(400_000_000L);
-        assertThat(body.path("notes").toString()).contains("정정 전 공고 기준");
+        assertThat(body.path("notes").toString()).contains("공고에서 가져온 금액은 정정 전 공고 기준입니다.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void supersededScheduleWithOnlyDueDateDoesNotExplainAmountBasis(boolean assumesContract) throws Exception {
+        jdbc.update("update announcement set superseded_by_announcement_id = 2 where id = 1");
+        jdbc.update("update housing_model set top_price_won = null where id = 11");
+        installment(1, 1, "CONTRACT", null, "UNKNOWN");
+
+        var body = estimate(assumesContract ? "{\"assumedContractWon\":40000000}" : "{}");
+
+        assertThat(body.path("priceWon").isNull()).isTrue();
+        assertThat(body.path("paymentSchedule")).singleElement().satisfies(row -> {
+            assertThat(row.path("amountWon").isNull()).isTrue();
+            assertThat(row.path("dueConditionText").asString()).isEqualTo("입주지정기간");
+        });
+        assertThat(body.path("contractSource").asString()).isEqualTo(assumesContract ? "USER_ASSUMPTION" : "UNKNOWN");
+        assertThat(body.path("notes").toString()).contains("최신 공고를 확인").doesNotContain("정정 전 공고 기준");
+    }
+
+    @Test
+    void supersededInstallmentAmountKeepsAmountBasisWithoutSalePrice() throws Exception {
+        jdbc.update("update announcement set superseded_by_announcement_id = 2 where id = 1");
+        jdbc.update("update housing_model set top_price_won = null where id = 11");
+        installment(1, 1, "CONTRACT", 40_000_000L, "CONFIRMED");
+
+        var body = estimate("{}");
+
+        assertThat(body.path("priceWon").isNull()).isTrue();
+        assertThat(body.path("paymentSchedule")).singleElement()
+                .satisfies(row -> assertThat(row.path("amountWon").longValue()).isEqualTo(40_000_000L));
+        assertThat(body.path("notes").toString()).contains("공고에서 가져온 금액은 정정 전 공고 기준입니다.");
     }
 
     @Test
