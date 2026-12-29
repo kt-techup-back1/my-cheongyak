@@ -13,7 +13,6 @@ x-scaffolding-contract:
     after: applicable-input-and-security-guards
     response: {$ref: '#/components/responses/ScaffoldingNotImplemented'}
     operationIds:
-    - listAnnouncementMapPins
     - getCalendarSummary
     - getCalendarDay
     - getDashboard
