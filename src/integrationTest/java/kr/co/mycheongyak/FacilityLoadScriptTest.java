@@ -94,7 +94,7 @@ class FacilityLoadScriptTest {
         assertThat(jdbc.queryForList("select source_key || name from facility order by 1", String.class))
                 .containsExactly("1가", "2같은 건물", "3나");
         assertThat(result.getStdout()).contains("park|서울·경기 밖|1", "park|좌표 없음|2",
-                "park|범위 밖 좌표|2", "park|키·이름 없음|1", "park|같은 키 중복|1");
+                "park|범위 밖 좌표|2", "park|이름 없음|1", "park|같은 키 중복|1");
     }
 
     @Test
@@ -120,11 +120,72 @@ class FacilityLoadScriptTest {
         assertThat(count("park")).isZero();
     }
 
+    @Test
+    void preservesExistingFacilityAndCacheWhenItsKeyStillAppearsWithInvalidCoordinates() throws Exception {
+        assertSucceeds(load(valid(1, 20)));
+        long preservedId = id("1");
+        long removedId = id("2");
+        jdbc.update("""
+                insert into walking_route_cache (complex_id, facility_id, distance_meters, duration_seconds,
+                    provider, fetched_at, expires_at)
+                select ?, id, 1, 1, 'KAKAO_WALK', now(), now() from facility where id in (?, ?)
+                """, complex("preserved-facility"), preservedId, removedId);
+        var before = jdbc.queryForMap("select * from facility where id = ?", preservedId);
+
+        var refresh = valid(3, 20);
+        refresh.add(park("1", "경기", "좌표가 빠진 새 입력", "", "127.1"));
+        refresh.add(park("21", "경기", "새 공원", "37.4", "127.1"));
+        var result = load(refresh);
+
+        assertSucceeds(result);
+        assertThat(result.getStdout()).contains("park|좌표 없음|1");
+        assertThat(jdbc.queryForMap("select * from facility where id = ?", preservedId)).isEqualTo(before);
+        assertThat(jdbc.queryForList("select facility_id from walking_route_cache", Long.class))
+                .containsExactly(preservedId);
+        assertThat(jdbc.queryForList("select id from facility where id = ?", Long.class, removedId)).isEmpty();
+        assertThat(id("21")).isPositive();
+    }
+
+    @Test
+    void refusesSnapshotWithWhitespaceOnlyIdentifierAndKeepsExistingRows() throws Exception {
+        assertSucceeds(load(valid(1, 10)));
+        var before = jdbc.queryForList(SNAPSHOT);
+        var snapshot = valid(2, 10);
+        snapshot.add(park("  ", "경기", "식별자를 잃은 공원", "37.4", "127.1"));
+
+        var result = load(snapshot);
+
+        assertThat(result.getExitCode()).isNotZero();
+        assertThat(result.getStderr()).contains("원본 식별자");
+        assertThat(jdbc.queryForList(SNAPSHOT)).isEqualTo(before);
+    }
+
+    @Test
+    void preservesPreviouslyImportedParkKeysThatRequireManualReconciliation() throws Exception {
+        String source = "data.go.kr/15012890";
+        jdbc.update("""
+                insert into facility (source, source_key, category, name, latitude, longitude, fetched_at)
+                values (?, '123-1#마루', 'PARK', '마루', 37.4, 127.1, now()),
+                       (?, '456-2', 'PARK', '공원', 37.5, 126.9, now())
+                """, source, source);
+        var before = jdbc.queryForList(SNAPSHOT);
+
+        var result = load(rows(row(source, "123-1", "PARK", "경기", "마루", "37.4", "127.1"),
+                row(source, "456-2", "PARK", "서울", "공원", "37.5", "126.9"),
+                row("bus", "1", "BUS_STOP", "서울", "정류장", "37.5", "126.9"),
+                row("bus", "2", "BUS_STOP", "경기", "정류장", "37.4", "127.1")), "-v", "allow_shrink=1");
+
+        assertSucceeds(result);
+        assertThat(result.getStderr()).contains("이전 방식의 공원 키");
+        assertThat(jdbc.queryForList(SNAPSHOT)).filteredOn(row -> source.equals(row.get("source"))).isEqualTo(before);
+        assertThat(count("bus")).isEqualTo(2);
+    }
+
     /** 10%까지는 폐업·이전으로 보고 지웁니다. 행이 적으면 한 행도 10%를 넘으므로 사람이 확인하게 합니다. */
     @Test
     void removesVanishedFacilitiesUpToTenPercentOnly() throws Exception {
         assertSucceeds(load(valid(1, 20)));
-        long complex = complex();
+        long complex = complex("vanished-facilities");
         jdbc.update("""
                 insert into walking_route_cache (complex_id, facility_id, distance_meters, duration_seconds,
                     provider, fetched_at, expires_at)
@@ -205,12 +266,12 @@ class FacilityLoadScriptTest {
                 "2026-12-29T00:00:00+00:00");
     }
 
-    private static long complex() {
+    private static long complex(String noticeNo) {
         long announcement = jdbc.queryForObject("""
                 insert into announcement (source, house_manage_no, notice_no, title, region, notice_date,
                     source_status, revision, notice_fingerprint, updated_at, last_seen_at)
-                values ('MYHOME', 'f', 'f', '공고', 'SEOUL', date '2026-12-10', 'ACTIVE', 1, 'f', now(), now())
-                returning id""", Long.class);
+                values ('MYHOME', ?, ?, '공고', 'SEOUL', date '2026-12-10', 'ACTIVE', 1, 'f', now(), now())
+                returning id""", Long.class, noticeNo, noticeNo);
         return jdbc.queryForObject("""
                 insert into notice_complex (announcement_id, complex_key, association_status, name)
                 values (?, 'f', 'VERIFIED', '단지') returning id""", Long.class, announcement);

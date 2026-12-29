@@ -15,12 +15,16 @@ import re
 import sys
 import xml.etree.ElementTree as ElementTree
 import zipfile
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
 COLUMNS = ('source', 'source_key', 'category', 'region', 'name', 'latitude', 'longitude', 'fetched_at')
 SHOP_CATEGORIES = {'G20405': 'CONVENIENCE_STORE', 'G20404': 'SUPERMARKET', 'R10307': 'GYM'}
+
+
+class ParkIdentityConflict(ValueError):
+    """공원 원본 전체를 보류해야 하는 식별자 충돌입니다."""
 
 
 def clean(value):
@@ -40,12 +44,33 @@ def pick(row, *names):
     return values
 
 
-def csv_rows(binary, encoding):
-    reader = csv.DictReader(io.TextIOWrapper(binary, encoding, newline=''), strict=True)
-    for row in reader:
-        if None in row or None in row.values():
-            raise ValueError(f'{reader.line_num}번째 줄의 열 수가 머리글과 다릅니다')
-        yield row
+def identifier(row, *columns):
+    parts = tuple(map(clean, pick(row, *columns)))
+    missing = [column for column, part in zip(columns, parts) if not part]
+    if missing:
+        raise ValueError(f'원본 식별자가 비었습니다: {", ".join(missing)}')
+    return '-'.join(parts)
+
+
+def csv_rows(binary, encoding, required, label):
+    with io.TextIOWrapper(binary, encoding, newline='') as text:
+        reader = csv.DictReader(text, strict=True)
+        header = reader.fieldnames
+        if not header:
+            raise ValueError(f'{label}: 머리글이 없습니다')
+        if len(header) != len(set(header)):
+            raise ValueError(f'{label}: 머리글에 중복 열이 있습니다')
+        missing = [column for column in required if column not in header]
+        if missing:
+            raise ValueError(f'{label}: 필수 열이 없습니다: {", ".join(missing)}')
+        seen = False
+        for row in reader:
+            if None in row or None in row.values():
+                raise ValueError(f'{label}: {reader.line_num}번째 줄의 열 수가 머리글과 다릅니다')
+            seen = True
+            yield row
+        if not seen:
+            raise ValueError(f'{label}: 데이터 행이 없습니다')
 
 
 def json_rows(path):
@@ -57,14 +82,15 @@ def json_rows(path):
 
 def members(bundle, *patterns):
     """ZIP 안에서 이름이 맞는 파일을 하나씩 찾습니다. 압축을 디스크에 풀지 않습니다."""
-    names = {}
+    names = []
     for item in bundle.infolist():
         name = item.filename
         if not item.flag_bits & 0x800:  # UTF-8 표시가 없으면 한글 Windows 이름입니다.
             name = name.encode('cp437', 'replace').decode('cp949', 'replace')
-        names[name] = item
+        if not item.is_dir():
+            names.append((item, name))
     for pattern in patterns:
-        found = [item for name, item in names.items() if re.search(pattern, name)]
+        found = [(item, name) for item, name in names if re.search(pattern, name)]
         if len(found) != 1:
             raise ValueError(f'ZIP에서 {pattern} 파일을 하나로 정할 수 없습니다 ({len(found)}개)')
         yield found[0]
@@ -89,77 +115,87 @@ def rail(path, dropped):
     header = table[0]
     for cells in table[1:]:
         row = {name: cells.get(column, '') for column, name in header.items()}
-        number, name, line, line_name, latitude, longitude, operator, address = pick(
-            row, '역번호', '역사명', '노선번호', '노선명', '역위도', '역경도', '운영기관명', '역사도로명주소')
+        key = identifier(row, '노선번호', '노선명', '역번호')
+        name, line_name, latitude, longitude, operator, address = pick(
+            row, '역사명', '노선명', '역위도', '역경도', '운영기관명', '역사도로명주소')
         # 구리도시공사의 세 역은 주소가 '인창동 …'처럼 시·도 없이 적혀 있습니다.
         place = '경기' if clean(operator) == '구리도시공사' else region(address)
-        yield (f'{clean(line)}-{clean(line_name)}-{clean(number)}', 'SUBWAY', place,
-               f'{clean(name)} ({clean(line_name)})', latitude, longitude)
+        display_name = f'{clean(name)} ({clean(line_name)})' if clean(name) else ''
+        yield key, 'SUBWAY', place, display_name, latitude, longitude
 
 
 def bus(path, dropped):
+    columns = ('정류장번호', '정류장명', '위도', '경도', '도시코드', '도시명')
     with path.open('rb') as file:
-        for row in csv_rows(file, 'cp949'):
-            number, name, latitude, longitude, city, city_name = pick(
-                row, '정류장번호', '정류장명', '위도', '경도', '도시코드', '도시명')
+        for row in csv_rows(file, 'cp949', columns, path.name):
+            _, name, latitude, longitude, _, city_name = pick(row, *columns)
             if '(미정차)' in name:
                 dropped['버스가 서지 않는 (미정차) 지점'] += 1
                 continue
-            yield f'{clean(city)}-{clean(number)}', 'BUS_STOP', region(city_name), name, latitude, longitude
+            yield identifier(row, '도시코드', '정류장번호'), 'BUS_STOP', region(city_name), name, latitude, longitude
 
 
 def shops(path, dropped):
+    columns = ('상가업소번호', '상호명', '지점명', '상권업종소분류코드', '시도명', '위도', '경도')
     with zipfile.ZipFile(path) as bundle:
-        for member in members(bundle, r'_서울_\d+\.csv$', r'_경기_\d+\.csv$'):
+        for member, name_in_zip in members(bundle, r'_서울_\d+\.csv$', r'_경기_\d+\.csv$'):
             with bundle.open(member) as file:
-                for row in csv_rows(file, 'utf-8-sig'):
-                    key, name, branch, code, city, latitude, longitude = pick(
-                        row, '상가업소번호', '상호명', '지점명', '상권업종소분류코드', '시도명', '위도', '경도')
+                for row in csv_rows(file, 'utf-8-sig', columns, name_in_zip):
+                    _, name, branch, code, city, latitude, longitude = pick(row, *columns)
                     if code in SHOP_CATEGORIES:
-                        yield key, SHOP_CATEGORIES[code], region(city), f'{name} {branch}', latitude, longitude
+                        display_name = f'{name} {branch}' if clean(name) else ''
+                        yield identifier(row, '상가업소번호'), SHOP_CATEGORIES[code], region(city), display_name, latitude, longitude
 
 
 def health(path, dropped):
+    columns = ('암호화요양기호', '요양기관명', '시도코드명', '좌표(X)', '좌표(Y)')
     with zipfile.ZipFile(path) as bundle:
-        for member in members(bundle, r'병원정보서비스', r'약국정보서비스'):
+        for member, name_in_zip in members(bundle, r'병원정보서비스', r'약국정보서비스'):
             with bundle.open(member) as file:
-                for row in csv_rows(file, 'cp949'):
-                    key, name, city, longitude, latitude = pick(
-                        row, '암호화요양기호', '요양기관명', '시도코드명', '좌표(X)', '좌표(Y)')
-                    yield key, 'MEDICAL', region(city), name, latitude, longitude
+                for row in csv_rows(file, 'cp949', columns, name_in_zip):
+                    _, name, city, longitude, latitude = pick(row, *columns)
+                    yield identifier(row, '암호화요양기호'), 'MEDICAL', region(city), name, latitude, longitude
 
 
 def school(path, dropped):
     for row in json_rows(path):
-        key, name, kind, status, office, latitude, longitude = pick(
+        _, name, kind, status, office, latitude, longitude = pick(
             row, 'SCHOOL_ID', 'SCHOOL_NM', 'SCHOOL_SE', 'OPER_STTUS', 'CDDC_NM', 'LATITUDE', 'LONGITUDE')
         if kind != '초등학교':
             continue
         if status != '운영':
             dropped['운영 중이 아닌 초등학교'] += 1
             continue
-        yield key, 'ELEMENTARY_SCHOOL', region(office), name, latitude, longitude
+        yield identifier(row, 'SCHOOL_ID'), 'ELEMENTARY_SCHOOL', region(office), name, latitude, longitude
 
 
 def parks(path, dropped):
-    rows = [pick(row, 'INSTT_CODE', 'MANAGE_NO', 'INSTT_NM', 'PARK_NM', 'LATITUDE', 'LONGITUDE')
-            for row in json_rows(path)]
-    places = {}
-    for office, number, _, _, latitude, longitude in rows:
-        places.setdefault((office, number), set()).add((latitude, longitude))
-    for office, number, office_name, name, latitude, longitude in rows:
-        key = f'{clean(office)}-{clean(number)}'
-        if len(places[office, number]) > 1:  # 관리번호는 같지만 위치가 다른 공원입니다.
-            key += f'#{clean(name)}'
-        yield key, 'PARK', region(office_name), name, latitude, longitude
+    seen, conflicts = {}, set()
+    positions = defaultdict(list)
+    for position, row in enumerate(json_rows(path), start=1):
+        key = identifier(row, 'INSTT_CODE', 'MANAGE_NO')
+        positions[key].append(position)
+        office_name, name, latitude, longitude = pick(row, 'INSTT_NM', 'PARK_NM', 'LATITUDE', 'LONGITUDE')
+        place = region(office_name)
+        # 주소·이름·좌표는 중복 확인에만 씁니다. 변할 수 있어 식별자에는 넣지 않습니다.
+        address = (clean(row.get('RDNMADR')), clean(row.get('LNMADR')))
+        details = (place, clean(name), clean(latitude), clean(longitude), address)
+        previous = seen.setdefault(key, details)
+        if previous != details and (place or previous[0]):
+            conflicts.add(key)
+    if conflicts:
+        rows = '\n'.join(f'  {key}: 원본 {", ".join(map(str, positions[key]))}행' for key in sorted(conflicts))
+        raise ParkIdentityConflict(f'중복 식별자 {len(conflicts):,}개\n{rows}')
+    for key, (place, name, latitude, longitude, _) in seen.items():
+        yield key, 'PARK', place, name, latitude, longitude
 
 
 def stores(path, dropped):
+    columns = ('개방자치단체코드', '관리번호', '영업상태명', '상세영업상태명', '업태구분명', '점포구분명', '사업장명',
+               '지번주소', '도로명주소', '좌표정보(X)', '좌표정보(Y)')
     with path.open('rb') as file:
-        for row in csv_rows(file, 'cp949'):
-            office, number, status, detail, kind, size, name, lot, road, x, y = pick(
-                row, '개방자치단체코드', '관리번호', '영업상태명', '상세영업상태명', '업태구분명', '점포구분명', '사업장명',
-                '지번주소', '도로명주소', '좌표정보(X)', '좌표정보(Y)')
+        for row in csv_rows(file, 'cp949', columns, path.name):
+            _, _, status, detail, kind, size, name, lot, road, x, y = pick(row, *columns)
             if (clean(kind), clean(size)) != ('대형마트', '대규모점포'):
                 continue
             if (clean(status), clean(detail)) != ('영업/정상', '정상영업'):
@@ -168,7 +204,7 @@ def stores(path, dropped):
             latitude = longitude = ''
             if clean(x) and clean(y):
                 latitude, longitude = (f'{value:.6f}' for value in epsg5174_to_wgs84(float(x), float(y)))
-            yield (f'{clean(office)}-{clean(number)}', 'HYPERMARKET', region(clean(road) or lot), name,
+            yield (identifier(row, '개방자치단체코드', '관리번호'), 'HYPERMARKET', region(clean(road) or lot), name,
                    latitude, longitude)
 
 
@@ -246,6 +282,9 @@ def convert(folder, writer):
                                  clean(latitude), clean(longitude), fetched_at))
                 counts[category, place or '그 밖'] += 1
                 written += 1
+        except ParkIdentityConflict as conflict:
+            print(f'{filename}: 공원 원본 적재 보류: {conflict}', file=sys.stderr)
+            continue
         except (ValueError, KeyError, IndexError, csv.Error, zipfile.BadZipFile, ElementTree.ParseError,
                 EOFError, NotImplementedError, RuntimeError, OSError) as failure:
             raise ValueError(f'{filename}: {failure}') from failure
@@ -268,7 +307,7 @@ def main(arguments=None):
             writer.writerow(COLUMNS)
             counts, skipped = convert(args.folder, writer)
         if not counts:
-            raise ValueError(f'{args.folder}에 원본 파일이 없습니다')
+            raise ValueError(f'{args.folder}에 적재할 시설이 없습니다')
         temporary.replace(args.output)
     except (ValueError, OSError) as failure:
         temporary.unlink(missing_ok=True)

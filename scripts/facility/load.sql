@@ -3,7 +3,7 @@
 --   psql -X -v ON_ERROR_STOP=1 -f load.sql < facilities.csv
 --
 -- 한 트랜잭션이라 중간에 실패하면 기존 행이 그대로 남습니다. 같은 CSV를 다시 넣어도 행이 늘거나 바뀌지 않습니다.
--- CSV에 들어 있는 원본(source)만 바꿉니다. 원본에서 사라진 시설은 도보 캐시와 함께 지웁니다.
+-- CSV에 들어 있는 원본(source)만 바꿉니다. 키가 CSV에서 사라진 시설만 도보 캐시와 함께 지웁니다.
 -- 사라진 행이 원본·카테고리별로 10%를 넘으면 중단합니다. 의도한 변경이면 -v allow_shrink=1을 붙입니다.
 \set ON_ERROR_STOP on
 \if :{?allow_shrink}
@@ -27,6 +27,25 @@ CREATE TEMP TABLE facility_raw (
 ) ON COMMIT DROP;
 \copy facility_raw FROM pstdin WITH (FORMAT csv, HEADER match)
 
+DO $input$
+BEGIN
+    IF EXISTS (SELECT 1 FROM facility_raw WHERE source = 'data.go.kr/15012890')
+       AND (EXISTS (SELECT 1 FROM facility WHERE source = 'data.go.kr/15012890' AND source_key LIKE '%#%')
+            OR EXISTS (SELECT 1 FROM facility_raw WHERE source = 'data.go.kr/15012890' AND source_key LIKE '%#%')) THEN
+        RAISE WARNING '이전 방식의 공원 키가 있습니다. 공원만 보류합니다. 변환을 다시 실행하고 기존 키는 대조해 주세요.';
+        DELETE FROM facility_raw WHERE source = 'data.go.kr/15012890';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM facility_raw) THEN
+        RAISE EXCEPTION '적재할 입력 행이 없습니다. 아무것도 바꾸지 않았습니다.';
+    END IF;
+    IF EXISTS (SELECT 1 FROM facility_raw
+               WHERE coalesce(source, '') !~ '[^[:space:]]' OR coalesce(source_key, '') !~ '[^[:space:]]') THEN
+        RAISE EXCEPTION '원본 식별자가 비어 있습니다. 아무것도 바꾸지 않았습니다.';
+    END IF;
+END
+$input$;
+ANALYZE facility_raw;
+
 -- 제외 사유는 하나만 붙입니다. 좌표가 같은 시설은 합치지 않고, 같은 키가 되풀이될 때만 한 행을 남깁니다.
 -- 범위는 서울·경기를 넉넉히 감싼 사각형입니다. 경기도 광주시로 잘못 적힌 광주광역시 좌표 같은 오류를 거릅니다.
 CREATE TEMP TABLE facility_checked ON COMMIT DROP AS
@@ -38,7 +57,7 @@ WITH parsed AS (
 ), judged AS (
     SELECT *, CASE
         WHEN region IS NULL OR region NOT IN ('서울', '경기') THEN '서울·경기 밖'
-        WHEN coalesce(source_key, '') = '' OR coalesce(name, '') = '' THEN '키·이름 없음'
+        WHEN coalesce(name, '') !~ '[^[:space:]]' THEN '이름 없음'
         WHEN latitude IS NULL OR longitude IS NULL THEN '좌표 없음'
         WHEN latitude NOT BETWEEN 36.85 AND 38.35 OR longitude NOT BETWEEN 126.3 AND 127.9 THEN '범위 밖 좌표'
     END AS problem
@@ -65,15 +84,12 @@ FROM facility_new GROUP BY 1 ORDER BY 1;
 CREATE TEMP TABLE facility_gone ON COMMIT DROP AS
 SELECT f.id, f.source, f.category FROM facility f
 WHERE f.source IN (SELECT source FROM facility_raw)
-  AND NOT EXISTS (SELECT 1 FROM facility_new n WHERE n.source = f.source AND n.source_key = f.source_key);
+  AND NOT EXISTS (SELECT 1 FROM facility_raw r WHERE r.source = f.source AND r.source_key = f.source_key);
 
 DO $check$
 DECLARE
     blocked text;
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM facility_raw) THEN
-        RAISE EXCEPTION '입력 CSV에 행이 없습니다. 아무것도 바꾸지 않았습니다.';
-    END IF;
     -- 한 지역이 빠지면 경계 근처 단지에서 더 가까운 시설이 없는 것처럼 보여 미충족으로 잘못 판정합니다.
     SELECT string_agg(format('%s 서울 %s건·경기 %s건', category, seoul, gyeonggi), ', ') INTO blocked
     FROM (SELECT category, count(*) FILTER (WHERE problem IS NULL AND region = '서울') AS seoul,

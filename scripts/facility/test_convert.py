@@ -13,6 +13,7 @@ import convert
 
 BUS_HEADER = '정류장번호,정류장명,위도,경도,정보수집일,도시코드,도시명\n'
 SHOP_HEADER = '상가업소번호,상호명,지점명,상권업종소분류코드,시도명,경도,위도\n'
+HEALTH_HEADER = '암호화요양기호,요양기관명,시도코드명,좌표(X),좌표(Y)\n'
 STORE_HEADER = ('개방자치단체코드,관리번호,영업상태명,상세영업상태명,업태구분명,점포구분명,사업장명,'
                 '지번주소,도로명주소,좌표정보(X),좌표정보(Y)\n')
 
@@ -69,6 +70,18 @@ class ConvertTest(unittest.TestCase):
         self.run_convert()
         self.assertEqual(self.output.read_bytes(), first)
 
+    def test_bus_requires_each_part_of_the_stop_identifier(self):
+        for stop, city in (('  ', '11'), ('A1', '  ')):
+            with self.subTest(stop=stop, city=city):
+                self.write('bus.csv', BUS_HEADER + f'{stop},문래역,37.5,126.9,2026-11-09,{city},서울특별시\n')
+                self.output.write_text('이전 결과', encoding='utf-8')
+
+                code, _, printed = self.run_convert()
+
+                self.assertEqual(code, 1)
+                self.assertIn('식별자', printed)
+                self.assertEqual(self.output.read_text(encoding='utf-8'), '이전 결과')
+
     def test_missing_files_are_skipped_and_named(self):
         self.write('bus.csv', BUS_HEADER + 'A1,문래역,37.5179,126.8947,2026-11-09,11,서울특별시\n')
         code, _, printed = self.run_convert()
@@ -116,16 +129,49 @@ class ConvertTest(unittest.TestCase):
                          [('CONVENIENCE_STORE', '가게 문래점'), ('SUPERMARKET', '마트'), ('GYM', '헬스')])
         self.assertEqual(len(rows), 6)
 
-    def test_parks_sharing_a_number_at_different_places_stay_separate(self):
-        def park(number, name, latitude):
-            return dict(INSTT_CODE='4090000', INSTT_NM='경기도 김포시', MANAGE_NO=number, PARK_NM=name,
-                        LATITUDE=latitude, LONGITUDE='126.6')
+    def test_health_requires_headers_and_data_in_each_zip_member(self):
+        pharmacy_files = ('', HEALTH_HEADER, '암호화요양기호,좌표(Y)\nP1,37.5\n',
+                          HEALTH_HEADER.rstrip() + ',암호화요양기호\nP1,약국,서울,126.9,37.5,P2\n')
+        for pharmacies in pharmacy_files:
+            with self.subTest(pharmacies=pharmacies):
+                with zipfile.ZipFile(self.raw / 'health.zip', 'w') as bundle:
+                    bundle.writestr('병원정보서비스.csv', (
+                        HEALTH_HEADER + 'H1,병원,서울,126.9,37.5\nH2,병원,경기,127.1,37.4\n').encode('cp949'))
+                    bundle.writestr('약국정보서비스.csv', pharmacies.encode('cp949'))
+                self.output.write_text('이전 결과', encoding='utf-8')
+
+                code, _, printed = self.run_convert()
+
+                self.assertEqual(code, 1)
+                self.assertIn('약국정보서비스', printed)
+                self.assertEqual(self.output.read_text(encoding='utf-8'), '이전 결과')
+
+    def test_duplicate_park_identity_holds_parks_without_blocking_other_sources(self):
+        self.write('bus.csv', BUS_HEADER + 'A1,문래역,37.5,126.9,2026-11-09,11,서울특별시\n')
         self.write('parks.json', json.dumps([
-            park('1', '마루', '37.63'), park('1', '마송', '37.68'),
-            park('2', '복정', '37.46'), park('2', '복정공원', '37.46'), park('3', '홀로', '37.4')]), 'utf-8')
-        _, rows, _ = self.run_convert()
-        self.assertEqual([row['source_key'] for row in rows],
-                         ['4090000-1#마루', '4090000-1#마송', '4090000-2', '4090000-2', '4090000-3'])
+            self.park('1', '마루', '37.63'), self.park('1', '마루', '37.68'), self.park('2', '다른 공원', '37.4')
+        ]), 'utf-8')
+
+        code, rows, printed = self.run_convert()
+
+        self.assertEqual(code, 0)
+        self.assertEqual([row['category'] for row in rows], ['BUS_STOP'])
+        self.assertIn('공원 원본 적재 보류', printed)
+        self.assertIn('4090000-1: 원본 1, 2행', printed)
+
+    def test_park_key_uses_provider_and_number_even_after_name_or_coordinate_changes(self):
+        park = self.park('1', '마루', '37.63')
+        self.write('parks.json', json.dumps([park, park]), 'utf-8')
+        self.assertEqual([row['source_key'] for row in self.run_convert()[1]], ['4090000-1'])
+
+        self.write('parks.json', json.dumps([
+            self.park('1', '새 이름', '37.68'), self.park('2', '다른 공원', '37.68')]), 'utf-8')
+        self.assertEqual([row['source_key'] for row in self.run_convert()[1]], ['4090000-1', '4090000-2'])
+
+    @staticmethod
+    def park(number, name, latitude):
+        return dict(INSTT_CODE='4090000', INSTT_NM='경기도 김포시', MANAGE_NO=number, PARK_NM=name,
+                    LATITUDE=latitude, LONGITUDE='126.6')
 
     def test_only_operating_elementary_schools(self):
         def school(key, kind, status):
