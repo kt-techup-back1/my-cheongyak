@@ -17,9 +17,52 @@ class NoticeAddressTest {
             "서울특별시 동대문구 청량리동 199번지 일원|서울특별시 동대문구 청량리동 199",
             "서울 강북구 미아동 8-373 외 12필지 일대|서울특별시 강북구 미아동 8-373",
             "경기 성남시 중원구 금광동 4071번지 (금광3구역)|경기도 성남시 중원구 금광동 4071",
-            "서울특별시 영등포구 문래동3가 27 - 1번지 일원|서울특별시 영등포구 문래동3가 27-1"})
+            "서울특별시 영등포구 문래동3가 27 - 1번지 일원|서울특별시 영등포구 문래동3가 27-1",
+            "경기도 용인시 처인구 양지면 남곡리 147-19외 12필지(용인남곡2지구 H2BL)|경기도 용인시 처인구 양지면 남곡리 147-19",
+            "경기도 시흥시 논곡동 162-3번지외 3필지|경기도 시흥시 논곡동 162-3",
+            "경기도 안성시 공도읍 승두리 582-6외|경기도 안성시 공도읍 승두리 582-6",
+            "서울특별시 서초구 남부순환로 323길 41-3일원(서초동 1451-65)|서울특별시 서초구 남부순환로323길 41-3"})
     void removesNoticeWordingThatKakaoCannotSearch(String raw, String expected) {
         assertThat(NoticeAddress.parse(raw).text()).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "서울특별시 구로구 오리로1165|서울특별시 구로구 오리로 1165",
+            "경기도 시흥시 장현천로155, 시흥장현 LH|경기도 시흥시 장현천로 155, 시흥장현 LH",
+            "경기도 수원시 장안구 창훈로 20번길 21-18|경기도 수원시 장안구 창훈로20번길 21-18",
+            "서울특별시 강서구 공항대로 42길 11|서울특별시 강서구 공항대로42길 11",
+            "서울특별시 강남구 테헤란로10길 5|서울특별시 강남구 테헤란로10길 5",
+            "서울특별시 종로구 종로1가 10|서울특별시 종로구 종로1가 10",
+            "경기도 안산시 단원구 신길동 일원 안산신길2 공공주택지구 내 A-6블록"
+                    + "|경기도 안산시 단원구 신길동 일원 안산신길2 공공주택지구 내 A-6블록",
+            "서울특별시 영등포구 신길1 재정비촉진구역|서울특별시 영등포구 신길1 재정비촉진구역"})
+    void roadNameAndNumberAreSpacedLikeKakao(String raw, String expected) {
+        assertThat(NoticeAddress.parse(raw).text()).isEqualTo(expected);
+    }
+
+    /** 건물번호 뒤의 단지명만 뺍니다. 그 번호의 위치가 아니라는 표현이나 다른 번호가 이어지면 그대로 둡니다. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "경기도 오산시 죽담로 11 중흥S-클래스 에듀파크|경기도 오산시 죽담로 11",
+            "서울특별시 용산구 한강대로 66, 호반써밋 에이디션|서울특별시 용산구 한강대로 66",
+            "경기도 시흥시 시청로 79(장현동), LH 트리플센텀|경기도 시흥시 시청로 79",
+            "경기도 화성시 동탄대로 677-5 (영천동) 인근 97번지 일원|경기도 화성시 동탄대로 677-5 인근 97",
+            "경기도 과천시 옥탑로 59 (갈현동) 262-1|경기도 과천시 옥탑로 59 262-1",
+            "서울특별시 강남구 테헤란로 10 ~ 20|서울특별시 강남구 테헤란로 10 ~ 20",
+            "서울특별시 강남구 테헤란로 10~20|서울특별시 강남구 테헤란로 10~20",
+            "서울특별시 강남구 역삼동 700 테스트 단지|서울특별시 강남구 역삼동 700 테스트 단지"})
+    void complexNameAfterTheBuildingNumberIsDropped(String raw, String expected) {
+        assertThat(NoticeAddress.parse(raw).withoutTrailingName().text()).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "시흥목감9단지 B5블록|false", "수원세류2단지 2BL|false", "시흥목감12단지A4블록|false",
+            "감일 A1블록 A4블록|true", "감일 1단지 2단지|true",
+            "감일 9단지 B5블록 10단지 B6블록|true", "감일 9단지 B5블록 10단지|true", "감일 1단지, B2블록|true"})
+    void complexNumberFollowedByItsBlockIsOneComplex(String name, boolean several) {
+        assertThat(NoticeAddress.listsSeveralBlocks(name)).isEqualTo(several);
     }
 
     @ParameterizedTest
@@ -67,13 +110,14 @@ class NoticeAddressTest {
 
     /** 원천 주소의 길이는 믿을 수 없으므로, 비정상적으로 긴 값도 수집을 멈추거나 스택을 넘치게 하지 않아야 합니다. */
     @ParameterizedTest
-    @ValueSource(strings = {"가.", ",", "1", " 외", "1,"})
+    @ValueSource(strings = {"가.", ",", "1", " 외", "1,", "로1", "1단지", "로 1"})
     void longRepeatedTextIsReadQuickly(String unit) {
         String address = "서울특별시 구로구 " + unit.repeat(200_000) + "끝";
 
         var parsed = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
             var found = NoticeAddress.parse(address);
             found.listsSeveralPlaces();
+            found.withoutTrailingName();
             return found;
         });
 

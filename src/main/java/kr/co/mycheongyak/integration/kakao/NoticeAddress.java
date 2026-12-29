@@ -34,12 +34,20 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
             BEFORE + "(?:" + ROAD + " |" + LOCALITY_NAME + " (?:산 ?)?)" + NUMBER + AFTER);
     private static final Pattern ENDS_WITH_NUMBER = Pattern.compile(
             "(?:^| )(?:" + ROAD + " |" + LOCALITY_NAME + " (?:산 ?)?)" + NUMBER + "$");
+    private static final Pattern ROAD_NUMBER = Pattern.compile(BEFORE + ROAD + " " + NUMBER + AFTER);
+    /** 건물번호 뒤에 덧붙인 단지명입니다. '10 ~ 20'이나 '10 인근'의 번호는 공고의 위치라고 볼 수 없어 제외합니다. */
+    private static final Pattern TRAILING_NAME = Pattern.compile(
+            "^[ ,]+(?!(?:인근|부근|주변|옆|맞은편|건너편|일원|일대|및|외|등)(?![가-힣]))[가-힣A-Za-z]");
     private static final Pattern LOCALITIES = Pattern.compile(BEFORE + LOCALITY_NAME + "(?![가-힣0-9])");
     private static final Pattern BLOCKS = Pattern.compile(
             "(?<![A-Za-z0-9-])[A-Za-z]{0,3}-?\\d+(?:-\\d+)? ?(?:블록|블럭|단지|(?i:BL)(?![A-Za-z]))");
     /** 'A1·A2블록', '1, 2단지'처럼 단위를 한 번만 적은 나열입니다. 앞 번호는 마지막 숫자만 봐도 판별됩니다. */
     private static final Pattern SHARED_UNIT = Pattern.compile(
             "\\d ?(?:[,·ㆍ/&~]|및) ?[A-Za-z]{0,3}-?\\d+ ?(?:블록|블럭|단지|(?i:BL)(?![A-Za-z]))");
+
+    /** '목감9단지 B5블록'처럼 같은 단지의 번호와 블록을 이어 적은 표기에서 앞의 단지 번호입니다. */
+    private static final Pattern NUMBER_BEFORE_BLOCK = Pattern.compile(
+            "(?<!\\d)\\d+단지 ?(?=[A-Za-z]{0,3}-?\\d+(?:-\\d+)? ?(?:블록|블럭|(?i:BL)(?![A-Za-z])))");
 
     static NoticeAddress parse(String raw) {
         String text = normalize(raw == null ? "" : raw);
@@ -55,6 +63,13 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
         String eupMyeon = find(EUP_MYEON, after, 1);
         return new NoticeAddress(text, sido, sigungu, eupMyeon,
                 eupMyeon == null ? find(DONG, after, 1) : find(EUP_MYEON, after, 2));
+    }
+
+    /** 도로명 건물번호 뒤에 단지명을 덧붙인 주소에서 단지명을 뺍니다. 지번 주소와 '인근' 같은 표현은 그대로 둡니다. */
+    NoticeAddress withoutTrailingName() {
+        var road = ROAD_NUMBER.matcher(text);
+        return road.find() && TRAILING_NAME.matcher(text.substring(road.end())).find()
+                ? new NoticeAddress(text.substring(0, road.end()), sido, sigungu, eupMyeon, locality) : this;
     }
 
     /** 도로명 건물번호나 지번 하나로 끝나는 주소입니다. 블록·동까지만 있으면 대표 지점만 나오므로 조회하지 않습니다. */
@@ -89,7 +104,8 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
 
     /** 이름이나 주소가 블록·단지를 둘 이상 나열하는지 확인합니다. */
     static boolean listsSeveralBlocks(String text) {
-        return SHARED_UNIT.matcher(text).find() || distinct(BLOCKS, text) > 1;
+        return SHARED_UNIT.matcher(text).find()
+                || distinct(BLOCKS, NUMBER_BEFORE_BLOCK.matcher(text).replaceAll("")) > 1;
     }
 
     private static long distinct(Pattern pattern, String text) {
@@ -106,17 +122,27 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
         int space = text.indexOf(' ');
         String first = space < 0 ? text : text.substring(0, space);
         text = SIDO_FULL_NAMES.getOrDefault(first, first) + text.substring(first.length());
+        text = spacedLikeKakao(text);
         // 연속한 공백은 위에서 한 칸으로 줄었습니다.
         while (true) {
             String next = withoutTrailingMarks(text)
-                    .replaceAll(" (?:외|등)(?: ?\\d+ ?필지)?$", "")
-                    .replaceAll(" (?:일원|일대|일부|지상|지하)$", "")
+                    .replaceAll("(\\d|번지| )(?:외|등)(?: ?\\d+ ?필지)?$", "$1")
+                    .replaceAll("(\\d|번지| )(?:일원|일대|일부|지상|지하)$", "$1")
                     .replaceAll("(\\d) ?번지$", "$1");
             if (next.equals(text)) {
                 return text;
             }
             text = next;
         }
+    }
+
+    /**
+     * 카카오와 같은 띄어쓰기로 맞춥니다. '창훈로 20번길 21'은 도로명을 붙이고, '오리로1165'는 번호를 띄웁니다.
+     * '신길1 재정비촉진구역'처럼 도로명이 아닌 구역·지구 이름은 그대로 둡니다.
+     */
+    private static String spacedLikeKakao(String text) {
+        return text.replaceAll("(?<=[가-힣0-9]로) (?=\\d{1,4}(?:번길|길)(?: |$))", "")
+                .replaceAll("(?<=[가-힣0-9][로길])(?!\\d [가-힣]{0,20}(?:구역|지구))(?=\\d{1,5}(?:-\\d{1,5})?(?:[ ,]|$))", " ");
     }
 
     private static String withoutTrailingMarks(String text) {

@@ -75,6 +75,18 @@ class KakaoAddressGeocoderTest {
                 + "?analyze_type=exact&size=30&query=서울특별시 구로구 오리로 1165 KakaoAK test-key");
     }
 
+    /** 단지 번호와 블록을 함께 적은 이름은 단지 하나이고, 건물번호 뒤의 단지명은 주소 검색에 넣지 않습니다. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "경기도 시흥시 목감중앙로 62 (조남동, 엘에이치포레하임)|시흥목감9단지 B5블록",
+            "경기도 시흥시 목감중앙로 62, 엘에이치포레하임|포레하임"})
+    void oneComplexIsSearchedByItsRoadAddress(String address, String name) {
+        addressBody = page(address("ROAD_ADDR", "경기 시흥시 목감중앙로 62", "126.854537", "37.371780"));
+
+        assertThat(geocoder().locate(new Query("경기도", address, name))).isEqualTo(located("37.371780", "126.854537"));
+        assertThat(requests).singleElement().asString().contains("query=경기도 시흥시 목감중앙로 62 ");
+    }
+
     @Test
     void jibunAddressIsSearchedWithoutTheNoticeSuffix() {
         addressBody = sample("jibunAddress");
@@ -176,6 +188,15 @@ class KakaoAddressGeocoderTest {
             "서울특별시 강남구 테헤란로 10|서울 강남구 역삼동 700|서울 강남구 테헤란로 500|false",
             "서울특별시 강남구 테헤란로 10|서울 강남구 역삼동 700||false",
             "서울특별시 강남구 테헤란로 10 재건축구역|서울 강남구 수서동 700|서울 강남구 밤고개로 99|false",
+            "서울특별시 강남구 테헤란로 10 재건축구역|서울 강남구 역삼동 700|서울 강남구 테헤란로 10|true",
+            "서울특별시 강남구 테헤란로 10 인근|서울 강남구 역삼동 700|서울 강남구 테헤란로 10|false",
+            "서울특별시 강남구 테헤란로 10|서울 강남구 역삼동 700|서울 강남구 테헤란로 10-1|false",
+            "서울특별시 용산구 한강대로 66, 호반써밋|서울 용산구 한강로2가 1|서울 용산구 한강대로 66|true",
+            "서울특별시 용산구 한강대로 66, 호반써밋|서울 용산구 한강로2가 1|서울 용산구 한강대로 6|false",
+            "서울특별시 용산구 한강대로 66, 호반써밋|서울 용산구 한강로2가 1|서울 용산구 한강대로 660|false",
+            "서울특별시 강남구 테헤란로10|서울 강남구 수서동 700|서울 강남구 밤고개로 99|false",
+            "서울특별시 강남구 테헤란로10|서울 강남구 역삼동 700|서울 강남구 테헤란로 10|true",
+            "서울특별시 종로구 종로1가 10|서울 종로구 종로1가 24|서울 종로구 종로 1|true",
             "경기도 평택시 고덕로 10|경기 평택시 안중읍 현화리 700|경기 평택시 안중읍 서동대로 99|false"})
     void nameSearchForARoadAddressNeedsTheSameRoadAndNumber(String notice, String jibun, String road, boolean accepted) {
         keywordBody = page(place("테스트 단지", jibun)

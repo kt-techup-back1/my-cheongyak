@@ -9,6 +9,7 @@ import {
   matchKakaoPlace,
   normalizeNoticeAddress,
   parseRawAdminArea,
+  toAddressQuery,
 } from './notice-location';
 
 describe('normalizeNoticeAddress', () => {
@@ -80,6 +81,37 @@ describe('normalizeNoticeAddress', () => {
     expect(
       isSpecificAddressQuery(normalizeNoticeAddress('서울특별시 강북구 4.19로 114 (수유동)')),
     ).toBe(true);
+  });
+});
+
+describe('도로명 주소 정규화 (백엔드 NoticeAddressTest와 같은 사례)', () => {
+  it.each([
+    ['서울특별시 구로구 오리로1165', '서울특별시 구로구 오리로 1165'],
+    ['경기도 시흥시 장현천로155, 시흥장현 LH', '경기도 시흥시 장현천로 155, 시흥장현 LH'],
+    ['경기도 수원시 장안구 창훈로 20번길 21-18', '경기도 수원시 장안구 창훈로20번길 21-18'],
+    ['서울특별시 강서구 공항대로 42길 11', '서울특별시 강서구 공항대로42길 11'],
+    ['서울특별시 강남구 테헤란로10길 5', '서울특별시 강남구 테헤란로10길 5'],
+    ['서울특별시 종로구 종로1가 10', '서울특별시 종로구 종로1가 10'],
+    ['서울특별시 영등포구 신길1 재정비촉진구역', '서울특별시 영등포구 신길1 재정비촉진구역'],
+    ['경기도 수원시 영통구 원천동 41-3일원', '경기도 수원시 영통구 원천동 41-3'],
+    ['경기도 수원시 영통구 원천동 41-3외 2필지', '경기도 수원시 영통구 원천동 41-3'],
+    ['경기도 수원시 영통구 원천동 41번지외 2필지', '경기도 수원시 영통구 원천동 41'],
+  ])('%s', (raw, expected) => {
+    expect(normalizeNoticeAddress(raw)).toBe(expected);
+  });
+
+  it.each([
+    ['경기도 오산시 죽담로 11 중흥S-클래스 에듀파크', '경기도 오산시 죽담로 11'],
+    ['서울특별시 용산구 한강대로 66, 호반써밋 에이디션', '서울특별시 용산구 한강대로 66'],
+    ['경기도 시흥시 시청로 79(장현동), LH 트리플센텀', '경기도 시흥시 시청로 79'],
+    ['서울특별시 강남구 테헤란로 10 인근', null],
+    ['서울특별시 강남구 테헤란로 10 ~ 20', null],
+    ['서울특별시 강남구 테헤란로 10, 12', null],
+    ['서울특별시 영등포구 문래로 1, 문래로 2', null],
+    ['서울특별시 강남구 역삼동 700 테스트 단지', null],
+    [null, null],
+  ])('단지명을 뺀 조회 주소: %s', (raw, expected) => {
+    expect(toAddressQuery(raw)).toBe(expected);
   });
 });
 
@@ -497,5 +529,32 @@ describe('matchKakaoPlace', () => {
         },
       ]),
     ).toEqual({ latitude: 37.601, longitude: 126.768 });
+  });
+
+  it.each([
+    ['서울특별시 강남구 테헤란로 10 재건축구역', '서울 강남구 테헤란로 10', true],
+    ['서울특별시 강남구 테헤란로10', '서울 강남구 테헤란로 10', true],
+    ['서울특별시 강남구 테헤란로10', '서울 강남구 밤고개로 99', false],
+    ['서울특별시 강남구 테헤란로 10', '서울 강남구 테헤란로 10-1', false],
+    ['서울특별시 강남구 테헤란로 10 재건축구역', '서울 강남구 테헤란로 1', false],
+    ['서울특별시 강남구 테헤란로 10 재건축구역', '서울 강남구 테헤란로 100', false],
+    ['서울특별시 강남구 테헤란로 10', '', false],
+    ['서울특별시 강남구 역삼동 700', '서울 강남구 밤고개로 99', true],
+  ])('도로명 공고 %s에 장소 도로명 %s → 채택 %s', (noticeAddress, road, accepted) => {
+    const [candidate] = buildKeywordCandidates({
+      region: 'SEOUL',
+      noticeAddress,
+      complexes: [{ name: '테스트단지', address: null }],
+    });
+    const matched = matchKakaoPlace(candidate!.admin, candidate!.candidateName, [
+      {
+        place_name: '테스트단지',
+        address_name: '서울 강남구 역삼동 700',
+        road_address_name: road,
+        x: '127.03',
+        y: '37.49',
+      },
+    ]);
+    expect(matched).toEqual(accepted ? { latitude: 37.49, longitude: 127.03 } : null);
   });
 });
