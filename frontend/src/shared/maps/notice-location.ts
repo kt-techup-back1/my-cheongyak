@@ -147,8 +147,12 @@ export function parseRawAdminArea(address: string | null | undefined): Partial<A
   }
 
   const road = withoutTrailingName(rest);
+  // 번호를 둘 이상 나열한 주소는 어느 장소와도 같을 수 없으므로 대조 조건으로 쓰지 않습니다.
   const roadNumber =
-    sigungu && !locality && ROAD_NUMBER_PATTERN.test(road)
+    sigungu &&
+    !locality &&
+    ROAD_NUMBER_PATTERN.test(road) &&
+    countSpecificAddressNumbers(road) === 1
       ? road.slice(sigungu.length).trim()
       : undefined;
 
