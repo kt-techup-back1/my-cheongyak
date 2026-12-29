@@ -77,6 +77,21 @@ public class AnnouncementQueryService {
                 .toList();
     }
 
+    /** 검증 좌표 단지 가운데 지정 지역의 공고만 남깁니다. 지역이 없으면 전체를 돌려줍니다. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<ComplexLocation> findVerifiedComplexLocations(BigDecimal west, BigDecimal south,
+                                                              BigDecimal east, BigDecimal north, String region) {
+        var locations = findVerifiedComplexLocations(west, south, east, north);
+        if (region == null || locations.isEmpty()) {
+            return locations;
+        }
+        var ids = locations.stream().map(ComplexLocation::announcementId).distinct().toList();
+        var matchedIds = repository.findByIdInAndSourceStatusAndSupersededByAnnouncementIdIsNullOrderById(ids, "ACTIVE")
+                .stream().filter(notice -> region.equals(notice.region())).map(Announcement::id)
+                .collect(Collectors.toSet());
+        return locations.stream().filter(location -> matchedIds.contains(location.announcementId())).toList();
+    }
+
     /** 최신 활성 공고의 공급과 주택형을 배치로 읽습니다. 마지막 ID를 다음 조회의 커서로 사용합니다. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public List<CandidateNotice> findActiveCandidates(long afterId, int limit) {
