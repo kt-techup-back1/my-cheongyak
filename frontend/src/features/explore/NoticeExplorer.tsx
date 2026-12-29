@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
+import { statusOf } from '../../shared/api/errors';
 import type { Region } from '../../shared/api/queries';
 import { regionName } from '../../shared/domain/labels';
 import { inspection, useInspectionContext } from '../../shared/inspection/port';
@@ -94,7 +95,12 @@ export function NoticeExplorer() {
   const matches = useRecommendations(search, status, personal);
   const viewSwitch = useRef<HTMLDivElement>(null);
 
-  const reload = personal ? matches.reload : () => open.load(open.page, listRegion(search));
+  /** 지역이 마지막 요청과 달라졌으면 쓰던 쪽 번호가 맞지 않으므로 첫 쪽부터 찾습니다. */
+  function reloadOpen() {
+    const region = listRegion(search);
+    open.load(region === open.region ? open.page : 0, region);
+  }
+  const reload = personal ? matches.reload : reloadOpen;
   useInspectionContext(
     ['detail', personal ? 'recommendations' : 'list', 'map'],
     personal ? { recommendations: reload } : { list: reload },
@@ -136,7 +142,12 @@ export function NoticeExplorer() {
   }
   function reloadForRegion(next: Pick<NoticeFilters, 'region' | 'query'>) {
     const region = listRegion(next);
-    const reloadable = open.list.source === 'backend' || open.list.source === 'loading';
+    const { list } = open;
+    // 요청 제한(429)이면 스스로 다시 보내지 않고 "목록 다시 조회"를 기다립니다.
+    const reloadable =
+      list.source === 'backend' ||
+      list.source === 'loading' ||
+      (list.source === 'error' && statusOf(list.error) !== 429);
     if (reloadable && region !== open.region) open.load(0, region);
   }
   function selectRegion(region: Region) {
@@ -173,7 +184,12 @@ export function NoticeExplorer() {
         return personal && matches.list.source === 'backend' ? (
           <MatchResults page={matches.list.notices} highlighted={highlighted ?? pinned} />
         ) : (
-          <NoticeResults items={openNotices} highlighted={highlighted ?? pinned} />
+          <NoticeResults
+            items={openNotices}
+            total={list.notices.totalElements}
+            pageCount={pageCount}
+            highlighted={highlighted ?? pinned}
+          />
         );
     }
   }
@@ -185,7 +201,7 @@ export function NoticeExplorer() {
       : (listSource === 'backend' && reasonNotes[source]) || publicNotes[listSource];
     const keyword = personal ? matches.keyword : search.query;
     return listSource === 'backend' && keywordRegion(search, keyword)
-      ? `${note} '${keyword.trim()}'은 지역으로 찾았습니다.`
+      ? `${note} '${keyword.trim()}' 지역에서 찾았습니다.`
       : note;
   }
 

@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { handlers } from '../mocks/handlers';
 import { openScreen as open } from '../mocks/open-screen';
 import { connectInspection } from '../shared/inspection/port';
+import { todayInSeoul } from '../shared/lib/format';
 
 /** 서버 대신 Mock 응답으로 화면 상태를 확인합니다. 실제 서버와의 연동은 tests/의 E2E가 확인합니다. */
 const requests: string[] = [];
@@ -93,59 +94,185 @@ it('목록을 불러오는 중에 지역을 바꿔도 새 지역으로 다시 �
   expect(regions).toEqual([null, 'GYEONGGI']);
 });
 
-it('검색어로 시·도 이름만 적으면 그 지역의 전체 공고에서 찾고, 지우면 전체로 돌아온다', async () => {
-  const regions: (string | null)[] = [];
+/** 공개 목록 요청의 시·도와 쪽 번호를 기록합니다. 전체는 1,163건, 시·도별로는 204건입니다. */
+function recordListRequests(fail?: (call: string) => Response | undefined) {
+  const calls: string[] = [];
   server.use(
     http.get('/api/v1/announcements', ({ request }) => {
       const params = new URL(request.url).searchParams;
       const region = params.get('region');
-      regions.push(region);
-      return HttpResponse.json({
-        items: [],
-        page: Number(params.get('page')),
-        size: 20,
-        totalElements: region ? 204 : 1163,
-      });
+      const page = Number(params.get('page'));
+      const call = `${region ?? 'ALL'}:${page}`;
+      calls.push(call);
+      return (
+        fail?.(call) ??
+        HttpResponse.json({
+          items: [
+            {
+              id: '1',
+              title: '창동 리버뷰',
+              region: region ?? 'SEOUL',
+              supplyTypes: ['GENERAL'],
+              noticeDate: null,
+            },
+          ],
+          page,
+          size: 20,
+          totalElements: region ? 204 : 1163,
+        })
+      );
     }),
   );
+  return calls;
+}
+
+it('검색어로 시·도 이름만 적으면 그 지역의 첫 쪽부터 찾고, 지우면 전체로 돌아온다', async () => {
+  const calls = recordListRequests();
   const { user } = open('/explore');
   await screen.findByText(/조회된 공고 1,163건/);
+  await user.click(screen.getByRole('button', { name: '다음' }));
+  await waitFor(() => expect(calls).toEqual(['ALL:0', 'ALL:1']));
   const keyword = screen.getByRole('searchbox');
   await user.type(keyword, '서울');
   await screen.findByText(/조회된 공고 204건/);
-  expect(screen.getByText(/'서울'은 지역으로 찾았습니다/)).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: '다음' }));
-  await waitFor(() => expect(regions).toHaveLength(3));
+  expect(screen.getByText(/'서울' 지역에서 찾았습니다/)).toBeInTheDocument();
+  await user.type(keyword, '시');
+  expect(screen.getByText('창동 리버뷰')).toBeInTheDocument();
+  expect(calls).toEqual(['ALL:0', 'ALL:1', 'SEOUL:0']);
   await user.clear(keyword);
   await screen.findByText(/조회된 공고 1,163건/);
-  expect(regions).toEqual([null, 'SEOUL', 'SEOUL', null]);
+  expect(calls.at(-1)).toBe('ALL:0');
 });
 
-it('공고명이 이 페이지에 없으면 전체 공고에서 찾는 방법을 알린다', async () => {
+it('목록 조회가 실패한 뒤에도 지역을 검색하면 그 지역의 첫 쪽을 조회한다', async () => {
+  const calls = recordListRequests((call) =>
+    call === 'ALL:1' ? HttpResponse.json({ code: 'X' }, { status: 502 }) : undefined,
+  );
   const { user } = open('/explore');
-  await screen.findByText(/조회된 공고/);
+  await screen.findByText(/조회된 공고 1,163건/);
+  await user.click(screen.getByRole('button', { name: '다음' }));
+  await screen.findByRole('button', { name: '목록 다시 조회' });
+  await user.type(screen.getByRole('searchbox'), '서울');
+  await screen.findByText(/조회된 공고 204건/);
+  expect(calls).toEqual(['ALL:0', 'ALL:1', 'SEOUL:0']);
+});
+
+it('요청 제한 중에는 지역을 바꿔도 자동으로 조회하지 않고, 다시 조회하면 첫 쪽부터 찾는다', async () => {
+  const calls = recordListRequests((call) =>
+    call === 'ALL:1' ? HttpResponse.json({ code: 'RATE_LIMITED' }, { status: 429 }) : undefined,
+  );
+  const { user } = open('/explore');
+  await screen.findByText(/조회된 공고 1,163건/);
+  await user.click(screen.getByRole('button', { name: '다음' }));
+  const retry = await screen.findByRole('button', { name: '목록 다시 조회' });
+  await user.type(screen.getByRole('searchbox'), '서울');
+  expect(calls).toEqual(['ALL:0', 'ALL:1']);
+  await user.click(retry);
+  await screen.findByText(/조회된 공고 204건/);
+  expect(calls).toEqual(['ALL:0', 'ALL:1', 'SEOUL:0']);
+});
+
+it('공고명이 이 페이지에 없으면 실제로 할 수 있는 방법만 알린다', async () => {
+  recordListRequests();
+  const { user } = open('/explore');
+  await screen.findByText(/조회된 공고 1,163건/);
   await user.type(screen.getByRole('searchbox'), '없는공고이름');
   const empty = await screen.findByText(/이 페이지에는 검색 조건에 맞는 공고가 없습니다/);
-  expect(empty).toHaveTextContent('이 페이지 안에서만');
+  expect(empty).toHaveTextContent('다른 페이지');
   expect(within(empty).getByRole('link', { name: '내 조건을 입력' })).toHaveAttribute(
     'href',
     '/profile',
   );
 });
 
-it('지난 날짜를 묻는 질문에 오늘 이후 날짜를 넣으면 다음으로 넘어가지 않는다', async () => {
+it('답변을 열지 않는 환경의 빈 결과에는 내 조건 입력을 권하지 않는다', async () => {
+  document.documentElement.dataset.draft = 'off';
+  recordListRequests();
+  const { user } = open('/explore');
+  await screen.findByText(/조회된 공고 1,163건/);
+  await user.type(screen.getByRole('searchbox'), '없는공고이름');
+  const empty = await screen.findByText(/이 페이지에는 검색 조건에 맞는 공고가 없습니다/);
+  expect(empty).toHaveTextContent('다른 페이지');
+  expect(within(empty).queryByRole('link')).toBeNull();
+});
+
+it.each([
+  [0, '조회된 공고가 없습니다.'],
+  [1, '검색 조건에 맞는 공고가 없습니다.'],
+])('다른 페이지가 없으면(전체 %i건) 페이지 이동을 권하지 않는다', async (total, text) => {
+  server.use(
+    http.get('/api/v1/announcements', () =>
+      HttpResponse.json({
+        items: total
+          ? [{ id: '1', title: '가', region: 'SEOUL', supplyTypes: [], noticeDate: null }]
+          : [],
+        page: 0,
+        size: 20,
+        totalElements: total,
+      }),
+    ),
+  );
+  const { user } = open('/explore');
+  await screen.findByText(/조회된 공고 \d건/);
+  await user.type(screen.getByRole('searchbox'), '없는공고이름');
+  expect(await screen.findByText(text)).toBeInTheDocument();
+});
+
+const tomorrow = () => {
+  const date = new Date(`${todayInSeoul()}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10).split('-') as [string, string, string];
+};
+async function typeDate(
+  user: ReturnType<typeof userEvent.setup>,
+  label: string,
+  parts: readonly string[],
+) {
+  for (const [index, unit] of ['년', '월', '일'].entries()) {
+    const input = screen.getByLabelText(`${label} ${unit}`);
+    await user.clear(input);
+    await user.type(input, parts[index]!);
+  }
+}
+const pastOnly = '오늘이나 그 이전 날짜를 입력해 주세요.';
+
+it('지난 날짜를 묻는 세 질문에 내일을 넣으면 다음으로 넘어가지 않고, 오늘은 받는다', async () => {
   const { user } = open('/profile');
   await ready();
-  const year = screen.getByLabelText<HTMLInputElement>('생년월일 년');
-  await user.type(year, '2099');
-  await user.type(screen.getByLabelText('생년월일 월'), '05');
-  await user.type(screen.getByLabelText('생년월일 일'), '20');
-  expect(year.validationMessage).toBe('오늘이나 그 이전 날짜를 입력해 주세요.');
-  await user.click(screen.getByRole('button', { name: '계속' }));
-  expect(screen.getByLabelText('생년월일 년')).toBeInTheDocument();
-  await user.clear(year);
-  await user.type(year, '1999');
-  expect(year.validationMessage).toBe('');
+  const next = () => user.click(screen.getByRole('button', { name: '계속' }));
+  const rejectsTomorrow = async (label: string) => {
+    await typeDate(user, label, tomorrow());
+    const year = screen.getByLabelText<HTMLInputElement>(`${label} 년`);
+    expect(year.validationMessage).toBe(pastOnly);
+    await next();
+    expect(screen.getByLabelText(`${label} 년`)).toBeInTheDocument();
+    await typeDate(user, label, todayInSeoul().split('-'));
+    expect(year.validationMessage).toBe('');
+    await next();
+    expect(screen.queryByLabelText(`${label} 년`)).toBeNull();
+  };
+  await rejectsTomorrow('생년월일');
+  await user.click(screen.getByRole('radio', { name: '경기도' }));
+  await next();
+  await rejectsTomorrow('현재 시도 계속 거주 시작일');
+  while (!screen.queryByLabelText(/통장 가입일.* 년$/)) await next();
+  await rejectsTomorrow('청약통장 가입일 (가입기간 산정 시작일)');
+});
+
+it('마지막 질문에서 미래 날짜 답변을 복원하면 저장하지 않고 그 질문으로 돌아간다', async () => {
+  const { user } = open('/profile');
+  await fillAnswers(user);
+  await fetch('/api/v1/guest/draft', {
+    method: 'POST',
+    body: JSON.stringify({ birthDate: '2099-05-20' }),
+  });
+  await user.click(screen.getByRole('button', { name: '저장 답변 복원' }));
+  await screen.findByText(/복원했습니다/);
+  requests.length = 0;
+  await user.click(screen.getByRole('button', { name: '임시 저장' }));
+  expect(await screen.findByLabelText('생년월일 년')).toHaveValue('2099');
+  expect(screen.getByText(`생년월일: ${pastOnly}`)).toBeInTheDocument();
+  expect([sent('PUT'), sent('POST')]).toEqual([0, 0]);
 });
 
 it.each([

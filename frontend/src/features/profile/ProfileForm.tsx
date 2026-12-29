@@ -13,6 +13,7 @@ import {
   emptyProfile,
   fromAnswers,
   mergeAnswers,
+  pastDateProblem,
   type ProfileValues,
 } from './answers';
 import { QuestionField } from './fields';
@@ -102,6 +103,15 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
     if (!last) {
       moveTo(step + 1);
       return;
+    }
+    // 복원한 답변에는 화면에서 지나간 질문의 잘못된 날짜가 있을 수 있습니다.
+    for (const [index, item] of questions.entries()) {
+      const problem = item.kind === 'date' && pastDateProblem(getValues(item.name));
+      if (problem) {
+        moveTo(index);
+        setMessage({ text: `${item.label}: ${problem}`, tone: 'error' });
+        return;
+      }
     }
     const answers = mergeAnswers(storedAnswers(), getValues(), confirmed);
     if (!Object.keys(answers).length) {
