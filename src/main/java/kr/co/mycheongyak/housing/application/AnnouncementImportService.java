@@ -577,6 +577,7 @@ public class AnnouncementImportService {
         // 판정 지문이 같아도(재등장 포함) COMPLETE면 관계(빈 단지·0 수량·보존 일정 공급 연결)를 다시 맞추고,
         // 그 밖의 결과는 명시 단지만 반영함. 지문 밖 공개 단지·좌표 변경은 조회 revision만 올림(G4-CHATGPT-01·FINAL-01B).
         boolean publicComplexChanged = false;
+        Set<String> coordinateGaps = announcement.coordinateGaps();
         // TODO(강영훈, #236): 청약 신청에 영향을 주는 값이 바뀌면 정정 사건을 기록합니다.
         //   - 대상은 전체 수집에서 확인된 일정·분양가·공급 세대수 변경이며, 같은 트랜잭션에서 정정 Outbox에 남깁니다.
         //   - 부분 수집은 기록하지 않습니다. 오탈자뿐인지는 현재 데이터로 판별할 수 없으므로 이를 추론하는 필터를 두지 않습니다(07 구현 명세 "오탈자 판별의 한계").
@@ -596,6 +597,7 @@ public class AnnouncementImportService {
             syncExplicitComplexes(announcement.id(), notice.complexes(), changes);
             publicComplexChanged = changes.changed;
         }
+        keepOpenCoordinateGaps(announcement, coordinateGaps);
 
         if (!contentChanged && !reappearedFromMissing && !publicComplexChanged
                 && !regulatedAreaChanged && !housingTypeChanged) {
@@ -879,6 +881,19 @@ public class AnnouncementImportService {
         return previous != null && !previous.equals(next);
     }
 
+    /** 내용이 바뀌면 누락 기록을 새로 쓰므로, 아직 좌표가 없는 단지의 기록만 남깁니다(#256). */
+    private void keepOpenCoordinateGaps(Announcement announcement, Set<String> gaps) {
+        if (gaps.isEmpty()) {
+            return;
+        }
+        Set<String> withoutCoordinates = complexes.findByAnnouncementId(announcement.id()).stream()
+            .filter(row -> !row.coordinatesVerified())
+            .map(NoticeComplex::complexKey)
+            .collect(Collectors.toSet());
+        gaps.retainAll(withoutCoordinates);
+        announcement.recordCoordinateGaps(gaps);
+    }
+
     private Announcement.Content toAnnouncementContent(Notice notice, String fingerprint) {
         List<NoticeMissingField> missing = notice.missingFields().stream()
             .map(field -> new NoticeMissingField(field.field(), field.cause()))
@@ -1000,7 +1015,7 @@ public class AnnouncementImportService {
             }
             VerifiedCoordinates point = input.coordinates();
             // 이전 검증 시각보다 오래된 좌표는 무시하고, 좌표를 생략하면 기존 검증 좌표를 보존함.
-            if (point != null && (row.coordinateVerifiedAt() == null || !point.verifiedAt().isBefore(row.coordinateVerifiedAt()))) {
+            if (point != null && (!row.coordinatesVerified() || !point.verifiedAt().isBefore(row.coordinateVerifiedAt()))) {
                 recordCoordinates(row, point, changes);
             } else if (addressChanged) {
                 dropCoordinates(row, changes);

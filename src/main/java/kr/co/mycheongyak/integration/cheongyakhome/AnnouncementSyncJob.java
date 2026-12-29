@@ -1,6 +1,7 @@
 package kr.co.mycheongyak.integration.cheongyakhome;
 
 import kr.co.mycheongyak.housing.application.AnnouncementLineageService.PrimarySource;
+import kr.co.mycheongyak.housing.application.ComplexGeocodingService;
 import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecordedSync;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
@@ -58,6 +59,7 @@ public class AnnouncementSyncJob {
     private final CheongyakHomeMapper mapper;
     private final AnnouncementImportService importService;
     private final Clock clock;
+    private final Runnable fillMissingCoordinates;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     @Value("${my-cheongyak.cheongyakhome.sync-enabled:false}")
@@ -71,11 +73,25 @@ public class AnnouncementSyncJob {
 
     @Autowired
     public AnnouncementSyncJob(CheongyakHomeClient client, CheongyakHomeMapper mapper,
+                               AnnouncementImportService importService, Clock clock,
+                               ComplexGeocodingService geocoding) {
+        this(client, mapper, importService, clock, geocoding::fillMissing);
+    }
+
+    /** 좌표 변환 없이 수집만 확인하는 테스트에서 사용합니다. */
+    public AnnouncementSyncJob(CheongyakHomeClient client, CheongyakHomeMapper mapper,
                                AnnouncementImportService importService, Clock clock) {
+        this(client, mapper, importService, clock, () -> { });
+    }
+
+    private AnnouncementSyncJob(CheongyakHomeClient client, CheongyakHomeMapper mapper,
+                                AnnouncementImportService importService, Clock clock,
+                                Runnable fillMissingCoordinates) {
         this.client = client;
         this.mapper = mapper;
         this.importService = importService;
         this.clock = clock;
+        this.fillMissingCoordinates = fillMissingCoordinates;
     }
 
     AnnouncementSyncJob(CheongyakHomeClient client, CheongyakHomeMapper mapper,
@@ -96,6 +112,7 @@ public class AnnouncementSyncJob {
         }
         sync(SyncJobSupport.recentScope("청약홈-최근", clock, syncWindowDays,
             SyncJobSupport.parseRegions(syncRegions)), List.of());
+        fillMissingCoordinates();
     }
 
     /**
@@ -109,6 +126,12 @@ public class AnnouncementSyncJob {
             return;
         }
         sync(SyncJobSupport.fullScope("청약홈-전체", SyncJobSupport.parseRegions(syncRegions)), List.of());
+        fillMissingCoordinates();
+    }
+
+    /** 저장된 공고에서 좌표가 없는 단지를 채웁니다. 수집 저장과 종료 기록을 마친 뒤에 부릅니다(#256). */
+    public void fillMissingCoordinates() {
+        fillMissingCoordinates.run();
     }
 
     /**

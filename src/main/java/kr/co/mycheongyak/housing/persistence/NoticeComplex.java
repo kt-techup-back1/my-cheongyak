@@ -67,6 +67,12 @@ public class NoticeComplex {
         return latitude != null && longitude != null && coordinateSource != null && coordinateVerifiedAt != null;
     }
 
+    /** 공고로 자동 묶은 단지는 카카오 주소 검증으로 확인한 위치만 공개합니다. */
+    public boolean hasPublicCoordinates() {
+        return coordinatesVerified() && ("VERIFIED".equals(associationStatus)
+                || ("NOTICE_GROUP".equals(associationStatus) && "KAKAO_LOCAL".equals(coordinateSource)));
+    }
+
     public Long announcementId() {
         return announcementId;
     }

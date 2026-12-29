@@ -161,7 +161,8 @@ my-cheongyak:
   frontend:
     # 웹 지도 렌더링에 쓰는 공개용 JavaScript 키입니다.
     kakao-maps-js-key: ${KAKAO_MAPS_JS_KEY:}
-  # 카카오 도보 길찾기(KakaoWalkingRouteProvider, #190). 키가 비어 있으면 경로는 ROUTE_FAILED입니다.
+  # 카카오 도보 길찾기(KakaoWalkingRouteProvider, #190)와 공고 주소의 좌표 변환(KakaoAddressGeocoder, #256)에 씁니다.
+  # 키가 비어 있으면 경로는 ROUTE_FAILED이고, 좌표 변환은 건너뜁니다.
   kakao:
     base-url: https://dapi.kakao.com
     rest-api-key: ${KAKAO_REST_API_KEY:}
@@ -182,6 +183,13 @@ my-cheongyak:
     max-complexes-per-search: 20
     max-routes-per-search: 30
     search-time-budget: 3s
+  # 청약홈 수집 뒤 좌표가 없는 단지의 주소를 좌표로 바꾸는 작업 한 번의 상한(#256). 단지마다 카카오 호출은 최대 2회입니다.
+  geocoding:
+    max-complexes-per-run: 100
+    time-budget: 60s
+    max-consecutive-failures: 3
+    # 위치를 정하지 못한 주소는 이 기간이 지나야 다시 조회합니다. 주소가 바뀌면 바로 다시 조회합니다.
+    retry-after: 30d
   # LH 일반·사전청약 Client가 같은 호스트(B552555)를 씁니다. 오퍼레이션만 패키지로 분리합니다.
   lh:
     base-url: https://apis.data.go.kr/B552555

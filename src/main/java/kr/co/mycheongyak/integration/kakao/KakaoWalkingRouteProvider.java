@@ -58,7 +58,7 @@ class KakaoWalkingRouteProvider implements WalkingRouteProvider {
         } catch (RestClientResponseException e) {
             int status = e.getStatusCode().value();
             LOG.warn("카카오 도보 HTTP 오류: status={}", status);
-            return quotaExceeded(e) ? Result.Unavailable.QUOTA_EXCEEDED : Result.Unavailable.ROUTE_FAILED;
+            return KakaoErrors.quotaExceeded(e) ? Result.Unavailable.QUOTA_EXCEEDED : Result.Unavailable.ROUTE_FAILED;
         } catch (RuntimeException e) {
             // 예외 메시지에는 좌표가 든 URL이 있을 수 있어 클래스 이름만 남깁니다.
             LOG.warn("카카오 도보 호출 실패: exception={}", e.getClass().getSimpleName());
@@ -75,19 +75,5 @@ class KakaoWalkingRouteProvider implements WalkingRouteProvider {
         int duration = properties.path("totalTime").asInt(0);
         return distance > 0 && duration > 0
                 ? new Result.Route(distance, duration) : Result.Unavailable.ROUTE_FAILED;
-    }
-
-    /** 한도 초과는 429 또는 카카오 오류 코드 -10(호출 횟수)·-11(금액 한도)입니다. */
-    private static boolean quotaExceeded(RestClientResponseException error) {
-        if (error.getStatusCode().value() == 429) {
-            return true;
-        }
-        try {
-            JsonNode body = error.getResponseBodyAs(JsonNode.class);
-            int code = body == null ? 0 : body.path("code").asInt(0);
-            return code == -10 || code == -11;
-        } catch (RuntimeException unreadable) {
-            return false;
-        }
     }
 }
