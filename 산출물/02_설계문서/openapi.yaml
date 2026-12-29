@@ -1408,7 +1408,9 @@ paths:
       x-requirements:
       - FR-12
       summary: 개인화 대시보드 요약
-      description: 비회원이 볼 수 없는 관심 공고 수는 null입니다. 입력이 없으면 탐색 진입에 필요한 요약을 반환합니다.
+      description: >-
+        비회원이 볼 수 없는 관심 공고 수는 null입니다. 입력이 없으면 탐색 진입에 필요한 요약을 반환합니다.
+        후보 분석에 필요한 공용 동시 실행 한도에 도달하면 429와 Retry-After를 반환합니다.
       security:
       - {}
       - bearerAuth: []

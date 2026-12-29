@@ -234,14 +234,16 @@ class DashboardMvpServiceTest {
                 .thenReturn(new CalendarDays(List.of(new DayCount(second, 4), new DayCount(first, 3),
                         new DayCount(TODAY.plusDays(2), 0))));
         when(calendar.calendarDay(MEMBER, CalendarScope.FAVORITES, first, null, null))
-                .thenReturn(events(first, 3));
+                .thenReturn(new CalendarEvents(List.of(event(1, first, second), event(2, first, second),
+                        event(3, first, second))));
         when(calendar.calendarDay(MEMBER, CalendarScope.FAVORITES, second, null, null))
-                .thenReturn(events(second, 4));
+                .thenReturn(new CalendarEvents(List.of(event(1, first, second), event(2, first, second),
+                        event(3, first, second), event(4, second, second), event(5, second, second),
+                        event(6, second, second))));
 
         var result = service.dashboard(MEMBER).upcomingEvents();
 
-        assertThat(result).extracting(event -> event.schedule().startsOn())
-                .containsExactly(first, first, first, second, second);
+        assertThat(result).extracting(event -> event.schedule().id()).containsExactly("1", "2", "3", "4", "5");
     }
 
     @Test
@@ -266,10 +268,9 @@ class DashboardMvpServiceTest {
         return new OfficialSchedule(id, "공고" + id, id * 10, null, type, endsOn.minusDays(2), endsOn, null, "SEOUL");
     }
 
-    private static CalendarEvents events(LocalDate day, int count) {
-        return new CalendarEvents(IntStream.range(0, count).mapToObj(index -> new CalendarEvent(
-                Integer.toString(index), "공고", new Schedule(Integer.toString(index), null, ScheduleType.RECEIPT,
-                day, day, null))).toList());
+    private static CalendarEvent event(int id, LocalDate startsOn, LocalDate endsOn) {
+        return new CalendarEvent("1", "공고", new Schedule(Integer.toString(id), null, ScheduleType.RECEIPT,
+                startsOn, endsOn, null));
     }
 
     private static ProfileScore score(ScoreResultStatus status, Integer total) {

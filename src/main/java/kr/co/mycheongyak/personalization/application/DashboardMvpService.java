@@ -37,11 +37,11 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -103,12 +103,12 @@ public class DashboardMvpService {
         var unavailable = EnumSet.noneOf(DashboardUnavailableSection.class);
         Long memberId = identity instanceof AnalysisIdentity.Member member ? member.memberId() : null;
 
-        var counts = read(unavailable, () -> hasInput(identity)
-                ? Optional.of(recommendations.countCandidates(identity))
-                : Optional.<RecommendationSearch.CandidateCounts>empty(), CANDIDATE_COUNT, PROJECTED_CANDIDATE_COUNT);
-        var score = read(unavailable, () -> hasInput(identity)
-                ? Optional.of(toScore(eligibility.profileScore(identity)))
-                : Optional.<DashboardScore>empty(), SCORE, PROFILE_COMPLETE);
+        var counts = Optional.ofNullable(read(unavailable,
+                () -> hasInput(identity) ? recommendations.countCandidates(identity) : null,
+                CANDIDATE_COUNT, PROJECTED_CANDIDATE_COUNT));
+        var score = Optional.ofNullable(read(unavailable,
+                () -> hasInput(identity) ? toScore(eligibility.profileScore(identity)) : null,
+                SCORE, PROFILE_COMPLETE));
         Integer newMatches = read(unavailable, () -> memberId == null
                 ? 0 : Math.toIntExact(notifications.countUnreadNewMatches(memberId)), NEW_MATCH_COUNT);
         var events = read(unavailable,
@@ -120,12 +120,13 @@ public class DashboardMvpService {
 
         // 입력이 없으면 분석 대상이 없어 후보는 0건이고, 예상 후보와 가점은 없습니다.
         return new Dashboard(
-                counts == null ? null : counts.map(RecommendationSearch.CandidateCounts::confirmed).orElse(0),
-                counts == null ? null : counts.map(RecommendationSearch.CandidateCounts::projected).orElse(null),
-                score == null ? null : score.orElse(null),
+                unavailable.contains(CANDIDATE_COUNT) ? null
+                        : counts.map(RecommendationSearch.CandidateCounts::confirmed).orElse(0),
+                counts.map(RecommendationSearch.CandidateCounts::projected).orElse(null),
+                score.orElse(null),
                 newMatches, events, closing, interestCount,
-                score == null ? null : score.map(value -> value.status() == DashboardScoreStatus.AVAILABLE)
-                        .orElse(false),
+                unavailable.contains(PROFILE_COMPLETE) ? null
+                        : score.map(value -> value.status() == DashboardScoreStatus.AVAILABLE).orElse(false),
                 List.copyOf(unavailable));
     }
 
@@ -167,15 +168,17 @@ public class DashboardMvpService {
     private List<UpcomingEvent> upcomingEvents(AnalysisIdentity identity, CalendarScope scope, LocalDate today) {
         var days = calendar.calendar(identity, scope, today, today.plusDays(UPCOMING_DAYS), null, null).days()
                 .stream().filter(day -> day.count() > 0).map(DayCount::date).sorted().toList();
-        var events = new ArrayList<UpcomingEvent>();
+        var events = new LinkedHashMap<String, UpcomingEvent>();
         for (var day : days) {
-            calendar.calendarDay(identity, scope, day, null, null).items().forEach(event -> events.add(
-                    new UpcomingEvent(event.announcementId(), event.title(), event.schedule())));
+            for (var event : calendar.calendarDay(identity, scope, day, null, null).items()) {
+                events.putIfAbsent(event.schedule().id(),
+                        new UpcomingEvent(event.announcementId(), event.title(), event.schedule()));
+            }
             if (events.size() >= LIST_LIMIT) {
                 break;
             }
         }
-        return events.stream().limit(LIST_LIMIT).toList();
+        return events.values().stream().limit(LIST_LIMIT).toList();
     }
 
     /** 자격과 무관한 공개 목록입니다. 일정 조회가 대체됐거나 ACTIVE가 아닌 공고를 이미 뺍니다. */

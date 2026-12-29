@@ -116,6 +116,11 @@ class RecommendationSearchTest {
                 List.of(EligibilityResult.DeferralCause.FUTURE_REFERENCE_DATE), List.of()));
         add(notice(5).receipt(TODAY.minusDays(5), TODAY.minusDays(1)).build(), met(5, 0));
         add(notice(6).receipt(TODAY.plusDays(3), TODAY.plusDays(5)).build(), met(6, 0));
+        add(notice(7).build(), met(7, 0));
+        add(notice(8).build(), RecommendationFixtures.result(8, 0,
+                SupplyEligibilityResult.Applicant.SELF, "NEEDS_REVIEW",
+                EligibilityResult.EvaluationBasis.PROJECTED_FUTURE,
+                List.of(EligibilityResult.DeferralCause.FUTURE_REFERENCE_DATE), List.of()));
 
         assertThat(search.countCandidates(MEMBER))
                 .isEqualTo(new RecommendationSearch.CandidateCounts(2, 1));

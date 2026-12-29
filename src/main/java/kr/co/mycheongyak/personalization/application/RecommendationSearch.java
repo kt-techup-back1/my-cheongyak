@@ -124,12 +124,15 @@ final class RecommendationSearch {
     }
 
     /**
-     * 접수가 끝나지 않은 공고의 확정 충족 수와 미래 기준일 예상 후보 수입니다(대시보드, 04 기능 정의서 3-0절).
+     * 접수 중이거나 예정인 공고의 확정 충족 수와 미래 기준일 예상 후보 수입니다(대시보드, 04 기능 정의서 3-0절).
      * 확정 충족은 확인이 더 필요한 공고를 세지 않으므로 추천 후보 탭의 수보다 작을 수 있습니다. 도보는 확인하지 않습니다.
      */
     CandidateCounts countCandidates(AnalysisIdentity identity) {
         var today = LocalDate.now(clock.withZone(SEOUL));
-        var analyzed = analyze(identity, findNotices(notice -> !notice.receiptsClosed(today)), today);
+        var analyzed = analyze(identity, findNotices(notice -> {
+            var state = notice.receiptState(today);
+            return state == ReceiptState.OPEN || state == ReceiptState.UPCOMING;
+        }), today);
         int confirmed = (int) analyzed.stream()
                 .filter(item -> item.analysis().state() == MatchItemAnalysisState.ELIGIBLE).count();
         int projected = (int) analyzed.stream().filter(item -> item.candidate()
