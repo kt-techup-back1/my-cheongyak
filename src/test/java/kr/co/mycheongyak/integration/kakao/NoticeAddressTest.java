@@ -5,7 +5,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.Duration;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /** 화면의 지도 조회(notice-location.ts)와 같은 주소 정리·판별 규칙인지 확인합니다. */
 class NoticeAddressTest {
@@ -60,5 +63,20 @@ class NoticeAddressTest {
                 .containsExactly("경기도", "김포시", "고촌읍", "신곡리");
         assertThat(gu).extracting(NoticeAddress::sido, NoticeAddress::sigungu, NoticeAddress::eupMyeon, NoticeAddress::locality)
                 .containsExactly("경기도", "성남시 중원구", null, "금광동");
+    }
+
+    /** 원천 주소의 길이는 믿을 수 없으므로, 비정상적으로 긴 값도 수집을 멈추거나 스택을 넘치게 하지 않아야 합니다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"가.", ",", "1", " 외", "1,"})
+    void longRepeatedTextIsReadQuickly(String unit) {
+        String address = "서울특별시 구로구 " + unit.repeat(200_000) + "끝";
+
+        var parsed = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            var found = NoticeAddress.parse(address);
+            found.listsSeveralPlaces();
+            return found;
+        });
+
+        assertThat(parsed.specific()).isFalse();
     }
 }

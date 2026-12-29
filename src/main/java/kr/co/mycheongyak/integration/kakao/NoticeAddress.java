@@ -15,30 +15,31 @@ import java.util.regex.Pattern;
  * @param locality 동·가·리
  */
 record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, String locality) {
-    private static final Map<String, String> SIDO = Map.ofEntries(
+    private static final Map<String, String> SIDO_FULL_NAMES = Map.ofEntries(
             Map.entry("서울", "서울특별시"), Map.entry("서울시", "서울특별시"), Map.entry("경기", "경기도"),
             Map.entry("인천", "인천광역시"), Map.entry("부산", "부산광역시"), Map.entry("대구", "대구광역시"),
             Map.entry("대전", "대전광역시"), Map.entry("광주", "광주광역시"), Map.entry("울산", "울산광역시"));
     private static final Pattern FULL_SIDO = Pattern.compile("[가-힣]+(?:특별시|광역시|특별자치시|특별자치도|도)");
-    private static final Pattern SIGUNGU = Pattern.compile("^([가-힣]+시 [가-힣]+구|[가-힣]+[시군구])(?= |$)");
+    private static final Pattern SIGUNGU_PREFIX = Pattern.compile("^([가-힣]+시 [가-힣]+구|[가-힣]+[시군구])(?= |$)");
     private static final Pattern EUP_MYEON = Pattern.compile("^([가-힣0-9]+[읍면])(?: ([가-힣0-9]+리))?(?= |$)");
     private static final Pattern DONG = Pattern.compile("^([가-힣0-9]+(?:동\\d*가?|가|리))(?=[ ,]|$)");
 
-    private static final String ROAD = "[가-힣0-9]+(?:[.·][가-힣0-9]+)*(?:로|길)";
-    private static final String LOCALITY = "[가-힣][가-힣0-9]*(?:동\\d*가?|가|리)";
+    /** '4.19로', '3·15대로'처럼 점이 든 이름까지 읽습니다. 긴 입력에서 스택이 넘치지 않도록 반복 횟수를 제한합니다. */
+    private static final String ROAD = "[가-힣0-9]+(?:[.·][가-힣0-9]+){0,3}(?:로|길)";
+    private static final String LOCALITY_NAME = "[가-힣][가-힣0-9]*(?:동\\d*가?|가|리)";
     private static final String NUMBER = "\\d+(?:-\\d+)?";
     private static final String BEFORE = "(?<![가-힣0-9])";
     private static final String AFTER = "(?![가-힣0-9-])(?![.·]\\d)";
     private static final Pattern NUMBERED = Pattern.compile(
-            BEFORE + "(?:" + ROAD + " |" + LOCALITY + " (?:산 ?)?)" + NUMBER + AFTER);
+            BEFORE + "(?:" + ROAD + " |" + LOCALITY_NAME + " (?:산 ?)?)" + NUMBER + AFTER);
     private static final Pattern ENDS_WITH_NUMBER = Pattern.compile(
-            "(?:^| )(?:" + ROAD + " |" + LOCALITY + " (?:산 ?)?)" + NUMBER + "$");
-    private static final Pattern LOCALITIES = Pattern.compile(BEFORE + LOCALITY + "(?![가-힣0-9])");
+            "(?:^| )(?:" + ROAD + " |" + LOCALITY_NAME + " (?:산 ?)?)" + NUMBER + "$");
+    private static final Pattern LOCALITIES = Pattern.compile(BEFORE + LOCALITY_NAME + "(?![가-힣0-9])");
     private static final Pattern BLOCKS = Pattern.compile(
             "(?<![A-Za-z0-9-])[A-Za-z]{0,3}-?\\d+(?:-\\d+)? ?(?:블록|블럭|단지|(?i:BL)(?![A-Za-z]))");
-    /** 'A1·A2블록', '1, 2단지'처럼 단위를 한 번만 적은 나열입니다. */
+    /** 'A1·A2블록', '1, 2단지'처럼 단위를 한 번만 적은 나열입니다. 앞 번호는 마지막 숫자만 봐도 판별됩니다. */
     private static final Pattern SHARED_UNIT = Pattern.compile(
-            "[A-Za-z]{0,3}-?\\d+ ?(?:[,·ㆍ/&~]|및) ?[A-Za-z]{0,3}-?\\d+ ?(?:블록|블럭|단지|(?i:BL)(?![A-Za-z]))");
+            "\\d ?(?:[,·ㆍ/&~]|및) ?[A-Za-z]{0,3}-?\\d+ ?(?:블록|블럭|단지|(?i:BL)(?![A-Za-z]))");
 
     static NoticeAddress parse(String raw) {
         String text = normalize(raw == null ? "" : raw);
@@ -46,7 +47,7 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
         String first = space < 0 ? text : text.substring(0, space);
         String sido = FULL_SIDO.matcher(first).matches() ? first : null;
         String rest = sido == null ? text : text.substring(sido.length()).strip();
-        String sigungu = find(SIGUNGU, rest, 1);
+        String sigungu = find(SIGUNGU_PREFIX, rest, 1);
         if (sigungu == null) {
             return new NoticeAddress(text, sido, null, null, null);
         }
@@ -104,17 +105,26 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
         String text = withoutBrackets(raw).replaceAll("(\\d)\\s*-\\s*(\\d)", "$1-$2");
         int space = text.indexOf(' ');
         String first = space < 0 ? text : text.substring(0, space);
-        text = SIDO.getOrDefault(first, first) + text.substring(first.length());
+        text = SIDO_FULL_NAMES.getOrDefault(first, first) + text.substring(first.length());
+        // 연속한 공백은 위에서 한 칸으로 줄었습니다.
         while (true) {
-            String next = text.replaceAll("[,.\\s]+$", "")
-                    .replaceAll("\\s+(?:외|등)(?:\\s*\\d+\\s*필지)?$", "")
-                    .replaceAll("\\s+(?:일원|일대|일부|지상|지하)$", "")
-                    .replaceAll("(\\d)\\s*번지$", "$1");
+            String next = withoutTrailingMarks(text)
+                    .replaceAll(" (?:외|등)(?: ?\\d+ ?필지)?$", "")
+                    .replaceAll(" (?:일원|일대|일부|지상|지하)$", "")
+                    .replaceAll("(\\d) ?번지$", "$1");
             if (next.equals(text)) {
                 return text;
             }
             text = next;
         }
+    }
+
+    private static String withoutTrailingMarks(String text) {
+        int end = text.length();
+        while (end > 0 && ",. ".indexOf(text.charAt(end - 1)) >= 0) {
+            end--;
+        }
+        return text.substring(0, end);
     }
 
     static String withoutBrackets(String raw) {
