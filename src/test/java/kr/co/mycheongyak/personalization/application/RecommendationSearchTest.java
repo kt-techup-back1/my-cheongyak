@@ -2,6 +2,7 @@ package kr.co.mycheongyak.personalization.application;
 
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.integration.WalkingRouteProvider.Result;
+import kr.co.mycheongyak.eligibility.application.EligibilityResult;
 import kr.co.mycheongyak.eligibility.application.MemberEligibilityService;
 import kr.co.mycheongyak.eligibility.application.SupplyEligibilityResult;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService;
@@ -101,6 +102,23 @@ class RecommendationSearchTest {
         when(analysis.analyzeNotices(any(), any())).thenReturn(eligibility);
         search = new RecommendationSearch(announcements, analysis, profiles, answers,
                 walking, clock);
+    }
+
+    /** 확정 후보는 확정 충족만 세고, 확인이 더 필요한 공고는 세지 않습니다(04 기능 정의서 3-0절, #194). */
+    @Test
+    void candidateCountsKeepConfirmedEligibleApartFromReviewAndProjected() {
+        add(notice(1).receipt(TODAY, TODAY.plusDays(3)).build(), met(1, 0));
+        add(notice(2).receipt(TODAY, TODAY.plusDays(3)).build(), review(2, 0, USER_INPUT_MISSING));
+        add(notice(3).receipt(TODAY, TODAY.plusDays(3)).build(), notMet(3, 0));
+        add(notice(4).receipt(TODAY, TODAY.plusDays(3)).build(), RecommendationFixtures.result(4, 0,
+                SupplyEligibilityResult.Applicant.SELF, "NEEDS_REVIEW",
+                EligibilityResult.EvaluationBasis.PROJECTED_FUTURE,
+                List.of(EligibilityResult.DeferralCause.FUTURE_REFERENCE_DATE), List.of()));
+        add(notice(5).receipt(TODAY.minusDays(5), TODAY.minusDays(1)).build(), met(5, 0));
+        add(notice(6).receipt(TODAY.plusDays(3), TODAY.plusDays(5)).build(), met(6, 0));
+
+        assertThat(search.countCandidates(MEMBER))
+                .isEqualTo(new RecommendationSearch.CandidateCounts(2, 1));
     }
 
     @Test

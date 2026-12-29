@@ -27,4 +27,9 @@ public class PersonalizationMvpService {
     public Set<Long> findCandidateAnnouncementIds(AnalysisIdentity identity, Set<Long> announcementIds) {
         return recommendations.findCandidateAnnouncementIds(identity, announcementIds);
     }
+
+    /** 대시보드(#194)가 쓰는 후보 수입니다. 프로필이나 임시 입력이 있는 호출에만 씁니다. */
+    RecommendationSearch.CandidateCounts countCandidates(AnalysisIdentity identity) {
+        return recommendations.countCandidates(identity);
+    }
 }
