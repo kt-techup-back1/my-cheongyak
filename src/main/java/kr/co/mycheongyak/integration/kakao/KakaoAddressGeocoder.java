@@ -77,6 +77,7 @@ class KakaoAddressGeocoder implements AddressGeocoder {
                 || address.listsSeveralPlaces() || NoticeAddress.listsSeveralBlocks(name)) {
             return new Unresolved(SOURCE);
         }
+        address = address.withoutTrailingName();
         var expected = new Expected(query.sido(), address);
         try {
             if (address.specific()) {

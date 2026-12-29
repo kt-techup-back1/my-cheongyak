@@ -5,10 +5,12 @@ import {
   hasConflictingAdminArea,
   hasConflictingSigungu,
   isSpecificAddressQuery,
+  listsSeveralPlaces,
   matchKakaoAddress,
   matchKakaoPlace,
   normalizeNoticeAddress,
   parseRawAdminArea,
+  toAddressQuery,
 } from './notice-location';
 
 describe('normalizeNoticeAddress', () => {
@@ -80,6 +82,51 @@ describe('normalizeNoticeAddress', () => {
     expect(
       isSpecificAddressQuery(normalizeNoticeAddress('서울특별시 강북구 4.19로 114 (수유동)')),
     ).toBe(true);
+  });
+});
+
+describe('도로명 주소 정규화 (백엔드 NoticeAddressTest와 같은 사례)', () => {
+  it.each([
+    ['서울특별시 구로구 오리로1165', '서울특별시 구로구 오리로 1165'],
+    ['경기도 시흥시 장현천로155, 시흥장현 LH', '경기도 시흥시 장현천로 155, 시흥장현 LH'],
+    ['경기도 수원시 장안구 창훈로 20번길 21-18', '경기도 수원시 장안구 창훈로20번길 21-18'],
+    ['서울특별시 강서구 공항대로 42길 11', '서울특별시 강서구 공항대로42길 11'],
+    ['서울특별시 강남구 테헤란로10길 5', '서울특별시 강남구 테헤란로10길 5'],
+    ['서울특별시 종로구 종로1가 10', '서울특별시 종로구 종로1가 10'],
+    ['서울특별시 영등포구 신길1 재정비촉진구역', '서울특별시 영등포구 신길1 재정비촉진구역'],
+    ['서울특별시 강남구 테헤란로10일원', '서울특별시 강남구 테헤란로 10'],
+    ['서울특별시 강남구 테헤란로10외 2필지', '서울특별시 강남구 테헤란로 10'],
+    ['서울특별시 영등포구 신길10 재정비촉진구역', '서울특별시 영등포구 신길10 재정비촉진구역'],
+    ['서울특별시 강남구 테헤란로10 재건축구역', '서울특별시 강남구 테헤란로 10 재건축구역'],
+    ['서울특별시 영등포구 신길1 재개발', '서울특별시 영등포구 신길1 재개발'],
+    ['서울특별시 구로구 구로1 재건축', '서울특별시 구로구 구로1 재건축'],
+    ['서울특별시 구로구 구로12 주택정비사업', '서울특별시 구로구 구로12 주택정비사업'],
+    ['경기도 수원시 영통구 원천동 41-3일원', '경기도 수원시 영통구 원천동 41-3'],
+    ['경기도 수원시 영통구 원천동 41-3외 2필지', '경기도 수원시 영통구 원천동 41-3'],
+    ['경기도 수원시 영통구 원천동 41번지외 2필지', '경기도 수원시 영통구 원천동 41'],
+  ])('%s', (raw, expected) => {
+    expect(normalizeNoticeAddress(raw)).toBe(expected);
+  });
+
+  it.each([
+    ['경기도 오산시 죽담로 11 중흥S-클래스 에듀파크', '경기도 오산시 죽담로 11'],
+    ['서울특별시 용산구 한강대로 66, 호반써밋 에이디션', '서울특별시 용산구 한강대로 66'],
+    ['경기도 시흥시 시청로 79(장현동), LH 트리플센텀', '경기도 시흥시 시청로 79'],
+    ['서울특별시 강남구 테헤란로 10 인근', null],
+    ['서울특별시 강남구 테헤란로 10 ~ 20', null],
+    ['서울특별시 강남구 테헤란로 10 동쪽', null],
+    ['서울특별시 강남구 테헤란로 10 북측', null],
+    ['서울특별시 강남구 테헤란로 10 앞', null],
+    ['서울특별시 강남구 테헤란로 10, 뒤', null],
+    ['서울특별시 강남구 테헤란로 10 앞산마을', '서울특별시 강남구 테헤란로 10'],
+    ['서울특별시 강남구 테헤란로 10 및 밤고개로 99', null],
+    ['서울특별시 강남구 테헤란로 10 A1블록 B5블록', null],
+    ['서울특별시 강남구 테헤란로 10, 12', null],
+    ['서울특별시 영등포구 문래로 1, 문래로 2', null],
+    ['서울특별시 강남구 역삼동 700 테스트 단지', null],
+    [null, null],
+  ])('단지명을 뺀 조회 주소: %s', (raw, expected) => {
+    expect(toAddressQuery(raw)).toBe(expected);
   });
 });
 
@@ -497,5 +544,75 @@ describe('matchKakaoPlace', () => {
         },
       ]),
     ).toEqual({ latitude: 37.601, longitude: 126.768 });
+  });
+
+  it.each([
+    ['서울특별시 강남구 테헤란로 10 재건축구역', '서울 강남구 테헤란로 10', true],
+    ['서울특별시 강남구 테헤란로10', '서울 강남구 테헤란로 10', true],
+    ['서울특별시 강남구 테헤란로10', '서울 강남구 밤고개로 99', false],
+    ['서울특별시 강남구 테헤란로10일원', '서울 강남구 밤고개로 99', false],
+    ['서울특별시 강남구 테헤란로10 재건축구역', '서울 강남구 밤고개로 99', false],
+    ['서울특별시 강남구 테헤란로10 재건축구역', '서울 강남구 테헤란로 10', true],
+    ['서울특별시 강남구 테헤란로 10', '서울 강남구 테헤란로 10-1', false],
+    ['서울특별시 강남구 테헤란로 10 재건축구역', '서울 강남구 테헤란로 1', false],
+    ['서울특별시 강남구 테헤란로 10 재건축구역', '서울 강남구 테헤란로 100', false],
+    ['서울특별시 강남구 테헤란로 10', '', false],
+    ['서울특별시 강남구 역삼동 700', '서울 강남구 밤고개로 99', true],
+  ])('도로명 공고 %s에 장소 도로명 %s → 채택 %s', (noticeAddress, road, accepted) => {
+    const [candidate] = buildKeywordCandidates({
+      region: 'SEOUL',
+      noticeAddress,
+      complexes: [{ name: '테스트단지', address: null }],
+    });
+    const matched = matchKakaoPlace(candidate!.admin, candidate!.candidateName, [
+      {
+        place_name: '테스트단지',
+        address_name: '서울 강남구 역삼동 700',
+        road_address_name: road,
+        x: '127.03',
+        y: '37.49',
+      },
+    ]);
+    expect(matched).toEqual(accepted ? { latitude: 37.49, longitude: 127.03 } : null);
+  });
+});
+
+describe('listsSeveralPlaces (백엔드 NoticeAddressTest와 같은 사례)', () => {
+  it.each([
+    ['서울특별시 강남구 테헤란로 10 및 밤고개로 99', true],
+    ['서울특별시 강남구 테헤란로 10 A1블록 B5블록', true],
+    ['경기도 수원시 권선구 금곡동, 당수동 일원', true],
+    ['경기도 하남시 감일동 A1·A2블록', true],
+    ['감일 9단지 B5블록 10단지 B5블록', true],
+    ['감일 1단지, B2블록', true],
+    ['감일 9단지 B5블록 9단지B5블록', false],
+    ['시흥목감12단지A4블록', false],
+    ['서울특별시 강북구 수유동 4.19로 114', false],
+    ['경기도 김포시 고촌읍 신곡리 김포신곡6지구 A3BL', false],
+  ])('%s → %s', (address, expected) => {
+    expect(listsSeveralPlaces(address)).toBe(expected);
+  });
+
+  it.each([
+    '서울특별시 강남구 테헤란로 10 및 밤고개로 99',
+    '서울특별시 강남구 테헤란로 10 A1블록 B5블록',
+  ])('여러 곳을 적은 주소는 단지명으로도 찾지 않는다: %s', (address) => {
+    const byName = { region: 'SEOUL' as const, complexes: [{ name: '테스트단지', address: null }] };
+    expect(buildKeywordCandidates({ ...byName, noticeAddress: address, title: '공고명' })).toEqual(
+      [],
+    );
+    expect(
+      buildKeywordCandidates({ region: 'SEOUL', complexes: [{ name: '테스트단지', address }] }),
+    ).toEqual([]);
+  });
+
+  it('단지 이름이 블록을 여럿 나열하면 그 단지는 이름으로 찾지 않는다', () => {
+    expect(
+      buildKeywordCandidates({
+        region: 'GYEONGGI',
+        noticeAddress: '경기도 하남시 감일동',
+        complexes: [{ name: '감일 A1블록 A4블록', address: null }],
+      }),
+    ).toEqual([]);
   });
 });
