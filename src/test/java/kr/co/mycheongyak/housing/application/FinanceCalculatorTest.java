@@ -207,7 +207,8 @@ class FinanceCalculatorTest {
     @Test
     void doesNotPresentPartOfSplitContractAsWholeContract() {
         var first = confirmed(1, PaymentInstallmentStage.CONTRACT, 10_000_000L);
-        for (var schedule : List.of(List.of(first, unknown(2, PaymentInstallmentStage.CONTRACT)),
+        // 계약금 회차만 저장됐으면 뒤에 분납이 더 있을 수 있습니다.
+        for (var schedule : List.of(List.of(first), List.of(first, unknown(2, PaymentInstallmentStage.CONTRACT)),
                 List.of(first, confirmed(3, PaymentInstallmentStage.BALANCE, 360_000_000L)))) {
             var unknown = calculate(HousingType.PRIVATE_APT, PRICE, schedule, NONE);
             assertThat(unknown.contractWon()).isNull();

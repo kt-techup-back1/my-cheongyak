@@ -123,7 +123,10 @@ final class FinanceCalculator {
                 : numerator.divide(divisor, 0, rounding).longValueExact();
     }
 
-    /** 앞 회차부터 빠짐없이 확인된 계약금만 합합니다. 분납 일부가 빠졌거나 미확인이면 null입니다. */
+    /**
+     * 앞 회차부터 빠짐없이 확인된 계약금만 합합니다. 분납 일부가 빠졌거나 미확인이면 null입니다.
+     * 중도금이나 잔금 회차가 이어지지 않으면 뒤에 분납이 더 있을 수 있어 역시 null입니다.
+     */
     private static Long officialContract(List<PaymentInstallment> schedule) {
         long sum = 0;
         int count = 0;
@@ -132,7 +135,7 @@ final class FinanceCalculator {
                 return null;
             }
             if (row.stage() != PaymentInstallmentStage.CONTRACT) {
-                break;
+                return count == 0 ? null : sum;
             }
             if (row.amountStatus() != PaymentInstallmentAmountStatus.CONFIRMED) {
                 return null;
@@ -140,7 +143,7 @@ final class FinanceCalculator {
             sum = Math.addExact(sum, row.amountWon());
             count++;
         }
-        return count == 0 ? null : sum;
+        return null;
     }
 
     /** 계약금부터 잔금까지 회차가 이어지고 금액이 모두 확인된 일정만 분양가와 대조합니다. */
