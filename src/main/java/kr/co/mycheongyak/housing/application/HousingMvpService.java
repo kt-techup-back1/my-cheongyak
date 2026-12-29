@@ -14,9 +14,11 @@ import java.math.BigDecimal;
 @Service
 public class HousingMvpService {
     private final AnnouncementQueryService announcements;
+    private final FinanceEvidenceReader finance;
 
-    public HousingMvpService(AnnouncementQueryService announcements) {
+    public HousingMvpService(AnnouncementQueryService announcements, FinanceEvidenceReader finance) {
         this.announcements = announcements;
+        this.finance = finance;
     }
 
     public MapPins listMapPins(MapQuery query) {
@@ -59,13 +61,13 @@ public class HousingMvpService {
         return new MapPins(items, truncated);
     }
 
+    /**
+     * 선택한 주택형의 필요 자금과 납부 일정을 계산합니다. 사용자 가정은 응답 계산에만 쓰고 저장하지 않습니다.
+     *
+     * @throws ApiException 다른 공고의 주택형이면 404, 가정 금액이 분양가보다 크면 400
+     */
     public FinanceResult estimateFinances(long announcementId, long modelId, FinanceAssumptions assumptions) {
-        announcements.requireModelPrice(announcementId, modelId);
-        // TODO(김동윤, #188): 선택한 주택형의 필요 자금과 납부 일정을 계산합니다(식은 04 기능 정의서 3-4).
-        //   - 공식 값: 공고의 현재 revision(수정 번호)과 같은 납부 회차만 씁니다. 예전 revision 회차만 있으면 금액을 내지 않고 UNKNOWN입니다.
-        //   - 가정 값: 대출·보유 자금은 요청 값으로만 계산하고 DB에 저장하지 않습니다. 응답에서 공식 값·가정·미확인을 나눕니다.
-        //   - 일부 회차만 확인되면 paymentScheduleMatchesPrice=null(합계 대조 안 함), 정책값이 없으면 NEEDS_REVIEW입니다.
-        throw ApiException.notImplemented();
+        return FinanceCalculator.calculate(finance.read(announcementId, modelId), assumptions);
     }
 
     public record MapQuery(String keyword, String region, String districtCode, String housingType, String recruitmentType,

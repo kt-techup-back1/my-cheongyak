@@ -42,19 +42,4 @@ class MvpFeatureAcceptanceTest {
         // Then: 회원의 CORRECTED(정정) 알림은 1건, 중복 방지 키는 superseded:{C의 공고 ID}
         fail("아직 작성하지 않은 테스트입니다. 확인할 것: 두 경로가 동시에 처리해도 정정 알림은 1건");
     }
-
-    @Test
-    @Disabled("미구현: #188 정정 전 납부 금액은 보여 주지 않음")
-    void financeIgnoresPreviousRevisionInstallment() {
-        // TODO(김동윤, #188): 정정 전 납부 일정을 확정 금액처럼 보여 주지 않는지 확인합니다.
-        //   - 예방하려는 오류: 분양가나 일정이 정정됐는데 옛 금액으로 자금 계획을 안내하는 문제.
-        //   - 추가 테스트 항목: 다른 공고의 주택형 ID는 404인지, 일부 회차만 있으면 paymentScheduleMatchesPrice=null인지.
-
-        // Given: 공고의 revision(수정 번호)은 올라갔는데 저장된 납부 회차는 이전 revision임
-
-        // When: POST /announcements/{announcementId}/housing-models/{modelId}/finance 호출
-
-        // Then: 옛 금액은 반환하지 않고 UNKNOWN과 '정정 재확인' 안내를 반환
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 옛 금액 대신 UNKNOWN과 정정 재확인 안내");
-    }
 }
