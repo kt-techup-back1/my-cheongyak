@@ -11,6 +11,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentMetadata;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.RecruitmentType;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.RemainingSupplyKind;
+import kr.co.mycheongyak.housing.application.ComplexGeocodingService;
 import kr.co.mycheongyak.housing.application.ManualImportRun;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Scope;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.SourceKey;
@@ -18,6 +19,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.SyncResul
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -29,6 +31,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
@@ -48,6 +51,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -61,6 +66,36 @@ class CheongyakHomeFlowTest {
     private static final String DETAIL_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail";
     private static final int EMPTY_PORT = 0; // 비어있는 포트 아무거나
     private static final String MODEL_PATH = "/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl";
+
+    /** 정기 수집은 저장을 마친 뒤 좌표 변환을 한 번 부르고, 수집이 꺼져 있으면 부르지 않습니다(#256). */
+    @Test
+    void scheduledSyncsFillMissingCoordinatesOnceAfterSaving() {
+        CheongyakHomeClient client = mock(CheongyakHomeClient.class);
+        AnnouncementImportService importService = mock(AnnouncementImportService.class);
+        ComplexGeocodingService geocoding = mock(ComplexGeocodingService.class);
+        when(client.fetchAnnouncements(any(), any(), any(), anyInt()))
+                .thenReturn(new CheongyakHomeClient.RawPage(1, true, 0, List.of()));
+        AnnouncementSyncJob job = new AnnouncementSyncJob(client, new CheongyakHomeMapper(), importService,
+                Clock.systemUTC(), geocoding);
+        ReflectionTestUtils.setField(job, "syncWindowDays", 60);
+        ReflectionTestUtils.setField(job, "syncRegions", "서울,경기");
+
+        ReflectionTestUtils.setField(job, "syncEnabled", false);
+        job.syncScheduled();
+        job.syncFullScheduled();
+        verifyNoInteractions(importService, geocoding);
+
+        ReflectionTestUtils.setField(job, "syncEnabled", true);
+        for (Runnable scheduled : List.<Runnable>of(job::syncScheduled, job::syncFullScheduled)) {
+            clearInvocations(importService, geocoding);
+            scheduled.run();
+
+            InOrder order = inOrder(importService, geocoding);
+            order.verify(importService).apply(any());
+            order.verify(geocoding).fillMissing();
+            order.verifyNoMoreInteractions();
+        }
+    }
 
     /** "검색 결과 0건"은 성공, 서버 오류·타임아웃·깨진 JSON은 실패로 구분하는지 확인합니다. 장애를 "공고 없음"으로 오해하지 않아야 합니다. */
     @Test

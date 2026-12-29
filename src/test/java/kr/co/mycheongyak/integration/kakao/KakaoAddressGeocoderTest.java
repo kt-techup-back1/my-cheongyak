@@ -168,6 +168,23 @@ class KakaoAddressGeocoderTest {
         assertThat(geocoder().locate(new Query("경기도", "경기도 용인시 마북로 20", "테스트 단지"))).isEqualTo(UNRESOLVED);
     }
 
+    /** 도로명 공고에는 동이 없어, 도로명과 건물번호를 비교하지 않으면 이름만 같은 다른 단지를 채택합니다. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "서울특별시 강남구 테헤란로 10|서울 강남구 역삼동 700|서울 강남구 테헤란로 10|true",
+            "서울특별시 강남구 테헤란로 10|서울 강남구 수서동 700|서울 강남구 밤고개로 99|false",
+            "서울특별시 강남구 테헤란로 10|서울 강남구 역삼동 700|서울 강남구 테헤란로 500|false",
+            "서울특별시 강남구 테헤란로 10|서울 강남구 역삼동 700||false",
+            "서울특별시 강남구 테헤란로 10 재건축구역|서울 강남구 수서동 700|서울 강남구 밤고개로 99|false",
+            "경기도 평택시 고덕로 10|경기 평택시 안중읍 현화리 700|경기 평택시 안중읍 서동대로 99|false"})
+    void nameSearchForARoadAddressNeedsTheSameRoadAndNumber(String notice, String jibun, String road, boolean accepted) {
+        keywordBody = page(place("테스트 단지", jibun)
+                .replace("\"road_address_name\":\"\"", "\"road_address_name\":\"" + (road == null ? "" : road) + "\""));
+
+        assertThat(geocoder().locate(new Query(notice.substring(0, notice.indexOf(' ')), notice, "테스트 단지")) instanceof Located)
+                .isEqualTo(accepted);
+    }
+
     @Test
     void severalPositionsOrMorePagesAreAmbiguous() {
         String first = address("ROAD_ADDR", "서울 구로구 오리로 1165", "126.8", "37.4");

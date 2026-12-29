@@ -187,6 +187,10 @@ class KakaoAddressGeocoder implements AddressGeocoder {
                 boolean exactRoad = road.numbered() && jibun.sigungu().equals(road.sigungu()) && sameAddress(road);
                 return exactJibun || exactRoad ? jibun.sigungu() : null;
             }
+            // 번호가 있는데 동이 없으면 도로명 공고입니다. 도로명과 건물번호가 다르면 이름만 같은 다른 단지일 수 있습니다.
+            if (notice.locality() == null && notice.numbered() && !sameAddress(road)) {
+                return null;
+            }
             boolean sameLocality = (notice.eupMyeon() == null || notice.eupMyeon().equals(jibun.eupMyeon()))
                     && (notice.locality() == null || notice.locality().equals(jibun.locality()));
             return sameLocality ? jibun.sigungu() : null;
