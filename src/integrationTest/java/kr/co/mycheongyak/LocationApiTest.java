@@ -20,6 +20,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.MountableFile;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -111,6 +112,23 @@ class LocationApiTest {
         routes.next = new Result.Route(500, 600);
         announcement = announcement();
         complex = complex(announcement, true);
+    }
+
+    /** 적재 스크립트로 넣은 문래 표본이 실제 조회까지 이어지는지 확인합니다(#257). 경기 표본은 범위 밖입니다. */
+    @Test
+    void loadedMunraeSampleIsFoundForEveryCategory() throws Exception {
+        POSTGRES.copyFileToContainer(MountableFile.forHostPath("scripts/facility/load.sql"), "/load.sql");
+        POSTGRES.copyFileToContainer(MountableFile.forHostPath("fixtures/facilities-munrae.csv"), "/sample.csv");
+        var loaded = POSTGRES.execInContainer("sh", "-c", "psql -X -v ON_ERROR_STOP=1 -U " + POSTGRES.getUsername()
+                + " -d " + POSTGRES.getDatabaseName() + " -f /load.sql < /sample.csv");
+        assertThat(loaded.getExitCode()).as(loaded.getStderr()).isZero();
+        jdbc.update("update notice_complex set latitude = 37.5179, longitude = 126.8947 where id = ?", complex);
+
+        for (String category : List.of("SUBWAY", "BUS_STOP", "CONVENIENCE_STORE", "SUPERMARKET", "MEDICAL",
+                "ELEMENTARY_SCHOOL", "GYM", "PARK")) {
+            assertThat(ids(get(facilitiesPath() + "?category=" + category))).as(category).hasSize(3);
+        }
+        assertThat(ids(get(facilitiesPath() + "?category=HYPERMARKET"))).isEmpty();
     }
 
     @Test
