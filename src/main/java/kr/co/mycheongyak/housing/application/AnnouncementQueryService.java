@@ -158,8 +158,8 @@ public class AnnouncementQueryService {
                                 s.startsOn(), s.endsOn(), s.area(), notice.region())).toList(),
                 complexes.getOrDefault(notice.id(), List.of()).stream()
                         .map(c -> new CandidateComplex(c.id(), c.name(), c.address(),
-                                c.coordinatesVerified() && "VERIFIED".equals(c.associationStatus()) ? c.latitude() : null,
-                                c.coordinatesVerified() && "VERIFIED".equals(c.associationStatus()) ? c.longitude() : null))
+                                c.coordinatesVerified() ? c.latitude() : null,
+                                c.coordinatesVerified() ? c.longitude() : null))
                         .toList(), regulatedAreaOf(notice))).toList();
     }
 
@@ -388,7 +388,7 @@ public class AnnouncementQueryService {
         var notice = repository.findById(announcementId).orElseThrow(ApiException::resourceNotFound);
         var complex = notice.complexes().stream()
                 .filter(candidate -> candidate.id() == complexId).findFirst().orElseThrow(ApiException::resourceNotFound);
-        return complex.coordinatesVerified() && "VERIFIED".equals(complex.associationStatus())
+        return complex.coordinatesVerified()
                 ? new ComplexLocation(announcementId, complexId, complex.latitude(), complex.longitude())
                 : new ComplexLocation(announcementId, complexId, null, null);
     }

@@ -135,6 +135,14 @@ class LocationApiTest {
     }
 
     @Test
+    void coordinatesWithoutSourceAndCheckTimeAreNotVerified() throws Exception {
+        facility("PARK", LAT + 0.001);
+        jdbc.update("update notice_complex set coordinate_source = null, coordinate_verified_at = null where id = ?", complex);
+
+        assertThat(get(facilitiesPath()).path("status").asString()).isEqualTo("NEEDS_REVIEW");
+    }
+
+    @Test
     void unverifiedLocationIsNotEvaluatedAndNeverReachesProvider() throws Exception {
         long id = facility("PARK", LAT + 0.001);
         complex = complex(announcement, false);
@@ -389,13 +397,19 @@ class LocationApiTest {
                 returning id""", Long.class, key, key, key);
     }
 
-    private long complex(long announcementId, boolean verified) {
+    /** 단지 연결 상태와 관계없이 좌표·출처·확인 시각이 모두 있을 때만 위치가 확인된 단지입니다(#256). */
+    private long complex(long announcementId, boolean located) {
+        return complex(announcementId, located ? "NOTICE_GROUP" : "VERIFIED", located ? LAT : null, located ? LON : null);
+    }
+
+    /** 좌표가 null이면 주소를 조회했지만 위치를 정하지 못했다는 기록입니다. */
+    private long complex(long announcementId, String association, Double latitude, Double longitude) {
         return jdbc.queryForObject("""
                 insert into notice_complex (announcement_id, complex_key, association_status, name, address,
                     latitude, longitude, coordinate_source, coordinate_verified_at)
-                values (?, ?, 'VERIFIED', '단지', '주소', ?, ?, ?, case when ? then now() - interval '1 day' end)
-                returning id""", Long.class, announcementId, UUID.randomUUID().toString(),
-                verified ? LAT : null, verified ? LON : null, verified ? "TEST" : null, verified);
+                values (?, ?, ?, '단지', '주소', ?, ?, 'TEST', now() - interval '1 day')
+                returning id""", Long.class, announcementId, UUID.randomUUID().toString(), association,
+                latitude, longitude);
     }
 
     private long facility(String category, double latitude) {

@@ -1,0 +1,247 @@
+package kr.co.mycheongyak.integration.kakao;
+
+import com.sun.net.httpserver.HttpServer;
+import kr.co.mycheongyak.common.integration.AddressGeocoder.Query;
+import kr.co.mycheongyak.common.integration.AddressGeocoder.Result;
+import kr.co.mycheongyak.common.integration.AddressGeocoder.Result.Located;
+import kr.co.mycheongyak.common.integration.AddressGeocoder.Result.Unavailable;
+import kr.co.mycheongyak.common.integration.AddressGeocoder.Result.Unresolved;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 로컬 Mock 서버로 카카오 주소·키워드 검색 결과의 채택 조건을 확인합니다. 실제 카카오는 호출하지 않습니다. */
+class KakaoAddressGeocoderTest {
+    private static final Unresolved UNRESOLVED = new Unresolved("KAKAO_LOCAL");
+    private static final String EMPTY = "{\"documents\":[],\"meta\":{\"is_end\":true}}";
+    private static final Query ORI_RO = new Query("서울특별시", "서울특별시 구로구 오리로 1165", "천왕역 모아엘가 트레뷰(12차)");
+
+    private final List<String> requests = new CopyOnWriteArrayList<>();
+    private HttpServer server;
+    private volatile int status = 200;
+    private volatile String addressBody = EMPTY;
+    private volatile String keywordBody = EMPTY;
+    private volatile long delayMillis;
+
+    @BeforeEach
+    void start() throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            requests.add(exchange.getRequestURI().getPath() + "?" + exchange.getRequestURI().getQuery()
+                    + " " + exchange.getRequestHeaders().getFirst("Authorization"));
+            try {
+                Thread.sleep(delayMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            String body = exchange.getRequestURI().getPath().endsWith("address.json") ? addressBody : keywordBody;
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json;charset=UTF-8");
+            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+    }
+
+    @AfterEach
+    void stop() {
+        server.stop(0);
+    }
+
+    @Test
+    void roadAddressBecomesSixDigitCoordinatesWithTheProviderName() {
+        addressBody = sample("roadAddress");
+
+        assertThat(geocoder().locate(ORI_RO)).isEqualTo(located("37.487535", "126.837555"));
+        assertThat(requests).containsExactly("/v2/local/search/address.json"
+                + "?analyze_type=exact&size=30&query=서울특별시 구로구 오리로 1165 KakaoAK test-key");
+    }
+
+    @Test
+    void jibunAddressIsSearchedWithoutTheNoticeSuffix() {
+        addressBody = sample("jibunAddress");
+
+        assertThat(geocoder().locate(new Query("서울특별시", "서울특별시 동대문구 청량리동 199번지 일원", null)))
+                .isInstanceOf(Located.class);
+        assertThat(requests).singleElement().asString().contains("query=서울특별시 동대문구 청량리동 199 ");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REGION", "ROAD"})
+    void representativePointOfAnAreaOrRoadIsNotAPosition(String type) {
+        addressBody = page(address(type, "서울 구로구 오리로 1165", "126.8", "37.4"));
+
+        assertThat(geocoder().locate(ORI_RO)).isEqualTo(UNRESOLVED);
+    }
+
+    @Test
+    void addressDownToTheVillageIsNeverSearchedAsAnAddress() {
+        addressBody = sample("representativePointOnly");
+
+        assertThat(geocoder().locate(new Query("경기도", "경기도 김포시 고촌읍 신곡리", null))).isEqualTo(UNRESOLVED);
+        assertThat(requests).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"경기 구로구 오리로 1165", "서울 금천구 오리로 1165", "서울 구로구 오리로 1167", "서울 구로구 오리로 1165-1"})
+    void addressInAnotherDistrictOrNumberIsRejected(String found) {
+        addressBody = page(address("ROAD_ADDR", found, "126.8", "37.4"));
+
+        assertThat(geocoder().locate(ORI_RO)).isEqualTo(UNRESOLVED);
+    }
+
+    @Test
+    void severalPositionsOrMorePagesAreAmbiguous() {
+        String first = address("ROAD_ADDR", "서울 구로구 오리로 1165", "126.8", "37.4");
+        addressBody = page(first, address("ROAD_ADDR", "서울 구로구 오리로 1165", "126.9", "37.4"));
+        assertThat(geocoder().locate(ORI_RO)).isEqualTo(UNRESOLVED);
+
+        addressBody = page(first).replace("\"is_end\":true", "\"is_end\":false");
+        assertThat(geocoder().locate(ORI_RO)).isEqualTo(UNRESOLVED);
+    }
+
+    @Test
+    void complexNameIsSearchedWhenTheLotNumberIsNotFound() {
+        addressBody = sample("lotNotFound");
+        keywordBody = sample("placeFound");
+
+        assertThat(geocoder().locate(new Query("서울특별시", "서울특별시 관악구 신림동 316-62번지 일대", "서울대벤처타운역 푸르지오")))
+                .isInstanceOf(Located.class);
+        assertThat(requests).hasSize(2).last().asString().contains("query=관악구 서울대벤처타운역 푸르지오 ");
+    }
+
+    @Test
+    void completionDateInThePlaceNameIsIgnored() {
+        keywordBody = sample("placeNamedWithCompletionDate");
+
+        assertThat(geocoder().locate(new Query("서울특별시", "서울특별시 영등포구 문래동3가 27-1번지 일원", "해링턴 플레이스 문래")))
+                .isInstanceOf(Located.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "서울 구로구 오류동 362, 천왕역 모아엘가 트레뷰아파트, true",
+            "경기 구로구 오류동 362, 천왕역 모아엘가 트레뷰아파트, false",
+            "서울 금천구 오류동 362, 천왕역 모아엘가 트레뷰아파트, false",
+            "서울 구로구 천왕동 362, 천왕역 모아엘가 트레뷰아파트, false",
+            "서울 구로구 오류동, 천왕역 모아엘가 트레뷰아파트, false",
+            "서울 구로구 오류동 362, 천왕역 모아엘가 트레뷰 모델하우스, false",
+            "서울 구로구 오류동 362, 천왕역 모아엘가, false"})
+    void placeMustHaveTheSameNameAndDistrictAndANumber(String found, String name, boolean accepted) {
+        keywordBody = page(place(name, found));
+
+        assertThat(geocoder().locate(new Query("서울특별시", "서울특별시 구로구 오류동", "천왕역 모아엘가 트레뷰(12차)")) instanceof Located)
+                .isEqualTo(accepted);
+    }
+
+    @Test
+    void noticeListingSeveralPlacesIsNotSearchedAtAll() {
+        assertThat(geocoder().locate(new Query("경기도",
+                "경기도 수원시 권선구 금곡동, 당수동 일원 수원당수 공공주택지구 내 B-3블록", "수원당수지구 B-3블록 공공분양주택")))
+                .isEqualTo(UNRESOLVED);
+        assertThat(geocoder().locate(new Query("경기도", "경기도 하남시 감일동", "감일 1·2단지"))).isEqualTo(UNRESOLVED);
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void addressOutsideTheNoticeRegionIsNotSearched() {
+        assertThat(geocoder().locate(new Query("경기도", "서울특별시 구로구 오리로 1165", "단지"))).isEqualTo(UNRESOLVED);
+        assertThat(requests).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "429|{}|QUOTA_EXCEEDED",
+            "400|{\"code\":-10}|QUOTA_EXCEEDED",
+            "401|{\"code\":-401}|LOOKUP_FAILED",
+            "403|{}|LOOKUP_FAILED",
+            "500|not json|LOOKUP_FAILED",
+            "200|not json|LOOKUP_FAILED",
+            "200|{}|LOOKUP_FAILED"})
+    void failuresAreNotReportedAsUnresolvedAddresses(int code, String body, Unavailable expected) {
+        status = code;
+        addressBody = body;
+
+        assertThat(geocoder().locate(ORI_RO)).isEqualTo(expected);
+        assertThat(requests).hasSize(1);
+    }
+
+    @Test
+    void rejectedQueryIsUnresolvedBecauseRepeatingItCannotHelp() {
+        status = 400;
+        addressBody = "{\"errorType\":\"InvalidArgument\"}";
+
+        assertThat(geocoder().locate(ORI_RO)).isEqualTo(UNRESOLVED);
+    }
+
+    @Test
+    void slowResponseTimesOutWithoutRetry() {
+        addressBody = sample("roadAddress");
+        delayMillis = 1_000;
+
+        assertThat(new KakaoAddressGeocoder(baseUrl(), "test-key", Duration.ofMillis(100)).locate(ORI_RO))
+                .isEqualTo(Unavailable.LOOKUP_FAILED);
+        assertThat(requests).hasSize(1);
+    }
+
+    @Test
+    void blankKeyIsNotConfigured() {
+        assertThat(new KakaoAddressGeocoder(baseUrl(), " ").configured()).isFalse();
+        assertThat(geocoder().configured()).isTrue();
+    }
+
+    private KakaoAddressGeocoder geocoder() {
+        return new KakaoAddressGeocoder(baseUrl(), "test-key");
+    }
+
+    private String baseUrl() {
+        return "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    private static Result located(String latitude, String longitude) {
+        return new Located(new BigDecimal(latitude), new BigDecimal(longitude), "KAKAO_LOCAL");
+    }
+
+    private static String sample(String name) {
+        try {
+            JsonNode root = new JsonMapper().readTree(Files.readString(Path.of("fixtures/kakao-local-search-sample.json")));
+            return root.required("responses").required(name).required("body").toString();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String page(String... documents) {
+        return "{\"documents\":[" + String.join(",", documents) + "],\"meta\":{\"is_end\":true}}";
+    }
+
+    private static String address(String type, String name, String x, String y) {
+        return """
+                {"address_type":"%s","address_name":"%s","x":"%s","y":"%s","road_address":{"address_name":"%s"},
+                 "address":{"address_name":"%s"}}""".formatted(type, name, x, y, name, name);
+    }
+
+    private static String place(String name, String address) {
+        return """
+                {"place_name":"%s","category_name":"부동산 > 주거시설 > 아파트","address_name":"%s","road_address_name":"",
+                 "x":"126.8","y":"37.4"}""".formatted(name, address);
+    }
+}

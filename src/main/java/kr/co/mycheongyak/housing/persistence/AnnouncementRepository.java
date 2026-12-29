@@ -71,7 +71,7 @@ public interface AnnouncementRepository extends Repository<Announcement, Long> {
     @Query("""
             select c from NoticeComplex c, Announcement a
             where c.announcementId = a.id and a.supersededByAnnouncementId is null and a.sourceStatus = 'ACTIVE'
-              and c.associationStatus = 'VERIFIED' and c.coordinateSource is not null and c.coordinateVerifiedAt is not null
+              and c.coordinateSource is not null and c.coordinateVerifiedAt is not null
               and c.longitude between :west and :east and c.latitude between :south and :north
             order by c.id
             """)

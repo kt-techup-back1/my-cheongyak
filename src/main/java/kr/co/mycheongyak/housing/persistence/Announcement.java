@@ -11,8 +11,11 @@ import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -55,6 +58,9 @@ import org.hibernate.type.SqlTypes;
 @Entity
 @Table(name = "announcement")
 public class Announcement {
+    private static final String GAP_PREFIX = "complexes[";
+    private static final String GAP_SUFFIX = "].coordinates";
+
     /** 기본 키(PK). 테이블에서 행 하나를 유일하게 가리키는 번호이며, API의 공고 ID(예: 1024)입니다. */
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -136,6 +142,32 @@ public class Announcement {
         housingAreaCodes = content.housingAreaCodes();
         noticeFingerprint = content.noticeFingerprint();
         missingFields = content.missingFields();
+    }
+
+    /** 주소로 좌표를 확인하지 못했다고 기록한 단지의 complex_key입니다(#256). 지문에는 넣지 않습니다. */
+    public Set<String> coordinateGaps() {
+        Set<String> keys = new LinkedHashSet<>();
+        for (NoticeMissingField missing : missingFields) {
+            if (isCoordinateGap(missing)) {
+                keys.add(missing.field().substring(GAP_PREFIX.length(),
+                        missing.field().length() - GAP_SUFFIX.length()));
+            }
+        }
+        return keys;
+    }
+
+    /** 좌표를 확인하지 못한 단지 기록을 바꿉니다. 원천에서 빠진 다른 필드 기록은 그대로 둡니다. */
+    public void recordCoordinateGaps(Set<String> complexKeys) {
+        List<NoticeMissingField> next = new ArrayList<>(missingFields);
+        next.removeIf(Announcement::isCoordinateGap);
+        complexKeys.forEach(key -> next.add(new NoticeMissingField(GAP_PREFIX + key + GAP_SUFFIX, "UNVERIFIED_MAPPING")));
+        if (!next.equals(missingFields)) {
+            missingFields = next;
+        }
+    }
+
+    private static boolean isCoordinateGap(NoticeMissingField missing) {
+        return missing.field().startsWith(GAP_PREFIX) && missing.field().endsWith(GAP_SUFFIX);
     }
 
     /** 출처 상태·취소 근거·버전을 함께 바꿉니다. 허용되는 전이인지는 호출자가 먼저 확인합니다. */

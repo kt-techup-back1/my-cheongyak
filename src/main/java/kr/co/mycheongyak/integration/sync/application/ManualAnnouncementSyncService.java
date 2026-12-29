@@ -177,6 +177,15 @@ public class ManualAnnouncementSyncService {
         } catch (RuntimeException ex) {
             queue.fail(requestId, OffsetDateTime.now(clock));
             LOG.error("수동 수집 실패 requestId={}", requestId, ex);
+            return;
+        }
+        fillMissingCoordinates(source);
+    }
+
+    /** 종료 상태를 기록한 뒤에 실행해 좌표 변환의 지연이나 실패가 수집 결과를 바꾸지 않게 합니다(#256). */
+    private void fillMissingCoordinates(Source source) {
+        if (source == Source.APPLYHOME) {
+            cheongyakHomeSyncJob.fillMissingCoordinates();
         }
     }
 
@@ -229,7 +238,9 @@ public class ManualAnnouncementSyncService {
             } catch (RuntimeException ex) {
                 queue.fail(queued.requestId(), OffsetDateTime.now(clock));
                 LOG.error("대기 중이던 수동 수집 복구 실패 requestId={}", queued.requestId(), ex);
+                continue;
             }
+            fillMissingCoordinates(queued.source());
         }
         return recovered;
     }

@@ -150,7 +150,7 @@ curl -i -X POST http://localhost:8080/api/v1/auth/login -H 'Origin: http://local
 
 | 환경변수 | 용도 |
 | --- | --- |
-| `KAKAO_REST_API_KEY` | 카카오 REST API 키. 도보 경로에도 씁니다. |
+| `KAKAO_REST_API_KEY` | 카카오 REST API 키. 도보 경로와 청약홈 공고 주소의 좌표 변환에도 씁니다. |
 | `KAKAO_CLIENT_SECRET` | 카카오 로그인 클라이언트 시크릿 |
 | `KAKAO_LOGIN_REDIRECT_URI` | 카카오 개발자 콘솔에 등록한 콜백 주소. `local`은 비우면 `http://localhost:8080/api/v1/auth/kakao/callback`을 씁니다. |
 | `KAKAO_ADMIN_KEY` | 회원 탈퇴 뒤 카카오 연결 해제에만 씁니다. 비우면 탈퇴는 되고 연결 해제만 실패로 기록됩니다. |
@@ -238,6 +238,8 @@ IntelliJ에서는 실행 구성 **`서버 실행 - 공용 개발 환경`**을 �
 같은 값이 여러 곳에 있으면 **실행 인자 → OS 환경변수 → `.env.shared-dev` → `application.yml`** 순으로 앞의 것이 이깁니다. `.env.shared-dev`를 고쳐도 반영되지 않으면 예전에 등록한 환경변수가 있는지 확인합니다(PowerShell: `Get-ChildItem Env:DATABASE*, Env:SPRING*`).
 
 청약홈 수집을 직접 실행할 때만 `DATA_GO_SERVICE_KEY`(공공데이터포털 서비스 키)가 필요하며, 정기 실행은 기본으로 꺼져 있습니다(`--my-cheongyak.cheongyakhome.sync-enabled=true`로 활성화하면 시작 시 최근 60일 수집과 날짜 제한 없는 전체 수집이 함께 실행되어 API 호출량과 시간이 늘 수 있습니다). 비워 두어도 앱과 테스트는 실행됩니다. `local`에서는 OS 환경변수나 개인 실행 구성에 넣고 파일·커밋·로그에 남기지 않습니다.
+
+수집이 끝나면 좌표가 없는 단지의 주소를 카카오 로컬 검색으로 변환합니다(`KAKAO_REST_API_KEY` 필요, 비어 있으면 건너뜁니다). 이미 저장된 공고도 다음 수집 뒤에 채워집니다. 한 번에 조회할 단지 수·시간·연속 실패 상한과 재시도 기간은 `application.yml`의 `my-cheongyak.geocoding`에서 정합니다.
 
 ## 6. 실행이 안 될 때
 

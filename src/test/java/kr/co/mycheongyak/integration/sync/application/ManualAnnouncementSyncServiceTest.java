@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -76,6 +77,45 @@ class ManualAnnouncementSyncServiceTest {
         verify(queue).finish(run, now);
         verify(queue, never()).fail(any(Long.class), any());
         verifyNoInteractions(lhJob);
+    }
+
+    @Test
+    void coordinatesAreFilledOnlyAfterApplyHomeRunIsFinished() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, DIRECT_EXECUTOR);
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        ManualImportRun run = new ManualImportRun(12L, UUID.randomUUID());
+        when(queue.enqueue(Source.APPLYHOME, 1L, now)).thenReturn(Optional.of(12L));
+        when(queue.start(12L, Set.of(Stage.APPLYHOME_MAIN), now)).thenReturn(Optional.of(run));
+
+        service.request(1L, new SyncRequest(Source.APPLYHOME));
+
+        var order = inOrder(queue, applyHomeJob);
+        order.verify(queue).finish(run, now);
+        order.verify(applyHomeJob).fillMissingCoordinates();
+    }
+
+    @Test
+    void coordinatesAreNotFilledWhenApplyHomeRunFails() {
+        AnnouncementSyncQueue queue = mock(AnnouncementSyncQueue.class);
+        AnnouncementSyncJob applyHomeJob = mock(AnnouncementSyncJob.class);
+        ManualAnnouncementSyncService service = new ManualAnnouncementSyncService(
+            queue, applyHomeJob, mock(LhAnnouncementSyncJob.class), mock(LhPresubscriptionCollector.class),
+            FIXED_CLOCK, DIRECT_EXECUTOR);
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
+        ManualImportRun run = new ManualImportRun(13L, UUID.randomUUID());
+        when(queue.enqueue(Source.APPLYHOME, 1L, now)).thenReturn(Optional.of(13L));
+        when(queue.start(13L, Set.of(Stage.APPLYHOME_MAIN), now)).thenReturn(Optional.of(run));
+        when(applyHomeJob.syncWithEvidence(eq(run), eq(Stage.APPLYHOME_MAIN), any(Scope.class), eq(List.of())))
+            .thenThrow(new IllegalStateException("수집 실패"));
+
+        service.request(1L, new SyncRequest(Source.APPLYHOME));
+
+        verify(queue).fail(13L, now);
+        verify(applyHomeJob, never()).fillMissingCoordinates();
     }
 
     @Test
@@ -346,7 +386,7 @@ class ManualAnnouncementSyncServiceTest {
 
         service.recoverQueuedOnStartup();
 
-        var inOrder = org.mockito.Mockito.inOrder(queue);
+        var inOrder = inOrder(queue);
         inOrder.verify(queue).findRunningStartedBefore(now, 10);
         inOrder.verify(queue).fail(50L, now);
         inOrder.verify(queue).findQueued(10);
