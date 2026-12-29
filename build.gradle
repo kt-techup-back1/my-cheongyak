@@ -133,9 +133,10 @@ tasks.named('processIntegrationTestResources') {
 def integration = tasks.register('integrationTest', Test) {
     description = 'Runs the HTTP and PostgreSQL integration tests'
     group = 'verification'
-    // DatabaseGrantScriptTest가 실행하는 SQL입니다. 스크립트만 바꿔도 테스트가 다시 실행되게 등록합니다.
+    // DatabaseGrantScriptTest·FacilityLoadScriptTest가 실행하는 SQL입니다. 스크립트만 바꿔도 테스트가 다시 실행되게 등록합니다.
     inputs.dir('scripts/shared-dev')
     inputs.dir('scripts/prod')
+    inputs.file('scripts/facility/load.sql')
     testClassesDirs = sourceSets.integrationTest.output.classesDirs
     classpath = sourceSets.integrationTest.runtimeClasspath
     // 테스트 클래스마다 DB 컨테이너가 달라 Spring 컨텍스트가 따로 만들어지고 캐시(최대 32개)에 남습니다.
