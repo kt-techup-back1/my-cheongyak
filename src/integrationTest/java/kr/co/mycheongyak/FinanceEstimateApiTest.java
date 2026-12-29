@@ -116,6 +116,18 @@ class FinanceEstimateApiTest {
         assertThat(body.path("notes").toString()).contains("정정").contains("다시 확인");
     }
 
+    /** 정정공고로 대체된 공고도 404로 막지 않고, 정정 전 공고 기준 금액이라고 안내합니다. */
+    @Test
+    void explainsAmountsOfSupersededAnnouncement() throws Exception {
+        assertThat(estimate(EXAMPLE).path("notes").toString()).doesNotContain("정정 전 공고 기준");
+        jdbc.update("update announcement set superseded_by_announcement_id = 2 where id = 1");
+
+        var body = estimate(EXAMPLE);
+
+        assertThat(body.path("priceWon").longValue()).isEqualTo(400_000_000L);
+        assertThat(body.path("notes").toString()).contains("정정 전 공고 기준");
+    }
+
     @Test
     void keepsPartiallyConfirmedScheduleUncompared() throws Exception {
         installment(1, 1, "CONTRACT", 40_000_000L, "CONFIRMED");

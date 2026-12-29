@@ -260,13 +260,72 @@ class FinanceCalculatorTest {
         assertThat(result.notes()).anyMatch(note -> note.contains("분양인지"));
     }
 
+    /** 대체된 이전 공고는 막지 않고 안내만 더합니다. 금액을 내지 않는 결과에는 금액 기준을 말하지 않습니다. */
+    @ParameterizedTest
+    @EnumSource(HousingType.class)
+    void explainsSupersededNoticeWithoutChangingAmounts(HousingType type) {
+        var input = assume(200_000_000L, null, "6", 40_000_000L);
+        var current = calculate(type, PRICE, List.of(), input, false);
+        var superseded = calculate(type, PRICE, List.of(), input, true);
+
+        assertThat(current.notes()).noneMatch(note -> note.contains("대체된 이전 공고"));
+        assertThat(superseded.notes()).filteredOn(note -> note.contains("대체된 이전 공고")).singleElement()
+                .satisfies(note -> assertThat(note.contains("정정 전 공고 기준"))
+                        .isEqualTo(superseded.status() != FinanceResultStatus.RENTAL_PRICE_ONLY));
+        assertThat(superseded).usingRecursiveComparison().ignoringFields("notes").isEqualTo(current);
+    }
+
+    @Test
+    void doesNotMentionAmountsWhenSupersededNoticeHasNone() {
+        assertThat(calculate(HousingType.PRIVATE_APT, null, List.of(), NONE, true).notes())
+                .anyMatch(note -> note.contains("대체된 이전 공고"))
+                .noneMatch(note -> note.contains("정정 전 공고 기준"));
+    }
+
+    /** 추가 자금이 0원이어도 계약금은 먼저 내야 하므로, 계약금이 자기자금보다 클 때만 따로 안내합니다. */
+    @ParameterizedTest
+    @CsvSource({
+            // 자기자금 4억 - 3억6천만 = 4천만
+            "360000000, 40000001, true",
+            "360000000, 40000000, false",
+            "360000000, 39999999, false",
+            // 자기자금 4억 - 4억 = 0원
+            "400000000, 400000000, true",
+            "400000000, 0, false",
+            "360000000, , false",
+            ", 40000001, false"
+    })
+    void warnsOnlyWhenContractExceedsOwnFunds(Long loan, Long contract, boolean warned) {
+        var result = calculate(PRICE, assume(loan, null, null, contract));
+
+        assertThat(result.notes().stream().anyMatch(note -> note.contains("계약금이 자기자금보다"))).isEqualTo(warned);
+    }
+
+    @Test
+    void explainsOnlyWhenOfficialContractReplacesUserInput() {
+        var complete = List.of(confirmed(1, PaymentInstallmentStage.CONTRACT, 40_000_000L),
+                confirmed(2, PaymentInstallmentStage.BALANCE, 360_000_000L));
+        var input = assume(null, null, null, 5_000_000L);
+
+        assertThat(calculate(HousingType.PRIVATE_APT, PRICE, complete, input).notes())
+                .anyMatch(note -> note.contains("입력한 계약금 대신"));
+        assertThat(calculate(HousingType.PRIVATE_APT, PRICE, complete, NONE).notes())
+                .noneMatch(note -> note.contains("입력한 계약금 대신"));
+        assertThat(calculate(PRICE, input).notes()).noneMatch(note -> note.contains("입력한 계약금 대신"));
+    }
+
     private static FinanceResult calculate(Long price, FinanceAssumptions input) {
         return calculate(HousingType.PRIVATE_APT, price, List.of(), input);
     }
 
     private static FinanceResult calculate(HousingType type, Long price, List<OfficialPayment> schedule,
                                            FinanceAssumptions input) {
-        return FinanceCalculator.calculate(new Evidence(new ModelPrice(1, 2, 3, price, type), schedule), input);
+        return calculate(type, price, schedule, input, false);
+    }
+
+    private static FinanceResult calculate(HousingType type, Long price, List<OfficialPayment> schedule,
+                                           FinanceAssumptions input, boolean superseded) {
+        return FinanceCalculator.calculate(new Evidence(new ModelPrice(1, 2, 3, price, type, superseded), schedule), input);
     }
 
     private static FinanceAssumptions assume(Long loan, String ratio, String interest, Long contract) {

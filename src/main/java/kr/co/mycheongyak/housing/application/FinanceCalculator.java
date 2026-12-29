@@ -33,23 +33,29 @@ final class FinanceCalculator {
     private static final BigDecimal PERCENT_MONTHS = BigDecimal.valueOf(1200);
     private static final BigDecimal HALF = new BigDecimal("0.5");
 
+    private static final String SUPERSEDED = "정정공고로 대체된 이전 공고입니다. 최신 공고를 확인해 주세요.";
+
     private FinanceCalculator() {
     }
 
     static FinanceResult calculate(Evidence evidence, FinanceAssumptions input) {
         return switch (evidence.price().housingType()) {
-            case HAPPY_RENTAL, NATIONAL_RENTAL, PURCHASE_RENTAL, JEONSE_RENTAL -> rental();
+            case HAPPY_RENTAL, NATIONAL_RENTAL, PURCHASE_RENTAL, JEONSE_RENTAL -> rental(evidence.price().superseded());
             case PRIVATE_APT, PUBLIC_SALE -> estimate(evidence, input, true);
             case OFFICETEL_URBAN, UNKNOWN -> estimate(evidence, input, false);
         };
     }
 
-    private static FinanceResult rental() {
+    private static FinanceResult rental(boolean superseded) {
+        var notes = new ArrayList<String>();
+        if (superseded) {
+            notes.add(SUPERSEDED);
+        }
+        notes.add("임대 공고의 보증금과 월세는 미확인입니다. 공고 원문에서 확인해 주세요.");
+        notes.add("임대에는 분양가 기준 대출 계산을 적용하지 않습니다.");
         return new FinanceResult(FinanceResultStatus.RENTAL_PRICE_ONLY, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null,
-                List.of("임대 공고의 보증금과 월세는 미확인입니다. 공고 원문에서 확인해 주세요.",
-                        "임대에는 분양가 기준 대출 계산을 적용하지 않습니다."),
-                FinanceResultContractSource.UNKNOWN);
+                List.copyOf(notes), FinanceResultContractSource.UNKNOWN);
     }
 
     private static FinanceResult estimate(Evidence evidence, FinanceAssumptions input, boolean sale) {
@@ -70,6 +76,13 @@ final class FinanceCalculator {
         } else if (contract != null) {
             contractSource = FinanceResultContractSource.USER_ASSUMPTION;
         }
+        if (evidence.price().superseded()) {
+            boolean hasAmounts = price != null || !official.isEmpty();
+            notes.add(hasAmounts ? SUPERSEDED + " 표시한 금액은 정정 전 공고 기준입니다." : SUPERSEDED);
+        }
+        if (officialContract != null && input.assumedContractWon() != null) {
+            notes.add("입력한 계약금 대신 공고에서 확인한 공식 계약금을 적용했습니다.");
+        }
         if (official.isEmpty()) {
             notes.add("현재 공고 기준으로 확인된 납부 일정이 없습니다. 공고가 정정됐을 수 있으니 원문에서 금액과 날짜를 다시 확인해 주세요.");
         }
@@ -86,6 +99,9 @@ final class FinanceCalculator {
         Long loanWon = loan == null ? null : loan.won();
         Long ownFunds = loan == null ? null : Long.valueOf(price - loan.won());
         Long additional = ownFunds == null || contract == null ? null : Long.valueOf(Math.max(0, ownFunds - contract));
+        if (ownFunds != null && contract != null && contract > ownFunds) {
+            notes.add("계약금이 자기자금보다 큽니다. 추가 자기자금이 0원이어도 계약금을 낼 때 필요한 자금은 따로 준비해야 합니다.");
+        }
         BigDecimal rate = loan == null ? null : input.annualInterestPercent();
         Long interest = rate == null ? null
                 : Long.valueOf(won(BigDecimal.valueOf(loan.won()).multiply(rate), PERCENT_MONTHS, RoundingMode.HALF_UP));
