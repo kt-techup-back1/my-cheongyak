@@ -101,8 +101,7 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!last) {
-      // 날짜를 고치고 넘어가면 앞서 알린 오류는 더 맞지 않습니다.
-      if (message.tone === 'error') setMessage({ text: '' });
+      if (message.kind === 'date') setMessage({ text: '' });
       moveTo(step + 1);
       return;
     }
@@ -111,7 +110,7 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
       const problem = item.kind === 'date' && pastDateProblem(getValues(item.name));
       if (problem) {
         moveTo(index);
-        setMessage({ text: `${item.label}: ${problem}`, tone: 'error' });
+        setMessage({ text: `${item.label}: ${problem}`, tone: 'error', kind: 'date' });
         return;
       }
     }
