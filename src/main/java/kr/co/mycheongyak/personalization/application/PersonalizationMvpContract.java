@@ -1,5 +1,7 @@
 package kr.co.mycheongyak.personalization.application;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.LocalDate;
@@ -297,7 +299,20 @@ public final class PersonalizationMvpContract {
             List<UpcomingEvent> upcomingEvents,
             List<AnnouncementSummary> closingSoon,
             Integer interestCount,
-            Boolean profileComplete) {
+            Boolean profileComplete,
+            List<DashboardUnavailableSection> unavailableSections) {
+    }
+
+    /** 조회에 실패해 null인 {@link Dashboard} 필드입니다. 입력이 없거나 비회원이라 비어 있는 값은 넣지 않습니다. */
+    public enum DashboardUnavailableSection {
+        @JsonProperty("candidateCount") CANDIDATE_COUNT,
+        @JsonProperty("projectedCandidateCount") PROJECTED_CANDIDATE_COUNT,
+        @JsonProperty("score") SCORE,
+        @JsonProperty("newMatchCount") NEW_MATCH_COUNT,
+        @JsonProperty("upcomingEvents") UPCOMING_EVENTS,
+        @JsonProperty("closingSoon") CLOSING_SOON,
+        @JsonProperty("interestCount") INTEREST_COUNT,
+        @JsonProperty("profileComplete") PROFILE_COMPLETE
     }
 
     public record DashboardScore(
