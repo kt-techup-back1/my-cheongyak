@@ -22,7 +22,7 @@ public class HousingMvpService {
     public MapPins listMapPins(MapQuery query) {
         final int maxPins = 200;
 
-        // 확장 검색 필터 연동
+        // TODO: 지역 외 지도 필터를 지원합니다. 공고 목록·지역별 공고 수에도 없는 조건이라 공개 규칙을 먼저 정해야 합니다.
         if (query.keyword() != null
             || query.districtCode() != null
             || query.housingType() != null
@@ -31,8 +31,8 @@ public class HousingMvpService {
             || query.minExclusiveAreaM2() != null
             || query.maxExclusiveAreaM2() != null
             || query.receiptStatus() != null) {
-            // 아직 지원하지 않는 필터는 501로 알려줍니다.
-            throw ApiException.notImplemented():
+            // 빈 결과로 오해하지 않게 501로 알려 줍니다.
+            throw ApiException.notImplemented();
         }
         var locations = announcements.findVerifiedComplexLocations(
             query.west(),
