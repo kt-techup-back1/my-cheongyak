@@ -130,7 +130,7 @@ class KakaoAddressGeocoderTest {
     @Test
     void sameAddressInTwoGeneralDistrictsIsAmbiguousAndNameSearchDoesNotDecide() {
         addressBody = page(address("ROAD_ADDR", "경기 화성시 동탄구 중앙로 10", "127.1", "37.2"),
-                address("ROAD_ADDR", "경기 화성시 병점구 중앙로 10", "127.0", "37.2"));
+                address("ROAD_ADDR", "경기 화성시 병점구 중앙로 10", "127.1", "37.2"));
         keywordBody = page(place("테스트 단지", "경기 화성시 동탄구 오산동 100"));
 
         assertThat(geocoder().locate(new Query("경기도", "경기도 화성시 중앙로 10", "테스트 단지"))).isEqualTo(UNRESOLVED);
@@ -139,7 +139,9 @@ class KakaoAddressGeocoderTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "경기도 화성시 오산동|경기 화성시 동탄구 오산동 100|true",
+            "경기도 화성시 오산동 100|경기 화성시 동탄구 오산동 100|true",
+            "경기도 화성시 오산동 100|경기 화성시 동탄구 오산동 101|false",
+            "경기도 화성시 오산동|경기 화성시 동탄구 오산동 100|false",
             "경기도 화성시 병점구 오산동|경기 화성시 동탄구 오산동 100|false",
             "경기도 화성시 동탄구 오산동|경기 화성시 오산동 100|false",
             "경기도 화성시 오산동|경기 화성시 동탄구 청계동 100|false"})
@@ -152,9 +154,18 @@ class KakaoAddressGeocoderTest {
     @Test
     void sameNameInTwoGeneralDistrictsIsAmbiguous() {
         keywordBody = page(place("테스트 단지", "경기 화성시 동탄구 오산동 100"),
-                place("테스트 단지", "경기 화성시 병점구 병점동 100").replace("126.8", "126.9"));
+                place("테스트 단지", "경기 화성시 병점구 오산동 100"));
 
-        assertThat(geocoder().locate(new Query("경기도", "경기도 화성시 공공주택지구", "테스트 단지"))).isEqualTo(UNRESOLVED);
+        assertThat(geocoder().locate(new Query("경기도", "경기도 화성시 오산동 100", "테스트 단지"))).isEqualTo(UNRESOLVED);
+    }
+
+    @Test
+    void nameSearchComparesTheRoadNameAndBuildingNumberWhenTheDistrictIsOmitted() {
+        keywordBody = page(place("테스트 단지", "경기 용인시 기흥구 마북동 100")
+                .replace("\"road_address_name\":\"\"", "\"road_address_name\":\"경기 용인시 기흥구 마북로 20-1\""));
+
+        assertThat(geocoder().locate(new Query("경기도", "경기도 용인시 마북로 20-1", "테스트 단지"))).isInstanceOf(Located.class);
+        assertThat(geocoder().locate(new Query("경기도", "경기도 용인시 마북로 20", "테스트 단지"))).isEqualTo(UNRESOLVED);
     }
 
     @Test

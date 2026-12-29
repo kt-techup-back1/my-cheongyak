@@ -21,7 +21,7 @@ import java.time.Duration;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -81,7 +81,7 @@ class KakaoAddressGeocoder implements AddressGeocoder {
         try {
             if (address.specific()) {
                 var found = search("/v2/local/search/address.json?analyze_type=exact&size=30&query={query}",
-                        address.text(), expected::matchesAddress);
+                        address.text(), expected::matchingAddressDistrict);
                 if (found != null) {
                     return found;
                 }
@@ -89,7 +89,7 @@ class KakaoAddressGeocoder implements AddressGeocoder {
             String keyword = address.sigungu() + " " + name;
             if (comparable(name).length() >= 2 && keyword.length() <= MAX_KEYWORD_LENGTH) {
                 var found = search("/v2/local/search/keyword.json?size=15&query={query}", keyword,
-                        place -> expected.matchesPlace(place, name));
+                        place -> expected.matchingPlaceDistrict(place, name));
                 if (found != null) {
                     return found;
                 }
@@ -111,7 +111,7 @@ class KakaoAddressGeocoder implements AddressGeocoder {
     }
 
     /** 조건에 맞는 위치가 없으면 null이고, 여러 곳이거나 다음 페이지가 있어 하나로 정할 수 없으면 Unresolved입니다. */
-    private Result search(String uri, String query, Predicate<JsonNode> matches) {
+    private Result search(String uri, String query, Function<JsonNode, String> matchingDistrict) {
         JsonNode body = http.get().uri(uri, query).header(HttpHeaders.AUTHORIZATION, "KakaoAK " + restKey)
                 .retrieve().body(JsonNode.class);
         if (body == null || !body.path("documents").isArray() || !body.path("meta").path("is_end").isBoolean()) {
@@ -120,17 +120,21 @@ class KakaoAddressGeocoder implements AddressGeocoder {
         if (!body.path("meta").path("is_end").asBoolean()) {
             return new Unresolved(SOURCE);
         }
-        Set<Located> points = new HashSet<>();
+        Set<MatchedPoint> points = new HashSet<>();
         for (JsonNode document : body.path("documents")) {
-            if (matches.test(document)) {
-                points.add(new Located(coordinate(document, "y"), coordinate(document, "x"), SOURCE));
+            String district = matchingDistrict.apply(document);
+            if (district != null) {
+                var point = new Located(coordinate(document, "y"), coordinate(document, "x"), SOURCE);
+                points.add(new MatchedPoint(district, point));
             }
         }
         if (points.isEmpty()) {
             return null;
         }
-        return points.size() == 1 ? points.iterator().next() : new Unresolved(SOURCE);
+        return points.size() == 1 ? points.iterator().next().point() : new Unresolved(SOURCE);
     }
+
+    private record MatchedPoint(String district, Located point) { }
 
     private static BigDecimal coordinate(JsonNode document, String field) {
         return new BigDecimal(text(document, field)).setScale(COORDINATE_SCALE, RoundingMode.HALF_UP);
@@ -151,31 +155,41 @@ class KakaoAddressGeocoder implements AddressGeocoder {
 
     /** 공고에서 읽은 행정구역입니다. 공고에 적힌 읍·면·동이 있으면 그것까지 같아야 합니다. */
     private record Expected(String sido, NoticeAddress notice) {
-        private boolean matchesAddress(JsonNode document) {
+        private String matchingAddressDistrict(JsonNode document) {
             // REGION·ROAD는 동이나 도로 전체의 대표 지점입니다.
-            return switch (text(document, "address_type")) {
-                case "ROAD_ADDR" -> sameAddress(text(document.path("road_address"), "address_name"));
-                case "REGION_ADDR" -> sameAddress(text(document.path("address"), "address_name"));
-                default -> false;
+            String found = switch (text(document, "address_type")) {
+                case "ROAD_ADDR" -> text(document.path("road_address"), "address_name");
+                case "REGION_ADDR" -> text(document.path("address"), "address_name");
+                default -> "";
             };
+            var actual = NoticeAddress.parse(found);
+            return sameAddress(actual) ? actual.sigungu() : null;
         }
 
-        private boolean sameAddress(String found) {
-            var actual = NoticeAddress.parse(found);
+        private boolean sameAddress(NoticeAddress actual) {
             return sameDistrict(actual) && actual.withinSigungu().equals(notice.withinSigungu());
         }
 
-        private boolean matchesPlace(JsonNode place, String name) {
+        private String matchingPlaceDistrict(JsonNode place, String name) {
             String label = text(place, "place_name");
             if (!comparable(label).equals(comparable(name))
                     || NOT_A_COMPLEX.matcher(label + " " + text(place, "category_name")).find()) {
-                return false;
+                return null;
             }
             var jibun = NoticeAddress.parse(text(place, "address_name"));
             var road = NoticeAddress.parse(text(place, "road_address_name"));
-            return (jibun.numbered() || road.numbered()) && sameDistrict(jibun)
-                    && (notice.eupMyeon() == null || notice.eupMyeon().equals(jibun.eupMyeon()))
+            if ((!jibun.numbered() && !road.numbered()) || !sameDistrict(jibun)) {
+                return null;
+            }
+            // 공고에 없던 일반구를 인정하려면 지번 또는 도로명 주소 전체가 일치해야 합니다.
+            if (!notice.sigungu().equals(jibun.sigungu())) {
+                boolean exactJibun = jibun.numbered() && sameAddress(jibun);
+                boolean exactRoad = road.numbered() && jibun.sigungu().equals(road.sigungu()) && sameAddress(road);
+                return exactJibun || exactRoad ? jibun.sigungu() : null;
+            }
+            boolean sameLocality = (notice.eupMyeon() == null || notice.eupMyeon().equals(jibun.eupMyeon()))
                     && (notice.locality() == null || notice.locality().equals(jibun.locality()));
+            return sameLocality ? jibun.sigungu() : null;
         }
 
         private boolean sameDistrict(NoticeAddress actual) {

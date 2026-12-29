@@ -98,17 +98,34 @@ class ComplexGeocodingServiceTest {
         missing(8);
         when(geocoder.locate(any())).thenAnswer(call -> {
             String address = call.<Query>getArgument(0).address();
-            return List.of("주소 7", "주소 8").contains(address) ? UNRESOLVED : Unavailable.LOOKUP_FAILED;
+            return "주소 8".equals(address) ? UNRESOLVED : Unavailable.LOOKUP_FAILED;
         });
 
         for (int run = 0; run < 3; run++) {
             service.fillMissing();
         }
 
-        verify(geocoder).locate(new Query("서울특별시", "주소 7", "단지"));
         verify(geocoder).locate(new Query("서울특별시", "주소 8", "단지"));
         // 실패한 단지도 포기하지 않고, 먼저 실패한 단지부터 다시 조회합니다.
+        service.fillMissing();
         verify(geocoder, times(2)).locate(new Query("서울특별시", "주소 1", "단지"));
+    }
+
+    @Test
+    void aTimeoutThatConsumesTheRunBudgetDoesNotBlockTheNextNotice() {
+        missing(2);
+        var slow = new Query("서울특별시", "주소 1", "단지");
+        when(geocoder.locate(slow)).thenAnswer(call -> {
+            when(clock.instant()).thenReturn(NOW.plusSeconds(60));
+            return Unavailable.LOOKUP_FAILED;
+        });
+
+        service.fillMissing();
+        when(clock.instant()).thenReturn(NOW);
+        service.fillMissing();
+
+        verify(geocoder).locate(new Query("서울특별시", "주소 2", "단지"));
+        verify(geocoder, times(2)).locate(slow);
     }
 
     @Test
@@ -172,7 +189,8 @@ class ComplexGeocodingServiceTest {
 
     private void missing(int count) {
         when(complexes.findMissingCoordinates(any(), any(), any(), any()))
-                .thenReturn(LongStream.rangeClosed(1, count).mapToObj(id -> target(id, "주소 " + id)).toList());
+                .thenAnswer(call -> LongStream.rangeClosed(1, count).limit(call.<Limit>getArgument(3).max())
+                        .mapToObj(id -> target(id, "주소 " + id)).toList());
     }
 
     private static MissingCoordinates target(long id, String address) {

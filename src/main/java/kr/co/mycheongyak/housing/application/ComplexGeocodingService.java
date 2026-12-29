@@ -23,7 +23,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -92,25 +91,30 @@ public class ComplexGeocodingService {
 
     private void fill() {
         Instant startedAt = clock.instant();
+        // 조회 상한을 정렬 전에 적용하면 앞의 단지들이 계속 실패할 때 한도 밖 공고를 읽지 못합니다.
+        int candidateLimit = (int) Math.min(Integer.MAX_VALUE, (long) settings.maxComplexesPerRun() + failed.size());
         var found = complexes.findMissingCoordinates(SOURCES, SIDO.keySet(),
                 startedAt.minus(settings.retryAfter()).atOffset(ZoneOffset.UTC),
-                Limit.of(settings.maxComplexesPerRun()));
+                Limit.of(candidateLimit));
         // 같은 주소만 계속 실패해도 나머지가 밀리지 않도록, 실패했던 단지는 다른 단지 뒤에 먼저 실패한 순서로 둡니다.
-        var failures = new ArrayList<>(failed);
+        Map<Long, Integer> failureOrder = new HashMap<>();
+        failed.forEach(id -> failureOrder.put(id, failureOrder.size()));
         var targets = found.stream()
-                .sorted(Comparator.comparingInt(target -> failures.indexOf(target.complexId()))).toList();
+                .sorted(Comparator.comparingInt(target -> failureOrder.getOrDefault(target.complexId(), -1)))
+                .limit(settings.maxComplexesPerRun()).toList();
         // 한 공고의 단지를 모아 한 번에 저장해야 revision이 한 번만 오릅니다.
-        Map<Long, List<MissingCoordinates>> byNotice = targets.stream().collect(
-                Collectors.groupingBy(MissingCoordinates::announcementId, LinkedHashMap::new, Collectors.toList()));
+        Map<Long, Map<MissingCoordinates, Result>> byNotice = new LinkedHashMap<>();
         var lookup = new Lookup(startedAt.plus(settings.timeBudget()));
-        for (var notice : byNotice.values()) {
-            Map<MissingCoordinates, Result> results = new LinkedHashMap<>();
-            notice.forEach(target -> results.put(target, lookup.locate(target)));
+        for (var target : targets) {
+            byNotice.computeIfAbsent(target.announcementId(), id -> new LinkedHashMap<>())
+                    .put(target, lookup.locate(target));
+        }
+        for (var entry : byNotice.entrySet()) {
             try {
-                transaction.executeWithoutResult(status -> store(results));
+                transaction.executeWithoutResult(status -> store(entry.getValue()));
             } catch (RuntimeException e) {
                 LOG.warn("단지 좌표 저장 실패: announcementId={} exception={}",
-                        notice.getFirst().announcementId(), e.getClass().getSimpleName());
+                        entry.getKey(), e.getClass().getSimpleName());
             }
         }
         if (!targets.isEmpty()) {
@@ -197,6 +201,7 @@ public class ComplexGeocodingService {
         private Result ask(Long complexId, Query query) {
             Result known = answered.get(query);
             if (known != null) {
+                failed.remove(complexId);
                 return known;
             }
             if (stopped || !clock.instant().isBefore(deadline)) {
