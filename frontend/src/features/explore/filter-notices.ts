@@ -11,17 +11,17 @@ export function serverRegion(labels: string[]): Region | undefined {
 }
 
 /** 검색창에 적는 시·도 이름입니다. */
-const regionKeywords: Partial<Record<string, Region>> = {
-  서울: 'SEOUL',
-  서울시: 'SEOUL',
-  서울특별시: 'SEOUL',
-  경기: 'GYEONGGI',
-  경기도: 'GYEONGGI',
-};
+const regionKeywords = new Map<string, Region>([
+  ['서울', 'SEOUL'],
+  ['서울시', 'SEOUL'],
+  ['서울특별시', 'SEOUL'],
+  ['경기', 'GYEONGGI'],
+  ['경기도', 'GYEONGGI'],
+]);
 
 /** 서버의 검색어는 공고명·단지명만 찾으므로, 시·도 이름만 적으면 지역 조건으로 봅니다. */
 export const keywordRegion = (search: Pick<NoticeSearch, 'region'>, keyword: string) =>
-  search.region.length ? undefined : regionKeywords[keyword.trim()];
+  search.region.length ? undefined : regionKeywords.get(keyword.trim());
 
 /** 공개 목록의 서버 조건이 되는 시·도입니다. */
 export const listRegion = (search: Pick<NoticeSearch, 'region' | 'query'>) =>

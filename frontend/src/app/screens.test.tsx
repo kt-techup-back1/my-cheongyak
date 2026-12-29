@@ -273,6 +273,9 @@ it('마지막 질문에서 미래 날짜 답변을 복원하면 저장하지 않
   expect(await screen.findByLabelText('생년월일 년')).toHaveValue('2099');
   expect(screen.getByText(`생년월일: ${pastOnly}`)).toBeInTheDocument();
   expect([sent('PUT'), sent('POST')]).toEqual([0, 0]);
+  await typeDate(user, '생년월일', ['1999', '05', '20']);
+  await user.click(screen.getByRole('button', { name: '계속' }));
+  expect(screen.queryByText(`생년월일: ${pastOnly}`)).toBeNull();
 });
 
 it.each([

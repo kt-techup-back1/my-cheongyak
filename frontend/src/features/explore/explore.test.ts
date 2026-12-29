@@ -78,6 +78,7 @@ it('시·도 이름만 검색하면 지역으로 찾고, 지역을 이미 골랐
   }
   expect(listRegion({ ...search, query: '경기도' })).toBe('GYEONGGI');
   expect(listRegion({ ...search, query: '서울 아파트' })).toBeUndefined();
+  expect(listRegion({ ...search, query: 'constructor' })).toBeUndefined();
   expect(listRegion({ ...search, region: ['경기'], query: '서울' })).toBe('GYEONGGI');
   expect(recommendationFilter({ ...search, region: ['경기'] }, '서울')).toEqual({
     scope: 'ALL',

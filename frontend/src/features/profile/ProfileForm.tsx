@@ -101,6 +101,8 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!last) {
+      // 날짜를 고치고 넘어가면 앞서 알린 오류는 더 맞지 않습니다.
+      if (message.tone === 'error') setMessage({ text: '' });
       moveTo(step + 1);
       return;
     }

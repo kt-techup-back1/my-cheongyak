@@ -255,7 +255,7 @@ test('목록의 다음 페이지·빈 결과·오류·재조회와 상세 요청
   await expect(page.getByRole('link', { name: /두 번째 페이지 공고/ })).toBeVisible();
   mode = 'empty';
   await page.reload();
-  await expect(page.getByText('이 페이지에는 검색 조건에 맞는 공고가 없습니다.')).toBeVisible();
+  await expect(page.getByText('조회된 공고가 없습니다.')).toBeVisible();
   await expect(page.locator('#results .notice-row')).toHaveCount(0);
   mode = 'error';
   await page.reload();
