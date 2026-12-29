@@ -1,0 +1,101 @@
+# 공고 100000건 · 17.12
+
+### 데이터 분포
+  region  |    source_status    | count
+----------+---------------------+-------
+ GYEONGGI | ACTIVE              | 59634
+ GYEONGGI | CANCELED_CONFIRMED  |  1953
+ GYEONGGI | MISSING_UNCONFIRMED |  3242
+ SEOUL    | ACTIVE              | 32298
+ SEOUL    | CANCELED_CONFIRMED  |  1072
+ SEOUL    | MISSING_UNCONFIRMED |  1801
+
+### 실행 시간 중앙값(ms, 15회)
+        mode        |     query     |  none   | v3_only | current | erd_candidates | plus_region_visible
+--------------------+---------------+---------+---------+---------+----------------+---------------------
+ force_custom_plan  | 1 count all   |  10.344 |  10.005 |   5.413 |         10.167 |               5.383
+ force_custom_plan  | 2 count seoul |   8.095 |   8.180 |   8.088 |          8.249 |               1.963
+ force_custom_plan  | 3 first all   |  60.441 |  14.685 |   0.013 |          0.013 |               0.013
+ force_custom_plan  | 4 first seoul |  10.715 |   0.018 |   0.015 |          0.015 |               0.013
+ force_custom_plan  | 5 deep all    | 307.784 | 185.312 |  16.894 |         18.212 |              15.469
+ force_custom_plan  | 6 deep seoul  | 194.670 |   9.171 |   5.184 |          5.249 |               4.777
+ force_generic_plan | 1 count all   |  12.466 |  10.284 |  10.967 |         10.453 |               5.954
+ force_generic_plan | 2 count seoul |   8.372 |   8.291 |   8.694 |          8.473 |               4.178
+ force_generic_plan | 3 first all   |  61.400 |  13.883 |   0.011 |          0.011 |               0.011
+ force_generic_plan | 4 first seoul |  11.939 |  16.314 |   0.014 |          0.015 |               0.014
+ force_generic_plan | 5 deep all    | 195.057 | 295.149 |  15.934 |         16.952 |              16.902
+ force_generic_plan | 6 deep seoul  | 182.629 | 190.879 |  11.474 |         14.781 |              11.348
+
+### 읽은 버퍼(8kB 블록)와 실행 계획
+           config            |        mode        |     query     | buffers |                             plan
+-----------------------------+--------------------+---------------+---------+---------------------------------------------------------------
+ none                        | force_custom_plan  | 1 count all   |    4418 | Aggregate > Seq Scan
+ none                        | force_custom_plan  | 2 count seoul |    4418 | Aggregate > Seq Scan
+ none                        | force_custom_plan  | 3 first all   |    4506 | Limit > Gather Merge > Sort (top-N heapsort) > Seq Scan
+ none                        | force_custom_plan  | 4 first seoul |    4506 | Limit > Gather Merge > Sort (top-N heapsort) > Seq Scan
+ none                        | force_custom_plan  | 5 deep all    |    4506 | Limit > Gather Merge > Sort (external merge) > Seq Scan
+ none                        | force_custom_plan  | 6 deep seoul  |    4506 | Limit > Gather Merge > Sort (external merge) > Seq Scan
+ none                        | force_generic_plan | 1 count all   |    4418 | Aggregate > Seq Scan
+ none                        | force_generic_plan | 2 count seoul |    4418 | Aggregate > Seq Scan
+ none                        | force_generic_plan | 3 first all   |    4506 | Limit > Gather Merge > Sort (top-N heapsort) > Seq Scan
+ none                        | force_generic_plan | 4 first seoul |    4506 | Limit > Gather Merge > Sort (top-N heapsort) > Seq Scan
+ none                        | force_generic_plan | 5 deep all    |    4506 | Limit > Gather Merge > Sort (external merge) > Seq Scan
+ none                        | force_generic_plan | 6 deep seoul  |    4506 | Limit > Gather Merge > Sort (external merge) > Seq Scan
+ v3_only                     | force_custom_plan  | 1 count all   |    4418 | Aggregate > Seq Scan
+ v3_only                     | force_custom_plan  | 2 count seoul |    4418 | Aggregate > Seq Scan
+ v3_only                     | force_custom_plan  | 3 first all   |    4506 | Limit > Gather Merge > Sort (top-N heapsort) > Seq Scan
+ v3_only                     | force_custom_plan  | 4 first seoul |      22 | Limit > Index Scan [announcement_latest_region_idx]
+ v3_only                     | force_custom_plan  | 5 deep all    |    4506 | Limit > Gather Merge > Sort (external merge) > Seq Scan
+ v3_only                     | force_custom_plan  | 6 deep seoul  |   23275 | Limit > Index Scan [announcement_latest_region_idx]
+ v3_only                     | force_generic_plan | 1 count all   |    4418 | Aggregate > Seq Scan
+ v3_only                     | force_generic_plan | 2 count seoul |    4418 | Aggregate > Seq Scan
+ v3_only                     | force_generic_plan | 3 first all   |    4506 | Limit > Gather Merge > Sort (top-N heapsort) > Seq Scan
+ v3_only                     | force_generic_plan | 4 first seoul |    4506 | Limit > Gather Merge > Sort (top-N heapsort) > Seq Scan
+ v3_only                     | force_generic_plan | 5 deep all    |    4506 | Limit > Gather Merge > Sort (external merge) > Seq Scan
+ v3_only                     | force_generic_plan | 6 deep seoul  |    4506 | Limit > Gather Merge > Sort (external merge) > Seq Scan
+ current                     | force_custom_plan  | 1 count all   |     375 | Aggregate > Index Only Scan [announcement_latest_visible_idx]
+ current                     | force_custom_plan  | 2 count seoul |    4418 | Aggregate > Seq Scan
+ current                     | force_custom_plan  | 3 first all   |      18 | Limit > Index Scan [announcement_latest_visible_idx]
+ current                     | force_custom_plan  | 4 first seoul |      22 | Limit > Index Scan [announcement_latest_region_idx]
+ current                     | force_custom_plan  | 5 deep all    |   58085 | Limit > Index Scan [announcement_latest_visible_idx]
+ current                     | force_custom_plan  | 6 deep seoul  |   23275 | Limit > Index Scan [announcement_latest_region_idx]
+ current                     | force_generic_plan | 1 count all   |    4418 | Aggregate > Seq Scan
+ current                     | force_generic_plan | 2 count seoul |    4418 | Aggregate > Seq Scan
+ current                     | force_generic_plan | 3 first all   |      18 | Limit > Index Scan [announcement_latest_visible_idx]
+ current                     | force_generic_plan | 4 first seoul |      48 | Limit > Index Scan [announcement_latest_visible_idx]
+ current                     | force_generic_plan | 5 deep all    |   58085 | Limit > Index Scan [announcement_latest_visible_idx]
+ current                     | force_generic_plan | 6 deep seoul  |   58279 | Limit > Index Scan [announcement_latest_visible_idx]
+ erd_candidates              | force_custom_plan  | 1 count all   |    4418 | Aggregate > Seq Scan
+ erd_candidates              | force_custom_plan  | 2 count seoul |    4418 | Aggregate > Seq Scan
+ erd_candidates              | force_custom_plan  | 3 first all   |      18 | Limit > Index Scan [x141_latest]
+ erd_candidates              | force_custom_plan  | 4 first seoul |      22 | Limit > Index Scan [x141_region_latest]
+ erd_candidates              | force_custom_plan  | 5 deep all    |   59667 | Limit > Index Scan [x141_latest]
+ erd_candidates              | force_custom_plan  | 6 deep seoul  |   23275 | Limit > Index Scan [x141_region_latest]
+ erd_candidates              | force_generic_plan | 1 count all   |    4418 | Aggregate > Seq Scan
+ erd_candidates              | force_generic_plan | 2 count seoul |    4418 | Aggregate > Seq Scan
+ erd_candidates              | force_generic_plan | 3 first all   |      18 | Limit > Index Scan [x141_latest]
+ erd_candidates              | force_generic_plan | 4 first seoul |      48 | Limit > Index Scan [x141_latest]
+ erd_candidates              | force_generic_plan | 5 deep all    |   59667 | Limit > Index Scan [x141_latest]
+ erd_candidates              | force_generic_plan | 6 deep seoul  |   59869 | Limit > Index Scan [x141_latest]
+ current_plus_region_visible | force_custom_plan  | 1 count all   |     375 | Aggregate > Index Only Scan [announcement_latest_visible_idx]
+ current_plus_region_visible | force_custom_plan  | 2 count seoul |     172 | Aggregate > Index Only Scan [x141_region_visible]
+ current_plus_region_visible | force_custom_plan  | 3 first all   |      18 | Limit > Index Scan [announcement_latest_visible_idx]
+ current_plus_region_visible | force_custom_plan  | 4 first seoul |      21 | Limit > Index Scan [x141_region_visible]
+ current_plus_region_visible | force_custom_plan  | 5 deep all    |   58085 | Limit > Index Scan [announcement_latest_visible_idx]
+ current_plus_region_visible | force_custom_plan  | 6 deep seoul  |   22597 | Limit > Index Scan [x141_region_visible]
+ current_plus_region_visible | force_generic_plan | 1 count all   |     481 | Aggregate > Index Only Scan [x141_region_visible]
+ current_plus_region_visible | force_generic_plan | 2 count seoul |     481 | Aggregate > Index Only Scan [x141_region_visible]
+ current_plus_region_visible | force_generic_plan | 3 first all   |      18 | Limit > Index Scan [announcement_latest_visible_idx]
+ current_plus_region_visible | force_generic_plan | 4 first seoul |      48 | Limit > Index Scan [announcement_latest_visible_idx]
+ current_plus_region_visible | force_generic_plan | 5 deep all    |   58085 | Limit > Index Scan [announcement_latest_visible_idx]
+ current_plus_region_visible | force_generic_plan | 6 deep seoul  |   58279 | Limit > Index Scan [announcement_latest_visible_idx]
+
+### 인덱스·테이블 크기
+             relname             |  size
+---------------------------------+---------
+ announcement                    | 35 MB
+ announcement_latest_region_idx  | 3992 kB
+ announcement_latest_visible_idx | 3008 kB
+ x141_latest                     | 3104 kB
+ x141_region_latest              | 3992 kB
+ x141_region_visible             | 3872 kB
