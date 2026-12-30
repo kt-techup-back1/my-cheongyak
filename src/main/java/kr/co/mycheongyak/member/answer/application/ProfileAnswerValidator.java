@@ -54,6 +54,11 @@ public class ProfileAnswerValidator {
         var today = LocalDate.now(clock.withZone(SEOUL));
         validateCancellation(answers, today);
         validateCancellation(answers.path("spouse"), today);
+        rejectFuture(answers.path("birthDate"), today);
+        rejectFuture(answers.path("spouse").path("birthDate"), today);
+        for (var member : answers.path("household")) {
+            rejectFuture(member.path("birthDate"), today);
+        }
         rejectFuture(answers.path("factAsOfDate"), today);
         var dates = answers.path("factConfirmationDates");
         if ("Profile".equals(schema) && (dates.path("incomeReferenceYear").asInt(0) > today.getYear()

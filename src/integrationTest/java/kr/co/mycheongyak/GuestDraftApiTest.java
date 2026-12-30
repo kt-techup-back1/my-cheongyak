@@ -443,6 +443,35 @@ class GuestDraftApiTest {
         assertThat(storedExpiry).isEqualTo(expectedExpiry);
     }
 
+    /** 미래 생년월일은 첫 통합 답변과 확장 답변 모두 400이고, 새로 저장하거나 기존 초안을 바꾸지 않는지 확인합니다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"birthDate\":\"2026-12-09\"}", "{\"birthDate\":\"2026-12-09\",\"ownsHome\":false}"})
+    void rejectsFutureBirthDateWithoutSaving(String futureAnswers) throws Exception {
+        jdbc.update("DELETE FROM guest_draft");
+        var client = HttpClient.newHttpClient();
+        var json = JsonMapper.builder().build();
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/guest/draft"))
+                .header("Origin", "http://localhost:8080")
+                .header("Content-Type", "application/json");
+        var future = HttpRequest.BodyPublishers.ofString(futureAnswers);
+
+        var rejected = client.send(request.copy().POST(future).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(rejected.statusCode()).isEqualTo(400);
+        assertThat(json.readTree(rejected.body()).path("code").asText()).isEqualTo("INVALID_REQUEST");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM guest_draft", Long.class)).isZero();
+
+        String today = "{\"birthDate\":\"2026-12-08\"}";
+        var created = client.send(request.copy().POST(HttpRequest.BodyPublishers.ofString(today)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(created.statusCode()).isEqualTo(201);
+        var cookie = HttpCookie.parse(created.headers().firstValue("Set-Cookie").orElseThrow()).get(0);
+        var replaced = client.send(request.copy().header("Cookie", cookie.getName() + "=" + cookie.getValue())
+                .PUT(future).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(replaced.statusCode()).isEqualTo(400);
+        assertThat(json.readTree(jdbc.queryForObject("SELECT answers::text FROM guest_draft", String.class)))
+                .isEqualTo(json.readTree(today));
+    }
+
     /** 삭제를 여러 번 하거나 쿠키 없이 해도 204이고, 다른 사람의 초안은 남는지 확인합니다. */
     @Test
     void deletesIdempotently() throws Exception {
