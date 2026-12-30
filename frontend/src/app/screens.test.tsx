@@ -474,3 +474,35 @@ it('공급 유형이 없는 공고는 분석 링크 대신 안내를 보여주�
   await screen.findByText('확인된 공급 유형이 없어 분석할 수 없습니다.');
   expect(screen.getByText('안산신길2 A-1블록 신혼희망타운')).toBeVisible();
 });
+
+it('공급 유형과 공식 링크가 모두 없는 공고는 빈 링크 문단을 남기지 않고 링크 전제 문구를 뺀다', async () => {
+  server.use(
+    http.get('/api/v1/announcements/1165', () =>
+      HttpResponse.json({
+        id: '1165',
+        title: '링크 없는 무공급 공고',
+        region: 'GYEONGGI',
+        noticeDate: '2026-12-30',
+        officialUrl: null,
+        cancellationNoticeUrl: null,
+        sourceStatus: 'ACTIVE',
+        supplyTypes: [],
+        supplies: [],
+        schedules: [],
+        complexes: [],
+        unassignedHousingModels: [],
+        missingFields: [],
+      }),
+    ),
+  );
+  open('/notice/1165');
+  await screen.findByRole('heading', { level: 1, name: '링크 없는 무공급 공고' });
+  expect(document.querySelector('p.links')).toBeNull();
+  expect(
+    [...document.querySelectorAll('main p')].filter(
+      (element) => !element.textContent?.trim() && element.children.length === 0,
+    ),
+  ).toEqual([]);
+  expect(screen.getByText('확인된 공급 유형이 없어 자격 분석을 할 수 없습니다.')).toBeVisible();
+  expect(screen.queryByText(/공식 공고문/)).toBeNull();
+});

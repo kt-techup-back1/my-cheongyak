@@ -178,3 +178,19 @@ it('기본 질문에서 인천광역시를 고를 수 있고 연속 거주 시�
     overseasStayExceeded: 'NO',
   });
 });
+
+it('해외 장기 체류가 NO여도 기본 질문 저장 시 현재 국내 거주 여부는 유지하고 생업 예외만 지운다', () => {
+  const stored: GuestAnswers = {
+    residence: {
+      current: { sidoCode: '28', sigunguCode: '28185' },
+      overseasStayExceeded: 'NO',
+      currentlyInKorea: true,
+      overseasStayBusinessExempt: true,
+    },
+  };
+  expect(mergeAnswers(stored, fromAnswers(stored)).residence).toEqual({
+    current: { sidoCode: '28', sigunguCode: '28185' },
+    overseasStayExceeded: 'NO',
+    currentlyInKorea: true,
+  });
+});

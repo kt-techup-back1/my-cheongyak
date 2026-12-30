@@ -90,6 +90,16 @@ it('국내 체류 조건과 혼인 예정자의 신혼부부 조건도 맞는 �
     section: 'basic',
     question: 'currentlyInKorea',
   });
+  expect(ask('DOMESTIC_RESIDENCE', { residence: { overseasStayExceeded: 'NO' } })).toEqual({
+    section: 'basic',
+    question: 'currentlyInKorea',
+  });
+  expect(
+    ask('DOMESTIC_RESIDENCE', { spouse: { residence: { overseasStayExceeded: 'NO' } } }, 'SPOUSE'),
+  ).toEqual({
+    section: 'spouse',
+    question: 'spouse.currentlyInKorea',
+  });
   expect(
     ask('DOMESTIC_RESIDENCE', {
       residence: { overseasStayExceeded: 'YES', currentlyInKorea: true },
