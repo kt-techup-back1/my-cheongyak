@@ -80,14 +80,12 @@ export function ResidenceFields({
         options={{ NO: '해당하지 않아요', YES: '해당해요' }}
       />
       {value?.overseasStayExceeded === 'YES' && (
-        <>
-          <YesNoInput
-            {...field('overseasStayBusinessExempt')}
-            label="해외 근무처럼 생업 때문에 머물렀나요?"
-          />
-          <YesNoInput {...field('currentlyInKorea')} label="지금은 국내에 있나요?" />
-        </>
+        <YesNoInput
+          {...field('overseasStayBusinessExempt')}
+          label="해외 근무처럼 생업 때문에 머물렀나요?"
+        />
       )}
+      <YesNoInput {...field('currentlyInKorea')} label="지금은 국내에 있나요?" />
     </>
   );
 }

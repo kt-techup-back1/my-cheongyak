@@ -149,7 +149,6 @@ function mergeResidence(stored: ResidenceAnswer, next: ResidenceAnswer): Residen
     overseasStayExceeded: next.overseasStayExceeded,
     ...(next.overseasStayExceeded !== 'YES' && {
       overseasStayBusinessExempt: undefined,
-      currentlyInKorea: undefined,
     }),
   });
 }

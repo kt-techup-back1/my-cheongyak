@@ -80,3 +80,36 @@ it('태아 수는 받는 환경에서, 다른 답을 모두 채운 뒤에만 묻
   expect(ask('SP-NEW', { ...profile, unbornChildCount: 0 })).not.toEqual(unborn);
   expect(ask('SP-ELDER', profile)).not.toEqual(unborn);
 });
+
+it('국내 체류 조건과 혼인 예정자의 신혼부부 조건도 맞는 질문으로 보낸다', () => {
+  expect(ask('DOMESTIC_RESIDENCE', {})).toEqual({
+    section: 'basic',
+    question: 'overseasStayExceeded',
+  });
+  expect(ask('DOMESTIC_RESIDENCE', { residence: { overseasStayExceeded: 'YES' } })).toEqual({
+    section: 'basic',
+    question: 'currentlyInKorea',
+  });
+  expect(ask('DOMESTIC_RESIDENCE', { residence: { overseasStayExceeded: 'NO' } })).toEqual({
+    section: 'basic',
+    question: 'currentlyInKorea',
+  });
+  expect(
+    ask('DOMESTIC_RESIDENCE', { spouse: { residence: { overseasStayExceeded: 'NO' } } }, 'SPOUSE'),
+  ).toEqual({
+    section: 'spouse',
+    question: 'spouse.currentlyInKorea',
+  });
+  expect(
+    ask('DOMESTIC_RESIDENCE', {
+      residence: { overseasStayExceeded: 'YES', currentlyInKorea: true },
+    }),
+  ).toEqual({ section: 'basic', question: 'confirmation' });
+  expect(ask('SP-MARRY', { maritalStatus: 'PRE_MARRIED' })).toEqual({
+    section: 'household',
+    question: 'marriagePlannedOn',
+  });
+  expect(
+    ask('SP-MARRY', { maritalStatus: 'PRE_MARRIED', marriagePlannedOn: '2027-05-01' }),
+  ).toEqual({ section: 'household', question: 'confirmation' });
+});

@@ -78,6 +78,7 @@ function Controls({ noticeId }: { noticeId: string }) {
           <select
             id={statusId}
             value={current.status}
+            disabled={busy}
             aria-describedby={`${statusId}-hint`}
             onChange={({ target }) =>
               store(

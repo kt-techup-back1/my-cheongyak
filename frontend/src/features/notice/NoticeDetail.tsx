@@ -4,6 +4,7 @@ import type { AnnouncementDetail, FacilityCategory } from '../../shared/api/type
 import { isDraftEnabled } from '../../shared/config/runtime';
 import { regionName, sourceStatusName, supplyName } from '../../shared/domain/labels';
 import { priceText, UNKNOWN } from '../../shared/lib/format';
+import { safeExternalUrl } from '../../shared/lib/links';
 import { ExternalLink } from '../../shared/ui/Links';
 import { PageHeading } from '../../shared/ui/PageHeading';
 import { Complexes } from './Complexes';
@@ -42,6 +43,11 @@ export function NoticeDetail({ notice, interest, preferredFacilities }: Props) {
   );
   const prices = priceRange(notice);
   const address = notice.noticeAddress?.trim() ?? '';
+  const hasSupplies = notice.supplies.length > 0;
+  const officialUrl = safeExternalUrl(notice.officialUrl);
+  const cancellationUrl = safeExternalUrl(notice.cancellationNoticeUrl);
+  const showAnalysisLink = isDraftEnabled() && hasSupplies;
+  const hasLinks = showAnalysisLink || officialUrl !== null || cancellationUrl !== null;
   return (
     <>
       <PageHeading
@@ -55,15 +61,17 @@ export function NoticeDetail({ notice, interest, preferredFacilities }: Props) {
         실제 공고 · {sourceStatusName(notice.sourceStatus)} · 모집공고일{' '}
         {notice.noticeDate ?? UNKNOWN}
       </p>
-      <p className="links">
-        {isDraftEnabled() && (
-          <Link className="button" to={`/analysis/${notice.id}`}>
-            내 자격 분석하기
-          </Link>
-        )}{' '}
-        <ExternalLink url={notice.officialUrl}>공식 공고문 ↗</ExternalLink>{' '}
-        <ExternalLink url={notice.cancellationNoticeUrl}>취소 공고문 ↗</ExternalLink>
-      </p>
+      {hasLinks && (
+        <p className="links">
+          {showAnalysisLink && (
+            <Link className="button" to={`/analysis/${notice.id}`}>
+              내 자격 분석하기
+            </Link>
+          )}{' '}
+          <ExternalLink url={officialUrl}>공식 공고문 ↗</ExternalLink>{' '}
+          <ExternalLink url={cancellationUrl}>취소 공고문 ↗</ExternalLink>
+        </p>
+      )}
       {interest}
       <DetailPanels
         facilities={
@@ -82,7 +90,11 @@ export function NoticeDetail({ notice, interest, preferredFacilities }: Props) {
               />
               <div className="neighborhood-sidebar">
                 <NearbyFacilities notice={notice} preferred={preferredFacilities} />
-                <QualificationCard noticeId={notice.id} />
+                <QualificationCard
+                  noticeId={notice.id}
+                  hasSupplies={hasSupplies}
+                  hasOfficialUrl={officialUrl !== null}
+                />
               </div>
             </div>
           </section>

@@ -53,6 +53,18 @@ it('공개 목록은 지금 쪽의 공고를 검색어·필터로 거르고 이�
   expect(ids({ query: '나 공고' })).toEqual(['1']);
   expect(ids({ supply: ['일반공급'] })).toEqual(['1', '2', '3']);
   expect(ids({ supply: ['신혼부부'] })).toEqual([]);
+  expect(
+    filterNotices([notice('4', '구리갈매역세권 S-1블록'), notice('5', '힐스테이트 A31BL')], {
+      ...search,
+      query: 's-1',
+    }).map(({ id }) => id),
+  ).toEqual(['4']);
+  expect(
+    filterNotices([notice('4', '구리갈매역세권 S-1블록'), notice('5', '힐스테이트 A31BL')], {
+      ...search,
+      query: 'a31bl',
+    }).map(({ id }) => id),
+  ).toEqual(['5']);
 });
 
 it('탭과 필터를 추천 조건으로 바꾸고, 고르지 않은 조건은 보내지 않는다', () => {

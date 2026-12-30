@@ -78,6 +78,11 @@ function requirements(code: string, applicant: EligibilityResult['applicant'], p
   const questions: Record<string, Question[]> = {
     MINIMUM_ADULT_AGE: [own('basic', 'birthDate', person.birthDate)],
     APPLICATION_RESIDENCE: lived,
+    DOMESTIC_RESIDENCE: [
+      own('basic', 'overseasStayExceeded', residence?.overseasStayExceeded),
+      own('basic', 'currentlyInKorea', residence?.currentlyInKorea),
+      confirmed('subscription'),
+    ],
     REGIONAL_RESIDENCE_PRIORITY: lived,
     HOUSEHOLDER: [own('basic', 'isHouseholder', person.isHouseholder), confirmed('household')],
     SUBSCRIPTION_ACCOUNT_TYPE: [accountType],
@@ -111,6 +116,9 @@ function requirements(code: string, applicant: EligibilityResult['applicant'], p
       ['household', 'maritalStatus', profile.maritalStatus],
       ...(profile.maritalStatus === 'MARRIED'
         ? ([['spouse', 'spouse.marriedOn', spouse?.marriedOn]] satisfies Question[])
+        : []),
+      ...(profile.maritalStatus === 'PRE_MARRIED'
+        ? ([['household', 'marriagePlannedOn', profile.marriagePlannedOn]] satisfies Question[])
         : []),
       confirmed('household'),
     ],

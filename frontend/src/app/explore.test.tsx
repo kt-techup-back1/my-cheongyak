@@ -281,3 +281,42 @@ it('답변을 고치고 돌아오면 다시 조회한다', async () => {
   await row(/새 답변의 결과/);
   expect(screen.queryByText(/해링턴/)).toBeNull();
 });
+
+it('공개 목록 2쪽에서 조건 초기화를 누르면 첫 쪽으로 돌아간다', async () => {
+  const pages: number[] = [];
+  server.use(
+    http.get('/api/v1/announcements', ({ request }) => {
+      const page = Number(new URL(request.url).searchParams.get('page') ?? 0);
+      pages.push(page);
+      return HttpResponse.json({
+        items: [
+          {
+            id: String(page + 1),
+            title: `공고 ${page + 1}`,
+            region: 'SEOUL',
+            supplyTypes: ['GENERAL'],
+            noticeDate: null,
+          },
+        ],
+        page,
+        size: 20,
+        totalElements: 40,
+      });
+    }),
+  );
+  const { user } = openScreen('/explore');
+  await screen.findByText('1 / 2');
+  await user.click(screen.getByRole('button', { name: '다음' }));
+  await screen.findByText('2 / 2');
+  await user.click(screen.getByRole('button', { name: '조건 초기화' }));
+  await screen.findByText('1 / 2');
+  expect(pages).toEqual([0, 1, 0]);
+});
+
+it('공고 번호 조회는 앞뒤 공백을 허용하고 다듬어 이동한다', async () => {
+  const { user, router } = openScreen('/explore');
+  const input = await screen.findByLabelText('공고 번호');
+  await user.type(input, ' 1024 ');
+  await user.click(screen.getByRole('button', { name: '상세 조회' }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/notice/1024'));
+});

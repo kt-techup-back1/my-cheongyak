@@ -537,3 +537,79 @@ it.each([
   expect(bodies).toHaveLength(1);
   expect(await stored()).toMatchObject({ ...expected, spouse: { birthDate: '1991-02-03' } });
 });
+
+it('미혼이나 이혼 상태에서 배우자 정보 화면을 열면 저장 버튼을 숨기고 가구 정보 링크를 보여준다', async () => {
+  await api('/members/me/profile', 'PUT', { maritalStatus: 'SINGLE' });
+  openScreen('/profile/edit/spouse');
+  expect(await screen.findByText(/혼인 상태를 기혼이나 혼인 예정으로 고르면/)).toBeVisible();
+  expect(screen.getByRole('link', { name: '가구 정보 수정으로 이동' })).toHaveAttribute(
+    'href',
+    '/profile/edit/household',
+  );
+  expect(screen.queryByRole('button', { name: '저장' })).toBeNull();
+});
+
+it.each([
+  [
+    '본인',
+    { residence: { overseasStayExceeded: 'NO' } },
+    '/analysis/1024/2050/3101',
+    'SELF',
+    '/profile/edit/basic',
+    '?question=currentlyInKorea',
+    { residence: { overseasStayExceeded: 'NO', currentlyInKorea: true } },
+    '',
+  ],
+  [
+    '배우자',
+    {
+      maritalStatus: 'MARRIED',
+      applyingWith: 'SPOUSE',
+      spouse: { residence: { overseasStayExceeded: 'NO' } },
+    },
+    '/analysis/1024/2050/3101?applicant=SPOUSE',
+    'SPOUSE',
+    '/profile/edit/spouse',
+    '?question=spouse.currentlyInKorea',
+    { spouse: { residence: { overseasStayExceeded: 'NO', currentlyInKorea: true } } },
+    '?applicant=SPOUSE',
+  ],
+] as const)(
+  '해외 장기 체류가 NO여도 %s 명의 국내 거주 바로가기에서 초점과 저장이 동작한다',
+  async (_, profile, entry, applicant, editPath, editSearch, expectedBody, returnSearch) => {
+    await api('/members/me/profile', 'PUT', profile);
+    server.use(
+      http.post('/api/v1/announcements/1024/supplies/2050/eligibility', () =>
+        HttpResponse.json({
+          ...eligibility,
+          applicant,
+          checks: [
+            {
+              ...firstCheck,
+              conditionCode: 'DOMESTIC_RESIDENCE',
+              label: '국내 거주',
+              status: 'NOT_ANSWERED',
+            },
+          ],
+        }),
+      ),
+    );
+    const { user, router } = openScreen(entry);
+    await user.click(await screen.findByRole('link', { name: '국내 거주 답하기' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(editPath);
+      expect(router.state.location.search).toBe(editSearch);
+    });
+    const yes = await waitFor(() => group('지금은 국내에 있나요?').getByLabelText('예'));
+    expect(yes).toBeVisible();
+    await waitFor(() => expect(yes).toHaveFocus());
+    await user.click(yes);
+    bodies.length = 0;
+    await user.click(save());
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/analysis/1024/2050/3101');
+      expect(router.state.location.search).toBe(returnSearch);
+    });
+    expect(bodies[0]).toMatchObject(expectedBody);
+  },
+);

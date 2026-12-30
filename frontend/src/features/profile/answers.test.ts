@@ -148,3 +148,49 @@ it('가족 정보를 받지 않는 환경에서는 전에 저장한 가족 답�
   expect(saved).not.toHaveProperty('childCount');
   expect(saved).toMatchObject({ birthDate: '1990-01-01', isHouseholder: true });
 });
+
+it('기본 질문에서 인천광역시를 고를 수 있고 연속 거주 시작일은 묻지 않는다', () => {
+  const sidoQuestion = visibleQuestions({ sidoCode: '', accountType: '' }).find(
+    ({ name }) => name === 'sidoCode',
+  );
+  expect(sidoQuestion?.kind === 'choice' && sidoQuestion.options).toContainEqual([
+    '28',
+    '인천광역시',
+  ]);
+  expect(
+    visibleQuestions({ sidoCode: '28', accountType: '' }).some(({ name }) => name === 'sidoSince'),
+  ).toBe(false);
+  expect(toAnswers({ ...emptyProfile, sidoCode: '28' })).toEqual({
+    residence: { current: { sidoCode: '28' } },
+  });
+
+  const incheon: GuestAnswers = {
+    residence: {
+      current: { sidoCode: '28', sigunguCode: '28185' },
+      overseasStayExceeded: 'NO',
+    },
+  };
+  const restored = fromAnswers(incheon);
+  expect(restored.sidoCode).toBe('28');
+  expect(mergeAnswers(incheon, restored)).toEqual(incheon);
+  expect(mergeAnswers(incheon, { ...restored, sidoCode: '11' }).residence).toEqual({
+    current: { sidoCode: '11' },
+    overseasStayExceeded: 'NO',
+  });
+});
+
+it('해외 장기 체류가 NO여도 기본 질문 저장 시 현재 국내 거주 여부는 유지하고 생업 예외만 지운다', () => {
+  const stored: GuestAnswers = {
+    residence: {
+      current: { sidoCode: '28', sigunguCode: '28185' },
+      overseasStayExceeded: 'NO',
+      currentlyInKorea: true,
+      overseasStayBusinessExempt: true,
+    },
+  };
+  expect(mergeAnswers(stored, fromAnswers(stored)).residence).toEqual({
+    current: { sidoCode: '28', sigunguCode: '28185' },
+    overseasStayExceeded: 'NO',
+    currentlyInKorea: true,
+  });
+});

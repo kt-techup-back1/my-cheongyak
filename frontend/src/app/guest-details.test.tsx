@@ -323,3 +323,22 @@ it('혼인 상태가 비어 있어도 배우자의 미래 생년월일과 혼인
     spouse: { birthDate: '1991-02-03' },
   });
 });
+
+it('비회원 혼인 상태가 비어 있고 미래 생년월일이 없으면 배우자 화면에서 저장 버튼을 숨긴다', async () => {
+  openScreen('/profile/edit/spouse');
+  expect(await screen.findByText(/혼인 상태를 기혼이나 혼인 예정으로 고르면/)).toBeVisible();
+  expect(screen.getByRole('link', { name: '가구 정보 수정으로 이동' })).toHaveAttribute(
+    'href',
+    '/profile/edit/household',
+  );
+  expect(screen.queryByRole('button', { name: '저장' })).toBeNull();
+});
+
+it('비회원 혼인 상태가 비어 있어도 본인의 미래 생년월일이 저장돼 있으면 배우자 화면에서 고쳐 저장할 수 있다', async () => {
+  await saveDraft({ birthDate: FUTURE });
+  const { user } = openScreen('/profile/edit/spouse');
+  await enterDate(user, '내 생년월일');
+  await user.click(button('저장'));
+  await screen.findByText('저장했습니다.');
+  expect((await draft()).birthDate).toBe('1991-02-03');
+});

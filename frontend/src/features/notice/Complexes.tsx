@@ -9,23 +9,29 @@ function Models({ models, supplyLabels }: { models: HousingModel[]; supplyLabels
   if (!models.length) return <p>확인된 주택형이 없습니다.</p>;
   return (
     <ul className="model-list">
-      {models.map((model) => (
-        <li key={model.id}>
-          <strong>{model.name ?? UNKNOWN}</strong>
-          <p>
-            전용 <Area squareMeters={model.exclusiveAreaM2} /> · 최고가{' '}
-            {priceText(model.topPriceWon)}
-          </p>
-          <p>
-            {(model.supplyQuantities ?? [])
-              .map(({ supplyId, householdCount }) => {
-                const count = householdCount == null ? UNKNOWN : `${countText(householdCount)}세대`;
-                return `${supplyLabels.get(supplyId) ?? UNKNOWN} ${count}`;
-              })
-              .join(' · ')}
-          </p>
-        </li>
-      ))}
+      {models.map((model) => {
+        const quantities = model.supplyQuantities ?? [];
+        return (
+          <li key={model.id}>
+            <strong>{model.name ?? UNKNOWN}</strong>
+            <p>
+              전용 <Area squareMeters={model.exclusiveAreaM2} /> · 최고가{' '}
+              {priceText(model.topPriceWon)}
+            </p>
+            {quantities.length > 0 && (
+              <p>
+                {quantities
+                  .map(({ supplyId, householdCount }) => {
+                    const count =
+                      householdCount == null ? UNKNOWN : `${countText(householdCount)}세대`;
+                    return `${supplyLabels.get(supplyId) ?? UNKNOWN} ${count}`;
+                  })
+                  .join(' · ')}
+              </p>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }

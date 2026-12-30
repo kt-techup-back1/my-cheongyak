@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import type { HouseholdMember, OwnedHome, Profile } from '../../shared/api/types';
 import { isUnbornEnabled } from '../../shared/config/runtime';
 import { PrivacyLink } from '../../shared/ui/Links';
@@ -196,9 +197,14 @@ function HouseholdFields({ profile, retention, onChange }: SectionProps) {
 function SpouseFields({ profile, retention, onChange }: SectionProps) {
   if (!asksPartner(profile)) {
     return (
-      <p className="note">
-        가구 정보에서 혼인 상태를 기혼이나 혼인 예정으로 고르면 배우자 질문이 나타납니다.
-      </p>
+      <>
+        <p className="note">
+          가구 정보에서 혼인 상태를 기혼이나 혼인 예정으로 고르면 배우자 질문이 나타납니다.
+        </p>
+        <p>
+          <Link to="/profile/edit/household">가구 정보 수정으로 이동</Link>
+        </p>
+      </>
     );
   }
   const spouse = profile.spouse;
@@ -464,17 +470,38 @@ function IncomeFields({ profile, onChange }: SectionProps) {
 
 const futureBirthHint = '저장된 날짜가 오늘보다 뒤입니다. 고치거나 비워야 저장할 수 있습니다.';
 
+/** 현재 화면에 다른 항목의 미래 생년월일 복구 입력란이 나타나는지 판단합니다. */
+export function hasFutureBirthDateFields(
+  section: ProfileSection,
+  stored: Profile,
+  profile: Profile,
+): boolean {
+  const asksSpouseBirth = section === 'spouse' && analyzesPartner(profile);
+  return (
+    (section !== 'basic' && isFutureDate(stored.birthDate)) ||
+    (!asksSpouseBirth &&
+      !isSingleStatus(profile.maritalStatus) &&
+      isFutureDate(stored.spouse?.birthDate)) ||
+    (section !== 'household' &&
+      Boolean(
+        profile.household?.some((_, index) => isFutureDate(stored.household?.[index]?.birthDate)),
+      ))
+  );
+}
+
 /**
  * 답변 전체를 한 번에 보내므로 미래 생년월일이 여러 화면에 저장돼 있으면 하나씩 고쳐서는 저장할 수 없습니다.
  * 이 화면이 묻지 않는 사람의 잘못된 생년월일도 여기서 함께 고칩니다.
  */
 export function FutureBirthDateFields({
   section,
+  stored: initial,
   profile,
   onChange,
-}: Omit<SectionProps, 'retention'> & { section: ProfileSection }) {
+}: Omit<SectionProps, 'retention'> & { section: ProfileSection; stored?: Profile }) {
   // 고치는 도중에 입력란이 사라지지 않도록 화면을 열 때의 값으로 정합니다.
-  const [stored] = useState(profile);
+  const [fallback] = useState(profile);
+  const stored = initial ?? fallback;
   const { household, spouse } = profile;
   const asksSpouseBirth = section === 'spouse' && analyzesPartner(profile);
   return (

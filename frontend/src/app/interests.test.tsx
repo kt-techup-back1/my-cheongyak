@@ -129,3 +129,32 @@ it('로그인하면 보던 조건까지 그대로 돌아온다', async () => {
   await user.click(await main.findByRole('link', { name: '로그인' }));
   expect(router.state.location.state).toEqual({ returnTo: '/saved?view=applications' });
 });
+
+it('관심 공고 저장 요청 중에는 신청 기록 선택도 잠시 잠근다', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.put('/api/v1/interests/1024', async () => {
+      await gate;
+      return HttpResponse.json({
+        announcementId: '1024',
+        status: 'INTERESTED',
+        bookmarked: true,
+        updatedAt: '2026-12-31T00:00:00Z',
+      });
+    }),
+  );
+  signInScreen();
+  const { user } = openScreen('/notice/1024');
+  const bookmark = await screen.findByRole('button', { name: '즐겨찾기' });
+  const select = screen.getByLabelText('내 신청 기록');
+  await user.click(bookmark);
+  try {
+    expect(select).toBeDisabled();
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(select).toBeEnabled());
+});
