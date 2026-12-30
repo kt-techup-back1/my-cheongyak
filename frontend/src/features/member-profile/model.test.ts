@@ -277,16 +277,16 @@ it('화면이 기본으로 골라 둔 "본인만"도 답으로 보낸다', () =>
   expect(toRequest({}, { maritalStatus: 'SINGLE' }).applyingWith).toBe('ALONE');
 });
 
-it('저장된 미래 생년월일이 있으면 어디서 고칠지 알려 준다', () => {
+it('저장된 미래 생년월일이 있으면 누구의 날짜인지 알려 준다', () => {
   const future = '2099-05-20';
-  expect(profileProblem({ birthDate: future })).toContain('기본 정보의 생년월일');
+  expect(profileProblem({ birthDate: future })).toContain('내 생년월일');
   expect(
     profileProblem({
       household: [{ relationship: 'OTHER' }, { relationship: 'OTHER', birthDate: future }],
     }),
-  ).toContain('가구 정보의 가족 2 생년월일');
+  ).toContain('가족 2 생년월일');
   const spouse = { birthDate: future };
-  expect(profileProblem({ maritalStatus: 'MARRIED', spouse })).toContain('배우자 정보의 생년월일');
+  expect(profileProblem({ maritalStatus: 'MARRIED', spouse })).toContain('배우자 생년월일');
   // 저장하면 배우자 정보를 지우므로 막지 않습니다.
   expect(profileProblem({ maritalStatus: 'DIVORCED', spouse })).toBeUndefined();
   expect(profileProblem({ birthDate: todayInSeoul() })).toBeUndefined();

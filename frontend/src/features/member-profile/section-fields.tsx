@@ -9,6 +9,7 @@ import {
   hasPartnerStatus,
   isAscendant,
   isFutureDate,
+  isSingleStatus,
   type Spouse,
 } from './model';
 import {
@@ -193,9 +194,6 @@ function HouseholdFields({ profile, retention, onChange }: SectionProps) {
 }
 
 function SpouseFields({ profile, retention, onChange }: SectionProps) {
-  // 본인만 분석하면 묻지 않는 답이지만, 저장된 미래 날짜는 서버가 거절하므로 고칠 수 있어야 합니다.
-  // 고치는 도중에 입력란이 사라지지 않도록 화면을 열 때의 값으로 정합니다.
-  const [storedFutureBirth] = useState(() => isFutureDate(profile.spouse?.birthDate));
   if (!asksPartner(profile)) {
     return (
       <p className="note">
@@ -210,13 +208,6 @@ function SpouseFields({ profile, retention, onChange }: SectionProps) {
   return (
     <>
       <FamilyNotice retention={retention} items={spouseItems} />
-      {storedFutureBirth && !analyzesPartner(profile) && (
-        <DateInput
-          {...field('birthDate')}
-          label="배우자 생년월일"
-          hint="저장된 날짜가 오늘보다 뒤입니다. 고치거나 비워야 저장할 수 있습니다."
-        />
-      )}
       {profile.maritalStatus === 'MARRIED' && (
         <DateInput {...field('marriedOn')} label="혼인신고일" />
       )}
@@ -467,6 +458,64 @@ function IncomeFields({ profile, onChange }: SectionProps) {
       <NumberInput {...field('realEstateAssetsWon')} label="부동산 자산" unit="만 원" />
       <NumberInput {...field('carValueWon')} label="자동차 가액" unit="만 원" />
       <YesNoInput {...field('paidIncomeTaxForFiveYears')} label={taxLabel} hint={taxHint} />
+    </>
+  );
+}
+
+const futureBirthHint = '저장된 날짜가 오늘보다 뒤입니다. 고치거나 비워야 저장할 수 있습니다.';
+
+/**
+ * 답변 전체를 한 번에 보내므로 미래 생년월일이 여러 화면에 저장돼 있으면 하나씩 고쳐서는 저장할 수 없습니다.
+ * 이 화면이 묻지 않는 사람의 잘못된 생년월일도 여기서 함께 고칩니다.
+ */
+export function FutureBirthDateFields({
+  section,
+  profile,
+  onChange,
+}: Omit<SectionProps, 'retention'> & { section: ProfileSection }) {
+  // 고치는 도중에 입력란이 사라지지 않도록 화면을 열 때의 값으로 정합니다.
+  const [stored] = useState(profile);
+  const { household, spouse } = profile;
+  const asksSpouseBirth = section === 'spouse' && analyzesPartner(profile);
+  return (
+    <>
+      {section !== 'basic' && isFutureDate(stored.birthDate) && (
+        <DateInput
+          {...bind(profile, onChange)('birthDate')}
+          label="내 생년월일"
+          hint={futureBirthHint}
+        />
+      )}
+      {!asksSpouseBirth &&
+        !isSingleStatus(profile.maritalStatus) &&
+        isFutureDate(stored.spouse?.birthDate) && (
+          <DateInput
+            {...bind(
+              spouse,
+              (next) => onChange({ ...profile, spouse: next }),
+              'spouse.',
+            )('birthDate')}
+            label="배우자 생년월일"
+            hint={futureBirthHint}
+          />
+        )}
+      {section !== 'household' &&
+        household?.map(
+          (member, index) =>
+            isFutureDate(stored.household?.[index]?.birthDate) && (
+              <DateInput
+                key={member.memberKey ?? index}
+                {...bind(member, (next) =>
+                  onChange({
+                    ...profile,
+                    household: household.map((old, at) => (at === index ? next : old)),
+                  }),
+                )('birthDate')}
+                label={`가족 ${index + 1} 생년월일`}
+                hint={futureBirthHint}
+              />
+            ),
+        )}
     </>
   );
 }

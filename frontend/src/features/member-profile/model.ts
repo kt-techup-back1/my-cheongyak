@@ -13,7 +13,7 @@ type Marital = Profile['maritalStatus'];
 /** 법적 배우자(예비 배우자)가 있는 상태입니다. 본인만 분석해도 배우자 정보를 묻고 보존합니다. */
 export const hasPartnerStatus = (status: Marital) =>
   status === 'MARRIED' || status === 'PRE_MARRIED';
-const isSingleStatus = (status: Marital) =>
+export const isSingleStatus = (status: Marital) =>
   status === 'SINGLE' || status === 'DIVORCED' || status === 'WIDOWED';
 export const analyzesPartner = ({ applyingWith = 'ALONE' }: Profile) => applyingWith !== 'ALONE';
 export const asksPartner = (profile: Profile) =>
@@ -175,17 +175,17 @@ export const awaitsDisposal = (profile: Profile) => profile.ownedHomes?.some(isD
 export const isFutureDate = (date: string | null | undefined) =>
   date != null && date > todayInSeoul();
 
-/** 항목 하나만 고쳐도 전체를 보내므로, 다른 화면에 저장된 미래 생년월일도 저장을 막습니다. */
+/** 저장된 미래 생년월일이 남아 있으면 어느 화면에서 저장해도 서버가 전체를 거절합니다. */
 function birthDateProblem({ birthDate, household, maritalStatus, spouse }: Profile) {
   const member = household?.findIndex((person) => isFutureDate(person.birthDate)) ?? -1;
-  const place = isFutureDate(birthDate)
-    ? '기본 정보의 생년월일'
+  const name = isFutureDate(birthDate)
+    ? '내 생년월일'
     : member >= 0
-      ? `가구 정보의 가족 ${member + 1} 생년월일`
+      ? `가족 ${member + 1} 생년월일`
       : isFutureDate(spouse?.birthDate) && !isSingleStatus(maritalStatus)
-        ? '배우자 정보의 생년월일'
+        ? '배우자 생년월일'
         : undefined;
-  return place && `${place}이 오늘보다 뒤입니다. 먼저 고치거나 비운 뒤 저장해 주세요.`;
+  return name && `${name}이 오늘보다 뒤입니다. 고치거나 비운 뒤 저장해 주세요.`;
 }
 
 /** 서버가 거절할 조합을 저장하기 전에 알려 줍니다. */

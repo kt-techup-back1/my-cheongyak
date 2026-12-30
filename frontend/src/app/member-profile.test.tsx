@@ -510,3 +510,30 @@ it('본인만 분석해도 저장된 배우자의 미래 생년월일을 비우�
     sameResidentRegisterAsApplicant: true,
   });
 });
+
+it.each([
+  ['본인과 배우자', { birthDate: '2099-05-20' }, '내 생년월일', { birthDate: '1991-02-03' }],
+  [
+    '배우자와 세대원',
+    { household: [{ relationship: 'LINEAL_DESCENDANT', birthDate: '2099-05-20' }] },
+    '가족 1 생년월일',
+    { household: [{ birthDate: '1991-02-03' }] },
+  ],
+])('%s의 미래 생년월일을 한 화면에서 함께 고친다', async (_, answers, label, expected) => {
+  await api('/members/me/profile', 'PUT', {
+    maritalStatus: 'MARRIED',
+    spouse: { birthDate: '2099-05-20' },
+    ...answers,
+  });
+  bodies.length = 0;
+  const { user } = openScreen('/profile/edit/spouse');
+  for (const name of [label, '배우자 생년월일']) {
+    const input = await screen.findByLabelText(name);
+    await user.clear(input);
+    await user.type(input, '1991-02-03');
+  }
+  await user.click(save());
+  await screen.findByText('저장했습니다.');
+  expect(bodies).toHaveLength(1);
+  expect(await stored()).toMatchObject({ ...expected, spouse: { birthDate: '1991-02-03' } });
+});

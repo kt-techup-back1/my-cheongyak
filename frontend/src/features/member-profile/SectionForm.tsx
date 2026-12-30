@@ -17,7 +17,7 @@ import {
   todayInSeoul,
   type ConfirmationGroup,
 } from './model';
-import { sectionFields } from './section-fields';
+import { FutureBirthDateFields, sectionFields } from './section-fields';
 import type { ProfileSection } from './sections';
 import { needsReload, type ProfileSource } from './source';
 
@@ -171,6 +171,7 @@ function Editor({ source, base: loaded, section, question, onSaved, onReload }: 
 
   return (
     <form ref={form} aria-busy={busy || undefined} onSubmit={submit}>
+      <FutureBirthDateFields section={section} profile={draft} onChange={setDraft} />
       <Fields profile={draft} retention={source.familyRetention} onChange={setDraft} />
       {section === 'household' && isUnbornEnabled() && (
         <>
