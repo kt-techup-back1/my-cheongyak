@@ -129,6 +129,12 @@ final class AnnouncementScore {
         return pointWin ? "공고일 기준 최근 2년 내 가점제 당첨자가 있는 세대는 일반공급 가점제 대상에서 제외됩니다." : null;
     }
 
+    static ScoreResult unavailable(EligibilitySource source, EligibilityResult eligibility) {
+        var url = eligibility.officialUrl() == null ? null : URI.create(eligibility.officialUrl());
+        var reason = "ACTIVE".equals(source.sourceStatus()) ? notApplicableReason(source) : null;
+        return empty(eligibility, url, "UNKNOWN", reason);
+    }
+
     private static ScoreResult empty(EligibilityResult eligibility, URI url, String rank, String reason) {
         var status = reason == null ? ScoreResultStatus.NEEDS_REVIEW : ScoreResultStatus.NOT_APPLICABLE;
         return new ScoreResult(status, reason, rank, null, List.of(),

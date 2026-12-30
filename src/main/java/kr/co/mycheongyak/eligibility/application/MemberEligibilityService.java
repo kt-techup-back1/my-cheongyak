@@ -17,6 +17,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateN
 import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.housing.application.EligibilitySource.RemainingSupplyKind;
+import kr.co.mycheongyak.housing.application.EligibilitySource.SupplyQuantity;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
@@ -127,12 +128,13 @@ public class MemberEligibilityService {
                 || "RELOCATED_INSTITUTION".equals(source.supplyType());
         if ("CANCELED_CONFIRMED".equals(source.sourceStatus())) {
             reason = "NOTICE_CANCELED";
-        } else if (guidanceOnly || source.housingType() != HousingType.PRIVATE_APT || recruitment == null
+        } else if (guidanceOnly || (family != null && source.confirmedZeroQuantity())
+                || source.housingType() != HousingType.PRIVATE_APT || recruitment == null
                 || (remaining == null && recruitment.type() != EligibilitySource.RecruitmentType.MAIN)
                 || (family == null && !"GENERAL".equals(source.supplyType())) || !"PRIVATE".equals(source.housingClassification())) {
             reason = "UNSUPPORTED_SUPPLY";
         } else if (!"ACTIVE".equals(source.sourceStatus()) || source.noticeDate() == null
-                || officialUrl == null) {
+                || officialUrl == null || (family != null && source.supplyQuantity() == SupplyQuantity.UNKNOWN)) {
             reason = "MISSING_NOTICE_EVIDENCE";
         } else if (remaining != null) {
             var remainingRules = rules.remainingRules(source);
@@ -170,7 +172,7 @@ public class MemberEligibilityService {
                 if (verified) {
                     applyDates(source, profile, checks, dated, rules.officialPriceBaseYear(source, selection),
                             family, role, personal, cancellations,
-                            selection.commonGeneralRegulation() == RegulationStatus.NOT_REGULATED);
+                            selection.commonGeneralRegulation());
                     if (SpecialIncomePolicy.appliesTo(family)) {
                         var income = new SpecialIncomePolicy(rules.incomeRules(source, selection));
                         checks.add(income.evaluate(family, profile, source.noticeDate(), source.officialUrl()));
@@ -190,7 +192,8 @@ public class MemberEligibilityService {
             case ILLEGAL_RESUPPLY -> MemberEligibilityDecision.illegalResupply(checks, reason, profile == null, future);
             case POST_UNRANKED -> MemberEligibilityDecision.remainingPost(checks, reason, profile == null, future,
                     postRewinning);
-            case null, default -> MemberEligibilityDecision.decide(family, checks, reason, profile == null, future);
+            case null, default -> MemberEligibilityDecision.decide(family, checks, reason, profile == null, future,
+                    selection.commonGeneralRegulation());
         };
         if (guidanceOnly && officialUrl == null && "UNSUPPORTED_SUPPLY".equals(reason)) {
             decision = decision.withMissingNoticeEvidence();
@@ -339,11 +342,13 @@ public class MemberEligibilityService {
                                    List<ConditionCheck> checks, List<ReferenceDatePolicy.Check> dated,
                                    Integer priceYear, FamilySupply family, ApplicantRole role,
                                    ApplicantRole.Personal personal,
-                                   Answers cancellations, boolean unregulatedGeneral) {
+                                   Answers cancellations, RegulationStatus regulation) {
         var policy = datePolicy(source, profile);
         var applicant = profile.applicant();
         String scope = family == null ? "RANK" : "APPLICATION";
-        if (!unregulatedGeneral && (family == null || family.requiresHead())) {
+        boolean unregulated = regulation == RegulationStatus.NOT_REGULATED;
+        boolean unregulatedGeneral = family == null && unregulated;
+        if (family == null ? !unregulated : family.requiresHead(unregulated)) {
             var head = policy.householder(personal.householder());
             dated.add(head);
             checks.add(condition("HOUSEHOLDER", "세대주", scope, head, source.officialUrl()));
@@ -367,7 +372,7 @@ public class MemberEligibilityService {
         var restrictions = new SpecialWinningPolicy(policy, family, role, source.officialUrl());
         var memberKeys = unregulatedGeneral ? Optional.<java.util.Set<String>>empty() : homes.winningMemberKeys(profile);
         var winningChecks = unregulatedGeneral ? restrictions.unregulatedGeneral(cancellations)
-                : restrictions.evaluate(profile, memberKeys, Optional.of(cancellations));
+                : restrictions.evaluate(profile, memberKeys, Optional.of(cancellations), unregulated);
         checks.addAll(winningChecks);
         for (var check : winningChecks) {
             if ("DISQUALIFIED_WIN".equals(check.conditionCode()) && Boolean.TRUE.equals(check.assumedCurrentState())) {
@@ -561,6 +566,9 @@ public class MemberEligibilityService {
         var today = today();
         boolean member = identity instanceof AnalysisIdentity.Member;
         var eligibility = evaluate(source, profile, ApplicantRole.SELF, today, member);
+        if (FamilySupply.from(source.supplyType()) != null && source.supplyQuantity() != SupplyQuantity.POSITIVE) {
+            return AnnouncementScore.unavailable(source, eligibility);
+        }
         var dependentRules = RuleSetCatalog.dependentRulesOn(source.noticeDate());
         boolean generalOrElder = "GENERAL".equals(source.supplyType())
                 || FamilySupply.from(source.supplyType()) == FamilySupply.ELDERLY_PARENT_SUPPORT;
@@ -597,9 +605,7 @@ public class MemberEligibilityService {
     }
 
     private static boolean confirmedQuantity(EligibilitySource source) {
-        var model = source.model();
-        return model != null && "CONFIRMED".equals(model.quantityStatus())
-                && model.householdCount() != null && model.householdCount() > 0;
+        return source.model() != null && source.supplyQuantity() == SupplyQuantity.POSITIVE;
     }
 
     private static boolean allConfirmedNotMet(List<EligibilityResult> results, String code) {

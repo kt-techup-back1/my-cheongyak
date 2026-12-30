@@ -77,6 +77,21 @@ public class AnnouncementQueryService {
                 .toList();
     }
 
+    /** 검증 좌표 단지 가운데 지정 지역의 공고만 남깁니다. 지역이 없으면 전체를 돌려줍니다. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<ComplexLocation> findVerifiedComplexLocations(BigDecimal west, BigDecimal south,
+                                                              BigDecimal east, BigDecimal north, String region) {
+        var locations = findVerifiedComplexLocations(west, south, east, north);
+        if (region == null || locations.isEmpty()) {
+            return locations;
+        }
+        var ids = locations.stream().map(ComplexLocation::announcementId).distinct().toList();
+        var matchedIds = repository.findByIdInAndSourceStatusAndSupersededByAnnouncementIdIsNullOrderById(ids, "ACTIVE")
+                .stream().filter(notice -> region.equals(notice.region())).map(Announcement::id)
+                .collect(Collectors.toSet());
+        return locations.stream().filter(location -> matchedIds.contains(location.announcementId())).toList();
+    }
+
     /** 최신 활성 공고의 공급과 주택형을 배치로 읽습니다. 마지막 ID를 다음 조회의 커서로 사용합니다. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public List<CandidateNotice> findActiveCandidates(long afterId, int limit) {
@@ -158,8 +173,8 @@ public class AnnouncementQueryService {
                                 s.startsOn(), s.endsOn(), s.area(), notice.region())).toList(),
                 complexes.getOrDefault(notice.id(), List.of()).stream()
                         .map(c -> new CandidateComplex(c.id(), c.name(), c.address(),
-                                c.coordinatesVerified() && "VERIFIED".equals(c.associationStatus()) ? c.latitude() : null,
-                                c.coordinatesVerified() && "VERIFIED".equals(c.associationStatus()) ? c.longitude() : null))
+                                c.hasPublicCoordinates() ? c.latitude() : null,
+                                c.hasPublicCoordinates() ? c.longitude() : null))
                         .toList(), regulatedAreaOf(notice))).toList();
     }
 
@@ -189,7 +204,8 @@ public class AnnouncementQueryService {
             for (var model : models) {
                 for (var quantity : model.quantities()) {
                     var linked = bySupply.computeIfAbsent(quantity.supplyId(), ignored -> new ArrayList<>());
-                    if ("CONFIRMED".equals(quantity.status()) && Integer.valueOf(0).equals(quantity.householdCount())) {
+                    if (EligibilitySource.SupplyQuantity.of(quantity.status(), quantity.householdCount())
+                            == EligibilitySource.SupplyQuantity.ZERO) {
                         continue;
                     }
                     linked.add(new EligibilitySource.Model(model.modelId(), model.exclusiveAreaM2(),
@@ -279,7 +295,9 @@ public class AnnouncementQueryService {
                 .map(schedule -> new AnnouncementDetail.Schedule(schedule.id().toString(),
                         Objects.toString(schedule.supplyId(), null), schedule.type(),
                         schedule.startsOn(), schedule.endsOn(), schedule.area())).toList();
+        // 상세 응답에는 좌표가 없어, 좌표 변환 실패 기록은 원천 데이터 누락으로 안내하지 않습니다(#256).
         var missingFields = notice.missingFields().stream()
+                .filter(missing -> !Announcement.isCoordinateGap(missing))
                 .map(missing -> new AnnouncementDetail.MissingField(missing.field(), missing.cause())).toList();
         // 전체 취소가 확정된 공고에만 공식 취소 링크를 공개합니다.
         var evidence = notice.cancellationEvidence();
@@ -373,7 +391,29 @@ public class AnnouncementQueryService {
                 new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.valueOf(notice.recruitmentType()),
                         notice.remainingSupplyKind() == null ? null
                                 : EligibilitySource.RemainingSupplyKind.valueOf(notice.remainingSupplyKind())),
-                AnnouncementImportService.HousingType.valueOf(notice.housingType()), regulatedAreaOf(notice));
+                AnnouncementImportService.HousingType.valueOf(notice.housingType()), regulatedAreaOf(notice),
+                model == null && !"GENERAL".equals(supply.type()) ? linkedQuantity(notice, supply.id())
+                        : EligibilitySource.SupplyQuantity.UNKNOWN);
+    }
+
+    private static EligibilitySource.SupplyQuantity linkedQuantity(Announcement notice, Long supplyId) {
+        // 양수 한 건이면 공급이 존재한다. 연결 누락이나 미확인이 섞인 경우 0세대로 단정하지 않는다.
+        boolean linked = false;
+        boolean unknown = false;
+        for (var model : notice.models()) {
+            for (var quantity : model.quantities()) {
+                if (!supplyId.equals(quantity.supplyId())) {
+                    continue;
+                }
+                linked = true;
+                var state = EligibilitySource.SupplyQuantity.of(quantity.status(), quantity.householdCount());
+                if (state == EligibilitySource.SupplyQuantity.POSITIVE) {
+                    return state;
+                }
+                unknown |= state == EligibilitySource.SupplyQuantity.UNKNOWN;
+            }
+        }
+        return linked && !unknown ? EligibilitySource.SupplyQuantity.ZERO : EligibilitySource.SupplyQuantity.UNKNOWN;
     }
 
     private static EligibilitySource.RegulatedArea regulatedAreaOf(Announcement notice) {
@@ -388,7 +428,7 @@ public class AnnouncementQueryService {
         var notice = repository.findById(announcementId).orElseThrow(ApiException::resourceNotFound);
         var complex = notice.complexes().stream()
                 .filter(candidate -> candidate.id() == complexId).findFirst().orElseThrow(ApiException::resourceNotFound);
-        return complex.coordinatesVerified() && "VERIFIED".equals(complex.associationStatus())
+        return complex.hasPublicCoordinates()
                 ? new ComplexLocation(announcementId, complexId, complex.latitude(), complex.longitude())
                 : new ComplexLocation(announcementId, complexId, null, null);
     }
@@ -403,11 +443,17 @@ public class AnnouncementQueryService {
         var notice = repository.findById(announcementId).orElseThrow(ApiException::resourceNotFound);
         var model = notice.models().stream().filter(candidate -> candidate.id() == modelId)
                 .findFirst().orElseThrow(ApiException::resourceNotFound);
-        return new ModelPrice(announcementId, modelId, notice.revision(), model.topPriceWon());
+        return new ModelPrice(announcementId, modelId, notice.revision(), model.topPriceWon(),
+                AnnouncementImportService.HousingType.valueOf(notice.housingType()),
+                notice.supersededByAnnouncementId() != null);
     }
 
-    /** 공고에서 가격을 확인하지 못했으면 가격은 null입니다. */
-    public record ModelPrice(long announcementId, long modelId, long revision, Long priceWon) {
+    /**
+     * 공고에서 가격을 확인하지 못했으면 가격은 null입니다. 주택 유형은 분양과 임대를 구분할 때 씁니다.
+     * {@code superseded}가 true이면 정정공고로 대체된 이전 공고의 가격입니다.
+     */
+    public record ModelPrice(long announcementId, long modelId, long revision, Long priceWon,
+                             AnnouncementImportService.HousingType housingType, boolean superseded) {
     }
 
     private static EligibilitySource.Model requireEligibilityModel(Announcement notice, Long supplyId, Long modelId) {

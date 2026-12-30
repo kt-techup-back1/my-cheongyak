@@ -35,7 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 
-/** 상한 1에서 추천·자격 요약이 자리를 함께 쓰고, 공고 조회는 영향받지 않는지 확인합니다(#387). */
+/** 상한 1에서 추천·자격 요약·대시보드 후보 분석이 자리를 함께 쓰는지 확인합니다(#387, #194). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "my-cheongyak.rate-limit.max-concurrent-analyses=1")
 @ActiveProfiles("test")
@@ -126,6 +126,42 @@ class ConcurrentAnalysisLimitApiTest {
         assertThat(first.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
     }
 
+    @Test
+    void occupiedSlotRejectsDashboardAnalysisButAllowsDashboardWithoutInput() throws Exception {
+        long memberWithInput = member();
+        jdbc.update("insert into member_profile (member_id, revision, updated_at, marital_status) "
+                + "values (?, 0, now(), 'SINGLE')", memberWithInput);
+        String withInput = FirstIntegrationTest.sessionToken(jdbc, memberWithInput, "USER");
+        String withoutInput = token();
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            entered.countDown();
+            assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+            return invocation.callRealMethod();
+        }).when(summaries).summarize(any());
+        var held = HTTP.sendAsync(summary(withoutInput), HttpResponse.BodyHandlers.ofString());
+        try {
+            assertThat(entered.await(30, TimeUnit.SECONDS)).isTrue();
+
+            var rejected = send(dashboard(withInput));
+            assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(429);
+            assertThat(rejected.body()).contains("\"code\":\"RATE_LIMITED\"");
+            assertThat(rejected.headers().firstValue("Retry-After")).hasValue("1");
+            assertThat(rejected.headers().allValues("Cache-Control")).contains("no-store");
+            for (var request : new HttpRequest[]{dashboard(withoutInput), get("/dashboard")}) {
+                var available = send(request);
+                assertThat(available.statusCode()).as(available.body()).isEqualTo(200);
+                assertThat(available.body()).contains("\"candidateCount\":0", "\"profileComplete\":false");
+                assertThat(available.headers().firstValue("Retry-After")).isEmpty();
+            }
+        } finally {
+            release.countDown();
+        }
+        assertThat(held.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+        assertThat(send(dashboard(withInput)).statusCode()).isEqualTo(200);
+    }
+
     /** 서버 요청 스레드가 자리를 기다리는 상태가 될 때까지 확인합니다. */
     private static void awaitSlotWaiter() {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -150,10 +186,17 @@ class ConcurrentAnalysisLimitApiTest {
     }
 
     private String token() throws Exception {
-        long id = jdbc.queryForObject(
+        return FirstIntegrationTest.sessionToken(jdbc, member(), "USER");
+    }
+
+    private long member() {
+        return jdbc.queryForObject(
                 "insert into member (role, created_at, updated_at) values ('USER', now(), now()) returning id",
                 Long.class);
-        return FirstIntegrationTest.sessionToken(jdbc, id, "USER");
+    }
+
+    private HttpRequest dashboard(String token) {
+        return HttpRequest.newBuilder(uri("/dashboard")).header("Authorization", "Bearer " + token).build();
     }
 
     private HttpRequest summary(String token) {

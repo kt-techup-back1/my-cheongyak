@@ -16,6 +16,8 @@ export interface AdminArea {
   eupMyeon?: string;
   /** 주소에 확인된 동·가·리입니다. 존재하면 장소 검색 결과의 지번과 대조합니다. */
   locality?: string;
+  /** 동 없이 도로명과 건물번호만 적힌 주소의 시군구 뒤 부분입니다. 장소 검색 결과의 도로명 주소와 대조합니다. */
+  roadNumber?: string;
 }
 
 export interface NoticeComplexLocationInput {
@@ -73,6 +75,22 @@ function sameText(left: string | undefined, right: string | undefined): boolean 
 }
 
 /**
+ * 카카오와 같은 띄어쓰기로 맞춥니다. '창훈로 20번길 21'은 도로명을 붙이고, '오리로1165'는 번호를 띄웁니다.
+ * '신길10 재정비촉진구역', '구로1 재개발'처럼 도로명이 아닌 구역·사업 이름은 그대로 둡니다.
+ * '로'로 끝나는 이름은 '구로'처럼 두 글자일 때만 구역 이름으로 보고, '테헤란로10 재건축구역'은 도로명으로 읽습니다.
+ */
+function spaceLikeKakao(address: string): string {
+  return address
+    .replace(/([가-힣0-9]로) (?=\d{1,4}(?:번길|길)(?: |$))/g, '$1')
+    .replace(/([가-힣0-9]{2}로)(?=\d{1,5}(?:-\d{1,5})?(?:[ ,]|$))/g, '$1 ')
+    .replace(
+      /([가-힣0-9][로길])(?!\d{1,5} [가-힣]{0,20}(?:구역|지구|재개발|재건축|정비사업))(?=\d{1,5}(?:-\d{1,5})?(?:[ ,]|$))/g,
+      '$1 ',
+    );
+}
+
+/**
+ * 백엔드의 좌표 변환(`integration/kakao/NoticeAddress.java`)과 같은 규칙을 유지합니다.
  * 청약홈 원문 주소의 괄호 부기, 지역 약칭, 필지·일원·번지 접미사를 정리합니다.
  * 지번이나 건물번호가 없는 지구·블록 주소(예: A3BL)는 임의로 동·시군구 중심으로 축약하지 않습니다.
  */
@@ -88,14 +106,15 @@ export function normalizeNoticeAddress(address: string): string {
   for (;;) {
     const next = normalized
       .replace(/[,.\s]+$/, '')
-      .replace(/\s+(?:외|등)(?:\s+\d+\s*필지)?$/, '')
-      .replace(/\s+(?:일원|일대|일부|지상|지하)$/, '')
+      .replace(/(\d|번지|\s)(?:외|등)(?:\s?\d+\s*필지)?$/, '$1')
+      .replace(/(\d|번지|\s)(?:일원|일대|일부|지상|지하)$/, '$1')
       .replace(/(\d)\s*번지$/, '$1')
       .trim();
     if (next === normalized) break;
     normalized = next;
   }
-  return normalized;
+  // '테헤란로10일원'처럼 접미 표현을 떼어야 번호로 끝나는 주소가 있어 마지막에 맞춥니다.
+  return spaceLikeKakao(normalized);
 }
 
 /** 원문 주소에 적힌 시·도, 시·군·구, 동·리를 공고 지역 필터링 없이 그대로 파싱합니다. */
@@ -129,11 +148,22 @@ export function parseRawAdminArea(address: string | null | undefined): Partial<A
     }
   }
 
+  const road = withoutTrailingName(rest);
+  // 번호를 둘 이상 나열한 주소는 어느 장소와도 같을 수 없으므로 대조 조건으로 쓰지 않습니다.
+  const roadNumber =
+    sigungu &&
+    !locality &&
+    ROAD_NUMBER_PATTERN.test(road) &&
+    countSpecificAddressNumbers(road) === 1
+      ? road.slice(sigungu.length).trim()
+      : undefined;
+
   return {
     ...(sido ? { sido } : {}),
     ...(sigungu ? { sigungu } : {}),
     ...(eupMyeon ? { eupMyeon } : {}),
     ...(locality ? { locality } : {}),
+    ...(roadNumber ? { roadNumber } : {}),
   };
 }
 
@@ -155,6 +185,7 @@ export function extractAdminArea(
     ...(parsed.sigungu ? { sigungu: parsed.sigungu } : {}),
     ...(parsed.eupMyeon ? { eupMyeon: parsed.eupMyeon } : {}),
     ...(parsed.locality ? { locality: parsed.locality } : {}),
+    ...(parsed.roadNumber ? { roadNumber: parsed.roadNumber } : {}),
   };
 }
 
@@ -220,10 +251,13 @@ const ROAD_NUMBER_END_PATTERN = new RegExp(
 const ROAD_NUMBER_CONTAINS_PATTERN = new RegExp(
   `(?:^|\\s)${ROAD_NAME_TOKEN}\\s+${BUILDING_NUMBER_TOKEN}(?:\\s|$)`,
 );
-const ROAD_NUMBER_MATCH_PATTERN = new RegExp(
+const ROAD_NUMBER_PATTERN = new RegExp(
   `(?:^|[^가-힣0-9])${ROAD_NAME_TOKEN}\\s+${BUILDING_NUMBER_TOKEN}(?=$|[^가-힣0-9-])`,
-  'g',
 );
+const ROAD_NUMBER_MATCH_PATTERN = new RegExp(ROAD_NUMBER_PATTERN, 'g');
+/** 건물번호 뒤에 덧붙인 단지명입니다. '10 ~ 20'이나 '10 인근'의 번호는 공고의 위치라고 볼 수 없어 제외합니다. */
+const TRAILING_NAME_PATTERN =
+  /^[ ,]+(?!(?:인근|부근|주변|옆|앞|뒤|[동서남북앞뒤][쪽측편]|맞은편|건너편|일원|일대|및|외|등)(?![가-힣]))[가-힣A-Za-z]/;
 const JIBUN_NUMBER_END_PATTERN = new RegExp(
   `(?:^|\\s)${JIBUN_LOCALITY_TOKEN}\\s+(?:산\\s*)?${BUILDING_NUMBER_TOKEN}$`,
 );
@@ -236,6 +270,56 @@ function countSpecificAddressNumbers(trimmed: string): number {
   const roadCount = trimmed.match(ROAD_NUMBER_MATCH_PATTERN)?.length ?? 0;
   const jibunCount = trimmed.match(JIBUN_NUMBER_MATCH_PATTERN)?.length ?? 0;
   return roadCount + jibunCount;
+}
+
+const BLOCK_TOKEN = '[A-Za-z]{0,3}-?\\d+(?:-\\d+)? ?(?:블록|블럭|[Bb][Ll](?![A-Za-z]))';
+const BLOCK_PATTERN = new RegExp(
+  `(?:^|[^A-Za-z0-9-])(${BLOCK_TOKEN}|[A-Za-z]{0,3}-?\\d+(?:-\\d+)? ?단지)`,
+  'g',
+);
+/** 'A1·A2블록', '1, 2단지'처럼 단위를 한 번만 적은 나열입니다. */
+const SHARED_UNIT_PATTERN = new RegExp(
+  `\\d ?(?:[,·ㆍ/&~]|및) ?[A-Za-z]{0,3}-?\\d+ ?(?:블록|블럭|단지|[Bb][Ll](?![A-Za-z]))`,
+);
+/** '목감9단지 B5블록'처럼 같은 단지의 번호와 블록을 이어 적은 표기에서 앞의 단지 번호입니다. */
+const NUMBER_BEFORE_BLOCK_PATTERN = new RegExp(`(\\d+단지)(?= ?${BLOCK_TOKEN})`, 'g');
+const LOCALITY_PATTERN = /(?:^|[^가-힣0-9])([가-힣][가-힣0-9]*(?:동\d*가?|가|리))(?![가-힣0-9])/g;
+
+const distinctCount = (pattern: RegExp, text: string) =>
+  new Set(Array.from(text.matchAll(pattern), (match) => match[1] ?? match[0].trim())).size;
+
+/** 이름이나 주소가 블록·단지를 둘 이상 나열하는지 확인합니다. */
+function listsSeveralBlocks(text: string): boolean {
+  return (
+    SHARED_UNIT_PATTERN.test(text) ||
+    distinctCount(NUMBER_BEFORE_BLOCK_PATTERN, text) > 1 ||
+    distinctCount(BLOCK_PATTERN, text.replace(NUMBER_BEFORE_BLOCK_PATTERN, '')) > 1
+  );
+}
+
+/** 동·번호·블록을 둘 이상 나열한 주소입니다. 한 좌표가 공고 전체를 대표할 수 없습니다. */
+export function listsSeveralPlaces(address: string | null | undefined): boolean {
+  const normalized = normalizeNoticeAddress(address ?? '');
+  return (
+    distinctCount(LOCALITY_PATTERN, normalized) > 1 ||
+    countSpecificAddressNumbers(normalized) > 1 ||
+    listsSeveralBlocks(normalized)
+  );
+}
+
+/** 도로명 건물번호 뒤에 단지명을 덧붙인 주소에서 단지명을 뺍니다. 번호를 둘 이상 나열한 주소는 그대로 둡니다. */
+function withoutTrailingName(normalized: string): string {
+  const road = ROAD_NUMBER_PATTERN.exec(normalized);
+  if (!road || countSpecificAddressNumbers(normalized) !== 1) return normalized;
+  const end = road.index + road[0].length;
+  return TRAILING_NAME_PATTERN.test(normalized.slice(end)) ? normalized.slice(0, end) : normalized;
+}
+
+/** 원문 주소를 addressSearch에 보낼 문자열로 바꿉니다. 번호 하나로 좁혀지지 않으면 null입니다. */
+export function toAddressQuery(raw: string | null | undefined): string | null {
+  if (listsSeveralPlaces(raw)) return null;
+  const query = withoutTrailingName(normalizeNoticeAddress(raw ?? ''));
+  return isSpecificAddressQuery(query) ? query : null;
 }
 
 /** 도로명 건물번호 또는 지번 하나로 끝나는 구체적 주소 문자열인지 판별합니다. */
@@ -371,11 +455,13 @@ function mergeAdminArea(
   const sigungu = primary.sigungu ?? fallback.sigungu;
   const eupMyeon = primary.eupMyeon ?? fallback.eupMyeon;
   const locality = primary.locality ?? fallback.locality;
+  const roadNumber = primary.roadNumber ?? (primary.locality ? undefined : fallback.roadNumber);
   return {
     ...(sido ? { sido } : {}),
     ...(sigungu ? { sigungu } : {}),
     ...(eupMyeon ? { eupMyeon } : {}),
     ...(locality ? { locality } : {}),
+    ...(roadNumber ? { roadNumber } : {}),
   };
 }
 
@@ -395,7 +481,11 @@ export function buildKeywordCandidates(
   );
   const complexes = input.complexes ?? [];
   const complexAdmins = complexes.map((complex) => ({
-    name: complex.name,
+    name:
+      listsSeveralPlaces(complex.address ?? input.noticeAddress) ||
+      listsSeveralBlocks(cleanComplexName(complex.name ?? ''))
+        ? null
+        : complex.name,
     admin: mergeAdminArea(
       complex.address ? extractAdminArea(complex.address, input.region) : {},
       noticeAdmin,
@@ -415,6 +505,7 @@ export function buildKeywordCandidates(
       sigungu: parsed.sigungu,
       ...(parsed.eupMyeon ? { eupMyeon: parsed.eupMyeon } : {}),
       ...(parsed.locality ? { locality: parsed.locality } : {}),
+      ...(parsed.roadNumber ? { roadNumber: parsed.roadNumber } : {}),
     };
     const query = candidateName.startsWith(admin.sido)
       ? candidateName
@@ -430,7 +521,7 @@ export function buildKeywordCandidates(
   for (const complex of complexAdmins) {
     pushCandidate(complex.name, complex.admin);
   }
-  pushCandidate(input.title, noticeAdmin);
+  if (!listsSeveralPlaces(input.noticeAddress)) pushCandidate(input.title, noticeAdmin);
 
   return candidates;
 }
@@ -473,6 +564,14 @@ export function matchKakaoPlace(
       continue;
     }
     if (expected.locality && !sameText(parsedAddress.locality, expected.locality)) {
+      continue;
+    }
+    // 동이 없는 도로명 공고는 도로명과 건물번호가 다르면 이름만 같은 다른 단지일 수 있습니다.
+    if (
+      !expected.locality &&
+      expected.roadNumber &&
+      !sameText(parsedRoad?.roadNumber, expected.roadNumber)
+    ) {
       continue;
     }
 
@@ -572,9 +671,8 @@ async function resolveSingleInput(
   ];
   const addressQueries = new Set<string>();
   for (const raw of rawAddresses) {
-    if (!raw?.trim()) continue;
-    const normalized = normalizeNoticeAddress(raw);
-    if (isSpecificAddressQuery(normalized)) addressQueries.add(normalized);
+    const query = toAddressQuery(raw);
+    if (query) addressQueries.add(query);
   }
 
   for (const query of addressQueries) {
@@ -614,9 +712,7 @@ function hasResolvableCandidates(
     input.noticeAddress,
     ...(input.complexes ?? []).map(({ address }) => address),
   ];
-  const hasAddressQuery = rawAddresses.some(
-    (raw) => Boolean(raw?.trim()) && isSpecificAddressQuery(normalizeNoticeAddress(raw!)),
-  );
+  const hasAddressQuery = rawAddresses.some((raw) => toAddressQuery(raw) !== null);
   return hasAddressQuery || buildKeywordCandidates(input, fallbackAdmin).length > 0;
 }
 
@@ -635,10 +731,7 @@ export async function resolveNoticeLocationWithPlaces(
   if (hasConflictingAdminArea(input)) return null;
 
   const complexes = input.complexes ?? [];
-  const normalizedNotice = input.noticeAddress?.trim()
-    ? normalizeNoticeAddress(input.noticeAddress)
-    : '';
-  const noticeAddressQuery = isSpecificAddressQuery(normalizedNotice) ? normalizedNotice : null;
+  const noticeAddressQuery = toAddressQuery(input.noticeAddress);
 
   if (complexes.length > 1) {
     const noticeAdmin = extractAdminArea(input.noticeAddress, input.region);

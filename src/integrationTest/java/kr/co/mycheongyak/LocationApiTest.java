@@ -20,6 +20,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.MountableFile;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -113,6 +114,23 @@ class LocationApiTest {
         complex = complex(announcement, true);
     }
 
+    /** 적재 스크립트로 넣은 문래 표본이 실제 조회까지 이어지는지 확인합니다(#257). 경기 표본은 범위 밖입니다. */
+    @Test
+    void loadedMunraeSampleIsFoundForEveryCategory() throws Exception {
+        POSTGRES.copyFileToContainer(MountableFile.forHostPath("scripts/facility/load.sql"), "/load.sql");
+        POSTGRES.copyFileToContainer(MountableFile.forHostPath("fixtures/facilities-munrae.csv"), "/sample.csv");
+        var loaded = POSTGRES.execInContainer("sh", "-c", "psql -X -v ON_ERROR_STOP=1 -U " + POSTGRES.getUsername()
+                + " -d " + POSTGRES.getDatabaseName() + " -f /load.sql < /sample.csv");
+        assertThat(loaded.getExitCode()).as(loaded.getStderr()).isZero();
+        jdbc.update("update notice_complex set latitude = 37.5179, longitude = 126.8947 where id = ?", complex);
+
+        for (String category : List.of("SUBWAY", "BUS_STOP", "CONVENIENCE_STORE", "SUPERMARKET", "MEDICAL",
+                "ELEMENTARY_SCHOOL", "GYM", "PARK")) {
+            assertThat(ids(get(facilitiesPath() + "?category=" + category))).as(category).hasSize(3);
+        }
+        assertThat(ids(get(facilitiesPath() + "?category=HYPERMARKET"))).isEmpty();
+    }
+
     @Test
     void listsOnlyFacilitiesWithinFifteenHundredMetersNearestFirst() throws Exception {
         long far = facility("PARK", LAT + 0.0117);          // 약 1,301m
@@ -132,6 +150,26 @@ class LocationApiTest {
         assertThat(first.path("point").path("latitude").asDouble()).isEqualTo(LAT + 0.001);
         assertThat(ids(get(facilitiesPath() + "?category=PARK"))).containsExactly(far, edge);
         assertThat(routes.calls).isEmpty();
+    }
+
+    @Test
+    void coordinatesWithoutSourceAndCheckTimeAreNotVerified() throws Exception {
+        facility("PARK", LAT + 0.001);
+        jdbc.update("update notice_complex set coordinate_source = null, coordinate_verified_at = null where id = ?", complex);
+
+        assertThat(get(facilitiesPath()).path("status").asString()).isEqualTo("NEEDS_REVIEW");
+    }
+
+    @Test
+    void addressVerifiedGroupedComplexCanReadFacilities() throws Exception {
+        long nearby = facility("PARK", LAT + 0.001);
+        jdbc.update("update notice_complex set association_status = 'NOTICE_GROUP', coordinate_source = 'KAKAO_LOCAL' "
+                + "where id = ?", complex);
+
+        var list = get(facilitiesPath());
+
+        assertThat(list.path("status").asString()).isEqualTo("AVAILABLE");
+        assertThat(ids(list)).containsExactly(nearby);
     }
 
     @Test
@@ -389,13 +427,14 @@ class LocationApiTest {
                 returning id""", Long.class, key, key, key);
     }
 
-    private long complex(long announcementId, boolean verified) {
+    /** 수동 확인한 단지에서 좌표 유무에 따른 시설·도보 API 동작을 시험합니다. */
+    private long complex(long announcementId, boolean located) {
         return jdbc.queryForObject("""
                 insert into notice_complex (announcement_id, complex_key, association_status, name, address,
                     latitude, longitude, coordinate_source, coordinate_verified_at)
-                values (?, ?, 'VERIFIED', '단지', '주소', ?, ?, ?, case when ? then now() - interval '1 day' end)
+                values (?, ?, 'VERIFIED', '단지', '주소', ?, ?, 'TEST', now() - interval '1 day')
                 returning id""", Long.class, announcementId, UUID.randomUUID().toString(),
-                verified ? LAT : null, verified ? LON : null, verified ? "TEST" : null, verified);
+                located ? LAT : null, located ? LON : null);
     }
 
     private long facility(String category, double latitude) {

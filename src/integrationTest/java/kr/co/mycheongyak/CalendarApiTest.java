@@ -1,7 +1,10 @@
 package kr.co.mycheongyak;
 
+import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -12,6 +15,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -23,11 +27,22 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.DriverManager;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.mockito.Mockito.doReturn;
 
 /** 실제 HTTP 인증과 PostgreSQL의 일정 겹침 조회를 함께 확인합니다(#186). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -49,6 +64,8 @@ class CalendarApiTest {
     }
 
     @Autowired JdbcTemplate jdbc;
+    @Autowired RequestRateLimiter limiter;
+    @MockitoSpyBean Clock clock;
     @LocalServerPort int port;
 
     @BeforeAll
@@ -133,6 +150,44 @@ class CalendarApiTest {
     }
 
     @Test
+    void dashboardKeepsTheCalendarContractOnceEvenWhenNotificationsFail() throws Exception {
+        var seoul = ZoneId.of("Asia/Seoul");
+        doReturn(Clock.fixed(Instant.parse("2026-12-14T03:00:00Z"), seoul)).when(clock).withZone(seoul);
+        var owner = token();
+        assertThat(send("/interests/1024", owner, null, """
+                {"status":"APPLIED","bookmarked":true}
+                """).statusCode()).isEqualTo(200);
+        checkDays(owner, "&scope=FAVORITES", "2026-12-14", 1, 1, 1);
+        var contract = read("/2026-12-14?scope=FAVORITES", owner, null).required("items");
+        assertThat(contract.get(0).required("schedule").required("id").asString()).isEqualTo("4108");
+        var normal = dashboard(owner);
+        assertThat(normal.required("unavailableSections").isEmpty()).isTrue();
+        assertThat(normal.required("upcomingEvents")).isEqualTo(contract);
+        assertThat(dashboard(token()).required("upcomingEvents")).isEqualTo(JSON.createArrayNode());
+
+        // 알림 조회만 실제로 차단해도 사흘짜리 계약 일정은 대시보드에 한 번 남습니다.
+        try (var blocker = DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(),
+                POSTGRES.getPassword()); var statement = blocker.createStatement()) {
+            blocker.setAutoCommit(false);
+            try {
+                statement.execute("lock table notification in access exclusive mode");
+                var partial = dashboard(owner);
+                assertThat(partial.required("unavailableSections"))
+                        .isEqualTo(JSON.createArrayNode().add("newMatchCount"));
+                assertThat(partial.required("upcomingEvents")).isEqualTo(contract);
+            } finally {
+                blocker.rollback();
+            }
+        }
+    }
+
+    private JsonNode dashboard(String token) throws Exception {
+        var response = send("/dashboard", token, null, null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        return JSON.readTree(response.body());
+    }
+
+    @Test
     void candidateIncludesClosedAndDeferredForMemberAndGuest() throws Exception {
         var token = token();
         checkDays(token, "&scope=CANDIDATE&region=SEOUL&eventType=WINNER", "2026-12-02", 1);
@@ -185,6 +240,86 @@ class CalendarApiTest {
         error(WINNER, null, "mycheongyak_draft=invalid", 404, "GUEST_DRAFT_NOT_FOUND");
     }
 
+    @Test
+    void onlyCandidateSharesTheThreeAnalysisSlots() throws Exception {
+        var token = token();
+        var summary = "?from=2026-12-02&to=2026-12-02&scope=CANDIDATE";
+        var occupied = new CountDownLatch(3);
+        var release = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(3)) {
+            var holders = new ArrayList<Future<Boolean>>();
+            try {
+                for (int i = 0; i < 3; i++) {
+                    holders.add(pool.submit(() -> limiter.runAnalysis(() -> {
+                        occupied.countDown();
+                        try {
+                            return release.await(30, TimeUnit.SECONDS);
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                            throw new AssertionError(ex);
+                        }
+                    })));
+                }
+                assertThat(occupied.await(10, TimeUnit.SECONDS)).isTrue();
+                var recommendation = send("/recommendations", token, null, """
+                        {"scope":"ALL"}
+                        """);
+                assertThat(recommendation.statusCode()).isEqualTo(429);
+                assertThat(recommendation.headers().firstValue("Retry-After")).hasValue("1");
+                assertAll(
+                        () -> error(summary, token, null, 429, "RATE_LIMITED"),
+                        () -> error(WINNER, token, null, 429, "RATE_LIMITED"),
+                        () -> error(WINNER, null, null, 401, "AUTHENTICATION_REQUIRED"),
+                        () -> error("/0000-01-01?scope=CANDIDATE", token, null, 400, "INVALID_REQUEST"),
+                        () -> checkDays(token, "&scope=ALL", "2026-12-02", 1),
+                        () -> checkDays(token, "&scope=FAVORITES", "2026-12-02", 0));
+            } finally {
+                release.countDown();
+            }
+            for (var holder : holders) {
+                assertThat(holder.get(10, TimeUnit.SECONDS)).isTrue();
+            }
+        }
+        checkDays(token, "&scope=CANDIDATE", "2026-12-02", 1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0000-01-01", "-9999-01-01", "%2B10000-01-01", "%2B9999999-01-01",
+            "%2B999999999-12-31"})
+    void rejectsYearsOutsideTheCalendarRange(String date) {
+        assertAll(
+                () -> error("/" + date, null, null, 400, "INVALID_REQUEST"),
+                () -> error("?from=" + date + "&to=" + date, null, null, 400, "INVALID_REQUEST"));
+    }
+
+    @Test
+    void rejectsSingleOutOfRangeEndpointEvenForTwoDays() throws Exception {
+        error("?from=0000-12-31&to=0001-01-01", null, null, 400, "INVALID_REQUEST");
+        error("?from=9999-12-31&to=%2B10000-01-01", null, null, 400, "INVALID_REQUEST");
+    }
+
+    @Test
+    void acceptsFirstAndLastCalendarDates() throws Exception {
+        checkDays(null, "", "0001-01-01", 0);
+        checkDays(null, "", "9999-12-31", 0);
+    }
+
+    @Test
+    void emptyCalendarStillRequiresCandidateIdentity() throws Exception {
+        checkDays(null, "&scope=ALL", "2030-01-01", 0);
+        error("/2030-01-01?scope=CANDIDATE", null, null, 401, "AUTHENTICATION_REQUIRED");
+        error("?from=2030-01-01&to=2030-01-01&scope=CANDIDATE", null, null, 401, "AUTHENTICATION_REQUIRED");
+        checkDays(token(), "&scope=CANDIDATE", "2030-01-01", 0);
+    }
+
+    @Test
+    void summaryAndDayRejectTheSameInvalidRegions() throws Exception {
+        for (String region : List.of("BAD", "", "SEOUL&region=SEOUL", "SEOUL&region=", "SEOUL,GYEONGGI")) {
+            error("/2028-02-29?region=" + region, null, null, 400, "INVALID_REQUEST");
+            error("?from=2028-02-29&to=2028-02-29&region=" + region, null, null, 400, "INVALID_REQUEST");
+        }
+    }
+
     private void checkDays(String token, String filter, String first, int... counts) throws Exception {
         var from = LocalDate.parse(first);
         var summary = read("?from=" + from + "&to=" + from.plusDays(counts.length - 1) + filter, token, null);
@@ -204,13 +339,19 @@ class CalendarApiTest {
     private void error(String suffix, String token, String cookie, int status, String code) throws Exception {
         var response = send(BASE + suffix, token, cookie, null);
         assertThat(response.statusCode()).as(suffix).isEqualTo(status);
-        assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo(code);
+        var body = JSON.readTree(response.body());
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("code", "message");
+        assertThat(body.path("code").asString()).isEqualTo(code);
+        assertThat(body.path("message").asString()).isNotBlank();
+        if (status == 429) {
+            assertThat(response.headers().firstValue("Retry-After")).hasValue("1");
+        }
     }
 
     private JsonNode read(String suffix, String token, String cookie) throws Exception {
         var response = send(BASE + suffix, token, cookie, null);
         assertThat(response.statusCode()).as(suffix).isEqualTo(200);
-        assertThat(response.headers().firstValue("Cache-Control").orElseThrow()).contains("no-store");
+        assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
         return JSON.readTree(response.body());
     }
 
@@ -230,7 +371,8 @@ class CalendarApiTest {
             request.header("Cookie", cookie);
         }
         if (body != null) {
-            request.method(path.equals("/guest/draft") ? "POST" : "PUT", HttpRequest.BodyPublishers.ofString(body));
+            boolean post = path.equals("/guest/draft") || path.equals("/recommendations");
+            request.method(post ? "POST" : "PUT", HttpRequest.BodyPublishers.ofString(body));
         }
         return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }

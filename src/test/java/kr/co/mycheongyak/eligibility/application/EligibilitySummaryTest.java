@@ -131,8 +131,9 @@ class EligibilitySummaryTest {
         when(profile.spouse()).thenReturn(mock(Spouse.class));
         var profiles = mock(ProfileAnswerReader.class);
         when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile));
-        var source = mock(EligibilitySource.class);
-        when(source.model()).thenReturn(new EligibilitySource.Model(3101, null, 1, "CONFIRMED"));
+        var source = new EligibilitySource(1024, 1, "test", date, "https://example.org/notice", "SEOUL",
+                "ACTIVE", "PRIVATE", null, 2050, "GENERAL",
+                new EligibilitySource.Model(3101, null, 1, "CONFIRMED"), List.of());
         var candidate = spy(notice(1024, HousingType.PRIVATE_APT, RecruitmentType.MAIN));
         doReturn(List.of(source)).when(candidate).eligibilitySources();
         var announcements = mock(AnnouncementQueryService.class);

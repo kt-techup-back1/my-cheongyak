@@ -12,6 +12,6 @@ public final class GeneralNoticeFixture {
         return new RuleSetCatalog(new RuleSetCatalog.NoticeRules(base.noticeDate(), "test:non-regulated",
                 base.fingerprints(), base.region(), base.localYears(), base.residence(), base.deposit(),
                 base.accountPeriod(),
-                base.priceYear(), null, null));
+                base.priceYear(), null));
     }
 }

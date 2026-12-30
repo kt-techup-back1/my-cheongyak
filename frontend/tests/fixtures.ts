@@ -64,7 +64,7 @@ export const waitForDraft = (page: Page, method: string) =>
   );
 
 export const nextQuestion = (page: Page) =>
-  page.getByRole('button', { name: '저장 후 계속', exact: true }).click();
+  page.getByRole('button', { name: '계속', exact: true }).click();
 
 export async function fillDate(page: Page, label: string, [year, month, day]: string[]) {
   await page.getByLabel(`${label} 년`, { exact: true }).fill(year ?? '');

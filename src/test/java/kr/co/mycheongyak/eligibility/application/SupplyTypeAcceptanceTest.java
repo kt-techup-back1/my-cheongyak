@@ -11,6 +11,7 @@ import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Applicant;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.ConfirmationDates;
@@ -27,6 +28,7 @@ import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Spouse
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.SpouseFacts;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Subscription;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
+import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -64,6 +66,7 @@ class SupplyTypeAcceptanceTest {
     private Spouse spouse;
     private short unborn;
     private Boolean taxFiveYears;
+    private boolean householder = true;
     private Boolean previouslyOwned = false;
     private LocalDate employment;
     private Long income = 6_780_387L;
@@ -356,19 +359,28 @@ class SupplyTypeAcceptanceTest {
         Long modelId = model == null ? null : model.id();
         var source = new EligibilitySource(1024, 1, "fixture:2026000560", DATE, "https://example.com/notice",
                 "SEOUL", "ACTIVE", "PRIVATE", List.of("11"), 2055, "FIRST_TIME_BUYER", model, List.of(),
-                new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null), HousingType.PRIVATE_APT);
+                new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null), HousingType.PRIVATE_APT,
+                null, EligibilitySource.SupplyQuantity.POSITIVE);
         return analyzeSource(source, 2055, modelId);
     }
 
     private EligibilityResult analyzeSource(EligibilitySource source, long id, Long modelId) {
+        return analyzeSource(source, id, modelId, new AnalysisIdentity.Member(42));
+    }
+
+    private EligibilityResult analyzeSource(EligibilitySource source, long id, Long modelId, AnalysisIdentity identity) {
         var announcements = mock(AnnouncementQueryService.class);
         var profiles = mock(ProfileAnswerReader.class);
         when(announcements.requireEligibilitySource(1024, id, modelId)).thenReturn(source);
-        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile()));
+        if (identity instanceof AnalysisIdentity.Guest guest) {
+            when(profiles.fromGuestAnswers(guest.answers())).thenReturn(profile());
+        } else {
+            when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile()));
+        }
         var rules = new RuleSetCatalog();
         var clock = Clock.fixed(Instant.parse("2026-12-17T00:00:00Z"), ZoneOffset.UTC);
         var service = new MemberEligibilityService(announcements, profiles, rules, new EligibilityEvaluator(rules), clock);
-        return service.analyzeSupply(new AnalysisIdentity.Member(42), 1024, id, modelId);
+        return service.analyzeSupply(identity, 1024, id, modelId);
     }
 
     @Test
@@ -619,6 +631,76 @@ class SupplyTypeAcceptanceTest {
         assertThat(expect(result, "INCOME_OR_REAL_ESTATE", "MET").reason()).contains("추첨공급");
     }
 
+    @ParameterizedTest
+    @CsvSource({"2007-11-14, 0, PASS", "2007-11-13, 0, FAIL", ", 1, RULE"})
+    void collectedMultiChild(LocalDate secondBirth, short unbornCount, Outcome expected) {
+        child(TEN_YEARS_OLD, null);
+        if (secondBirth != null) {
+            child(secondBirth, null);
+        }
+        unborn = unbornCount;
+        verifyCollectedFamily(2052, FamilySupply.MULTI_CHILD, expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2023-11-13, PASS", "2023-11-14, FAIL", ", INPUT"})
+    void collectedElderSupport(LocalDate joined, Outcome expected) {
+        parent(Relationship.LINEAL_ASCENDANT, DATE.minusYears(70), joined, false, false);
+        verifyCollectedFamily(2054, FamilySupply.ELDERLY_PARENT_SUPPORT, expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, PASS", "false, FAIL", ", INPUT"})
+    void collectedFirstPurchase(Boolean declared, Outcome expected) {
+        marry(THREE_YEARS, false);
+        taxFiveYears = declared;
+        verifyCollectedFamily(2055, FamilySupply.FIRST_TIME_BUYER, expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2024-11-13, 9793892, PASS", "2024-11-12, 9793892, FAIL", "2024-11-13, 12054022, INPUT"})
+    void collectedNewborn(LocalDate birth, long monthlyIncome, Outcome expected) {
+        child(birth, null);
+        income = monthlyIncome;
+        verifyCollectedFamily(2056, FamilySupply.NEWBORN, expected);
+    }
+
+    @Test
+    void collectedNewlywedStaysUnverifiedEvenWithMarriageDate() {
+        marry(THREE_YEARS, false);
+        verifyCollectedFamily(2053, FamilySupply.NEWLYWED, Outcome.RULE);
+    }
+
+    private void verifyCollectedFamily(long id, FamilySupply family, Outcome expected) {
+        var base = noticeSource(1024, id, family.name(), 3101, false);
+        for (var status : List.of(RegulationStatus.REGULATED, RegulationStatus.NOT_REGULATED)) {
+            boolean regulated = status == RegulationStatus.REGULATED;
+            householder = regulated || family == FamilySupply.ELDERLY_PARENT_SUPPORT;
+            var source = new EligibilitySource(1024, 1, "test:collected", DATE, base.officialUrl(),
+                    regulated ? "SEOUL" : "GYEONGGI", "ACTIVE", "PRIVATE", null, id, family.name(),
+                    base.model(), List.of(), base.recruitment(), base.housingType(),
+                    new EligibilitySource.RegulatedArea(status, status));
+
+            var result = analyzeSource(source, id, 3101L);
+            var guest = analyzeSource(source, id, 3101L, new AnalysisIdentity.Guest(mock(GuestAnswers.class)));
+            assertThat(guest.status()).as("%s %s", family, status).isEqualTo(result.status());
+            assertThat(guest.reason()).isEqualTo(result.reason());
+            assertThat(guest.checks()).containsExactlyElementsOf(result.checks());
+
+            assertThat(result.status()).as("%s %s", family, status).isEqualTo(expected.status);
+            assertThat(result.reason()).as("%s %s", family, status).isEqualTo(expected.reason);
+            assertThat(result.deferralCauses()).containsExactlyInAnyOrderElementsOf(expected.causes);
+            assertThat(result.noticeRuleSetKey()).isNull();
+            if (family == FamilySupply.NEWLYWED) {
+                assertThat(result.checks()).isEmpty();
+                assertThat(result.lawRuleSetKey()).isNull();
+            } else {
+                assertThat(result.lawRuleSetKey()).endsWith(":" + family.name());
+                expect(result, "SUBSCRIPTION_ACCOUNT_PERIOD", "MET");
+            }
+        }
+    }
+
     private ConditionCheck multi(GoldenCase scenario, String status) {
         var result = analyze(scenario, 2052, "MULTI_CHILD");
         expect(result, "HOUSEHOLD_HOMELESS", "MET");
@@ -737,7 +819,7 @@ class SupplyTypeAcceptanceTest {
         boolean owns = homes.stream().anyMatch(h -> h.role() == HomeOwner.APPLICANT);
         int children = (int) members.stream()
                 .filter(m -> m.facts().relationship() == Relationship.LINEAL_DESCENDANT).count();
-        var applicant = new Applicant(DATE.minusYears(35), true, owns, previouslyOwned, null, false,
+        var applicant = new Applicant(DATE.minusYears(35), householder, owns, previouslyOwned, null, false,
                 1 + members.size() + (spouse == null ? 0 : 1), children, true, (short) homes.size(), true,
                 income, unborn, null, employment, null, null, taxFiveYears, income, null, assets,
                 null, false, null, null, null, null, null,

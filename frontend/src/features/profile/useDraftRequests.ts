@@ -7,6 +7,8 @@ import { inspection } from '../../shared/inspection/port';
 export interface DraftMessage {
   text: string;
   tone?: 'success' | 'error';
+  /** 입력한 날짜의 오류입니다. 저장·철회 요청의 실패 안내와 달리 고치고 넘어가면 지웁니다. */
+  kind?: 'date';
 }
 
 interface Options {

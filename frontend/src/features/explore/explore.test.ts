@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { AnnouncementSummary, MatchItem } from '../../shared/api/types';
-import { filterNotices, serverRegion } from './filter-notices';
+import { filterNotices, listRegion, serverRegion } from './filter-notices';
 import { analysisPath, facilityText } from './match-text';
 import { recommendationFilter } from './recommendation-filter';
 import { regionSummaryAllowed } from './region-summary';
@@ -46,7 +46,11 @@ it('공개 목록은 지금 쪽의 공고를 검색어·필터로 거르고 이�
   const ids = (change: Partial<NoticeSearch>) =>
     filterNotices(items, { ...search, ...change }).map(({ id }) => id);
   expect(ids({ order: 'name' })).toEqual(['2', '1', '3']);
-  expect(ids({ query: ' 경기 ' })).toEqual(['3']);
+  // 지역으로 찾은 검색어는 서버가 이미 걸렀으므로 공고명과 비교하지 않습니다.
+  for (const query of [' 경기 ', '경기도', '서울시', '서울특별시']) {
+    expect(ids({ query })).toEqual(['1', '2', '3']);
+  }
+  expect(ids({ query: '나 공고' })).toEqual(['1']);
   expect(ids({ supply: ['일반공급'] })).toEqual(['1', '2', '3']);
   expect(ids({ supply: ['신혼부부'] })).toEqual([]);
 });
@@ -69,6 +73,13 @@ it('탭과 필터를 추천 조건으로 바꾸고, 고르지 않은 조건은 �
 
 it('시·도 이름만 검색하면 지역으로 찾고, 지역을 이미 골랐다면 검색어로 둔다', () => {
   expect(recommendationFilter(search, '서울')).toEqual({ scope: 'ALL', region: 'SEOUL' });
+  for (const name of ['서울시', '서울특별시', ' 서울 ']) {
+    expect(listRegion({ ...search, query: name })).toBe('SEOUL');
+  }
+  expect(listRegion({ ...search, query: '경기도' })).toBe('GYEONGGI');
+  expect(listRegion({ ...search, query: '서울 아파트' })).toBeUndefined();
+  expect(listRegion({ ...search, query: 'constructor' })).toBeUndefined();
+  expect(listRegion({ ...search, region: ['경기'], query: '서울' })).toBe('GYEONGGI');
   expect(recommendationFilter({ ...search, region: ['경기'] }, '서울')).toEqual({
     scope: 'ALL',
     region: 'GYEONGGI',

@@ -47,6 +47,14 @@ export function toIsoDate({ year, month, day }: DateParts): string | null {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === iso ? iso : null;
 }
 
+/** 생년월일·거주 시작일·통장 가입일처럼 지난 날짜를 묻는 답의 문제입니다. 비었거나 맞으면 빈 문자열입니다. */
+export function pastDateProblem(value: DateParts): string {
+  if (isEmptyDate(value)) return '';
+  const iso = toIsoDate(value);
+  if (!iso) return '연·월·일을 올바르게 입력해 주세요.';
+  return iso > todayInSeoul() ? '오늘이나 그 이전 날짜를 입력해 주세요.' : '';
+}
+
 export function toDateParts(iso: string | null | undefined): DateParts {
   const [year = '', month = '', day = ''] = iso?.split('-') ?? [];
   return { year, month, day };

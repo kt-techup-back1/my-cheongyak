@@ -1,0 +1,265 @@
+{
+  "verifiedAt": "2026-12-29",
+  "notes": [
+    "이슈 #256 카카오 로컬 주소·키워드 검색 응답 표본. 질의는 공개된 청약홈 공고의 주소와 단지명입니다. API 키·전화번호 없음.",
+    "documents는 앞의 3건만 남기고 id·전화번호·장소 링크 등 쓰지 않는 필드를 뺐습니다. meta는 원래 값입니다.",
+    "synthetic=true인 응답은 실제로 받은 것이 아니라 실패 처리를 확인하기 위한 가상 응답입니다."
+  ],
+  "responses": {
+    "roadAddress": {
+      "path": "/v2/local/search/address.json",
+      "query": "서울특별시 구로구 오리로 1165",
+      "status": 200,
+      "body": {
+        "documents": [
+          {
+            "address": {
+              "address_name": "서울 구로구 오류동 362",
+              "b_code": "1153010800",
+              "h_code": "1153078000",
+              "main_address_no": "362",
+              "mountain_yn": "N",
+              "region_1depth_name": "서울",
+              "region_2depth_name": "구로구",
+              "region_3depth_h_name": "오류2동",
+              "region_3depth_name": "오류동",
+              "sub_address_no": "",
+              "x": "126.837554817274",
+              "y": "37.487534583609"
+            },
+            "address_name": "서울 구로구 오리로 1165",
+            "address_type": "ROAD_ADDR",
+            "road_address": {
+              "address_name": "서울 구로구 오리로 1165",
+              "building_name": "천왕역 모아엘가 트레뷰",
+              "main_building_no": "1165",
+              "region_1depth_name": "서울",
+              "region_2depth_name": "구로구",
+              "region_3depth_name": "오류동",
+              "road_name": "오리로",
+              "sub_building_no": "",
+              "underground_yn": "N",
+              "x": "126.837554817274",
+              "y": "37.487534583609",
+              "zone_no": "08363"
+            },
+            "x": "126.837554817274",
+            "y": "37.487534583609"
+          }
+        ],
+        "meta": {
+          "is_end": true,
+          "pageable_count": 1,
+          "total_count": 1
+        }
+      }
+    },
+    "suffixNotFound": {
+      "path": "/v2/local/search/address.json",
+      "query": "서울특별시 동대문구 청량리동 199번지 일원",
+      "status": 200,
+      "body": {
+        "documents": [],
+        "meta": {
+          "is_end": true,
+          "pageable_count": 0,
+          "total_count": 0
+        }
+      }
+    },
+    "jibunAddress": {
+      "path": "/v2/local/search/address.json",
+      "query": "서울특별시 동대문구 청량리동 199",
+      "status": 200,
+      "body": {
+        "documents": [
+          {
+            "address": {
+              "address_name": "서울 동대문구 청량리동 199",
+              "b_code": "1123010700",
+              "h_code": "1123070500",
+              "main_address_no": "199",
+              "mountain_yn": "N",
+              "region_1depth_name": "서울",
+              "region_2depth_name": "동대문구",
+              "region_3depth_h_name": "청량리동",
+              "region_3depth_name": "청량리동",
+              "sub_address_no": "",
+              "x": "127.044435039536",
+              "y": "37.5870944667538"
+            },
+            "address_name": "서울 동대문구 청량리동 199",
+            "address_type": "REGION_ADDR",
+            "road_address": {
+              "address_name": "서울 동대문구 제기로 109",
+              "building_name": "",
+              "main_building_no": "109",
+              "region_1depth_name": "서울",
+              "region_2depth_name": "동대문구",
+              "region_3depth_name": "청량리동",
+              "road_name": "제기로",
+              "sub_building_no": "",
+              "underground_yn": "N",
+              "x": "127.044435039536",
+              "y": "37.5870944667538",
+              "zone_no": "02464"
+            },
+            "x": "127.044435039536",
+            "y": "37.5870944667538"
+          }
+        ],
+        "meta": {
+          "is_end": true,
+          "pageable_count": 1,
+          "total_count": 1
+        }
+      }
+    },
+    "lotNotFound": {
+      "path": "/v2/local/search/address.json",
+      "query": "서울특별시 관악구 신림동 316-62",
+      "status": 200,
+      "body": {
+        "documents": [],
+        "meta": {
+          "is_end": true,
+          "pageable_count": 0,
+          "total_count": 0
+        }
+      }
+    },
+    "representativePointOnly": {
+      "path": "/v2/local/search/address.json",
+      "query": "경기도 김포시 고촌읍 신곡리",
+      "status": 200,
+      "body": {
+        "documents": [
+          {
+            "address": {
+              "address_name": "경기 김포시 고촌읍 신곡리",
+              "b_code": "4157025324",
+              "h_code": "",
+              "main_address_no": "",
+              "mountain_yn": "N",
+              "region_1depth_name": "경기",
+              "region_2depth_name": "김포시",
+              "region_3depth_h_name": "",
+              "region_3depth_name": "고촌읍 신곡리",
+              "sub_address_no": "",
+              "x": "126.774017410323",
+              "y": "37.6012926180796"
+            },
+            "address_name": "경기 김포시 고촌읍 신곡리",
+            "address_type": "REGION",
+            "road_address": null,
+            "x": "126.774017410323",
+            "y": "37.6012926180796"
+          }
+        ],
+        "meta": {
+          "is_end": true,
+          "pageable_count": 1,
+          "total_count": 1
+        }
+      }
+    },
+    "placeFound": {
+      "path": "/v2/local/search/keyword.json",
+      "query": "관악구 서울대벤처타운역 푸르지오",
+      "status": 200,
+      "body": {
+        "documents": [
+          {
+            "address_name": "서울 관악구 신림동 1748",
+            "category_name": "부동산 > 주거시설 > 아파트",
+            "place_name": "서울대벤처타운역푸르지오아파트",
+            "road_address_name": "서울 관악구 약수암길 1-8",
+            "x": "126.93262710714004",
+            "y": "37.4606902783963"
+          },
+          {
+            "address_name": "서울 관악구 신림동 316-55",
+            "category_name": "교통,수송 > 입출구",
+            "place_name": "서울대벤처타운역푸르지오아파트 정문",
+            "road_address_name": "서울 관악구 약수암길 1-8",
+            "x": "126.932576616582",
+            "y": "37.4615335967455"
+          },
+          {
+            "address_name": "서울 관악구 신림동 316-55",
+            "category_name": "부동산 > 부동산서비스 > 부동산중개업",
+            "place_name": "서벤푸단지내정문 공인중개사사무소",
+            "road_address_name": "서울 관악구 약수암길 1-8",
+            "x": "126.93246364253257",
+            "y": "37.46146956039428"
+          }
+        ],
+        "meta": {
+          "is_end": true,
+          "pageable_count": 3,
+          "same_name": {
+            "keyword": "서울대벤처타운역 푸르지오",
+            "region": [],
+            "selected_region": "서울 관악구"
+          },
+          "total_count": 11
+        }
+      }
+    },
+    "placeNamedWithCompletionDate": {
+      "path": "/v2/local/search/keyword.json",
+      "query": "영등포구 해링턴 플레이스 문래",
+      "status": 200,
+      "body": {
+        "documents": [
+          {
+            "address_name": "서울 영등포구 문래동3가 27-1",
+            "category_name": "부동산 > 주거시설 > 아파트",
+            "place_name": "해링턴플레이스문래아파트 (2030년03월예정)",
+            "road_address_name": "",
+            "x": "126.900122221406",
+            "y": "37.518998490805"
+          }
+        ],
+        "meta": {
+          "is_end": true,
+          "pageable_count": 1,
+          "same_name": {
+            "keyword": "해링턴 플레이스 문래",
+            "region": [],
+            "selected_region": "서울 영등포구"
+          },
+          "total_count": 4
+        }
+      }
+    },
+    "placeNotFound": {
+      "path": "/v2/local/search/keyword.json",
+      "query": "수원시 권선구 수원당수지구 B-3블록 공공분양주택",
+      "status": 200,
+      "body": {
+        "documents": [],
+        "meta": {
+          "is_end": true,
+          "pageable_count": 0,
+          "same_name": {
+            "keyword": "수원당수지구 B-3블록 공공분양주택",
+            "region": [],
+            "selected_region": "경기 수원시 권선구"
+          },
+          "total_count": 0
+        }
+      }
+    },
+    "quotaExceeded": {
+      "path": "/v2/local/search/address.json",
+      "query": "서울특별시 구로구 오리로 1165",
+      "status": 429,
+      "body": {
+        "errorType": "RequestThrottled",
+        "message": "API limit has been exceeded."
+      },
+      "synthetic": true
+    }
+  }
+}

@@ -140,6 +140,40 @@ class MunraeOfficialImportEligibilityIntegrationTest {
     }
 
     @Test
+    void omittedModelEvaluatesOnlyWhenAtLeastOneFamilyQuantityIsPositive() {
+        loadMunraeFixture();
+        var member = insertEligibleMember();
+        // 다자녀 공급의 다른 주택형은 미확인으로 두고 84A의 수량만 변경한다.
+        jdbc.update("update housing_model_supply set household_count = null, status = 'SOURCE_EMPTY' where supply_id = 2052");
+        var selected = eligibility.analyzeSupply(member, 1024, 2052, 3101L);
+        assertThat(selected.reason()).isEqualTo("MISSING_NOTICE_EVIDENCE");
+        assertOmittedMultiChild(member, "MISSING_NOTICE_EVIDENCE");
+
+        jdbc.update("""
+                update housing_model_supply set household_count = 0, status = 'CONFIRMED'
+                where supply_id = 2052 and housing_model_id = 3101
+                """);
+        assertOmittedMultiChild(member, "MISSING_NOTICE_EVIDENCE");
+
+        jdbc.update("update housing_model_supply set household_count = 1 where supply_id = 2052 and housing_model_id = 3101");
+        var positive = eligibility.analyzeSupply(member, 1024, 2052, null);
+        assertThat(positive.status()).isEqualTo("NOT_MET");
+        assertThat(positive.checks()).anyMatch(c -> "SP-MULTI".equals(c.conditionCode()) && "NOT_MET".equals(c.status()));
+
+        jdbc.update("update housing_model_supply set household_count = 0, status = 'CONFIRMED' where supply_id = 2052");
+        assertOmittedMultiChild(member, "UNSUPPORTED_SUPPLY");
+        jdbc.update("delete from housing_model_supply where supply_id = 2052");
+        assertOmittedMultiChild(member, "MISSING_NOTICE_EVIDENCE");
+    }
+
+    private void assertOmittedMultiChild(AnalysisIdentity.Member member, String reason) {
+        var result = eligibility.analyzeSupply(member, 1024, 2052, null);
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo(reason);
+        assertThat(result.checks()).isEmpty();
+    }
+
+    @Test
     void importingOfficialMunraeOverFixtureKeepsAllSevenSupplyDecisions() {
         loadMunraeFixture();
         var member = insertEligibleMember();
@@ -268,7 +302,7 @@ class MunraeOfficialImportEligibilityIntegrationTest {
         assertThat(jdbc.queryForObject("select notice_fingerprint from announcement where id = 1024", String.class))
                 .isNotEqualTo(OFFICIAL_FINGERPRINT);
 
-        assertOnlyCommonGeneralRules(analyzeAllSupplies(member, 1024L));
+        assertOnlyCommonRules(analyzeAllSupplies(member, 1024L));
     }
 
     @Test
@@ -315,7 +349,7 @@ class MunraeOfficialImportEligibilityIntegrationTest {
         }
 
         var results = analyzeAllSupplies(member, noticeId);
-        assertOnlyCommonGeneralRules(results);
+        assertOnlyCommonRules(results);
         var checks = results.get("GENERAL").checks();
         assertThat(checks).anyMatch(c -> "DISQUALIFIED_WIN".equals(c.conditionCode()) && "MET".equals(c.status()));
         if (expected == RegulationStatus.REGULATED) {
@@ -326,16 +360,26 @@ class MunraeOfficialImportEligibilityIntegrationTest {
         }
     }
 
-    // 06-1 §2. 지문이 다르면 문래의 거주기간·특별공급 규칙은 재사용하지 않는다.
-    private static void assertOnlyCommonGeneralRules(Map<String, EligibilityResult> results) {
+    // 지문이 다르면 문래 전용 규칙은 배제하고 원문 대조를 마친 유형만 공통 법령으로 평가한다.
+    private static void assertOnlyCommonRules(Map<String, EligibilityResult> results) {
         assertThat(results).containsOnlyKeys(ALL_SUPPLY_TYPES);
         for (String type : VERIFIED_SUPPLY_TYPES) {
             assertThat(results.get(type).noticeRuleSetKey()).as(type).isNull();
-            if (!"GENERAL".equals(type)) {
-                assertThat(results.get(type).status()).as(type).isEqualTo("NEEDS_REVIEW");
-                assertThat(results.get(type).reason()).as(type).isEqualTo("RULE_NOT_VERIFIED");
-            }
         }
+        var newlywed = results.get("NEWLYWED");
+        assertThat(newlywed.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(newlywed.reason()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(newlywed.lawRuleSetKey()).isNull();
+        // 테스트 회원은 자녀·부양가족이 없는 단독세대이며 선택한 84A는 60㎡를 초과한다.
+        Map.of("MULTI_CHILD", "SP-MULTI", "ELDERLY_PARENT_SUPPORT", "SP-ELDER",
+                "FIRST_TIME_BUYER", "FIRST_SINGLE_AREA", "NEWBORN", "SP-NEW").forEach((type, code) -> {
+                    var result = results.get(type);
+                    assertThat(result.lawRuleSetKey()).as(type).isEqualTo("LAW:HSR:MOLIT-1592:" + type);
+                    assertThat(result.status()).as(type).isEqualTo("NOT_MET");
+                    assertThat(result.reason()).as(type).isEqualTo("REQUIRED_CONDITION_NOT_MET");
+                    assertThat(result.checks()).as(type).anyMatch(c ->
+                            code.equals(c.conditionCode()) && "NOT_MET".equals(c.status()));
+                });
         var general = results.get("GENERAL");
         assertThat(general.lawRuleSetKey()).isEqualTo("LAW:HSR:MOLIT-1592:PRIVATE_GENERAL");
         assertThat(general.status()).isEqualTo("MET");

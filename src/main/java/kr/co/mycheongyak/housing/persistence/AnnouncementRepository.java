@@ -10,7 +10,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
-// TODO(김동윤, #141): 목록 정렬·총건수·깊은 페이지의 실행 계획을 측정하고 인덱스 필요 여부를 이슈에 남깁니다.
 /**
  * 공고 Entity를 DB에서 읽는 Repository(저장소)입니다.
  *
@@ -71,7 +70,9 @@ public interface AnnouncementRepository extends Repository<Announcement, Long> {
     @Query("""
             select c from NoticeComplex c, Announcement a
             where c.announcementId = a.id and a.supersededByAnnouncementId is null and a.sourceStatus = 'ACTIVE'
-              and c.associationStatus = 'VERIFIED' and c.coordinateSource is not null and c.coordinateVerifiedAt is not null
+              and (c.associationStatus = 'VERIFIED'
+                   or (c.associationStatus = 'NOTICE_GROUP' and c.coordinateSource = 'KAKAO_LOCAL'))
+              and c.coordinateSource is not null and c.coordinateVerifiedAt is not null
               and c.longitude between :west and :east and c.latitude between :south and :north
             order by c.id
             """)

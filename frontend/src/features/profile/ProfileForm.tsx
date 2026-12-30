@@ -13,6 +13,7 @@ import {
   emptyProfile,
   fromAnswers,
   mergeAnswers,
+  pastDateProblem,
   type ProfileValues,
 } from './answers';
 import { QuestionField } from './fields';
@@ -100,8 +101,18 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!last) {
+      if (message.kind === 'date') setMessage({ text: '' });
       moveTo(step + 1);
       return;
+    }
+    // 복원한 답변에는 화면에서 지나간 질문의 잘못된 날짜가 있을 수 있습니다.
+    for (const [index, item] of questions.entries()) {
+      const problem = item.kind === 'date' && pastDateProblem(getValues(item.name));
+      if (problem) {
+        moveTo(index);
+        setMessage({ text: `${item.label}: ${problem}`, tone: 'error', kind: 'date' });
+        return;
+      }
     }
     const answers = mergeAnswers(storedAnswers(), getValues(), confirmed);
     if (!Object.keys(answers).length) {
@@ -249,7 +260,7 @@ export function ProfileForm({ restoreRequested, returnTo, onStored }: Props) {
           )}
           <div className="form-actions">
             <button key={last ? 'save' : 'next'} className="button" type="submit" disabled={busy}>
-              {last ? '임시 저장' : '저장 후 계속'}
+              {last ? '임시 저장' : '계속'}
             </button>
           </div>
         </form>

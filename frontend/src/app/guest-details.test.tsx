@@ -80,7 +80,7 @@ it('추가 정보를 저장한 뒤 짧은 질문을 고쳐도 가구 답변이 �
   await user.clear(screen.getByLabelText('생년월일 년'));
   await user.type(screen.getByLabelText('생년월일 년'), '1991');
   while (!screen.queryByRole('button', { name: '임시 저장' })) {
-    await user.click(button('저장 후 계속'));
+    await user.click(button('계속'));
   }
   await user.click(button('임시 저장'));
   await waitFor(() => expect(writes).toHaveLength(1));
@@ -180,7 +180,7 @@ async function openLastQuestion() {
   const screenState = openScreen('/profile/restore');
   await screen.findByText(/복원했습니다/);
   while (!screen.queryByRole('button', { name: '임시 저장' })) {
-    await screenState.user.click(button('저장 후 계속'));
+    await screenState.user.click(button('계속'));
   }
   return screenState;
 }
@@ -215,7 +215,7 @@ it('앞 질문으로 돌아가면 확인 칸을 다시 고르게 한다', async 
   const { user } = await openLastQuestion();
   await user.click(screen.getByRole('checkbox', { name: confirmBox }));
   await user.click(screen.getByRole('button', { name: /뒤로/ }));
-  await user.click(button('저장 후 계속'));
+  await user.click(button('계속'));
   expect(screen.getByRole('checkbox', { name: confirmBox })).not.toBeChecked();
 });
 
