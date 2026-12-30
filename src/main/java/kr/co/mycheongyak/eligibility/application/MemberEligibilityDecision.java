@@ -4,6 +4,7 @@ import kr.co.mycheongyak.eligibility.application.EligibilityResult.DeferralCause
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 import kr.co.mycheongyak.eligibility.domain.FamilySupply;
 import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog.PostRewinning;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -14,7 +15,14 @@ import java.util.Set;
 record MemberEligibilityDecision(String status, String reason, List<DeferralCause> causes) {
     static MemberEligibilityDecision decide(FamilySupply family, List<ConditionCheck> checks,
                                              String basis, boolean missingProfile, boolean future) {
-        return aggregate(requiredCodes(family), checks, basis, missingProfile, future, false);
+        return decide(family, checks, basis, missingProfile, future, RegulationStatus.UNKNOWN);
+    }
+
+    static MemberEligibilityDecision decide(FamilySupply family, List<ConditionCheck> checks,
+                                             String basis, boolean missingProfile, boolean future,
+                                             RegulationStatus regulation) {
+        var required = requiredCodes(family, regulation == RegulationStatus.NOT_REGULATED);
+        return aggregate(required, checks, basis, missingProfile, future, false);
     }
 
     static MemberEligibilityDecision remainingPost(List<ConditionCheck> checks, String basis,
@@ -127,15 +135,17 @@ record MemberEligibilityDecision(String status, String reason, List<DeferralCaus
     }
 
     // 반환된 조건만 allMatch 하면 비어 있거나 누락된 필수 조건까지 통과하게 된다.
-    private static Set<String> requiredCodes(FamilySupply family) {
+    private static Set<String> requiredCodes(FamilySupply family, boolean unregulated) {
         var required = new HashSet<>(List.of("MINIMUM_ADULT_AGE", "APPLICATION_RESIDENCE",
                 "SUBSCRIPTION_ACCOUNT_TYPE", "SUBSCRIPTION_ACCOUNT_AVAILABLE",
                 "REWINNING_RESTRICTION", "DISQUALIFIED_WIN"));
         if (family != null) {
             required.addAll(List.of(family.code(), "HOUSEHOLD_HOMELESS", "SPECIAL_SUPPLY_ONCE",
                     "SUBSCRIPTION_ACCOUNT_PERIOD", "SUBSCRIPTION_ACCOUNT_AMOUNT"));
-            if (family.requiresHead()) {
+            if (family.requiresHead(unregulated)) {
                 required.add("HOUSEHOLDER");
+            }
+            if (family.requiresRecentWinCheck(unregulated)) {
                 required.add("NO_RECENT_WIN");
             }
             if (SpecialIncomePolicy.appliesTo(family)) {

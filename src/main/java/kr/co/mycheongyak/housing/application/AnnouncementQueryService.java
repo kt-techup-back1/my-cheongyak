@@ -204,7 +204,8 @@ public class AnnouncementQueryService {
             for (var model : models) {
                 for (var quantity : model.quantities()) {
                     var linked = bySupply.computeIfAbsent(quantity.supplyId(), ignored -> new ArrayList<>());
-                    if ("CONFIRMED".equals(quantity.status()) && Integer.valueOf(0).equals(quantity.householdCount())) {
+                    if (EligibilitySource.SupplyQuantity.of(quantity.status(), quantity.householdCount())
+                            == EligibilitySource.SupplyQuantity.ZERO) {
                         continue;
                     }
                     linked.add(new EligibilitySource.Model(model.modelId(), model.exclusiveAreaM2(),
@@ -390,7 +391,29 @@ public class AnnouncementQueryService {
                 new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.valueOf(notice.recruitmentType()),
                         notice.remainingSupplyKind() == null ? null
                                 : EligibilitySource.RemainingSupplyKind.valueOf(notice.remainingSupplyKind())),
-                AnnouncementImportService.HousingType.valueOf(notice.housingType()), regulatedAreaOf(notice));
+                AnnouncementImportService.HousingType.valueOf(notice.housingType()), regulatedAreaOf(notice),
+                model == null && !"GENERAL".equals(supply.type()) ? linkedQuantity(notice, supply.id())
+                        : EligibilitySource.SupplyQuantity.UNKNOWN);
+    }
+
+    private static EligibilitySource.SupplyQuantity linkedQuantity(Announcement notice, Long supplyId) {
+        // 양수 한 건이면 공급이 존재한다. 연결 누락이나 미확인이 섞인 경우 0세대로 단정하지 않는다.
+        boolean linked = false;
+        boolean unknown = false;
+        for (var model : notice.models()) {
+            for (var quantity : model.quantities()) {
+                if (!supplyId.equals(quantity.supplyId())) {
+                    continue;
+                }
+                linked = true;
+                var state = EligibilitySource.SupplyQuantity.of(quantity.status(), quantity.householdCount());
+                if (state == EligibilitySource.SupplyQuantity.POSITIVE) {
+                    return state;
+                }
+                unknown |= state == EligibilitySource.SupplyQuantity.UNKNOWN;
+            }
+        }
+        return linked && !unknown ? EligibilitySource.SupplyQuantity.ZERO : EligibilitySource.SupplyQuantity.UNKNOWN;
     }
 
     private static EligibilitySource.RegulatedArea regulatedAreaOf(Announcement notice) {

@@ -74,6 +74,30 @@ class SpecialWinningPolicyTest {
     }
 
     @Test
+    void unregulatedNoticeExemptsOnlyRewinningEvenWhenRestrictionIsActive() {
+        add(APPLICANT, MARRIED, SP_MULTI, NONE, DATE.plusYears(1));
+        var answers = new DisqualifiedWinPolicy.Answers(new DisqualifiedWinPolicy.History(true, DATE.minusMonths(2)),
+                new DisqualifiedWinPolicy.History(false, null));
+        var dates = new ProfileAnswersSnapshot.ConfirmationDates(DATE, DATE, DATE, DATE, DATE, null, null);
+
+        assertThat(check(MULTI_CHILD, LIMIT, answers).status()).isEqualTo("NOT_MET");
+        assertThat(evaluate(MULTI_CHILD, answers, dates, true))
+                .extracting(ConditionCheck::conditionCode, ConditionCheck::status)
+                .contains(tuple(LIMIT, "MET"), tuple("DISQUALIFIED_WIN", "NOT_MET"), tuple(ONCE, "NOT_MET"));
+    }
+
+    @Test
+    void unregulatedNoticeStillRequiresSpecialSupplyHistory() {
+        add(APPLICANT, null, SP_MULTI, NONE, null);
+        var dates = new ProfileAnswersSnapshot.ConfirmationDates(DATE, DATE, DATE, DATE, DATE, null, null);
+        for (var family : FamilySupply.values()) {
+            assertThat(evaluate(family, null, dates, true))
+                    .extracting(ConditionCheck::conditionCode, ConditionCheck::status)
+                    .contains(tuple(LIMIT, "MET"), tuple(ONCE, "NOT_ANSWERED"));
+        }
+    }
+
+    @Test
     void t03SpecialSupplySurvivesExpiredRestriction() {
         add(APPLICANT, MARRIED, SP_MULTI, NONE, DATE.minusDays(1));
         assertThat(check(MULTI_CHILD, LIMIT).status()).isEqualTo("MET");
@@ -396,6 +420,11 @@ class SpecialWinningPolicyTest {
 
     private List<ConditionCheck> evaluate(FamilySupply supply, DisqualifiedWinPolicy.Answers answers,
                                           ProfileAnswersSnapshot.ConfirmationDates dates) {
+        return evaluate(supply, answers, dates, false);
+    }
+
+    private List<ConditionCheck> evaluate(FamilySupply supply, DisqualifiedWinPolicy.Answers answers,
+                                          ProfileAnswersSnapshot.ConfirmationDates dates, boolean unregulated) {
         when(applicant.hasWinningHistory()).thenReturn(wins.stream().anyMatch(w -> w.role() == APPLICANT));
         var spouse = new ProfileAnswersSnapshot.SpouseFacts(MARRIED, false, false, false, null,
                 wins.stream().anyMatch(w -> w.role() == SPOUSE), null, null, null, null, null, null);
@@ -405,6 +434,9 @@ class SpecialWinningPolicyTest {
                 List.of(new ProfileAnswersSnapshot.HouseholdMember("child", child)), List.of(), wins);
         var policy = new SpecialWinningPolicy(new ReferenceDatePolicy(DATE, dates), supply, role, "https://example.com");
         var keys = Optional.of(Set.of("child"));
+        if (unregulated) {
+            return policy.evaluate(profile, keys, Optional.ofNullable(answers), true);
+        }
         return answers == null ? policy.evaluate(profile, keys) : policy.evaluate(profile, keys, Optional.of(answers));
     }
 }

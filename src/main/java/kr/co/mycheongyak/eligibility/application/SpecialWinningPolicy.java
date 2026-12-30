@@ -19,16 +19,18 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-/** 문래 6절. 재당첨 제한, 특별공급 횟수, 1순위 제한은 각각 독립적으로 판단한다. */
+/** 재당첨 제한, 특별공급 횟수, 1순위 제한은 각각 독립적으로 판단한다. */
 record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, ApplicantRole role, String url) {
     private static final LocalDate CHILD_FROM = LocalDate.of(2024, 6, 19);
     private enum Decision { PASS, FAIL, MISSING, REVIEW, EXTRA }
 
     List<ConditionCheck> unregulatedGeneral(DisqualifiedWinPolicy.Answers cancellations) {
-        // 제54조제1항의 비규제 민영주택 예외는 제58조 선정 제한에 적용되지 않는다.
-        var exempt = new ConditionCheck("REWINNING_RESTRICTION", "재당첨 제한", "APPLICATION", "MET",
+        return List.of(rewinningExemption(), disqualifiedWin(Optional.of(cancellations)));
+    }
+
+    private ConditionCheck rewinningExemption() {
+        return new ConditionCheck("REWINNING_RESTRICTION", "재당첨 제한", "APPLICATION", "MET",
                 "비규제지역 민영주택은 제54조 재당첨 제한 대상에서 제외됩니다.", url, null);
-        return List.of(exempt, disqualifiedWin(Optional.of(cancellations)));
     }
 
     private ConditionCheck disqualifiedWin(Optional<DisqualifiedWinPolicy.Answers> cancellations) {
@@ -44,6 +46,11 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
 
     List<ConditionCheck> evaluate(ProfileAnswersSnapshot profile, Optional<Set<String>> keys,
                                   Optional<DisqualifiedWinPolicy.Answers> cancellations) {
+        return evaluate(profile, keys, cancellations, false);
+    }
+
+    List<ConditionCheck> evaluate(ProfileAnswersSnapshot profile, Optional<Set<String>> keys,
+                                  Optional<DisqualifiedWinPolicy.Answers> cancellations, boolean unregulated) {
         var history = householdWins(profile, keys);
         var records = history.records();
         var marriage = history.marriage();
@@ -80,18 +87,22 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
                 effective.add(win);
             }
         }
-        // 날짜 미상 기록은 다른 유효 기록으로 확정된 제한까지 가리지 않는다.
-        var rewinning = pending == null ? restriction(effective) : pending;
-        var incomplete = pending == null && undated ? Decision.MISSING : pending;
-        if (undated && rewinning == Decision.PASS) {
-            rewinning = Decision.MISSING;
-        }
         boolean assumed = history.assumed();
-        checks.add(rewinningRestriction(effective, rewinning, assumed));
+        // 현재 공고의 비규제 민영 예외는 제54조에만 적용한다. 제58조와 특별공급 횟수는 별도로 검사한다.
+        if (unregulated) {
+            checks.add(rewinningExemption());
+        } else {
+            var rewinning = pending == null ? restriction(effective) : pending;
+            if (undated && rewinning == Decision.PASS) {
+                rewinning = Decision.MISSING;
+            }
+            checks.add(rewinningRestriction(effective, rewinning, assumed));
+        }
         checks.add(disqualifiedWin(cancellations));
         if (family == null) {
             return checks;
         }
+        var incomplete = pending == null && undated ? Decision.MISSING : pending;
         var child = childbirth(profile);
         var count = incomplete == null ? frequency(child, effective, records) : incomplete;
         checks.add(check("SPECIAL_SUPPLY_ONCE", "세대 특별공급 횟수", count, assumed,
@@ -105,7 +116,7 @@ record SpecialWinningPolicy(ReferenceDatePolicy policy, FamilySupply family, App
             checks.add(check("CHILDBIRTH_HOME_REVIEW", "출산 특례 기존 주택", Decision.REVIEW, false,
                     "세대 내 다른 소유자, 기존 주택 처분 조건 및 부동산 가액 제외 여부를 확인하세요."));
         }
-        if (family.requiresHead()) {
+        if (family.requiresRecentWinCheck(unregulated)) {
             boolean recent = effective.stream().anyMatch(w -> w.facts().wonOn().isAfter(policy.date().minusYears(5)));
             var recentDecision = incomplete == null ? Decision.PASS : incomplete;
             if (recent && pending == null) {

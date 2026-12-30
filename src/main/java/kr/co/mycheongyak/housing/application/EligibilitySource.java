@@ -33,13 +33,44 @@ public record EligibilitySource(long announcementId, long revision, String notic
                                 String housingClassification, List<String> housingAreaCodes, long supplyId,
                                 String supplyType, Model model, List<Schedule> schedules,
                                 Recruitment recruitment, AnnouncementImportService.HousingType housingType,
-                                RegulatedArea regulatedArea) {
+                                RegulatedArea regulatedArea, SupplyQuantity supplyQuantity) {
     public EligibilitySource {
+        if (model != null) {
+            supplyQuantity = SupplyQuantity.of(model.quantityStatus(), model.householdCount());
+        } else if (supplyQuantity == null) {
+            supplyQuantity = SupplyQuantity.UNKNOWN;
+        }
         housingAreaCodes = housingAreaCodes == null ? null : List.copyOf(housingAreaCodes);
         schedules = List.copyOf(schedules);
         housingType = housingType == null ? AnnouncementImportService.HousingType.UNKNOWN : housingType;
         regulatedArea = regulatedArea == null
                 ? new RegulatedArea(RegulationStatus.UNKNOWN, RegulationStatus.UNKNOWN) : regulatedArea;
+    }
+
+    public EligibilitySource(long announcementId, long revision, String noticeFingerprint, LocalDate noticeDate,
+                             String officialUrl, String region, String sourceStatus, String housingClassification,
+                             List<String> housingAreaCodes, long supplyId, String supplyType, Model model,
+                             List<Schedule> schedules, Recruitment recruitment,
+                             AnnouncementImportService.HousingType housingType, RegulatedArea regulatedArea) {
+        this(announcementId, revision, noticeFingerprint, noticeDate, officialUrl, region, sourceStatus,
+                housingClassification, housingAreaCodes, supplyId, supplyType, model, schedules, recruitment,
+                housingType, regulatedArea, SupplyQuantity.UNKNOWN);
+    }
+
+    public boolean confirmedZeroQuantity() {
+        return supplyQuantity == SupplyQuantity.ZERO;
+    }
+
+    /** 선택한 주택형의 수량 또는 주택형을 생략한 공급 전체의 배정 여부. */
+    public enum SupplyQuantity {
+        POSITIVE, ZERO, UNKNOWN;
+
+        static SupplyQuantity of(String status, Integer count) {
+            if (!"CONFIRMED".equals(status) || count == null || count < 0) {
+                return UNKNOWN;
+            }
+            return count == 0 ? ZERO : POSITIVE;
+        }
     }
 
     /** 규제지역 정보가 없는 기존 호출은 두 값 모두 UNKNOWN으로 둡니다. */
