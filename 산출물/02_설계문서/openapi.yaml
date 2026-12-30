@@ -12,9 +12,7 @@ x-scaffolding-contract:
     statusCode: 501
     after: applicable-input-and-security-guards
     response: {$ref: '#/components/responses/ScaffoldingNotImplemented'}
-    operationIds:
-    - getCalendarSummary
-    - getCalendarDay
+    operationIds: []
   demo:
     operationIds:
     - listAnnouncements
