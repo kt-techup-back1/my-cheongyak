@@ -172,6 +172,22 @@ function homeProblem(profile: Profile, base: Profile): string | undefined {
 /** 처분은 서버가 주택 답변을 다시 계산하므로, 결과를 보기 전에 확인일을 남길 수 없습니다. */
 export const awaitsDisposal = (profile: Profile) => profile.ownedHomes?.some(isDisposed) ?? false;
 
+export const isFutureDate = (date: string | null | undefined) =>
+  date != null && date > todayInSeoul();
+
+/** 항목 하나만 고쳐도 전체를 보내므로, 다른 화면에 저장된 미래 생년월일도 저장을 막습니다. */
+function birthDateProblem({ birthDate, household, maritalStatus, spouse }: Profile) {
+  const member = household?.findIndex((person) => isFutureDate(person.birthDate)) ?? -1;
+  const place = isFutureDate(birthDate)
+    ? '기본 정보의 생년월일'
+    : member >= 0
+      ? `가구 정보의 가족 ${member + 1} 생년월일`
+      : isFutureDate(spouse?.birthDate) && !isSingleStatus(maritalStatus)
+        ? '배우자 정보의 생년월일'
+        : undefined;
+  return place && `${place}이 오늘보다 뒤입니다. 먼저 고치거나 비운 뒤 저장해 주세요.`;
+}
+
 /** 서버가 거절할 조합을 저장하기 전에 알려 줍니다. */
 export function profileProblem(profile: Profile, base: Profile = {}): string | undefined {
   const { maritalStatus: status, applyingWith = 'ALONE', spouse } = profile;
@@ -194,7 +210,7 @@ export function profileProblem(profile: Profile, base: Profile = {}): string | u
     return !province || !city || city >= province;
   });
   if (!inOrder) return '시·군·구 거주 시작일은 시·도 거주 시작일보다 빠를 수 없습니다.';
-  return homeProblem(profile, base);
+  return birthDateProblem(profile) ?? homeProblem(profile, base);
 }
 
 export const confirmationGroups = {

@@ -700,7 +700,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        birthDate: {type: string, format: date, nullable: true, description: '생년월일. 미래 날짜(KST 기준)는 400입니다.'}
+        birthDate: {type: string, format: date, nullable: true, description: '생년월일. 저장 요청에 미래 날짜(KST 기준)를 넣으면 400입니다.'}
         residence: {$ref: '#/components/schemas/Residence'}
         firstTimeBuyer:
           type: object

@@ -1,9 +1,16 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { HouseholdMember, OwnedHome, Profile } from '../../shared/api/types';
 import { isUnbornEnabled } from '../../shared/config/runtime';
 import { PrivacyLink } from '../../shared/ui/Links';
 import { bind, ChoiceInput, DateInput, NumberInput, SelectInput, YesNoInput } from './inputs';
-import { analyzesPartner, asksPartner, hasPartnerStatus, isAscendant, type Spouse } from './model';
+import {
+  analyzesPartner,
+  asksPartner,
+  hasPartnerStatus,
+  isAscendant,
+  isFutureDate,
+  type Spouse,
+} from './model';
 import {
   applyingWithNames,
   assetNames,
@@ -186,6 +193,9 @@ function HouseholdFields({ profile, retention, onChange }: SectionProps) {
 }
 
 function SpouseFields({ profile, retention, onChange }: SectionProps) {
+  // 본인만 분석하면 묻지 않는 답이지만, 저장된 미래 날짜는 서버가 거절하므로 고칠 수 있어야 합니다.
+  // 고치는 도중에 입력란이 사라지지 않도록 화면을 열 때의 값으로 정합니다.
+  const [storedFutureBirth] = useState(() => isFutureDate(profile.spouse?.birthDate));
   if (!asksPartner(profile)) {
     return (
       <p className="note">
@@ -200,6 +210,13 @@ function SpouseFields({ profile, retention, onChange }: SectionProps) {
   return (
     <>
       <FamilyNotice retention={retention} items={spouseItems} />
+      {storedFutureBirth && !analyzesPartner(profile) && (
+        <DateInput
+          {...field('birthDate')}
+          label="배우자 생년월일"
+          hint="저장된 날짜가 오늘보다 뒤입니다. 고치거나 비워야 저장할 수 있습니다."
+        />
+      )}
       {profile.maritalStatus === 'MARRIED' && (
         <DateInput {...field('marriedOn')} label="혼인신고일" />
       )}

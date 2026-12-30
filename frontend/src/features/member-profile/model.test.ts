@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
 import type { Profile } from '../../shared/api/types';
-import { endsPartner, missingForConfirmation, profileProblem, toRequest } from './model';
+import {
+  endsPartner,
+  missingForConfirmation,
+  profileProblem,
+  toRequest,
+  todayInSeoul,
+} from './model';
 
 const married: Profile = {
   revision: 3,
@@ -269,4 +275,19 @@ it('재확인에 필요한 답이 빠지면 무엇이 빠졌는지 알린다', (
 
 it('화면이 기본으로 골라 둔 "본인만"도 답으로 보낸다', () => {
   expect(toRequest({}, { maritalStatus: 'SINGLE' }).applyingWith).toBe('ALONE');
+});
+
+it('저장된 미래 생년월일이 있으면 어디서 고칠지 알려 준다', () => {
+  const future = '2099-05-20';
+  expect(profileProblem({ birthDate: future })).toContain('기본 정보의 생년월일');
+  expect(
+    profileProblem({
+      household: [{ relationship: 'OTHER' }, { relationship: 'OTHER', birthDate: future }],
+    }),
+  ).toContain('가구 정보의 가족 2 생년월일');
+  const spouse = { birthDate: future };
+  expect(profileProblem({ maritalStatus: 'MARRIED', spouse })).toContain('배우자 정보의 생년월일');
+  // 저장하면 배우자 정보를 지우므로 막지 않습니다.
+  expect(profileProblem({ maritalStatus: 'DIVORCED', spouse })).toBeUndefined();
+  expect(profileProblem({ birthDate: todayInSeoul() })).toBeUndefined();
 });

@@ -242,3 +242,28 @@ it('예치금 확인이 없으면 분석에서 기본 질문으로도 확인할 
     '/profile/restore',
   );
 });
+
+it('본인만 분석해도 저장된 배우자의 미래 생년월일을 고치고 다른 답까지 저장한다', async () => {
+  await saveDraft({ maritalStatus: 'MARRIED', spouse: { birthDate: '2099-05-20' } });
+  const { user, router } = openScreen('/profile/edit/household');
+  await user.type(await screen.findByLabelText('자녀 수'), '1');
+  await user.click(button('저장'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('배우자 정보의 생년월일');
+  expect(writes).toHaveLength(0);
+
+  await router.navigate('/profile/edit/spouse');
+  const birthDate = await screen.findByLabelText('배우자 생년월일');
+  await user.clear(birthDate);
+  await user.type(birthDate, '1991-02-03');
+  await user.click(group('나와 같은 주민등록등본에 있나요?').getByLabelText('예'));
+  await user.click(button('저장'));
+  await screen.findByText('저장했습니다.');
+  expect((await draft()).spouse).toMatchObject({
+    birthDate: '1991-02-03',
+    sameResidentRegisterAsApplicant: true,
+  });
+
+  await router.navigate('/profile/edit/spouse');
+  await screen.findByRole('radiogroup', { name: '나와 같은 주민등록등본에 있나요?' });
+  expect(screen.queryByLabelText('배우자 생년월일')).not.toBeInTheDocument();
+});
