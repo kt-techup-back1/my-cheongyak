@@ -385,7 +385,13 @@ public class MemberEligibilityService {
                     : policy.householdComplete(null);
             dated.add(wins);
             checks.add(condition("NO_RECENT_WIN", "세대 내 최근 5년 당첨 없음", scope, wins, source.officialUrl()));
+        }
+        if (family == null) {
             var count = homes.fewerThanTwo(profile, role);
+            if (unregulatedGeneral && "NOT_MET".equals(count.status())) {
+                count = new ReferenceDatePolicy.Check(count.group(), count.status(), count.assumedCurrentState(), null,
+                        "모집공고에서 공공주택지구에 해당하는지, 세대 주택 수에 따라 1순위가 제한되는지 확인하세요.");
+            }
             checks.add(condition("HOUSEHOLD_UNDER_TWO_HOMES", "세대 2주택 미만", scope, count, source.officialUrl()));
         }
         if (family == FamilySupply.FIRST_TIME_BUYER) {
