@@ -249,7 +249,7 @@ class MunraeOfficialImportEligibilityIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"schedule", "area", "supplyCount"})
-    void alteredOfficialResponseUsesOnlyVerifiedCommonRules(String mutation) {
+    void alteredOfficialResponseDefersRulesUntilReverified(String mutation) {
         loadMunraeFixture();
         var member = insertEligibleMember();
         ObjectNode detail = officialMunraeDetail();
@@ -277,7 +277,7 @@ class MunraeOfficialImportEligibilityIntegrationTest {
     }
 
     @Test
-    void newlyCollectedUnregulatedPrivateAptUsesCommonRules() {
+    void newlyCollectedUnregulatedPrivateAptUsesCommonGeneralRules() {
         assertNewPrivateAptAnalysis("N", RegulationStatus.NOT_REGULATED);
     }
 
