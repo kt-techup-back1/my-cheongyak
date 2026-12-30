@@ -4,14 +4,18 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingTy
 import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.housing.application.EligibilitySource.Recruitment;
 import kr.co.mycheongyak.housing.application.EligibilitySource.RecruitmentType;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulatedArea;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.housing.application.EligibilitySource.RemainingSupplyKind;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -20,6 +24,102 @@ class RuleSetCatalogTest {
     private static final LocalDate POST_DATE = LocalDate.of(2026, 12, 10);
     private static final String POST_URL = "https://example.org/notice?pblancNo=2026910314";
     private static final String POST_KEY = "NOTICE:2026910314:REMAIN-POST@v1";
+
+    private static EligibilitySource familySource(FamilySupply family, String region, RegulationStatus status) {
+        return familySource(family, region, status, LocalDate.of(2026, 12, 10));
+    }
+
+    private static EligibilitySource familySource(FamilySupply family, String region, RegulationStatus status,
+                                                  LocalDate date) {
+        return new EligibilitySource(42, 1, "test-only:family", date,
+                "https://example.org/family", region, "ACTIVE", "PRIVATE", null, 2, family.name(), null,
+                List.of(), new Recruitment(RecruitmentType.MAIN, null), HousingType.PRIVATE_APT,
+                new RegulatedArea(status, RegulationStatus.NOT_REGULATED));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2026-06-15, REGULATED", "2026-12-31, NOT_REGULATED"})
+    void selectsCommonIncomeTableAtBothBoundaries(LocalDate date, RegulationStatus status) {
+        var family = FamilySupply.NEWLYWED;
+        var catalog = new RuleSetCatalog(List.of(), List.of(), Set.of(family));
+        var source = familySource(family, "GYEONGGI", status, date);
+        var selection = catalog.selectMember(source);
+
+        var rules = catalog.incomeRules(source, selection);
+
+        assertThat(rules.incomeYear()).isEqualTo(2025);
+        assertThat(rules.assetYear()).isEqualTo(2026);
+        assertThat(rules.realEstateLimitWon()).isEqualTo(331_000_000L);
+        assertThat(rules.limit(3, 160)).isEqualTo(12_054_021L);
+        assertThat(catalog.incomeRules(source, new RuleSetCatalog.Selection(null, null))).isNull();
+    }
+
+    @Test
+    void holdsIncomeWhenLawStillAppliesButTableHasExpired() {
+        var family = FamilySupply.FIRST_TIME_BUYER;
+        var catalog = new RuleSetCatalog(List.of(), List.of(), Set.of(family));
+        var source = familySource(family, "SEOUL", RegulationStatus.REGULATED, LocalDate.of(2027, 1, 1));
+        var selection = catalog.selectMember(source);
+
+        assertThat(selection.hasVerifiedRules()).isTrue();
+        assertThat(catalog.incomeRules(source, selection)).isNull();
+    }
+
+    @ParameterizedTest
+    @EnumSource(FamilySupply.class)
+    void enablesOnlyFamiliesVerifiedAgainstMunraeAndUnjeong(FamilySupply family) {
+        var catalog = new RuleSetCatalog();
+        var regulated = familySource(family, "SEOUL", RegulationStatus.REGULATED, LocalDate.of(2026, 11, 13));
+        var unregulated = familySource(family, "GYEONGGI", RegulationStatus.NOT_REGULATED, LocalDate.of(2026, 10, 23));
+        for (var source : List.of(regulated, unregulated)) {
+            var selection = catalog.selectMember(source);
+            assertThat(selection.noticeRuleSetKey()).isNull();
+            assertThat(selection.hasVerifiedRules()).isEqualTo(family != FamilySupply.NEWLYWED);
+            if (family == FamilySupply.FIRST_TIME_BUYER || family == FamilySupply.NEWBORN) {
+                var income = catalog.incomeRules(source, selection);
+                assertThat(income.limit(3, 130)).isEqualTo(9_793_892L);
+                assertThat(income.limit(3, 160)).isEqualTo(12_054_021L);
+                assertThat(income.realEstateLimitWon()).isEqualTo(331_000_000L);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(FamilySupply.class)
+    void selectsCommonFamilyLawOnlyForRegisteredTypesAndMatchingRegulation(FamilySupply family) {
+        var catalog = new RuleSetCatalog(List.of(), List.of(), Set.of(family));
+        var seoul = familySource(family, "SEOUL", RegulationStatus.REGULATED);
+        var gyeonggi = familySource(family, "GYEONGGI", RegulationStatus.NOT_REGULATED);
+        var regulated = catalog.selectMember(seoul);
+        var unregulated = catalog.selectMember(gyeonggi);
+
+        assertThat(regulated.commonGeneralRegulation()).isEqualTo(RegulationStatus.REGULATED);
+        assertThat(unregulated.commonGeneralRegulation()).isEqualTo(RegulationStatus.NOT_REGULATED);
+        assertThat(regulated.lawRuleSetKey()).isEqualTo("LAW:HSR:MOLIT-1635:" + family.name());
+        assertThat(catalog.verifiedNotice(seoul, regulated)).isNull();
+        assertThat(catalog.lawRules(seoul, regulated)).isNotNull();
+        assertThat(catalog.lawRules(gyeonggi, unregulated)).isNotNull();
+        assertThat(catalog.lawRules(gyeonggi, regulated)).isNull();
+        assertThat(catalog.select(seoul).hasVerifiedRules()).isFalse();
+
+        var unregistered = new RuleSetCatalog(List.of(), List.of(), Set.of());
+        assertThat(unregistered.selectMember(seoul).hasVerifiedRules()).isFalse();
+        assertThat(unregistered.lawRules(seoul, regulated)).isNull();
+    }
+
+    @Test
+    void holdsCommonFamilyOutsideSupportedRegionOrWithoutConfirmedRegulation() {
+        var family = FamilySupply.NEWLYWED;
+        var catalog = new RuleSetCatalog(List.of(), List.of(), Set.of(family));
+        var unknown = familySource(family, "SEOUL", RegulationStatus.UNKNOWN);
+        var outside = familySource(family, "INCHEON", RegulationStatus.REGULATED);
+        var other = familySource(FamilySupply.MULTI_CHILD, "SEOUL", RegulationStatus.REGULATED);
+        for (var source : List.of(unknown, outside, other)) {
+            var selection = catalog.selectMember(source);
+            assertThat(selection.hasVerifiedRules()).isFalse();
+            assertThat(catalog.lawRules(source, selection)).isNull();
+        }
+    }
 
     private static RuleSetCatalog.PostNoticeRules postRule(RuleSetCatalog.PostRewinning policy, String law) {
         return new RuleSetCatalog.PostNoticeRules(POST_KEY, "2026910314", POST_URL, POST_DATE, 2,

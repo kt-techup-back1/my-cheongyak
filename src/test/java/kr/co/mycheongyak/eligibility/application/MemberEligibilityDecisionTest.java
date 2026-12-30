@@ -3,6 +3,7 @@ package kr.co.mycheongyak.eligibility.application;
 import kr.co.mycheongyak.eligibility.application.EligibilityResult.DeferralCause;
 import kr.co.mycheongyak.eligibility.domain.ConditionCheck;
 import kr.co.mycheongyak.eligibility.domain.FamilySupply;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -48,6 +49,31 @@ class MemberEligibilityDecisionTest {
             var result = decide(family, without);
             assertThat(result.status()).as(gate.conditionCode()).isEqualTo("NEEDS_REVIEW");
             assertThat(result.reason()).isEqualTo("PARTIAL_RULES");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "FIRST_TIME_BUYER, FIRST_SINGLE_AREA FIRST_INCOME_TAX INCOME_OR_REAL_ESTATE",
+            "NEWBORN, INCOME_OR_REAL_ESTATE",
+            "ELDERLY_PARENT_SUPPORT, HOUSEHOLDER"
+    })
+    void unregulatedFirstRankRequiresHeadOnlyForElderSupport(FamilySupply family, String extra) {
+        var checks = common();
+        checks.add(check("SUBSCRIPTION_ACCOUNT_PERIOD", "SUBSCRIPTION_ACCOUNT", "MET", null));
+        checks.add(check("SUBSCRIPTION_ACCOUNT_AMOUNT", "SUBSCRIPTION_ACCOUNT", "MET", null));
+        checks.add(check("HOUSEHOLD_HOMELESS", "APPLICATION", "MET", null));
+        checks.add(check("SPECIAL_SUPPLY_ONCE", "APPLICATION", "MET", null));
+        checks.add(check(family.code(), "APPLICATION", "MET", null));
+        for (String code : extra.split(" ")) {
+            checks.add(check(code, "APPLICATION", "MET", null));
+        }
+        var status = RegulationStatus.NOT_REGULATED;
+        assertMet(MemberEligibilityDecision.decide(family, checks, "PARTIAL_RULES", false, false, status));
+        if (family == FamilySupply.ELDERLY_PARENT_SUPPORT) {
+            checks.removeIf(c -> "HOUSEHOLDER".equals(c.conditionCode()));
+            assertThat(MemberEligibilityDecision.decide(family, checks, "PARTIAL_RULES", false, false, status)
+                    .status()).isEqualTo("NEEDS_REVIEW");
         }
     }
 

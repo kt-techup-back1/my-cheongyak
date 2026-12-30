@@ -85,10 +85,13 @@ public class EligibilityEvaluator {
         checks.add(check("MINIMUM_ADULT_AGE", "성년", "APPLICATION", age, url));
         var notice = catalog.verifiedNotice(source, rules);
         var regulation = rules.commonGeneralRegulation();
-        if (notice == null && (family != null || regulation == null || regulation == RegulationStatus.UNKNOWN
+        // 특별공급의 유형·규제 일치는 lawRules에서 검증하며 공통 특별공급은 회원만 평가한다.
+        if (notice == null && family != null && !member) {
+            return held("RULE_NOT_VERIFIED");
+        }
+        if (notice == null && family == null && (regulation == null || regulation == RegulationStatus.UNKNOWN
                 || !rules.equals(catalog.select(source)))) {
-            return family == null ? new Evaluation(checks, reason(missingModelArea, checks), "UNKNOWN")
-                    : held("RULE_NOT_VERIFIED");
+            return new Evaluation(checks, reason(missingModelArea, checks), "UNKNOWN");
         }
 
         JsonNode residence = input.path("residence");
@@ -98,18 +101,20 @@ public class EligibilityEvaluator {
         Outcome application = residenceEvaluation.outcome();
         Outcome priority = application;
         String priorityGroup = "UNKNOWN";
-        if (application == Outcome.MET && notice == null) {
-            priority = commonPriority(source, address);
-            if (priority == Outcome.NOT_MET) {
+        if (family == null && application == Outcome.MET) {
+            if (notice == null) {
+                priority = commonPriority(source, address);
+                if (priority == Outcome.NOT_MET) {
+                    priorityGroup = "METROPOLITAN_OTHER";
+                }
+            } else if (notice.isLocalSido(sido.asString())) {
+                boolean local = onOrBefore(sidoStart(residence, sido), date.minusYears(notice.localYears()));
+                priority = Outcome.from(local);
+                priorityGroup = local ? "LOCAL" : "METROPOLITAN_OTHER";
+            } else {
+                priority = Outcome.NOT_MET;
                 priorityGroup = "METROPOLITAN_OTHER";
             }
-        } else if (application == Outcome.MET && notice.isLocalSido(sido.asString())) {
-            boolean local = onOrBefore(sidoStart(residence, sido), date.minusYears(notice.localYears()));
-            priority = Outcome.from(local);
-            priorityGroup = local ? "LOCAL" : "METROPOLITAN_OTHER";
-        } else if (application == Outcome.MET) {
-            priority = Outcome.NOT_MET;
-            priorityGroup = "METROPOLITAN_OTHER";
         }
 
         AccountEvaluation account = evaluateAccount(source.model(), notice, input.path("subscriptionAccount"),
@@ -126,7 +131,7 @@ public class EligibilityEvaluator {
                 check("SUBSCRIPTION_ACCOUNT_TYPE", "청약통장 종류", "SUBSCRIPTION_ACCOUNT", account.type(), url),
                 check("SUBSCRIPTION_ACCOUNT_PERIOD", "청약통장 가입기간", "SUBSCRIPTION_ACCOUNT", account.period(), url),
                 check("SUBSCRIPTION_ACCOUNT_AMOUNT", "청약통장 예치금", "SUBSCRIPTION_ACCOUNT", account.amount(), url)));
-        return new Evaluation(checks, reason(missingModelArea, checks), family == null ? priorityGroup : "UNKNOWN");
+        return new Evaluation(checks, reason(missingModelArea, checks), priorityGroup);
     }
 
     private static Outcome commonPriority(EligibilitySource source, Residence address) {
@@ -264,10 +269,11 @@ public class EligibilityEvaluator {
         JsonNode joined = account.path("qualifyingJoinedOn");
         Outcome period = accountInput(account, joined);
         if (period == null) {
-            var latest = family == FamilySupply.MULTI_CHILD || family == FamilySupply.NEWLYWED
-                    ? date.minusMonths(6) : periodRule.latestJoinDate(date);
+            boolean firstRank = family == null || family.requiresFirstRank();
+            var latest = firstRank ? periodRule.latestJoinDate(date) : date.minusMonths(6);
             period = accountType == Outcome.MET ? Outcome.from(onOrBefore(joined, latest)) : accountType;
-            if (notice == null && regulation == RegulationStatus.NOT_REGULATED
+            // 수도권 비규제 1순위는 12개월부터 24개월 미만까지 연장 공고 확인이 필요하다.
+            if (firstRank && notice == null && regulation == RegulationStatus.NOT_REGULATED
                     && period == Outcome.NOT_MET && onOrBefore(joined, date.minusMonths(12))) {
                 period = Outcome.EXTENSION_UNKNOWN;
             }

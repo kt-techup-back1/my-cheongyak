@@ -33,13 +33,31 @@ public record EligibilitySource(long announcementId, long revision, String notic
                                 String housingClassification, List<String> housingAreaCodes, long supplyId,
                                 String supplyType, Model model, List<Schedule> schedules,
                                 Recruitment recruitment, AnnouncementImportService.HousingType housingType,
-                                RegulatedArea regulatedArea) {
+                                RegulatedArea regulatedArea, boolean allLinkedModelsZero) {
     public EligibilitySource {
         housingAreaCodes = housingAreaCodes == null ? null : List.copyOf(housingAreaCodes);
         schedules = List.copyOf(schedules);
         housingType = housingType == null ? AnnouncementImportService.HousingType.UNKNOWN : housingType;
         regulatedArea = regulatedArea == null
                 ? new RegulatedArea(RegulationStatus.UNKNOWN, RegulationStatus.UNKNOWN) : regulatedArea;
+    }
+
+    public EligibilitySource(long announcementId, long revision, String noticeFingerprint, LocalDate noticeDate,
+                             String officialUrl, String region, String sourceStatus, String housingClassification,
+                             List<String> housingAreaCodes, long supplyId, String supplyType, Model model,
+                             List<Schedule> schedules, Recruitment recruitment,
+                             AnnouncementImportService.HousingType housingType, RegulatedArea regulatedArea) {
+        this(announcementId, revision, noticeFingerprint, noticeDate, officialUrl, region, sourceStatus,
+                housingClassification, housingAreaCodes, supplyId, supplyType, model, schedules, recruitment,
+                housingType, regulatedArea, false);
+    }
+
+    public boolean confirmedZeroQuantity() {
+        return model == null ? allLinkedModelsZero : confirmedZero(model.quantityStatus(), model.householdCount());
+    }
+
+    static boolean confirmedZero(String status, Integer count) {
+        return "CONFIRMED".equals(status) && Integer.valueOf(0).equals(count);
     }
 
     /** 규제지역 정보가 없는 기존 호출은 두 값 모두 UNKNOWN으로 둡니다. */

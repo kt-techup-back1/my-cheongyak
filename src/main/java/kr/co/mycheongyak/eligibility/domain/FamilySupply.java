@@ -1,6 +1,6 @@
 package kr.co.mycheongyak.eligibility.domain;
 
-/** 문래 공고 4-2, 4-3, 4-4, 4-5, 4-6의 가족 조건. 일반공급 평가기와 구분한다. */
+/** 민영 특별공급 유형별 가족 조건과 1순위 요건. */
 public enum FamilySupply {
     FIRST_TIME_BUYER("SP-FIRST", "세대 전원의 과거 주택 소유 이력", true),
     NEWLYWED("SP-MARRY", "공고일 현재 혼인신고 후 7년 이내", false),
@@ -10,12 +10,12 @@ public enum FamilySupply {
 
     private final String code;
     private final String label;
-    private final boolean requiresHead;
+    private final boolean requiresFirstRank;
 
-    FamilySupply(String code, String label, boolean requiresHead) {
+    FamilySupply(String code, String label, boolean requiresFirstRank) {
         this.code = code;
         this.label = label;
-        this.requiresHead = requiresHead;
+        this.requiresFirstRank = requiresFirstRank;
     }
 
     public String code() {
@@ -26,8 +26,17 @@ public enum FamilySupply {
         return label;
     }
 
-    public boolean requiresHead() {
-        return requiresHead;
+    boolean requiresFirstRank() {
+        return requiresFirstRank;
+    }
+
+    public boolean requiresHead(boolean unregulated) {
+        // 노부모 부양은 1순위와 별개로 신청자가 세대주여야 한다.
+        return this == ELDERLY_PARENT_SUPPORT || (requiresFirstRank && !unregulated);
+    }
+
+    public boolean requiresRecentWinCheck(boolean unregulated) {
+        return requiresFirstRank && !unregulated;
     }
 
     public static FamilySupply from(String type) {

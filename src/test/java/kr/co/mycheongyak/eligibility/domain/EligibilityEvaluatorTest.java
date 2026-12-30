@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -57,6 +58,76 @@ class EligibilityEvaluatorTest {
         assertThat(selection.noticeRuleSetKey()).isNull();
         assertThat(selection.commonGeneralRegulation()).isEqualTo(expected);
         assertThat(catalog.verifiedNotice(source, selection)).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "MULTI_CHILD, REGULATED, 5, NOT_MET",
+            "MULTI_CHILD, REGULATED, 6, MET",
+            "NEWLYWED, NOT_REGULATED, 6, MET",
+            "ELDERLY_PARENT_SUPPORT, NOT_REGULATED, 11, NOT_MET",
+            "ELDERLY_PARENT_SUPPORT, NOT_REGULATED, 12, UNKNOWN",
+            "FIRST_TIME_BUYER, REGULATED, 23, NOT_MET",
+            "FIRST_TIME_BUYER, NOT_REGULATED, 23, UNKNOWN",
+            "FIRST_TIME_BUYER, NOT_REGULATED, 24, MET",
+            "NEWBORN, REGULATED, 24, MET",
+            "NEWBORN, NOT_REGULATED, 12, UNKNOWN"
+    })
+    void checksFamilyAccountPeriod(FamilySupply family, RegulationStatus status, int months, String expected) {
+        var registered = new RuleSetCatalog(List.of(), List.of(), Set.of(family));
+        var date = munrae.noticeDate();
+        var source = new EligibilitySource(1, 1, "other", date, OFFICIAL_URL, "GYEONGGI", "ACTIVE",
+                "PRIVATE", null, 1, family.name(), model, List.of(),
+                new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null),
+                HousingType.PRIVATE_APT, new EligibilitySource.RegulatedArea(status, status));
+        var account = new Subscription(true, AccountType.HOUSING_SUBSCRIPTION_SAVINGS, date.minusMonths(months),
+                null, null, null, null, 2_000_000L, null);
+        var answers = new ApplicantRole.Personal(date.minusYears(30), false, null, account, null, null, null, null);
+
+        var result = new EligibilityEvaluator(registered).evaluate(source, answers, registered.selectMember(source), true);
+
+        assertThat(check(result, "SUBSCRIPTION_ACCOUNT_PERIOD").status()).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"NEWBORN, 85, true", "NEWBORN, 85.01, false", "FIRST_TIME_BUYER, 85.01, false",
+            "MULTI_CHILD, 85.01, true", "ELDERLY_PARENT_SUPPORT, 85.01, true"})
+    void checksCommonFamilyAreaLimit(String type, BigDecimal area, boolean supported) {
+        var source = new EligibilitySource(1, 1, "other", munrae.noticeDate(), OFFICIAL_URL, "GYEONGGI", "ACTIVE",
+                "PRIVATE", null, 1, type, new EligibilitySource.Model(3, area, 1, "CONFIRMED"), List.of(),
+                new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null),
+                HousingType.PRIVATE_APT, new EligibilitySource.RegulatedArea(RegulationStatus.NOT_REGULATED,
+                RegulationStatus.NOT_REGULATED));
+        assertThat(catalog.selectMember(source).hasVerifiedRules()).isEqualTo(supported);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SEOUL, REGULATED", "GYEONGGI, NOT_REGULATED"})
+    void evaluatesVerifiedCommonFamilyOnlyForMembers(String region, RegulationStatus status) {
+        var family = FamilySupply.NEWLYWED;
+        var registered = new RuleSetCatalog(List.of(), List.of(), Set.of(family));
+        var common = new EligibilityEvaluator(registered);
+        var date = munrae.noticeDate();
+        var source = new EligibilitySource(1, 1, "other", date, OFFICIAL_URL, region, "ACTIVE",
+                "PRIVATE", null, 1, family.name(), model, List.of(),
+                new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null),
+                HousingType.PRIVATE_APT, new EligibilitySource.RegulatedArea(status, status));
+        var residence = new Residence("41", "41131", OverseasStay.NO, null, null, "41", date, "41130", date);
+        var account = new Subscription(true, AccountType.HOUSING_SUBSCRIPTION_SAVINGS, date.minusMonths(6),
+                null, null, null, null, 2_000_000L, null);
+        var answers = new ApplicantRole.Personal(date.minusYears(30), null, residence, account, null, null, null, null);
+        var rules = registered.selectMember(source);
+
+        var result = common.evaluate(source, answers, rules, true);
+
+        assertThat(result.checks()).extracting(ConditionCheck::conditionCode).containsExactly(
+                "MINIMUM_ADULT_AGE", "APPLICATION_RESIDENCE", "SUBSCRIPTION_ACCOUNT_TYPE",
+                "SUBSCRIPTION_ACCOUNT_PERIOD", ACCOUNT_AMOUNT);
+        assertThat(result.checks()).extracting(ConditionCheck::status).containsOnly("MET");
+        assertThat(result.priorityGroup()).isEqualTo("UNKNOWN");
+        assertThat(common.evaluate(source, answers, rules, false).reason()).isEqualTo("RULE_NOT_VERIFIED");
+        var mismatch = new RuleSetCatalog.Selection(rules.lawRuleSetKey(), null, RegulationStatus.UNKNOWN);
+        assertThat(common.evaluate(source, answers, mismatch, true).reason()).isEqualTo("RULE_NOT_VERIFIED");
     }
 
     @ParameterizedTest
@@ -106,7 +177,10 @@ class EligibilityEvaluatorTest {
             "8, 11064819, 13277783, 14384265, 15490747, 17703710"
     })
     void incomeMatchesPublishedThresholds(int persons, long base, long dual, long first, long single, long general) {
-        var rules = catalog.incomeRules(munrae, catalog.selectMember(munrae));
+        var source = new EligibilitySource(munrae.announcementId(), munrae.revision(), munrae.noticeFingerprint(),
+                munrae.noticeDate(), OFFICIAL_URL, munrae.region(), "ACTIVE", "PRIVATE", null, 2,
+                FamilySupply.NEWLYWED.name(), model, List.of());
+        var rules = catalog.incomeRules(source, catalog.selectMember(source));
         assertThat(rules.limit(persons, 100)).isEqualTo(base);
         assertThat(rules.limit(persons, 120)).isEqualTo(dual);
         assertThat(rules.limit(persons, 130)).isEqualTo(first);
@@ -367,7 +441,7 @@ class EligibilityEvaluatorTest {
         var registered = new RuleSetCatalog(new RuleSetCatalog.NoticeRules(date, "test:notice",
                 "test:fingerprint", original.region(), original.localYears(), original.residence(),
                 original.deposit(),
-                original.accountPeriod(), null, "test:family:", null));
+                original.accountPeriod(), null, "test:family:"));
         var source = new EligibilitySource(munrae.announcementId(), 2, "test:fingerprint", date,
                 OFFICIAL_URL, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(),
                 "ELDERLY_PARENT_SUPPORT", model, List.of());
@@ -390,7 +464,7 @@ class EligibilityEvaluatorTest {
         var date = LocalDate.of(2026, 11, 23);
         var registered = new RuleSetCatalog(new RuleSetCatalog.NoticeRules(date, "test:notice",
                 "test:fingerprint", original.region(), original.localYears(), original.residence(),
-                original.deposit(), original.accountPeriod(), null, null, null));
+                original.deposit(), original.accountPeriod(), null, null));
         var dated = new EligibilitySource(munrae.announcementId(), 2, "test:fingerprint", date,
                 OFFICIAL_URL, "SEOUL", "ACTIVE", "PRIVATE", null, munrae.supplyId(), "GENERAL", model, List.of());
         var answers = personal(scenario("seoulAtBoundary").path("answers"));

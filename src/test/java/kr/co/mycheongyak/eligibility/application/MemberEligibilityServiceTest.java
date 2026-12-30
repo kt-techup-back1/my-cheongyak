@@ -988,6 +988,119 @@ class MemberEligibilityServiceTest {
         assertThat(guest.priorityGroup()).isEqualTo("UNKNOWN");
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "FIRST_TIME_BUYER, NOT_REGULATED, false",
+            "NEWBORN, NOT_REGULATED, false",
+            "ELDERLY_PARENT_SUPPORT, NOT_REGULATED, true",
+            "FIRST_TIME_BUYER, REGULATED, true",
+            "NEWBORN, REGULATED, true"
+    })
+    void checksNonHeadByFamilyAndRegulation(FamilySupply family, RegulationStatus status, boolean headRequired) {
+        var base = collected(status);
+        var source = new EligibilitySource(1, 1, "collected", NOTICE, base.officialUrl(), base.region(), "ACTIVE",
+                "PRIVATE", base.housingAreaCodes(), 2, family.name(), base.model(), List.of(), base.recruitment(),
+                base.housingType(), base.regulatedArea());
+        var input = profile(NOTICE.minusDays(1), false, false, NOTICE);
+
+        var result = service.evaluate(source, input, ApplicantRole.SELF, NOTICE, true);
+        var guest = service.evaluate(source, input, ApplicantRole.SELF, NOTICE, false);
+        assertThat(guest.checks()).isEmpty();
+        assertThat(guest.reason()).isEqualTo("RULE_NOT_VERIFIED");
+
+        var codes = result.checks().stream().map(ConditionCheck::conditionCode).toList();
+        assertThat(codes).contains("SPECIAL_SUPPLY_ONCE", "DISQUALIFIED_WIN");
+        assertThat(codes.contains("NO_RECENT_WIN")).isEqualTo(status == RegulationStatus.REGULATED);
+        if (headRequired) {
+            assertThat(check(result, "HOUSEHOLDER").status()).isEqualTo("NOT_MET");
+        } else {
+            assertThat(codes).doesNotContain("HOUSEHOLDER");
+        }
+    }
+
+    @Test
+    void skipsConfirmedZeroFamilyForBothApplicantsAndSingleAnalysis() {
+        var base = collected(RegulationStatus.REGULATED);
+        for (var family : FamilySupply.values()) {
+            var zero = new EligibilitySource(1, 1, "collected", NOTICE, base.officialUrl(), "SEOUL", "ACTIVE",
+                    "PRIVATE", null, 2, family.name(), new Model(3, null, 0, "CONFIRMED"), List.of(),
+                    base.recruitment(), base.housingType(), base.regulatedArea());
+            when(announcements.requireEligibilitySource(1, 2, 3L)).thenReturn(zero);
+            var single = service.analyzeSupply(MEMBER, 1, 2, 3L);
+            var both = service.analyzeByApplicant(MEMBER, 1, 2, 3L);
+            for (var result : List.of(single, both.get(ApplicantRole.SELF), both.get(ApplicantRole.SPOUSE))) {
+                assertThat(result.reason()).isEqualTo("UNSUPPORTED_SUPPLY");
+                assertThat(result.checks()).isEmpty();
+                assertThat(result.lawRuleSetKey()).isNull();
+            }
+        }
+    }
+
+    private static EligibilitySource collectedFamily(FamilySupply family, Model model, boolean allZero) {
+        var base = collected(RegulationStatus.REGULATED);
+        return new EligibilitySource(1, 1, "collected", NOTICE, base.officialUrl(), "SEOUL", "ACTIVE",
+                "PRIVATE", null, 2, family.name(), model, List.of(), base.recruitment(), base.housingType(),
+                base.regulatedArea(), allZero);
+    }
+
+    @Test
+    void emptyFamilyQuantityDefersSingleBothApplicantsAndList() {
+        var model = new Model(3, BigDecimal.valueOf(84), null, "SOURCE_EMPTY");
+        var source = collectedFamily(FamilySupply.MULTI_CHILD, model, false);
+        var candidate = mock(AnnouncementQueryService.CandidateNotice.class);
+        when(candidate.announcementId()).thenReturn(1L);
+        when(candidate.eligibilitySources()).thenReturn(List.of(source));
+        when(announcements.requireEligibilitySource(1, 2, 3L)).thenReturn(source);
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(NOTICE.minusDays(1))));
+
+        var single = service.analyzeSupply(MEMBER, 1, 2, 3L);
+        var both = service.analyzeByApplicant(MEMBER, 1, 2, 3L);
+        var listed = service.analyzeNotices(MEMBER, List.of(candidate)).get(1L).getFirst();
+
+        assertThat(listed.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(listed.reason()).isEqualTo("SUPPLY_QUANTITY_UNCONFIRMED");
+        for (var result : List.of(single, both.get(ApplicantRole.SELF), both.get(ApplicantRole.SPOUSE))) {
+            assertThat(result.status()).isEqualTo(listed.status());
+            assertThat(result.reason()).isEqualTo("MISSING_NOTICE_EVIDENCE");
+            assertThat(result.deferralCauses()).containsExactly(EligibilityResult.DeferralCause.NOTICE_DATA_MISSING);
+            assertThat(result.checks()).isEmpty();
+        }
+    }
+
+    @Test
+    void omittedModelStillEvaluatesFamilyWhenNotAllQuantitiesAreZero() {
+        var source = collectedFamily(FamilySupply.MULTI_CHILD, null, false);
+        when(announcements.requireEligibilitySource(1, 2, null)).thenReturn(source);
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(NOTICE.minusDays(1))));
+
+        var result = service.analyzeSupply(MEMBER, 1, 2, null);
+
+        assertThat(result.lawRuleSetKey()).endsWith(":MULTI_CHILD");
+        assertThat(check(result, "SP-MULTI").status()).isEqualTo("NOT_ANSWERED");
+        assertThat(check(result, "SUBSCRIPTION_ACCOUNT_PERIOD").status()).isEqualTo("NOT_ANSWERED");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"MULTI_CHILD, NOT_APPLICABLE", "NEWLYWED, NOT_APPLICABLE", "FIRST_TIME_BUYER, NOT_APPLICABLE",
+            "NEWBORN, NOT_APPLICABLE", "ELDERLY_PARENT_SUPPORT, NEEDS_REVIEW"})
+    void zeroFamilyQuantityPreservesScoreApplicability(FamilySupply family,
+                                                       EligibilityMvpContract.ScoreResultStatus expected) {
+        when(announcements.requireEligibilitySource(1, 2, null)).thenReturn(collectedFamily(family, null, true));
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(NOTICE.minusDays(1))));
+
+        var score = service.score(MEMBER, 1, 2);
+
+        assertThat(score.status()).isEqualTo(expected);
+        assertThat(score.totalPoints()).isNull();
+        if (expected == EligibilityMvpContract.ScoreResultStatus.NOT_APPLICABLE) {
+            assertThat(score.notApplicableReason()).isNotBlank();
+        } else {
+            assertThat(score.notApplicableReason()).isNull();
+        }
+        verify(announcements).requireEligibilitySource(1, 2, null);
+        verifyNoMoreInteractions(announcements);
+    }
+
     private static EligibilitySource collected(RegulationStatus status) {
         var base = source(NOTICE, HousingType.PRIVATE_APT);
         return new EligibilitySource(1, 1, "collected", NOTICE, base.officialUrl(), "SEOUL", "ACTIVE",

@@ -204,7 +204,7 @@ public class AnnouncementQueryService {
             for (var model : models) {
                 for (var quantity : model.quantities()) {
                     var linked = bySupply.computeIfAbsent(quantity.supplyId(), ignored -> new ArrayList<>());
-                    if ("CONFIRMED".equals(quantity.status()) && Integer.valueOf(0).equals(quantity.householdCount())) {
+                    if (EligibilitySource.confirmedZero(quantity.status(), quantity.householdCount())) {
                         continue;
                     }
                     linked.add(new EligibilitySource.Model(model.modelId(), model.exclusiveAreaM2(),
@@ -390,7 +390,24 @@ public class AnnouncementQueryService {
                 new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.valueOf(notice.recruitmentType()),
                         notice.remainingSupplyKind() == null ? null
                                 : EligibilitySource.RemainingSupplyKind.valueOf(notice.remainingSupplyKind())),
-                AnnouncementImportService.HousingType.valueOf(notice.housingType()), regulatedAreaOf(notice));
+                AnnouncementImportService.HousingType.valueOf(notice.housingType()), regulatedAreaOf(notice),
+                model == null && !"GENERAL".equals(supply.type()) && allLinkedModelsZero(notice, supply.id()));
+    }
+
+    private static boolean allLinkedModelsZero(Announcement notice, Long supplyId) {
+        // 연결 자체가 없는 공급은 수량 미확인으로 남긴다.
+        boolean linked = false;
+        for (var model : notice.models()) {
+            for (var quantity : model.quantities()) {
+                if (supplyId.equals(quantity.supplyId())) {
+                    if (!EligibilitySource.confirmedZero(quantity.status(), quantity.householdCount())) {
+                        return false;
+                    }
+                    linked = true;
+                }
+            }
+        }
+        return linked;
     }
 
     private static EligibilitySource.RegulatedArea regulatedAreaOf(Announcement notice) {

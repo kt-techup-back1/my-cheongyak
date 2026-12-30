@@ -11,6 +11,7 @@ import kr.co.mycheongyak.eligibility.domain.RuleSetCatalog;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
 import kr.co.mycheongyak.housing.application.AnnouncementQueryService;
 import kr.co.mycheongyak.housing.application.EligibilitySource;
+import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Applicant;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.ConfirmationDates;
@@ -64,6 +65,7 @@ class SupplyTypeAcceptanceTest {
     private Spouse spouse;
     private short unborn;
     private Boolean taxFiveYears;
+    private boolean householder = true;
     private Boolean previouslyOwned = false;
     private LocalDate employment;
     private Long income = 6_780_387L;
@@ -619,6 +621,72 @@ class SupplyTypeAcceptanceTest {
         assertThat(expect(result, "INCOME_OR_REAL_ESTATE", "MET").reason()).contains("추첨공급");
     }
 
+    @ParameterizedTest
+    @CsvSource({"2007-11-14, 0, PASS", "2007-11-13, 0, FAIL", ", 1, RULE"})
+    void collectedMultiChild(LocalDate secondBirth, short unbornCount, Outcome expected) {
+        child(TEN_YEARS_OLD, null);
+        if (secondBirth != null) {
+            child(secondBirth, null);
+        }
+        unborn = unbornCount;
+        verifyCollectedFamily(2052, FamilySupply.MULTI_CHILD, expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2023-11-13, PASS", "2023-11-14, FAIL", ", INPUT"})
+    void collectedElderSupport(LocalDate joined, Outcome expected) {
+        parent(Relationship.LINEAL_ASCENDANT, DATE.minusYears(70), joined, false, false);
+        verifyCollectedFamily(2054, FamilySupply.ELDERLY_PARENT_SUPPORT, expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, PASS", "false, FAIL", ", INPUT"})
+    void collectedFirstPurchase(Boolean declared, Outcome expected) {
+        marry(THREE_YEARS, false);
+        taxFiveYears = declared;
+        verifyCollectedFamily(2055, FamilySupply.FIRST_TIME_BUYER, expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2024-11-13, 9793892, PASS", "2024-11-12, 9793892, FAIL", "2024-11-13, 12054022, INPUT"})
+    void collectedNewborn(LocalDate birth, long monthlyIncome, Outcome expected) {
+        child(birth, null);
+        income = monthlyIncome;
+        verifyCollectedFamily(2056, FamilySupply.NEWBORN, expected);
+    }
+
+    @Test
+    void collectedNewlywedStaysUnverifiedEvenWithMarriageDate() {
+        marry(THREE_YEARS, false);
+        verifyCollectedFamily(2053, FamilySupply.NEWLYWED, Outcome.RULE);
+    }
+
+    private void verifyCollectedFamily(long id, FamilySupply family, Outcome expected) {
+        var base = noticeSource(1024, id, family.name(), 3101, false);
+        for (var status : List.of(RegulationStatus.REGULATED, RegulationStatus.NOT_REGULATED)) {
+            boolean regulated = status == RegulationStatus.REGULATED;
+            householder = regulated || family == FamilySupply.ELDERLY_PARENT_SUPPORT;
+            var source = new EligibilitySource(1024, 1, "test:collected", DATE, base.officialUrl(),
+                    regulated ? "SEOUL" : "GYEONGGI", "ACTIVE", "PRIVATE", null, id, family.name(),
+                    base.model(), List.of(), base.recruitment(), base.housingType(),
+                    new EligibilitySource.RegulatedArea(status, status));
+
+            var result = analyzeSource(source, id, 3101L);
+
+            assertThat(result.status()).as("%s %s", family, status).isEqualTo(expected.status);
+            assertThat(result.reason()).as("%s %s", family, status).isEqualTo(expected.reason);
+            assertThat(result.deferralCauses()).containsExactlyInAnyOrderElementsOf(expected.causes);
+            assertThat(result.noticeRuleSetKey()).isNull();
+            if (family == FamilySupply.NEWLYWED) {
+                assertThat(result.checks()).isEmpty();
+                assertThat(result.lawRuleSetKey()).isNull();
+            } else {
+                assertThat(result.lawRuleSetKey()).endsWith(":" + family.name());
+                expect(result, "SUBSCRIPTION_ACCOUNT_PERIOD", "MET");
+            }
+        }
+    }
+
     private ConditionCheck multi(GoldenCase scenario, String status) {
         var result = analyze(scenario, 2052, "MULTI_CHILD");
         expect(result, "HOUSEHOLD_HOMELESS", "MET");
@@ -737,7 +805,7 @@ class SupplyTypeAcceptanceTest {
         boolean owns = homes.stream().anyMatch(h -> h.role() == HomeOwner.APPLICANT);
         int children = (int) members.stream()
                 .filter(m -> m.facts().relationship() == Relationship.LINEAL_DESCENDANT).count();
-        var applicant = new Applicant(DATE.minusYears(35), true, owns, previouslyOwned, null, false,
+        var applicant = new Applicant(DATE.minusYears(35), householder, owns, previouslyOwned, null, false,
                 1 + members.size() + (spouse == null ? 0 : 1), children, true, (short) homes.size(), true,
                 income, unborn, null, employment, null, null, taxFiveYears, income, null, assets,
                 null, false, null, null, null, null, null,

@@ -5,6 +5,8 @@ import kr.co.mycheongyak.housing.persistence.Announcement;
 import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
 import kr.co.mycheongyak.housing.persistence.NoticeComplex;
 import kr.co.mycheongyak.housing.persistence.NoticeHousingModel;
+import kr.co.mycheongyak.housing.persistence.NoticeQuantity;
+import kr.co.mycheongyak.housing.persistence.NoticeSupply;
 import org.junit.jupiter.api.Test;
 
 import java.time.OffsetDateTime;
@@ -24,6 +26,39 @@ import static org.mockito.Mockito.when;
  * {@code FirstIntegrationTest}처럼 실제 PostgreSQL을 띄우는 테스트가 맡습니다.
  */
 class AnnouncementQueryServiceTest {
+    @Test
+    void omittedModelRequiresAtLeastOneLinkAndOnlyConfirmedZerosForThatSupply() {
+        var repository = mock(AnnouncementRepository.class);
+        var notice = mock(Announcement.class);
+        var supply = mock(NoticeSupply.class);
+        var first = mock(NoticeHousingModel.class);
+        var second = mock(NoticeHousingModel.class);
+        when(repository.findById(42L)).thenReturn(Optional.of(notice));
+        when(notice.recruitmentType()).thenReturn("MAIN");
+        when(notice.housingType()).thenReturn("PRIVATE_APT");
+        when(notice.supplies()).thenReturn(List.of(supply));
+        when(supply.id()).thenReturn(2L);
+        when(supply.type()).thenReturn("NEWBORN");
+        when(notice.models()).thenReturn(List.of(first, second));
+        var service = new AnnouncementQueryService(repository);
+        var other = new NoticeQuantity(42L, 1L, 3L);
+        other.apply(1, "CONFIRMED");
+        when(first.quantities()).thenReturn(List.of(other));
+        assertThat(service.requireEligibilitySource(42, 2, null).confirmedZeroQuantity()).isFalse();
+
+        var zero = new NoticeQuantity(42L, 1L, 2L);
+        zero.apply(0, "CONFIRMED");
+        var next = new NoticeQuantity(42L, 2L, 2L);
+        when(first.quantities()).thenReturn(List.of(other, zero));
+        when(second.quantities()).thenReturn(List.of(next));
+        next.apply(0, "CONFIRMED");
+        assertThat(service.requireEligibilitySource(42, 2, null).confirmedZeroQuantity()).isTrue();
+        next.apply(null, "SOURCE_EMPTY");
+        assertThat(service.requireEligibilitySource(42, 2, null).confirmedZeroQuantity()).isFalse();
+        next.apply(1, "CONFIRMED");
+        assertThat(service.requireEligibilitySource(42, 2, null).confirmedZeroQuantity()).isFalse();
+    }
+
     /** 없는 공고를 조회하면 404 RESOURCE_NOT_FOUND인지 확인합니다. */
     @Test
     void missingRowReturnsPublicNotFoundError() {
