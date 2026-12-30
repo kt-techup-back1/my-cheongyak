@@ -492,3 +492,48 @@ it('회원 기준을 채운 확인일은 그대로 옮긴다', async () => {
   await screen.findByText('저장한 답변을 계정으로 옮겼습니다.');
   expect((await stored()).factConfirmationDates).toEqual(basicAccount.factConfirmationDates);
 });
+
+it('본인만 분석해도 저장된 배우자의 미래 생년월일을 비우고 다른 답까지 저장한다', async () => {
+  await api('/members/me/profile', 'PUT', {
+    maritalStatus: 'MARRIED',
+    spouse: { birthDate: '2099-05-20' },
+  });
+  bodies.length = 0;
+  const { user } = openScreen('/profile/edit/spouse');
+  await user.clear(await screen.findByLabelText('배우자 생년월일'));
+  await user.click(group('나와 같은 주민등록등본에 있나요?').getByLabelText('예'));
+  await user.click(save());
+  await screen.findByText('저장했습니다.');
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]?.spouse).toMatchObject({
+    birthDate: null,
+    sameResidentRegisterAsApplicant: true,
+  });
+});
+
+it.each([
+  ['본인과 배우자', { birthDate: '2099-05-20' }, '내 생년월일', { birthDate: '1991-02-03' }],
+  [
+    '배우자와 세대원',
+    { household: [{ relationship: 'LINEAL_DESCENDANT', birthDate: '2099-05-20' }] },
+    '가족 1 생년월일',
+    { household: [{ birthDate: '1991-02-03' }] },
+  ],
+])('%s의 미래 생년월일을 한 화면에서 함께 고친다', async (_, answers, label, expected) => {
+  await api('/members/me/profile', 'PUT', {
+    maritalStatus: 'MARRIED',
+    spouse: { birthDate: '2099-05-20' },
+    ...answers,
+  });
+  bodies.length = 0;
+  const { user } = openScreen('/profile/edit/spouse');
+  for (const name of [label, '배우자 생년월일']) {
+    const input = await screen.findByLabelText(name);
+    await user.clear(input);
+    await user.type(input, '1991-02-03');
+  }
+  await user.click(save());
+  await screen.findByText('저장했습니다.');
+  expect(bodies).toHaveLength(1);
+  expect(await stored()).toMatchObject({ ...expected, spouse: { birthDate: '1991-02-03' } });
+});

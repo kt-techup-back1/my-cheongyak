@@ -2061,7 +2061,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        birthDate: {type: string, format: date, nullable: true}
+        birthDate: {type: string, format: date, nullable: true, description: '생년월일. 저장 요청에 미래 날짜(KST 기준)를 넣으면 400입니다.'}
         isHouseholder: {type: boolean, nullable: true}
         ownsHome: {type: boolean, nullable: true}
         ownedHomePreviously: {type: boolean, nullable: true}
@@ -2166,7 +2166,7 @@ components:
               maxItems: 30
               description: 배우자의 과거 당첨 기록 목록(혼인 전 당첨 여부는 wonOn과 marriedOn 비교로 산출).
             monthlyIncomeWon: {type: integer, nullable: true, format: int64, minimum: 0, description: '배우자 본인 월평균 소득(원, 맞벌이 1인 상한 판정용).'}
-            birthDate: {type: string, nullable: true, format: date}
+            birthDate: {type: string, nullable: true, format: date, description: '생년월일. 저장 요청에 미래 날짜(KST 기준)를 넣으면 400입니다.'}
             residence: {$ref: '#/components/schemas/Residence'}
             isHouseholder: {type: boolean, nullable: true}
             subscriptionAccount: {$ref: '#/components/schemas/SubscriptionAnswer'}
@@ -2499,7 +2499,7 @@ components:
           - LINEAL_DESCENDANT
           - OTHER
           description: 신청자 기준 관계입니다. 직계존속(LINEAL_ASCENDANT), 배우자의 직계존속(SPOUSE_LINEAL_ASCENDANT), 직계비속(LINEAL_DESCENDANT), 그 밖의 세대원(OTHER)입니다. 배우자 명의 분석 시 직계존속↔배우자의 직계존속은 대칭 재해석합니다. 노부모 부양 여부와 부양가족 인정은 관계·birthDate·joinedHouseholdOn으로 검증된 규칙에 따라 계산하며 별도 입력으로 받지 않습니다.
-        birthDate: {type: string, format: date, nullable: true}
+        birthDate: {type: string, format: date, nullable: true, description: '생년월일. 저장 요청에 미래 날짜(KST 기준)를 넣으면 400입니다.'}
         ownsHome: {type: boolean, nullable: true}
         joinedHouseholdOn: {type: string, format: date, nullable: true}
         ownsHomePreviously: {type: boolean, nullable: true}
@@ -2556,7 +2556,7 @@ components:
           nullable: true
           writeOnly: true
           description: 혼인 관계 종료 또는 배우자 변경 시 기존 배우자 단독 정보·배우자 단독 당첨/보유주택을 정리하겠다는 확인 플래그입니다. 본인·배우자 공동 소유 주택(JOINT_APPLICANT_SPOUSE)은 삭제하지 않고 ownershipNeedsReconfirmation=true로 보존해 무주택 오판을 방지합니다.
-        birthDate: {type: string, format: date, nullable: true}
+        birthDate: {type: string, format: date, nullable: true, description: '생년월일. 저장 요청에 미래 날짜(KST 기준)를 넣으면 400입니다.'}
         isHouseholder: {type: boolean, nullable: true}
         ownsHome: {type: boolean, nullable: true}
         ownedHomePreviously: {type: boolean, nullable: true}
@@ -2661,7 +2661,7 @@ components:
               maxItems: 30
               description: 배우자의 과거 당첨 기록 목록(혼인 전 당첨 여부는 wonOn과 marriedOn 비교로 산출).
             monthlyIncomeWon: {type: integer, nullable: true, format: int64, minimum: 0, description: '배우자 본인 월평균 소득(원, 맞벌이 1인 상한 판정용).'}
-            birthDate: {type: string, nullable: true, format: date}
+            birthDate: {type: string, nullable: true, format: date, description: '생년월일. 저장 요청에 미래 날짜(KST 기준)를 넣으면 400입니다.'}
             residence: {$ref: '#/components/schemas/Residence'}
             isHouseholder: {type: boolean, nullable: true}
             subscriptionAccount: {$ref: '#/components/schemas/SubscriptionAnswer'}

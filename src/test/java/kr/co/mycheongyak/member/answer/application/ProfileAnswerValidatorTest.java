@@ -49,6 +49,31 @@ class ProfileAnswerValidatorTest {
                 .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(400));
     }
 
+    /** 본인·배우자·세대원의 생년월일은 한국 날짜로 오늘까지만 받고, 회원과 비회원 확장 답변에 같은 규칙을 적용합니다. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"ownsHome\":false,\"birthDate\":%s}",
+            "{\"spouse\":{\"birthDate\":%s}}",
+            "{\"household\":[{\"relationship\":\"LINEAL_DESCENDANT\",\"birthDate\":\"2020-01-01\"},"
+                    + "{\"relationship\":\"LINEAL_DESCENDANT\",\"birthDate\":%s}]}"
+    })
+    void rejectsBirthDatesAfterTodayInSeoul(String template) throws IOException {
+        // UTC로는 12월 14일이지만 한국은 이미 12월 15일입니다.
+        var midnight = Clock.fixed(Instant.parse("2026-12-14T15:00:00Z"), ZoneOffset.UTC);
+        var atMidnight = new ProfileAnswerValidator(new RequestSchemaValidator(),
+                new ProfileCollectionPolicy(false, true), midnight);
+        for (String allowed : new String[]{"\"2026-12-15\"", "null"}) {
+            var input = json.readTree(template.formatted(allowed));
+            assertThatCode(() -> atMidnight.validateMember(input)).doesNotThrowAnyException();
+            assertThatCode(() -> atMidnight.validateGuest(input)).doesNotThrowAnyException();
+        }
+        var future = json.readTree(template.formatted("\"2026-12-16\""));
+        assertThatThrownBy(() -> atMidnight.validateMember(future))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(400));
+        assertThatThrownBy(() -> atMidnight.validateGuest(future))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(400));
+    }
+
     private static String cancellation(Boolean history, String date, boolean partner) {
         String day = "null".equals(date) ? "null" : "\"" + date + "\"";
         String facts = "{\"hasDisqualifiedWinCancellation\":" + history + ",\"disqualifiedWonOn\":" + day + "}";

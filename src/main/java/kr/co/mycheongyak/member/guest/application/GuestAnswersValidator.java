@@ -5,7 +5,9 @@ import kr.co.mycheongyak.member.answer.application.ResidenceValidator;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.Set;
 
@@ -23,6 +25,7 @@ import java.util.Set;
  *       예외: {@code residence.continuousSince}는 생략만 허용하고 null은 400입니다(배열이어야 함, 테스트로 고정된 현재 동작).</li>
  *   <li>정해진 키 외의 키(오타 포함)는 400입니다. 예: {@code "birthdate"}(소문자 d).</li>
  *   <li>날짜는 {@code YYYY-MM-DD} 형식의 실제 날짜만 허용합니다. 2026-02-30, 0000년은 400입니다.</li>
+ *   <li>생년월일은 오늘(KST)까지만 허용합니다. 미래 날짜는 400입니다.</li>
  *   <li>금액·햇수는 0 이상의 정수만 허용합니다. 소수·음수·문자열은 400입니다.</li>
  * </ul>
  *
@@ -43,6 +46,13 @@ public class GuestAnswersValidator {
     /** 청약통장 종류. NONE은 "통장 없음"이라는 답이며, 키 생략(미답변)과 다릅니다. */
     private static final Set<String> ACCOUNT_TYPES = Set.of("HOUSING_SUBSCRIPTION_SAVINGS",
             "SUBSCRIPTION_DEPOSIT", "SUBSCRIPTION_INSTALLMENT", "NONE");
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+
+    private final Clock clock;
+
+    public GuestAnswersValidator(Clock clock) {
+        this.clock = clock;
+    }
 
     /**
      * 답변 JSON 전체를 검사합니다.
@@ -56,7 +66,10 @@ public class GuestAnswersValidator {
             throw ApiException.invalidRequest();
         }
         keys(root, "birthDate", "residence", "subscriptionAccount", "firstTimeBuyer");
-        date(root.path("birthDate"));
+        var birthDate = date(root.path("birthDate"));
+        if (birthDate != null && birthDate.isAfter(LocalDate.now(clock.withZone(SEOUL)))) {
+            throw ApiException.invalidRequest();
+        }
         var account = root.path("subscriptionAccount");
         keys(account, "type", "qualifyingJoinedOn", "recognizedAmountWon");
         oneOf(account.path("type"), ACCOUNT_TYPES);

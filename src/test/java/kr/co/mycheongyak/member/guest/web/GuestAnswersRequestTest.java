@@ -26,7 +26,7 @@ class GuestAnswersRequestTest {
     GuestAnswersRequestTest() throws IOException {
         var extended = new ProfileAnswerValidator(new RequestSchemaValidator(), new ProfileCollectionPolicy(false, false),
                 Clock.systemUTC());
-        reader = new GuestAnswersRequest(new GuestAnswersValidator(), new StrictJsonRequest(new JsonMapper(), 1024), extended);
+        reader = new GuestAnswersRequest(new GuestAnswersValidator(Clock.systemUTC()), new StrictJsonRequest(new JsonMapper(), 1024), extended);
     }
 
     /** 같은 항목이 두 번 있거나 깨진 JSON, 빈 본문은 거절하는지 확인합니다. */
