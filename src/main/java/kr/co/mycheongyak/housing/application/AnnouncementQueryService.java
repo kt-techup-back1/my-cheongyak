@@ -204,7 +204,8 @@ public class AnnouncementQueryService {
             for (var model : models) {
                 for (var quantity : model.quantities()) {
                     var linked = bySupply.computeIfAbsent(quantity.supplyId(), ignored -> new ArrayList<>());
-                    if (EligibilitySource.confirmedZero(quantity.status(), quantity.householdCount())) {
+                    if (EligibilitySource.SupplyQuantity.of(quantity.status(), quantity.householdCount())
+                            == EligibilitySource.SupplyQuantity.ZERO) {
                         continue;
                     }
                     linked.add(new EligibilitySource.Model(model.modelId(), model.exclusiveAreaM2(),
@@ -391,23 +392,28 @@ public class AnnouncementQueryService {
                         notice.remainingSupplyKind() == null ? null
                                 : EligibilitySource.RemainingSupplyKind.valueOf(notice.remainingSupplyKind())),
                 AnnouncementImportService.HousingType.valueOf(notice.housingType()), regulatedAreaOf(notice),
-                model == null && !"GENERAL".equals(supply.type()) && allLinkedModelsZero(notice, supply.id()));
+                model == null && !"GENERAL".equals(supply.type()) ? linkedQuantity(notice, supply.id())
+                        : EligibilitySource.SupplyQuantity.UNKNOWN);
     }
 
-    private static boolean allLinkedModelsZero(Announcement notice, Long supplyId) {
-        // 연결 자체가 없는 공급은 수량 미확인으로 남긴다.
+    private static EligibilitySource.SupplyQuantity linkedQuantity(Announcement notice, Long supplyId) {
+        // 양수 한 건이면 공급이 존재한다. 연결 누락이나 미확인이 섞인 경우 0세대로 단정하지 않는다.
         boolean linked = false;
+        boolean unknown = false;
         for (var model : notice.models()) {
             for (var quantity : model.quantities()) {
-                if (supplyId.equals(quantity.supplyId())) {
-                    if (!EligibilitySource.confirmedZero(quantity.status(), quantity.householdCount())) {
-                        return false;
-                    }
-                    linked = true;
+                if (!supplyId.equals(quantity.supplyId())) {
+                    continue;
                 }
+                linked = true;
+                var state = EligibilitySource.SupplyQuantity.of(quantity.status(), quantity.householdCount());
+                if (state == EligibilitySource.SupplyQuantity.POSITIVE) {
+                    return state;
+                }
+                unknown |= state == EligibilitySource.SupplyQuantity.UNKNOWN;
             }
         }
-        return linked;
+        return linked && !unknown ? EligibilitySource.SupplyQuantity.ZERO : EligibilitySource.SupplyQuantity.UNKNOWN;
     }
 
     private static EligibilitySource.RegulatedArea regulatedAreaOf(Announcement notice) {

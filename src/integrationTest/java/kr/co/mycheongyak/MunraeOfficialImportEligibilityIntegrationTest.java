@@ -140,6 +140,40 @@ class MunraeOfficialImportEligibilityIntegrationTest {
     }
 
     @Test
+    void omittedModelEvaluatesOnlyWhenAtLeastOneFamilyQuantityIsPositive() {
+        loadMunraeFixture();
+        var member = insertEligibleMember();
+        // 다자녀 공급의 다른 주택형은 미확인으로 두고 84A의 수량만 변경한다.
+        jdbc.update("update housing_model_supply set household_count = null, status = 'SOURCE_EMPTY' where supply_id = 2052");
+        var selected = eligibility.analyzeSupply(member, 1024, 2052, 3101L);
+        assertThat(selected.reason()).isEqualTo("MISSING_NOTICE_EVIDENCE");
+        assertOmittedMultiChild(member, "MISSING_NOTICE_EVIDENCE");
+
+        jdbc.update("""
+                update housing_model_supply set household_count = 0, status = 'CONFIRMED'
+                where supply_id = 2052 and housing_model_id = 3101
+                """);
+        assertOmittedMultiChild(member, "MISSING_NOTICE_EVIDENCE");
+
+        jdbc.update("update housing_model_supply set household_count = 1 where supply_id = 2052 and housing_model_id = 3101");
+        var positive = eligibility.analyzeSupply(member, 1024, 2052, null);
+        assertThat(positive.status()).isEqualTo("NOT_MET");
+        assertThat(positive.checks()).anyMatch(c -> "SP-MULTI".equals(c.conditionCode()) && "NOT_MET".equals(c.status()));
+
+        jdbc.update("update housing_model_supply set household_count = 0, status = 'CONFIRMED' where supply_id = 2052");
+        assertOmittedMultiChild(member, "UNSUPPORTED_SUPPLY");
+        jdbc.update("delete from housing_model_supply where supply_id = 2052");
+        assertOmittedMultiChild(member, "MISSING_NOTICE_EVIDENCE");
+    }
+
+    private void assertOmittedMultiChild(AnalysisIdentity.Member member, String reason) {
+        var result = eligibility.analyzeSupply(member, 1024, 2052, null);
+        assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+        assertThat(result.reason()).isEqualTo(reason);
+        assertThat(result.checks()).isEmpty();
+    }
+
+    @Test
     void importingOfficialMunraeOverFixtureKeepsAllSevenSupplyDecisions() {
         loadMunraeFixture();
         var member = insertEligibleMember();

@@ -28,6 +28,7 @@ import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Spouse
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.SpouseFacts;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot.Subscription;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
+import kr.co.mycheongyak.member.guest.application.GuestAnswers;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -358,19 +359,28 @@ class SupplyTypeAcceptanceTest {
         Long modelId = model == null ? null : model.id();
         var source = new EligibilitySource(1024, 1, "fixture:2026000560", DATE, "https://example.com/notice",
                 "SEOUL", "ACTIVE", "PRIVATE", List.of("11"), 2055, "FIRST_TIME_BUYER", model, List.of(),
-                new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null), HousingType.PRIVATE_APT);
+                new EligibilitySource.Recruitment(EligibilitySource.RecruitmentType.MAIN, null), HousingType.PRIVATE_APT,
+                null, EligibilitySource.SupplyQuantity.POSITIVE);
         return analyzeSource(source, 2055, modelId);
     }
 
     private EligibilityResult analyzeSource(EligibilitySource source, long id, Long modelId) {
+        return analyzeSource(source, id, modelId, new AnalysisIdentity.Member(42));
+    }
+
+    private EligibilityResult analyzeSource(EligibilitySource source, long id, Long modelId, AnalysisIdentity identity) {
         var announcements = mock(AnnouncementQueryService.class);
         var profiles = mock(ProfileAnswerReader.class);
         when(announcements.requireEligibilitySource(1024, id, modelId)).thenReturn(source);
-        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile()));
+        if (identity instanceof AnalysisIdentity.Guest guest) {
+            when(profiles.fromGuestAnswers(guest.answers())).thenReturn(profile());
+        } else {
+            when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile()));
+        }
         var rules = new RuleSetCatalog();
         var clock = Clock.fixed(Instant.parse("2026-12-17T00:00:00Z"), ZoneOffset.UTC);
         var service = new MemberEligibilityService(announcements, profiles, rules, new EligibilityEvaluator(rules), clock);
-        return service.analyzeSupply(new AnalysisIdentity.Member(42), 1024, id, modelId);
+        return service.analyzeSupply(identity, 1024, id, modelId);
     }
 
     @Test
@@ -672,6 +682,10 @@ class SupplyTypeAcceptanceTest {
                     new EligibilitySource.RegulatedArea(status, status));
 
             var result = analyzeSource(source, id, 3101L);
+            var guest = analyzeSource(source, id, 3101L, new AnalysisIdentity.Guest(mock(GuestAnswers.class)));
+            assertThat(guest.status()).as("%s %s", family, status).isEqualTo(result.status());
+            assertThat(guest.reason()).isEqualTo(result.reason());
+            assertThat(guest.checks()).containsExactlyElementsOf(result.checks());
 
             assertThat(result.status()).as("%s %s", family, status).isEqualTo(expected.status);
             assertThat(result.reason()).as("%s %s", family, status).isEqualTo(expected.reason);

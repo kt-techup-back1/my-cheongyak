@@ -44,7 +44,8 @@ class AnnouncementQueryServiceTest {
         var other = new NoticeQuantity(42L, 1L, 3L);
         other.apply(1, "CONFIRMED");
         when(first.quantities()).thenReturn(List.of(other));
-        assertThat(service.requireEligibilitySource(42, 2, null).confirmedZeroQuantity()).isFalse();
+        assertThat(service.requireEligibilitySource(42, 2, null).supplyQuantity())
+                .isEqualTo(EligibilitySource.SupplyQuantity.UNKNOWN);
 
         var zero = new NoticeQuantity(42L, 1L, 2L);
         zero.apply(0, "CONFIRMED");
@@ -54,9 +55,14 @@ class AnnouncementQueryServiceTest {
         next.apply(0, "CONFIRMED");
         assertThat(service.requireEligibilitySource(42, 2, null).confirmedZeroQuantity()).isTrue();
         next.apply(null, "SOURCE_EMPTY");
-        assertThat(service.requireEligibilitySource(42, 2, null).confirmedZeroQuantity()).isFalse();
+        assertThat(service.requireEligibilitySource(42, 2, null).supplyQuantity())
+                .isEqualTo(EligibilitySource.SupplyQuantity.UNKNOWN);
+        zero.apply(null, "UNVERIFIED_MAPPING");
+        assertThat(service.requireEligibilitySource(42, 2, null).supplyQuantity())
+                .isEqualTo(EligibilitySource.SupplyQuantity.UNKNOWN);
         next.apply(1, "CONFIRMED");
-        assertThat(service.requireEligibilitySource(42, 2, null).confirmedZeroQuantity()).isFalse();
+        assertThat(service.requireEligibilitySource(42, 2, null).supplyQuantity())
+                .isEqualTo(EligibilitySource.SupplyQuantity.POSITIVE);
     }
 
     /** 없는 공고를 조회하면 404 RESOURCE_NOT_FOUND인지 확인합니다. */

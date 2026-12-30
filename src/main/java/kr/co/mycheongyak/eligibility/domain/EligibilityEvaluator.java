@@ -85,10 +85,6 @@ public class EligibilityEvaluator {
         checks.add(check("MINIMUM_ADULT_AGE", "성년", "APPLICATION", age, url));
         var notice = catalog.verifiedNotice(source, rules);
         var regulation = rules.commonGeneralRegulation();
-        // 특별공급의 유형·규제 일치는 lawRules에서 검증하며 공통 특별공급은 회원만 평가한다.
-        if (notice == null && family != null && !member) {
-            return held("RULE_NOT_VERIFIED");
-        }
         if (notice == null && family == null && (regulation == null || regulation == RegulationStatus.UNKNOWN
                 || !rules.equals(catalog.select(source)))) {
             return new Evaluation(checks, reason(missingModelArea, checks), "UNKNOWN");
@@ -97,7 +93,7 @@ public class EligibilityEvaluator {
         JsonNode residence = input.path("residence");
         JsonNode sido = residence.path("current").path("sidoCode");
         var regions = notice == null ? RuleSetCatalog.commonResidenceRules(source.region()) : notice.residence();
-        var residenceEvaluation = residenceAtNotice(residence, sido, date, regions, member);
+        var residenceEvaluation = residenceAtNotice(residence, sido, date, regions, member || family != null);
         Outcome application = residenceEvaluation.outcome();
         Outcome priority = application;
         String priorityGroup = "UNKNOWN";
@@ -205,7 +201,7 @@ public class EligibilityEvaluator {
     }
 
     private static ResidenceEvaluation residenceAtNotice(JsonNode residence, JsonNode sido, LocalDate date,
-                                                         RuleSetCatalog.ResidenceRules regions, boolean member) {
+                                                         RuleSetCatalog.ResidenceRules regions, boolean allowCurrentIncheon) {
         Outcome missing = unanswered(residence);
         if (missing != null) {
             return new ResidenceEvaluation(missing, false);
@@ -232,8 +228,8 @@ public class EligibilityEvaluator {
         }
         JsonNode start = sidoStart(residence, sido);
         if (start.isMissingNode()) {
-            // 인천은 거주 시작일을 입력받지 않으므로 서울·경기 공고에서 회원의 현재 거주지를 사용한다.
-            if (member && "28".equals(sido.asString())
+            // 인천은 거주 시작일을 입력받지 않으므로 특별공급은 로그인 여부와 무관하게 현재 거주지를 사용한다.
+            if (allowCurrentIncheon && "28".equals(sido.asString())
                     && ("11".equals(regions.localSido()) || "41".equals(regions.localSido()))) {
                 return new ResidenceEvaluation(Outcome.MET, true);
             }

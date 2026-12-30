@@ -17,6 +17,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementQueryService.CandidateN
 import kr.co.mycheongyak.housing.application.EligibilitySource;
 import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.housing.application.EligibilitySource.RemainingSupplyKind;
+import kr.co.mycheongyak.housing.application.EligibilitySource.SupplyQuantity;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.profile.application.ProfileAnswerReader;
@@ -133,7 +134,7 @@ public class MemberEligibilityService {
                 || (family == null && !"GENERAL".equals(source.supplyType())) || !"PRIVATE".equals(source.housingClassification())) {
             reason = "UNSUPPORTED_SUPPLY";
         } else if (!"ACTIVE".equals(source.sourceStatus()) || source.noticeDate() == null
-                || officialUrl == null || (family != null && source.model() != null && !confirmedQuantity(source))) {
+                || officialUrl == null || (family != null && source.supplyQuantity() == SupplyQuantity.UNKNOWN)) {
             reason = "MISSING_NOTICE_EVIDENCE";
         } else if (remaining != null) {
             var remainingRules = rules.remainingRules(source);
@@ -152,9 +153,6 @@ public class MemberEligibilityService {
             }
         } else {
             selection = rules.selectMember(source);
-            if (!member && family != null && selection.noticeRuleSetKey() == null) {
-                selection = new RuleSetCatalog.Selection(null, null);
-            }
             boolean verified = selection.hasVerifiedRules();
             if (profile == null) {
                 reason = verified ? "MORE_INPUT_REQUIRED" : "RULE_NOT_VERIFIED";
@@ -568,7 +566,7 @@ public class MemberEligibilityService {
         var today = today();
         boolean member = identity instanceof AnalysisIdentity.Member;
         var eligibility = evaluate(source, profile, ApplicantRole.SELF, today, member);
-        if (FamilySupply.from(source.supplyType()) != null && source.confirmedZeroQuantity()) {
+        if (FamilySupply.from(source.supplyType()) != null && source.supplyQuantity() != SupplyQuantity.POSITIVE) {
             return AnnouncementScore.unavailable(source, eligibility);
         }
         var dependentRules = RuleSetCatalog.dependentRulesOn(source.noticeDate());
@@ -607,9 +605,7 @@ public class MemberEligibilityService {
     }
 
     private static boolean confirmedQuantity(EligibilitySource source) {
-        var model = source.model();
-        return model != null && "CONFIRMED".equals(model.quantityStatus())
-                && model.householdCount() != null && model.householdCount() > 0;
+        return source.model() != null && source.supplyQuantity() == SupplyQuantity.POSITIVE;
     }
 
     private static boolean allConfirmedNotMet(List<EligibilityResult> results, String code) {

@@ -125,7 +125,10 @@ class EligibilityEvaluatorTest {
                 "SUBSCRIPTION_ACCOUNT_PERIOD", ACCOUNT_AMOUNT);
         assertThat(result.checks()).extracting(ConditionCheck::status).containsOnly("MET");
         assertThat(result.priorityGroup()).isEqualTo("UNKNOWN");
-        assertThat(common.evaluate(source, answers, rules, false).reason()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(common.evaluate(source, answers, rules, false)).isEqualTo(result);
+        var incheon = personal(scenario("incheonCurrentOnly").path("answers"));
+        assertThat(common.evaluate(source, incheon, rules, false))
+                .isEqualTo(common.evaluate(source, incheon, rules, true));
         var mismatch = new RuleSetCatalog.Selection(rules.lawRuleSetKey(), null, RegulationStatus.UNKNOWN);
         assertThat(common.evaluate(source, answers, mismatch, true).reason()).isEqualTo("RULE_NOT_VERIFIED");
     }

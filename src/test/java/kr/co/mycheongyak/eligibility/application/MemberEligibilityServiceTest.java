@@ -13,6 +13,7 @@ import kr.co.mycheongyak.housing.application.EligibilitySource.Model;
 import kr.co.mycheongyak.housing.application.EligibilitySource.RegulationStatus;
 import kr.co.mycheongyak.housing.application.EligibilitySource.RemainingSupplyKind;
 import kr.co.mycheongyak.housing.application.EligibilitySource.Schedule;
+import kr.co.mycheongyak.housing.application.EligibilitySource.SupplyQuantity;
 import kr.co.mycheongyak.member.answer.application.ProfileAnswersSnapshot;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.guest.application.GuestAnswers;
@@ -1005,8 +1006,7 @@ class MemberEligibilityServiceTest {
 
         var result = service.evaluate(source, input, ApplicantRole.SELF, NOTICE, true);
         var guest = service.evaluate(source, input, ApplicantRole.SELF, NOTICE, false);
-        assertThat(guest.checks()).isEmpty();
-        assertThat(guest.reason()).isEqualTo("RULE_NOT_VERIFIED");
+        assertThat(guest).isEqualTo(result);
 
         var codes = result.checks().stream().map(ConditionCheck::conditionCode).toList();
         assertThat(codes).contains("SPECIAL_SUPPLY_ONCE", "DISQUALIFIED_WIN");
@@ -1036,17 +1036,17 @@ class MemberEligibilityServiceTest {
         }
     }
 
-    private static EligibilitySource collectedFamily(FamilySupply family, Model model, boolean allZero) {
+    private static EligibilitySource collectedFamily(FamilySupply family, Model model, SupplyQuantity quantity) {
         var base = collected(RegulationStatus.REGULATED);
         return new EligibilitySource(1, 1, "collected", NOTICE, base.officialUrl(), "SEOUL", "ACTIVE",
                 "PRIVATE", null, 2, family.name(), model, List.of(), base.recruitment(), base.housingType(),
-                base.regulatedArea(), allZero);
+                base.regulatedArea(), quantity);
     }
 
     @Test
     void emptyFamilyQuantityDefersSingleBothApplicantsAndList() {
         var model = new Model(3, BigDecimal.valueOf(84), null, "SOURCE_EMPTY");
-        var source = collectedFamily(FamilySupply.MULTI_CHILD, model, false);
+        var source = collectedFamily(FamilySupply.MULTI_CHILD, model, SupplyQuantity.UNKNOWN);
         var candidate = mock(AnnouncementQueryService.CandidateNotice.class);
         when(candidate.announcementId()).thenReturn(1L);
         when(candidate.eligibilitySources()).thenReturn(List.of(source));
@@ -1069,7 +1069,7 @@ class MemberEligibilityServiceTest {
 
     @Test
     void omittedModelStillEvaluatesFamilyWhenNotAllQuantitiesAreZero() {
-        var source = collectedFamily(FamilySupply.MULTI_CHILD, null, false);
+        var source = collectedFamily(FamilySupply.MULTI_CHILD, null, SupplyQuantity.POSITIVE);
         when(announcements.requireEligibilitySource(1, 2, null)).thenReturn(source);
         when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(NOTICE.minusDays(1))));
 
@@ -1081,11 +1081,25 @@ class MemberEligibilityServiceTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"ZERO, UNSUPPORTED_SUPPLY", "UNKNOWN, MISSING_NOTICE_EVIDENCE"})
+    void omittedModelWithoutPositiveQuantitySkipsFamilyChecks(SupplyQuantity quantity, String reason) {
+        var source = collectedFamily(FamilySupply.MULTI_CHILD, null, quantity);
+        when(announcements.requireEligibilitySource(1, 2, null)).thenReturn(source);
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(NOTICE.minusDays(1))));
+        var both = service.analyzeByApplicant(MEMBER, 1, 2, null);
+        for (var result : both.values()) {
+            assertThat(result.status()).isEqualTo("NEEDS_REVIEW");
+            assertThat(result.reason()).isEqualTo(reason);
+            assertThat(result.checks()).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"MULTI_CHILD, NOT_APPLICABLE", "NEWLYWED, NOT_APPLICABLE", "FIRST_TIME_BUYER, NOT_APPLICABLE",
             "NEWBORN, NOT_APPLICABLE", "ELDERLY_PARENT_SUPPORT, NEEDS_REVIEW"})
     void zeroFamilyQuantityPreservesScoreApplicability(FamilySupply family,
                                                        EligibilityMvpContract.ScoreResultStatus expected) {
-        when(announcements.requireEligibilitySource(1, 2, null)).thenReturn(collectedFamily(family, null, true));
+        when(announcements.requireEligibilitySource(1, 2, null)).thenReturn(collectedFamily(family, null, SupplyQuantity.ZERO));
         when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(profile(NOTICE.minusDays(1))));
 
         var score = service.score(MEMBER, 1, 2);
