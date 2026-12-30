@@ -80,18 +80,18 @@ class HouseholdEligibilityIntegrationTest {
         for (var result : java.util.List.of(regulated, unregulated)) {
             assertThat(result.required("applicant").asString()).isEqualTo("SELF");
             assertThat(result.required("noticeRuleSetKey").isNull()).isTrue();
+            assertThat(status(result, "HOUSEHOLD_UNDER_TWO_HOMES")).isEqualTo("MET");
             assertThat(status(result, "SUBSCRIPTION_ACCOUNT_PERIOD")).isEqualTo("MET");
             assertThat(status(result, "SUBSCRIPTION_ACCOUNT_AMOUNT")).isEqualTo("MET");
             assertThat(status(result, "DISQUALIFIED_WIN")).isEqualTo("MET");
         }
         assertThat(status(regulated, "HOUSEHOLDER")).isEqualTo("NOT_MET");
-        assertThat(status(regulated, "HOUSEHOLD_UNDER_TWO_HOMES")).isEqualTo("MET");
         assertThat(status(regulated, "NO_RECENT_WIN")).isEqualTo("MET");
         assertThat(regulated.required("rankGroup").asString()).isEqualTo("SECOND");
         assertThat(unregulated.required("rankGroup").asString()).isEqualTo("FIRST");
         for (var check : unregulated.required("checks")) {
             assertThat(check.required("conditionCode").asString())
-                    .isNotIn("HOUSEHOLDER", "HOUSEHOLD_UNDER_TWO_HOMES", "NO_RECENT_WIN");
+                    .isNotIn("HOUSEHOLDER", "NO_RECENT_WIN");
         }
     }
 

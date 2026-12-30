@@ -15,7 +15,7 @@ import java.util.Set;
 /** 민영 일반공급 제28조. 지역 우선과 가점용 무주택 여부는 순위에서 제외한다. */
 record GeneralRankPolicy(LocalDate date) {
     private static final Set<String> ACCOUNT = Set.of("SUBSCRIPTION_ACCOUNT_AMOUNT", "SUBSCRIPTION_ACCOUNT_PERIOD");
-    private static final Set<String> REGULATED_ONLY = Set.of("HOUSEHOLDER", "HOUSEHOLD_UNDER_TWO_HOMES", "NO_RECENT_WIN");
+    private static final Set<String> REGULATED_RANK = Set.of("HOUSEHOLDER", "HOUSEHOLD_UNDER_TWO_HOMES", "NO_RECENT_WIN");
 
     String rank(List<ConditionCheck> checks, RuleSetCatalog.Selection selection) {
         var regulation = selection.commonGeneralRegulation();
@@ -30,13 +30,15 @@ record GeneralRankPolicy(LocalDate date) {
                 || !met(checks, "REWINNING_RESTRICTION")) {
             return "UNKNOWN";
         }
-        if (ACCOUNT.stream().allMatch(code -> met(checks, code))
-                && (!regulated || REGULATED_ONLY.stream().allMatch(code -> met(checks, code)))) {
+        boolean rankConditionsMet = regulated
+                ? REGULATED_RANK.stream().allMatch(code -> met(checks, code))
+                : met(checks, "HOUSEHOLD_UNDER_TWO_HOMES");
+        if (rankConditionsMet && ACCOUNT.stream().allMatch(code -> met(checks, code))) {
             return "FIRST";
         }
-        // 1순위 조건의 정보 부족만으로 2순위에 배정하지 않는다.
+        // 비규제 공고는 공공주택지구 제한 적용 여부가 불명확해 주택 수만으로 2순위를 확정하지 않는다.
         boolean failed = checks.stream().anyMatch(c -> (ACCOUNT.contains(c.conditionCode())
-                || regulated && REGULATED_ONLY.contains(c.conditionCode()))
+                || regulated && REGULATED_RANK.contains(c.conditionCode()))
                 && "NOT_MET".equals(c.status()) && !Boolean.TRUE.equals(c.assumedCurrentState()));
         return failed ? "SECOND" : "UNKNOWN";
     }

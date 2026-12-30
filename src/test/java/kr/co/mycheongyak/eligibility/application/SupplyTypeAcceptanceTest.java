@@ -67,6 +67,7 @@ class SupplyTypeAcceptanceTest {
     private short unborn;
     private Boolean taxFiveYears;
     private boolean householder = true;
+    private boolean homesComplete = true;
     private Boolean previouslyOwned = false;
     private LocalDate employment;
     private Long income = 6_780_387L;
@@ -185,6 +186,70 @@ class SupplyTypeAcceptanceTest {
         assertThat(result.rankGroup()).isEqualTo("UNKNOWN");
         assertThat(result.priorityGroup()).isEqualTo("LOCAL");
         assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "1, 36, 3000000, MET,     FIRST,   4104",
+            "2, 36, 3000000, NOT_MET, UNKNOWN,",
+            "2, 36, 2900000, NOT_MET, SECOND,  4106",
+            "2,  6, 3000000, NOT_MET, SECOND,  4106"
+    })
+    void unregulatedGyeonggiRank(int count, int months, long deposit, String status, String rank, String schedule) {
+        for (int i = 0; i < count; i++) {
+            ownHome(null);
+        }
+        account = savings(DATE.minusMonths(months), deposit);
+        var result = unregulatedGyeonggi();
+
+        var homesCheck = expect(result, "HOUSEHOLD_UNDER_TWO_HOMES", status);
+        assertThat(result.rankGroup()).isEqualTo(rank);
+        assertThat(result.status()).isEqualTo("MET");
+        assertThat(result.receiptRouteScheduleIds()).isEqualTo(schedule == null ? List.of() : List.of(schedule));
+        if ("UNKNOWN".equals(rank)) {
+            assertThat(homesCheck.reason()).contains("공공주택지구");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "36, 3000000, UNKNOWN,",
+            "36, 2900000, SECOND, 4106",
+            "6, 3000000, SECOND, 4106"
+    })
+    void missingHomeCountStillAllowsConfirmedSecondRank(int months, long deposit, String rank, String schedule) {
+        homesComplete = false;
+        account = savings(DATE.minusMonths(months), deposit);
+        var result = unregulatedGyeonggi();
+
+        expect(result, "HOUSEHOLD_UNDER_TWO_HOMES", "NOT_ANSWERED");
+        assertThat(result.status()).isEqualTo("MET");
+        assertThat(result.rankGroup()).isEqualTo(rank);
+        assertThat(result.receiptRouteScheduleIds()).isEqualTo(schedule == null ? List.of() : List.of(schedule));
+    }
+
+    @Test
+    void assumedHouseholdWithOneHomeDoesNotConfirmUnregulatedFirstRank() {
+        ownHome(null);
+        dates = new ConfirmationDates(DATE, DATE.minusDays(1), DATE, DATE, DATE, (short) 2025, (short) 2026);
+        var result = unregulatedGyeonggi();
+
+        var count = expect(result, "HOUSEHOLD_UNDER_TWO_HOMES", "MET");
+        assertThat(count.assumedCurrentState()).isTrue();
+        expect(result, "SUBSCRIPTION_ACCOUNT_PERIOD", "MET");
+        expect(result, "SUBSCRIPTION_ACCOUNT_AMOUNT", "MET");
+        assertThat(result.status()).isEqualTo("MET");
+        assertThat(result.rankGroup()).isEqualTo("UNKNOWN");
+        assertThat(result.receiptRouteScheduleIds()).isEmpty();
+    }
+
+    private EligibilityResult unregulatedGyeonggi() {
+        var base = noticeSource(1024, 2050, "GENERAL", 3101, false);
+        var status = RegulationStatus.NOT_REGULATED;
+        var source = new EligibilitySource(1024, 1, "test:collected", DATE, base.officialUrl(), "GYEONGGI",
+                "ACTIVE", "PRIVATE", List.of("41130"), 2050, "GENERAL", base.model(), base.schedules(),
+                base.recruitment(), base.housingType(), new EligibilitySource.RegulatedArea(status, status));
+        return analyzeSource(source, 2050, 3101L);
     }
 
     private EligibilityResult separatedSpouseAnalysis(boolean withChild, boolean spouseOwns) {
@@ -820,7 +885,8 @@ class SupplyTypeAcceptanceTest {
         int children = (int) members.stream()
                 .filter(m -> m.facts().relationship() == Relationship.LINEAL_DESCENDANT).count();
         var applicant = new Applicant(DATE.minusYears(35), householder, owns, previouslyOwned, null, false,
-                1 + members.size() + (spouse == null ? 0 : 1), children, true, (short) homes.size(), true,
+                1 + members.size() + (spouse == null ? 0 : 1), children, true,
+                homesComplete ? (short) homes.size() : null, homesComplete,
                 income, unborn, null, employment, null, null, taxFiveYears, income, null, assets,
                 null, false, null, null, null, null, null,
                 history.hasDisqualifiedWinCancellation(), history.disqualifiedWonOn());

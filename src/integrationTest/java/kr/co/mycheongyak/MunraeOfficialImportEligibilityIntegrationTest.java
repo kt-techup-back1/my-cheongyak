@@ -356,7 +356,8 @@ class MunraeOfficialImportEligibilityIntegrationTest {
             assertThat(checks).anyMatch(c -> "HOUSEHOLDER".equals(c.conditionCode()) && "MET".equals(c.status()));
         } else {
             assertThat(checks).extracting(c -> c.conditionCode())
-                    .doesNotContain("HOUSEHOLDER", "HOUSEHOLD_UNDER_TWO_HOMES", "NO_RECENT_WIN");
+                    .contains("HOUSEHOLD_UNDER_TWO_HOMES")
+                    .doesNotContain("HOUSEHOLDER", "NO_RECENT_WIN");
         }
     }
 

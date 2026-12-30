@@ -344,17 +344,31 @@ class MemberEligibilityServiceTest {
     }
 
     private EligibilityResult rankWithWin(LocalDate won, LocalDate until) {
-        var base = profile(NOTICE.minusDays(1));
+        var input = profileWithWin(profile(NOTICE.minusDays(1)), won, until);
+        when(announcements.requireEligibilitySource(1, 2, 3L)).thenReturn(source(NOTICE, HousingType.PRIVATE_APT));
+        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(input));
+        return service.analyzeSupply(MEMBER, 1, 2, 3L);
+    }
+
+    private static ProfileAnswersSnapshot profileWithWin(ProfileAnswersSnapshot base, LocalDate won, LocalDate until) {
         var facts = new ProfileAnswersSnapshot.WinningFacts(won, null, null, null, until);
         var win = new ProfileAnswersSnapshot.Winning(ProfileAnswersSnapshot.WinningOwner.APPLICANT, null, facts);
         var applicant = new ProfileAnswersSnapshot.Applicant(NOTICE.minusYears(35), true, false, false, null,
                 true, 1, 0, true, (short) 0, true, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null);
-        var input = new ProfileAnswersSnapshot(base.applyingWith(), base.maritalStatus(), applicant,
+        return new ProfileAnswersSnapshot(base.applyingWith(), base.maritalStatus(), applicant,
                 base.confirmationDates(), base.residence(), base.subscription(), null, List.of(), List.of(), List.of(win));
-        when(announcements.requireEligibilitySource(1, 2, 3L)).thenReturn(source(NOTICE, HousingType.PRIVATE_APT));
-        when(profiles.findMemberAnswers(42)).thenReturn(Optional.of(input));
-        return service.analyzeSupply(MEMBER, 1, 2, 3L);
+    }
+
+    @Test
+    void activeRewinningRestrictionAppliesOnlyToRegulatedGeneralSupply() {
+        var input = profileWithWin(profile(NOTICE.minusDays(1), false, true, NOTICE),
+                NOTICE.minusYears(1), NOTICE.plusYears(1));
+        var regulated = service.evaluate(collected(RegulationStatus.REGULATED), input, ApplicantRole.SELF, NOTICE, true);
+        var exempt = service.evaluate(collected(RegulationStatus.NOT_REGULATED), input, ApplicantRole.SELF, NOTICE, true);
+
+        assertThat(check(regulated, "REWINNING_RESTRICTION").status()).isEqualTo("NOT_MET");
+        assertThat(check(exempt, "REWINNING_RESTRICTION").status()).isEqualTo("MET");
     }
 
     @ParameterizedTest
@@ -850,7 +864,8 @@ class MemberEligibilityServiceTest {
         assertThat(check(regulated, "HOUSEHOLDER").status()).isEqualTo("NOT_MET");
         assertThat(exempt.rankGroup()).isEqualTo("FIRST");
         assertThat(exempt.checks()).extracting(ConditionCheck::conditionCode)
-                .doesNotContain("HOUSEHOLDER", "HOUSEHOLD_UNDER_TWO_HOMES", "NO_RECENT_WIN");
+                .doesNotContain("HOUSEHOLDER", "NO_RECENT_WIN");
+        assertThat(check(exempt, "HOUSEHOLD_UNDER_TWO_HOMES").status()).isEqualTo("MET");
         assertThat(check(exempt, "DISQUALIFIED_WIN").status()).isEqualTo("MET");
     }
 
