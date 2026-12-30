@@ -14,21 +14,6 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class MvpFeatureAcceptanceTest {
     @Test
-    @Disabled("미구현: #186 달력의 날짜별 건수와 상세 목록 일치")
-    void calendarMonthAndDayUseSameOfficialEvents() {
-        // TODO(심민승, #186): 달력의 날짜별 건수와 그 날짜의 상세 목록이 일치하는지 확인합니다.
-        //   - 예방하려는 오류: 달력에는 '2건'인데 눌러 보면 1건만 나오거나, 정정 전 날짜가 남는 문제.
-
-        // Given: 월말·월초에 걸친 접수 일정, 정정으로 날짜가 바뀐 일정, 기간 밖 일정이 있음
-
-        // When: GET /announcements/calendar로 월을 조회하고, 각 날짜를 GET /announcements/calendar/{date}로 조회
-
-        // Then: 날짜별 건수 = 상세 항목 수
-        //   정정 전 일정과 기간 밖 일정은 없음
-        fail("아직 작성하지 않은 테스트입니다. 확인할 것: 날짜별 건수가 상세 항목 수와 같고 정정 전 일정은 없음");
-    }
-
-    @Test
     @Disabled("미구현: #187 정정 한 번에 알림 한 건")
     void correctionAndRevisionOfOneIncidentCreateOneNotification() {
         // TODO(심민승, #187): 정정 한 번에 알림이 한 건만 생기는지 확인합니다.

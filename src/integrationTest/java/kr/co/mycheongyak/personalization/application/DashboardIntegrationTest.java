@@ -39,7 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doReturn;
 
 /**
- * 대시보드를 실제 PostgreSQL과 다른 도메인의 Service로 조합합니다(FR-12, #194). 캘린더(#186)는 아직 501입니다.
+ * 대시보드를 실제 PostgreSQL과 다른 도메인의 Service로 조합합니다(FR-12, #194).
  * 실패하면 다른 회원의 정보나 정정 전 공고가 보이거나, 한 조회의 장애가 전체 화면을 실패시킬 수 있습니다.
  */
 @SpringBootTest
@@ -105,10 +105,14 @@ class DashboardIntegrationTest {
         assertThat(anonymous.interestCount()).isNull();
         assertThat(anonymous.score()).isNull();
         assertThat(anonymous.newMatchCount()).isZero();
-        assertThat(mine.unavailableSections()).containsExactly(DashboardUnavailableSection.UPCOMING_EVENTS);
-        assertThat(anonymous.unavailableSections()).containsExactly(DashboardUnavailableSection.UPCOMING_EVENTS);
-        assertThat(other.unavailableSections()).containsExactly(DashboardUnavailableSection.UPCOMING_EVENTS);
-        assertThat(mine.upcomingEvents()).isNull();
+        assertThat(mine.unavailableSections()).isEmpty();
+        assertThat(anonymous.unavailableSections()).isEmpty();
+        assertThat(other.unavailableSections()).isEmpty();
+        assertThat(other.upcomingEvents()).isEmpty();
+        // 문래 공고의 여러 날에 걸친 접수도 한 번만 표시하고, 별개의 순위별 일정은 남깁니다.
+        assertThat(mine.upcomingEvents()).allSatisfy(event -> assertThat(event.announcementId()).isEqualTo("1024"))
+                .extracting(event -> event.schedule().id()).containsExactly("4101", "4102", "4103", "4104", "4105");
+        assertThat(anonymous.upcomingEvents()).isEqualTo(mine.upcomingEvents());
     }
 
     @Test
@@ -123,8 +127,8 @@ class DashboardIntegrationTest {
 
             var result = validated(new AnalysisIdentity.Member(member));
 
-            assertThat(result.unavailableSections()).containsExactly(
-                    DashboardUnavailableSection.NEW_MATCH_COUNT, DashboardUnavailableSection.UPCOMING_EVENTS);
+            assertThat(result.unavailableSections()).containsExactly(DashboardUnavailableSection.NEW_MATCH_COUNT);
+            assertThat(result.upcomingEvents()).isEmpty();
             assertThat(result.newMatchCount()).isNull();
             assertThat(result.candidateCount()).isEqualTo(1);
             assertThat(result.closingSoon()).hasSize(1);
@@ -151,6 +155,8 @@ class DashboardIntegrationTest {
         assertThat(values.closingSoon()).extracting(PersonalizationMvpContract.AnnouncementSummary::title)
                 .containsExactly("정정 공고");
         assertThat(values.candidateCount()).isEqualTo(1);
+        assertThat(validated(new AnalysisIdentity.Anonymous()).upcomingEvents()).isNotEmpty()
+                .allSatisfy(event -> assertThat(event.title()).isEqualTo("정정 공고"));
     }
 
     /** SQL 수가 공고 수에 비례하지 않는지 확인하고 소요 시간을 남깁니다. */

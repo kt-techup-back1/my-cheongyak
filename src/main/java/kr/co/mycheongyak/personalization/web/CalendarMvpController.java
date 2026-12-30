@@ -2,6 +2,7 @@ package kr.co.mycheongyak.personalization.web;
 
 import kr.co.mycheongyak.common.ApiException;
 import kr.co.mycheongyak.common.dev.ScaffoldingProfiles;
+import kr.co.mycheongyak.common.ratelimit.RequestRateLimiter;
 import kr.co.mycheongyak.common.security.AuthenticatedMember;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentity;
 import kr.co.mycheongyak.member.guest.application.AnalysisIdentityResolver;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.function.Supplier;
 
 /** 캘린더 요청의 날짜 범위와 인증을 검증합니다. */
 @RestController
@@ -32,10 +34,12 @@ import java.util.List;
 class CalendarMvpController {
     private final CalendarMvpService service;
     private final AnalysisIdentityResolver identity;
+    private final RequestRateLimiter limiter;
 
-    CalendarMvpController(CalendarMvpService service, AnalysisIdentityResolver identity) {
+    CalendarMvpController(CalendarMvpService service, AnalysisIdentityResolver identity, RequestRateLimiter limiter) {
         this.service = service;
         this.identity = identity;
+        this.limiter = limiter;
     }
 
     @GetMapping("/announcements/calendar")
@@ -47,10 +51,12 @@ class CalendarMvpController {
                                     @RequestParam(required = false) List<Region> region,
                                     @RequestParam(required = false) ScheduleType eventType) {
         var caller = calendarIdentity(member, cookie, scope);
+        validateYear(from);
+        validateYear(to);
         if (to.isBefore(from) || java.time.temporal.ChronoUnit.DAYS.between(from, to) >= 366) {
             throw ApiException.invalidRequest();
         }
-        return service.calendar(caller, scope, from, to, region, eventType);
+        return run(scope, () -> service.calendar(caller, scope, from, to, region, eventType));
     }
 
     @GetMapping("/announcements/calendar/{date}")
@@ -60,7 +66,19 @@ class CalendarMvpController {
                                   @RequestParam(defaultValue = "ALL") CalendarScope scope,
                                   @RequestParam(required = false) List<Region> region,
                                   @RequestParam(required = false) ScheduleType eventType) {
-        return service.calendarDay(calendarIdentity(member, cookie, scope), scope, date, region, eventType);
+        var caller = calendarIdentity(member, cookie, scope);
+        validateYear(date);
+        return run(scope, () -> service.calendarDay(caller, scope, date, region, eventType));
+    }
+
+    private static void validateYear(LocalDate date) {
+        if (date.getYear() < 1 || date.getYear() > 9999) {
+            throw ApiException.invalidRequest();
+        }
+    }
+
+    private <T> T run(CalendarScope scope, Supplier<T> work) {
+        return scope == CalendarScope.CANDIDATE ? limiter.runAnalysis(work) : work.get();
     }
 
     private AnalysisIdentity calendarIdentity(AuthenticatedMember member, String cookie, CalendarScope scope) {

@@ -213,7 +213,7 @@ class SignInProfileIntegrationTest {
                         listed.add(operation.path("operationId").asString())));
 
                 // Then: true면 이 설정으로 열리는 네 API가 있고, false면 없으며, 미구현(501) API는 어느 쪽에도 없습니다.
-                assertThat(listed).contains("getAnnouncement").doesNotContainAnyElementsOf(notImplemented());
+                assertThat(listed).contains("getAnnouncement").noneMatch(notImplemented()::contains);
                 if (enabled) {
                     assertThat(listed).containsAll(signIn);
                 } else {
@@ -226,9 +226,11 @@ class SignInProfileIntegrationTest {
     private static List<String> notImplemented() throws Exception {
         try (var input = SignInProfileIntegrationTest.class.getResourceAsStream("/contracts/openapi.yaml")) {
             var ids = new ArrayList<String>();
-            new YAMLMapper().readTree(input).at("/x-scaffolding-contract/notImplemented/operationIds")
-                    .forEach(id -> ids.add(id.asString()));
-            assertThat(ids).isNotEmpty();
+            var operations = new YAMLMapper().readTree(input).at("/x-scaffolding-contract/notImplemented/operationIds");
+            assertThat(operations.isArray()).isTrue();
+            operations.forEach(id -> ids.add(id.asString()));
+            assertThat(ids).doesNotContain("getCalendarSummary", "getCalendarDay", "listAnnouncementMapPins",
+                    "getDashboard", "estimateFinances");
             return ids;
         }
     }
