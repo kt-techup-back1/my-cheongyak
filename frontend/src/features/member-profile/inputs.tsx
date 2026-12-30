@@ -84,7 +84,7 @@ export function NumberInput({ value, onChange, unit, min = 0, max, ...field }: N
     text === '' || text === '.' ? null : Math.round(Number(text) * scale * 100) / 100;
   const [text, setText] = useState('');
   // "3."처럼 입력하는 중인 글자는 그대로 두고, 밖에서 값이 바뀌었을 때만 새로 씁니다.
-  const shown = parse(text) === (value ?? null) ? text : String((value ?? 0) / scale);
+  const shown = parse(text) === (value ?? null) ? text : value == null ? '' : String(value / scale);
   const amount = parse(shown);
   const outside = amount !== null && (amount < min || (max !== undefined && amount > max));
   return (

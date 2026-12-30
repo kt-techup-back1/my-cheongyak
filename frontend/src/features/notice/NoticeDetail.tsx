@@ -42,6 +42,7 @@ export function NoticeDetail({ notice, interest, preferredFacilities }: Props) {
   );
   const prices = priceRange(notice);
   const address = notice.noticeAddress?.trim() ?? '';
+  const hasSupplies = notice.supplies.length > 0;
   return (
     <>
       <PageHeading
@@ -56,7 +57,7 @@ export function NoticeDetail({ notice, interest, preferredFacilities }: Props) {
         {notice.noticeDate ?? UNKNOWN}
       </p>
       <p className="links">
-        {isDraftEnabled() && (
+        {isDraftEnabled() && hasSupplies && (
           <Link className="button" to={`/analysis/${notice.id}`}>
             내 자격 분석하기
           </Link>
@@ -82,7 +83,7 @@ export function NoticeDetail({ notice, interest, preferredFacilities }: Props) {
               />
               <div className="neighborhood-sidebar">
                 <NearbyFacilities notice={notice} preferred={preferredFacilities} />
-                <QualificationCard noticeId={notice.id} />
+                <QualificationCard noticeId={notice.id} hasSupplies={hasSupplies} />
               </div>
             </div>
           </section>

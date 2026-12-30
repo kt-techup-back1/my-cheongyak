@@ -69,13 +69,19 @@ function NoticeLookup() {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const id = event.currentTarget.elements.namedItem('id') as HTMLInputElement;
-    void navigate(`/notice/${id.value}`);
+    void navigate(`/notice/${id.value.trim()}`);
   };
   return (
     <form id="lookup" className="lookup" onSubmit={submit}>
       <label>
         공고 번호{' '}
-        <input name="id" inputMode="numeric" pattern="[0-9]+" required placeholder="예: 1024" />
+        <input
+          name="id"
+          inputMode="numeric"
+          pattern="\s*[0-9]+\s*"
+          required
+          placeholder="예: 1024"
+        />
       </label>
       <button>상세 조회</button>
     </form>
@@ -140,15 +146,18 @@ export function NoticeExplorer() {
     }
     if (!personal) reloadForRegion({ ...search, ...change });
   }
-  function reloadForRegion(next: Pick<NoticeFilters, 'region' | 'query'>) {
-    const region = listRegion(next);
+  function isOpenReloadable() {
     const { list } = open;
     // 요청 제한(429)이면 스스로 다시 보내지 않고 "목록 다시 조회"를 기다립니다.
-    const reloadable =
+    return (
       list.source === 'backend' ||
       list.source === 'loading' ||
-      (list.source === 'error' && statusOf(list.error) !== 429);
-    if (reloadable && region !== open.region) open.load(0, region);
+      (list.source === 'error' && statusOf(list.error) !== 429)
+    );
+  }
+  function reloadForRegion(next: Pick<NoticeFilters, 'region' | 'query'>) {
+    const region = listRegion(next);
+    if (isOpenReloadable() && region !== open.region) open.load(0, region);
   }
   function selectRegion(region: Region) {
     keepMap.current = region !== open.region;
@@ -252,7 +261,9 @@ export function NoticeExplorer() {
           onClick={() => {
             resetFilters();
             matches.searchNow('');
-            if (!personal) reloadForRegion({ region: [], query: '' });
+            if (!personal && isOpenReloadable() && (open.region !== undefined || open.page !== 0)) {
+              open.load(0, undefined);
+            }
           }}
         >
           조건 초기화

@@ -9,6 +9,7 @@ import { ErrorFeedback, LoadingRows } from '../../shared/ui/Feedback';
 import { UnbornChildField } from '../../shared/ui/UnbornChildField';
 import { NumberInput } from './inputs';
 import {
+  asksPartner,
   awaitsDisposal,
   confirmationGroups,
   endsPartner,
@@ -17,7 +18,7 @@ import {
   todayInSeoul,
   type ConfirmationGroup,
 } from './model';
-import { FutureBirthDateFields, sectionFields } from './section-fields';
+import { FutureBirthDateFields, hasFutureBirthDateFields, sectionFields } from './section-fields';
 import type { ProfileSection } from './sections';
 import { needsReload, type ProfileSource } from './source';
 
@@ -81,6 +82,7 @@ interface EditorProps {
 
 function Editor({ source, base: loaded, section, question, onSaved, onReload }: EditorProps) {
   // 답변만 저장되고 확인일이 실패하면 저장된 응답에서 이어 갑니다.
+  const [initialBase] = useState(loaded);
   const [base, setBase] = useState(loaded);
   const [draft, setDraft] = useState(loaded);
   const [confirmed, setConfirmed] = useState(false);
@@ -169,9 +171,18 @@ function Editor({ source, base: loaded, section, question, onSaved, onReload }: 
     else send();
   }
 
+  const emptySpouse =
+    section === 'spouse' &&
+    !asksPartner(draft) &&
+    !hasFutureBirthDateFields(section, initialBase, draft);
   return (
     <form ref={form} aria-busy={busy || undefined} onSubmit={submit}>
-      <FutureBirthDateFields section={section} profile={draft} onChange={setDraft} />
+      <FutureBirthDateFields
+        section={section}
+        stored={initialBase}
+        profile={draft}
+        onChange={setDraft}
+      />
       <Fields profile={draft} retention={source.familyRetention} onChange={setDraft} />
       {section === 'household' && isUnbornEnabled() && (
         <>
@@ -250,11 +261,13 @@ function Editor({ source, base: loaded, section, question, onSaved, onReload }: 
           )}
         </ErrorFeedback>
       )}
-      <div className="form-actions">
-        <button className="button" type="submit" disabled={busy}>
-          저장
-        </button>
-      </div>
+      {!emptySpouse && (
+        <div className="form-actions">
+          <button className="button" type="submit" disabled={busy}>
+            저장
+          </button>
+        </div>
+      )}
       {asking && (
         <ConfirmDialog
           title="배우자 정보를 지울까요?"

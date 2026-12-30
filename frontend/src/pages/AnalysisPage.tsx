@@ -46,7 +46,12 @@ function NoticeAnalysis({ id }: { id: string }) {
     );
   }
   if (!notice.supplies.length) {
-    return <p className="note">확인된 공급 유형이 없어 분석할 수 없습니다.</p>;
+    return (
+      <>
+        <p className="analysis-notice">{notice.title}</p>
+        <p className="note">확인된 공급 유형이 없어 분석할 수 없습니다.</p>
+      </>
+    );
   }
   return (
     <AnalysisForm

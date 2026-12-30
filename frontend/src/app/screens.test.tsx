@@ -417,3 +417,60 @@ it('답변을 열지 않는 환경에서는 개인 API를 부르지 않는다', 
   await screen.findByText(/조회된 공고/);
   expect(requests.filter((request) => /guest|eligibility/.test(request))).toEqual([]);
 });
+
+it('자격 분석 공고 번호 조회는 앞뒤 공백을 허용하고 다듬어 이동한다', async () => {
+  const { user, router } = open('/analysis');
+  const input = await screen.findByLabelText('공고 번호');
+  await user.type(input, ' 1024 ');
+  await user.click(screen.getByRole('button', { name: '공고 불러오기' }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/analysis/1024'));
+});
+
+it('공급 유형이 없는 공고는 분석 링크 대신 안내를 보여주고 빈 문단을 남기지 않는다', async () => {
+  server.use(
+    http.get('/api/v1/announcements/1164', () =>
+      HttpResponse.json({
+        id: '1164',
+        title: '안산신길2 A-1블록 신혼희망타운',
+        region: 'GYEONGGI',
+        noticeDate: '2026-12-30',
+        officialUrl: 'https://www.applyhome.co.kr/',
+        sourceStatus: 'ACTIVE',
+        supplyTypes: [],
+        supplies: [],
+        schedules: [],
+        complexes: [
+          {
+            id: '1164',
+            name: '안산신길2 A-1블록',
+            housingModels: [
+              {
+                id: '5001',
+                name: '055.0000A',
+                exclusiveAreaM2: 55,
+                topPriceWon: 459140000,
+                supplyQuantities: [],
+              },
+            ],
+          },
+        ],
+        unassignedHousingModels: [],
+        missingFields: [],
+      }),
+    ),
+  );
+  const { router } = open('/notice/1164');
+  await screen.findByRole('heading', { level: 1, name: '안산신길2 A-1블록 신혼희망타운' });
+  expect(screen.queryByRole('link', { name: '내 자격 분석하기' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '자격 분석 화면 열기' })).toBeNull();
+  expect(screen.getByText(/확인된 공급 유형이 없어 자격 분석을 할 수 없습니다/)).toBeVisible();
+  expect(
+    [...document.querySelectorAll('main p')].filter(
+      (element) => !element.textContent?.trim() && element.children.length === 0,
+    ),
+  ).toEqual([]);
+
+  await router.navigate('/analysis/1164');
+  await screen.findByText('확인된 공급 유형이 없어 분석할 수 없습니다.');
+  expect(screen.getByText('안산신길2 A-1블록 신혼희망타운')).toBeVisible();
+});

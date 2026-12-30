@@ -33,10 +33,12 @@ export function filterNotices(
   search: NoticeSearch,
 ): AnnouncementSummary[] {
   // 지역으로 찾은 검색어는 서버가 이미 걸렀으므로 공고명과 다시 비교하지 않습니다.
-  const query = keywordRegion(search, search.query) ? '' : search.query.trim();
+  const query = keywordRegion(search, search.query)
+    ? ''
+    : search.query.trim().toLocaleLowerCase('ko');
   const filtered = items.filter((item) => {
     const region = regionName[item.region];
-    if (!`${item.title} ${region}`.includes(query)) return false;
+    if (!`${item.title} ${region}`.toLocaleLowerCase('ko').includes(query)) return false;
     if (search.region.length && !search.region.includes(region)) return false;
     return (
       !search.supply.length ||

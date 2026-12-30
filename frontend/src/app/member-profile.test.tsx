@@ -537,3 +537,14 @@ it.each([
   expect(bodies).toHaveLength(1);
   expect(await stored()).toMatchObject({ ...expected, spouse: { birthDate: '1991-02-03' } });
 });
+
+it('미혼이나 이혼 상태에서 배우자 정보 화면을 열면 저장 버튼을 숨기고 가구 정보 링크를 보여준다', async () => {
+  await api('/members/me/profile', 'PUT', { maritalStatus: 'SINGLE' });
+  openScreen('/profile/edit/spouse');
+  expect(await screen.findByText(/혼인 상태를 기혼이나 혼인 예정으로 고르면/)).toBeVisible();
+  expect(screen.getByRole('link', { name: '가구 정보 수정으로 이동' })).toHaveAttribute(
+    'href',
+    '/profile/edit/household',
+  );
+  expect(screen.queryByRole('button', { name: '저장' })).toBeNull();
+});
