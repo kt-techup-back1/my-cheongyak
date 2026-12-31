@@ -67,7 +67,7 @@ class RuleSetCatalogTest {
 
     @ParameterizedTest
     @EnumSource(FamilySupply.class)
-    void enablesVerifiedCommonFamilies(FamilySupply family) {
+    void enablesOnlyFamiliesVerifiedAgainstMunraeAndUnjeong(FamilySupply family) {
         var catalog = new RuleSetCatalog();
         var regulated = familySource(family, "SEOUL", RegulationStatus.REGULATED, LocalDate.of(2026, 11, 13));
         var unregulated = familySource(family, "GYEONGGI", RegulationStatus.NOT_REGULATED, LocalDate.of(2026, 10, 23));

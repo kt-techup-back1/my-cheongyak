@@ -730,8 +730,14 @@ class SupplyTypeAcceptanceTest {
         verifyCollectedFamily(2056, FamilySupply.NEWBORN, expected);
     }
 
+    @Test
+    void collectedNewlywedStaysUnverifiedEvenWithMarriageDate() {
+        marry(THREE_YEARS, false);
+        verifyCollectedFamily(2053, FamilySupply.NEWLYWED, Outcome.INPUT);
+    }
+
     @ParameterizedTest
-    @CsvSource({"2019-11-13, false, PASS", "2019-11-13, true, INPUT", "2023-11-13, , INPUT",
+    @CsvSource({"2019-11-13, false, PASS", "2019-11-13, true, INPUT", "2019-11-13, , INPUT",
             "2019-11-12, , FAIL", "2019-11-12, true, FAIL", "2023-11-13, false, PASS"})
     void collectedNewlywed(LocalDate marriedOn, Boolean remarried, Outcome expected) {
         spouse = new Spouse(new SpouseFacts(marriedOn, true, false, false, null, false, 0L,
