@@ -1,9 +1,12 @@
 package kr.co.mycheongyak.housing.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.housing.application.AnnouncementLineageService.ChangeCategory;
+import kr.co.mycheongyak.housing.application.AnnouncementLineageService.ConfirmedCorrection;
 import kr.co.mycheongyak.housing.persistence.Announcement;
 import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatch;
 import kr.co.mycheongyak.housing.persistence.AnnouncementImportBatchRepository;
+import kr.co.mycheongyak.housing.persistence.AnnouncementLineageRepository;
 import kr.co.mycheongyak.housing.persistence.AnnouncementRepository;
 import kr.co.mycheongyak.housing.persistence.ManualImportFence;
 import kr.co.mycheongyak.housing.persistence.NoticeComplex;
@@ -128,6 +131,10 @@ public class AnnouncementImportService {
     /**
      * event_key → 원천 날짜 필드. 파싱 실패로 슬롯이 빠진 경우 기존 일정을 지우지 않기 위해 씀.
      */
+    /** 정정 사건으로 보는 접수 일정. 계약·당첨 발표는 제외합니다(#236). */
+    private static final Set<String> RECEIPT_SCHEDULE_TYPES = Set.of(
+            "RECEIPT", "SPECIAL_RECEIPT", "PRIORITY_1_RECEIPT", "PRIORITY_2_RECEIPT");
+
     private static final Map<String, List<String>> SCHEDULE_SOURCE_DATE_FIELDS = Map.ofEntries(
         Map.entry("RECEIPT", List.of("RCEPT_BGNDE", "RCEPT_ENDDE",
             "SUBSCRPT_RCEPT_BGNDE", "SUBSCRPT_RCEPT_ENDDE")),
@@ -154,12 +161,14 @@ public class AnnouncementImportService {
      */
     private final TransactionTemplate transaction;
     private final ManualImportFence fence;
+    private final CorrectionOutbox corrections;
+    private final AnnouncementLineageRepository lineage;
 
     public AnnouncementImportService(AnnouncementRepository announcements, AnnouncementImportBatchRepository batches,
                                      NoticeComplexRepository complexes, NoticeHousingModelRepository models,
                                      NoticeSupplyRepository supplies, NoticeQuantityRepository quantities,
                                      NoticeScheduleRepository schedules, TransactionTemplate transaction) {
-        this(announcements, batches, complexes, models, supplies, quantities, schedules, transaction, null);
+        this(announcements, batches, complexes, models, supplies, quantities, schedules, transaction, null, null, null);
     }
 
     @Autowired
@@ -167,7 +176,8 @@ public class AnnouncementImportService {
                                      NoticeComplexRepository complexes, NoticeHousingModelRepository models,
                                      NoticeSupplyRepository supplies, NoticeQuantityRepository quantities,
                                      NoticeScheduleRepository schedules, TransactionTemplate transaction,
-                                     ManualImportFence fence) {
+                                     ManualImportFence fence, CorrectionOutbox corrections,
+                                     AnnouncementLineageRepository lineage) {
         this.fence = fence;
         this.announcements = announcements;
         this.batches = batches;
@@ -177,6 +187,8 @@ public class AnnouncementImportService {
         this.quantities = quantities;
         this.schedules = schedules;
         this.transaction = transaction;
+        this.corrections = corrections;
+        this.lineage = lineage;
     }
 
     /** 관리자가 공식 근거로 확인한 공고 전체 취소를 반영합니다. */
@@ -542,6 +554,7 @@ public class AnnouncementImportService {
             Announcement saved = announcements.save(created);
             // 단지·주택형·공급·수량·일정은 공고 ID가 생긴 뒤에 연결함.
             syncChildren(saved, notice, outcome, authoritativeFacts);
+            linkLineageCorrection(source, notice, saved, outcome);
             return recordedNotice(key, saved, Change.INSERTED);
         }
 
@@ -555,15 +568,13 @@ public class AnnouncementImportService {
         // 판정 지문이 같아도(재등장 포함) COMPLETE면 관계(빈 단지·0 수량·보존 일정 공급 연결)를 다시 맞추고,
         // 그 밖의 결과는 명시 단지만 반영함. 지문 밖 공개 단지·좌표 변경은 조회 revision만 올림(G4-CHATGPT-01·FINAL-01B).
         boolean publicComplexChanged = false;
-        // TODO(강영훈, #236): 청약 신청에 영향을 주는 값이 바뀌면 정정 사건을 기록합니다.
-        //   - 대상은 전체 수집에서 확인된 일정·분양가·공급 세대수 변경이며, 같은 트랜잭션에서 정정 Outbox에 남깁니다.
-        //   - 부분 수집은 기록하지 않습니다. 오탈자뿐인지는 현재 데이터로 판별할 수 없으므로 이를 추론하는 필터를 두지 않습니다(07 구현 명세 "오탈자 판별의 한계").
-        //   - 원천의 정정 근거 없이 지문만 바뀐 수집(제목·주소 등)은 기록하지 않습니다(07 구현 명세).
-        //   - 사건 근거는 evidenceAuthority=원천 구분, evidenceReference=`value-change:{공고ID}:{새 revision}`입니다. revision을 올린 같은 트랜잭션에서 한 건만 기록합니다(07 구현 명세 "정정 사건 식별 기준").
-        //   - 수집 배치 증거 ID는 공고별 쓰기가 끝난 뒤에 생겨 쓰지 않습니다.
-        //   - 값이 있던 항목의 변경과, 원천이 비워 둔 것으로 기록된 항목의 채움(최초 수집 제외)을 기록합니다. 먼저 MissingField에 구조화된 종류(SOURCE_OMITTED 등)를 추가해야 채움을 구분할 수 있습니다.
-        //   - 수집 보강(부분 수집·해석 불가였던 항목)과 원천 근거 없는 지문 변경은 기록하지 않습니다.
-        //   - 취소가 확정된(CANCELED_CONFIRMED) 공고에는 정정 사건을 만들지 않습니다(#235·#187 기준).
+        // TODO(강영훈, #236): 원천이 비워 둔 핵심 정보가 뒤늦게 채워지면 정정 사건으로 기록합니다.
+        //   - MissingField에 SOURCE_OMITTED·COLLECTION_INCOMPLETE·UNPARSEABLE 종류를 추가한 뒤에만 채움을 구분합니다.
+        //   - 최초 수집은 기준값입니다. 부분 수집·해석 실패로 비어 있던 값의 채움은 수집 보강이라 기록하지 않습니다.
+        List<ChangeCategory> valueChanges = List.of();
+        if (canRecordValueChange(announcement, outcome) && contentChanged) {
+            valueChanges = detectValueChanges(announcement.id(), notice);
+        }
         if (contentChanged) {
             applyContent(announcement, notice, fingerprint);
             syncChildren(announcement, notice, outcome, authoritativeFacts);
@@ -578,17 +589,229 @@ public class AnnouncementImportService {
         if (!contentChanged && !reappearedFromMissing && !publicComplexChanged && !regulatedAreaChanged) {
             announcement.markSeen(seenAt);
             announcements.save(announcement);
+            linkLineageCorrection(source, notice, announcement, outcome);
             return recordedNotice(key, announcement, Change.UNCHANGED);
         }
 
         // 내용·상태·공개 단지 정보·규제지역 값 중 하나라도 바뀌면 revision과 updated_at을 함께 올림.
-        // 단순 좌표 보강은 정정 사건이 아니며, 정정 Outbox는 확정 근거가 있을 때 AnnouncementLineageService만 기록함.
+        // 단순 좌표 보강은 정정 사건이 아닙니다. 확인된 일정·분양가·공급 세대수 변경만 Outbox에 기록합니다.
         String nextStatus = reappearedFromMissing ? "ACTIVE" : announcement.sourceStatus();
         announcement.applyState(nextStatus, announcement.cancellationEvidence(),
             announcement.revision() + 1L, seenAt);
         announcement.markSeen(seenAt);
         announcements.save(announcement);
+        recordValueChangeCorrection(announcement, valueChanges);
+        linkLineageCorrection(source, notice, announcement, outcome);
         return recordedNotice(key, announcement, Change.REVISED);
+    }
+
+    /** 전체 수집에서 확인된 값이 바뀐 경우만 정정 사건 후보로 봅니다. */
+    private static boolean canRecordValueChange(Announcement announcement, Outcome outcome) {
+        return outcome == Outcome.COMPLETE
+                && !"CANCELED_CONFIRMED".equals(announcement.sourceStatus())
+                && announcement.supersededByAnnouncementId() == null;
+    }
+
+    /**
+     * 덮어쓰기 전 DB 값과 이번 수집 값을 비교합니다. 이전에 확인된 값이 달라진 항목만 반환합니다.
+     * 비어 있던 값이 채워지는 경우는 2단계(채움 기록)에서 다룹니다.
+     */
+    private List<ChangeCategory> detectValueChanges(long announcementId, Notice notice) {
+        var categories = new ArrayList<ChangeCategory>();
+        if (receiptScheduleChanged(announcementId, notice)) {
+            categories.add(ChangeCategory.SCHEDULE);
+        }
+        if (confirmedPriceChanged(announcementId, notice)) {
+            categories.add(ChangeCategory.PRICE);
+        }
+        if (confirmedSupplyVolumeChanged(announcementId, notice)) {
+            categories.add(ChangeCategory.SUPPLY_VOLUME);
+        }
+        return List.copyOf(categories);
+    }
+
+    private boolean receiptScheduleChanged(long announcementId, Notice notice) {
+        Map<String, NoticeSchedule> stored = new HashMap<>();
+        for (NoticeSchedule schedule : schedules.findByAnnouncementId(announcementId)) {
+            stored.put(schedule.eventKey(), schedule);
+        }
+        Set<String> incomingKeys = new LinkedHashSet<>();
+        for (ScheduleSlot slot : notice.schedules()) {
+            if (slot.key() == null || slot.key().isBlank() || !isReceiptSchedule(slot.type())) {
+                continue;
+            }
+            incomingKeys.add(slot.key());
+            NoticeSchedule previous = stored.get(slot.key());
+            if (previous == null || !hasConfirmedSchedule(previous)) {
+                continue;
+            }
+            if (!Objects.equals(previous.startsOn(), slot.startsOn())
+                    || !Objects.equals(previous.endsOn(), slot.endsOn())) {
+                return true;
+            }
+        }
+        for (NoticeSchedule previous : stored.values()) {
+            if (isReceiptSchedule(previous.type()) && hasConfirmedSchedule(previous)
+                    && !incomingKeys.contains(previous.eventKey())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isReceiptSchedule(String type) {
+        return type != null && RECEIPT_SCHEDULE_TYPES.contains(toStoredScheduleType(type));
+    }
+
+    private static boolean hasConfirmedSchedule(NoticeSchedule schedule) {
+        return schedule.startsOn() != null || schedule.endsOn() != null;
+    }
+
+    private boolean confirmedPriceChanged(long announcementId, Notice notice) {
+        Map<String, NoticeHousingModel> stored = new HashMap<>();
+        for (NoticeHousingModel model : models.findByAnnouncementId(announcementId)) {
+            stored.put(model.modelKey(), model);
+        }
+        for (Model model : notice.models()) {
+            if (model.modelKey() == null || model.modelKey().isBlank()) {
+                continue;
+            }
+            NoticeHousingModel previous = stored.get(model.modelKey());
+            if (previous == null || previous.topPriceWon() == null) {
+                continue;
+            }
+            if (!Objects.equals(previous.topPriceWon(), model.topPriceWon())) {
+                return true;
+            }
+            stored.remove(model.modelKey());
+        }
+        for (NoticeHousingModel previous : stored.values()) {
+            if (previous.topPriceWon() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean confirmedSupplyVolumeChanged(long announcementId, Notice notice) {
+        Map<String, Long> supplyIdsByType = new HashMap<>();
+        for (NoticeSupply supply : supplies.findByAnnouncementId(announcementId)) {
+            supplyIdsByType.put(supply.type(), supply.id());
+        }
+        Map<String, Long> modelIdsByKey = new HashMap<>();
+        for (NoticeHousingModel model : models.findByAnnouncementId(announcementId)) {
+            modelIdsByKey.put(model.modelKey(), model.id());
+        }
+        Map<NoticeQuantity.Key, NoticeQuantity> stored = new HashMap<>();
+        for (NoticeQuantity quantity : quantities.findByAnnouncementId(announcementId)) {
+            stored.put(new NoticeQuantity.Key(quantity.housingModelId(), quantity.supplyId()), quantity);
+        }
+        Set<NoticeQuantity.Key> compared = new LinkedHashSet<>();
+        for (Model model : notice.models()) {
+            Long modelId = model.modelKey() == null ? null : modelIdsByKey.get(model.modelKey());
+            if (modelId == null) {
+                continue;
+            }
+            for (Map.Entry<String, String> field : SOURCE_FIELD_TO_SUPPLY_TYPE.entrySet()) {
+                Long supplyId = supplyIdsByType.get(field.getValue());
+                if (supplyId == null) {
+                    continue;
+                }
+                NoticeQuantity.Key quantityKey = new NoticeQuantity.Key(modelId, supplyId);
+                NoticeQuantity previous = stored.get(quantityKey);
+                if (previous == null || !"CONFIRMED".equals(previous.status()) || previous.householdCount() == null) {
+                    continue;
+                }
+                compared.add(quantityKey);
+                Integer incoming = model.sourceSupplyCounts().get(field.getKey());
+                if (!Objects.equals(previous.householdCount(), incoming)) {
+                    return true;
+                }
+            }
+        }
+        for (Map.Entry<NoticeQuantity.Key, NoticeQuantity> entry : stored.entrySet()) {
+            NoticeQuantity previous = entry.getValue();
+            if (!compared.contains(entry.getKey()) && "CONFIRMED".equals(previous.status())
+                    && previous.householdCount() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void recordValueChangeCorrection(Announcement announcement, List<ChangeCategory> categories) {
+        if (corrections == null || categories.isEmpty()
+                || "CANCELED_CONFIRMED".equals(announcement.sourceStatus())
+                || announcement.supersededByAnnouncementId() != null) {
+            return;
+        }
+        corrections.record(new ConfirmedCorrection(
+                announcement.id(),
+                announcement.revision(),
+                false,
+                announcement.source(),
+                "value-change:" + announcement.id() + ":" + announcement.revision(),
+                categories.contains(ChangeCategory.SCHEDULE),
+                categories,
+                null));
+    }
+
+    /**
+     * 원천이 이전 공고 번호를 준 정정공고를 계보로 연결하고, 전체 수집이면 정정 사건을 남깁니다.
+     * 원본이 아직 없으면 정정본만 저장하고 연결은 다음 수집으로 미룹니다.
+     */
+    private void linkLineageCorrection(String source, Notice notice, Announcement current, Outcome outcome) {
+        if (lineage == null || outcome != Outcome.COMPLETE || notice.recruitment() == null
+                || "CANCELED_CONFIRMED".equals(current.sourceStatus())
+                || current.supersededByAnnouncementId() != null) {
+            return;
+        }
+        String before = notice.recruitment().beforeSourceNoticeNo();
+        if (before == null || before.isBlank() || current.region() == null) {
+            return;
+        }
+        Optional<Announcement> previous = findPreviousNotice(source, before, notice.key().noticeNo(), current.region());
+        if (previous.isEmpty() || previous.get().id().equals(current.id())) {
+            return;
+        }
+        Announcement prior = previous.get();
+        if (!Objects.equals(prior.source(), current.source()) || !Objects.equals(prior.region(), current.region())
+                || prior.supersededByAnnouncementId() != null) {
+            return;
+        }
+        boolean linked = lineage.link(prior.source(), prior.region(), prior.id(), current.id());
+        if (!linked || corrections == null) {
+            return;
+        }
+        List<ChangeCategory> categories = detectValueChanges(prior.id(), notice);
+        corrections.record(new ConfirmedCorrection(
+                current.id(),
+                current.revision(),
+                true,
+                current.source(),
+                "lineage:" + before + ":" + notice.key().houseManageNo(),
+                categories.contains(ChangeCategory.SCHEDULE),
+                categories.isEmpty() ? null : categories,
+                null));
+    }
+
+    private Optional<Announcement> findPreviousNotice(String source, String beforeSourceNoticeNo, String noticeNo,
+                                                      String region) {
+        for (String candidate : sourceWithAliases(source)) {
+            Optional<Announcement> sameNoticeNo = announcements.findBySourceAndHouseManageNoAndNoticeNo(
+                    candidate, beforeSourceNoticeNo, noticeNo);
+            if (sameNoticeNo.isPresent() && region.equals(sameNoticeNo.get().region())) {
+                return sameNoticeNo;
+            }
+            if (!beforeSourceNoticeNo.equals(noticeNo)) {
+                Optional<Announcement> sameManageNo = announcements.findBySourceAndHouseManageNoAndNoticeNo(
+                        candidate, beforeSourceNoticeNo, beforeSourceNoticeNo);
+                if (sameManageNo.isPresent() && region.equals(sameManageNo.get().region())) {
+                    return sameManageNo;
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     private Optional<Announcement> findPromotedLh(Notice notice) {

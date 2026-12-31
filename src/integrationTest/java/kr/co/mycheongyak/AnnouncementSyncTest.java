@@ -3313,6 +3313,7 @@ class AnnouncementSyncTest {
      * FK 때문에 하위 테이블부터 지움.
      */
     private void clearAnnouncementTables() {
+        jdbc.update("delete from correction_incident_outbox");
         jdbc.update("delete from housing_model_supply");
         jdbc.update("delete from announcement_schedule");
         jdbc.update("delete from housing_model");
