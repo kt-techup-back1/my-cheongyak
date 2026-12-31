@@ -79,7 +79,7 @@ class ProfileFieldRoundTripIntegrationTest {
              "householdAssetsWon":3300,"realEstateAssetsWon":3400,"carValueWon":3500,"dualIncome":true,
              "youthStatus":"EMPLOYED","graduatedOn":"2011-02-01","monthlyParentIncomeWon":3600,
              "parentAssetsWon":3700,"supportStatus":"NONE",
-             "spouse":{"marriedOn":"2015-05-05","sameResidentRegisterAsApplicant":true,"ownsHome":false,
+             "spouse":{"marriedOn":"2015-05-05","remarriedToSamePerson":false,"sameResidentRegisterAsApplicant":true,"ownsHome":false,
                  "ownedHomePreviously":true,"disposedHomeOn":"2013-01-01","hasWinningHistory":true,
                  "hasDisqualifiedWinCancellation":true,"disqualifiedWonOn":"2012-01-01",
                  "winningHistory":[{"wonOn":"2011-01-01","type":"APT"}],"monthlyIncomeWon":4100,
@@ -119,6 +119,7 @@ class ProfileFieldRoundTripIntegrationTest {
         var answers = reader.findMemberAnswers(id).orElseThrow();
         assertThat(answers.applicant().paidIncomeTaxForFiveYears()).isTrue();
         assertThat(answers.spouse().facts().paidIncomeTaxForFiveYears()).isFalse();
+        assertThat(answers.spouse().facts().remarriedToSamePerson()).isFalse();
         assertThat(answers.household().getFirst().facts().ownsHomePreviously()).isTrue();
         assertThat(saved.at("/ownedHomes/1/ownerMemberKey")).isEqualTo(saved.at("/household/0/memberKey"));
         assertThat(jdbc.queryForObject("select paid_income_tax_for_five_years from member_profile where member_id = ?",

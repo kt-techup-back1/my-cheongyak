@@ -12,7 +12,7 @@ final class ProfileReplacementInput {
             "householdOwnedHomeCount", "ownedHomesComplete", "ownedHomes", "monthlyApplicantIncomeWon",
             "unbornChildCount", "isSingleParentHousehold", "employmentStartedOn", "totalEmploymentMonths",
             "household", "winningHistory", "spouse", "hasDisqualifiedWinCancellation", "disqualifiedWonOn");
-    private static final Set<String> PARTNER = Set.of("sameResidentRegisterAsApplicant", "ownedHomePreviously",
+    private static final Set<String> PARTNER = Set.of("remarriedToSamePerson", "sameResidentRegisterAsApplicant", "ownedHomePreviously",
             "disposedHomeOn", "hasWinningHistory", "winningHistory", "monthlyIncomeWon", "paidIncomeTaxForFiveYears",
             "hasDisqualifiedWinCancellation", "disqualifiedWonOn");
     private static final Set<String> MEMBER = Set.of("ownsHomePreviously", "disposedHomeOn", "sameResidentRegister",
@@ -98,7 +98,7 @@ final class ProfileReplacementInput {
             var previous = before.path("spouse");
             if (!"ALONE".equals(before.path("applyingWith").asString("ALONE"))) {
                 // 명의만 바꾸는 경우 배우자의 법적 세대 정보와 통장은 생략해도 유지합니다.
-                preserve(previous, partner, Set.of("marriedOn", "ownsHome", "ownedHomePreviously", "disposedHomeOn",
+                preserve(previous, partner, Set.of("marriedOn", "remarriedToSamePerson", "ownsHome", "ownedHomePreviously", "disposedHomeOn",
                         "sameResidentRegisterAsApplicant", "winningHistory", "hasWinningHistory"));
             }
             preserve(previous, partner, Set.of("subscriptionAccount"));

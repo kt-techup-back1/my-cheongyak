@@ -22,13 +22,22 @@ record FamilyEligibilityPolicy(ReferenceDatePolicy policy) {
     }
 
     Check evaluate(FamilySupply supply, ProfileAnswersSnapshot profile, ApplicantRole role) {
+        return evaluate(supply, profile, role, false);
+    }
+
+    Check evaluate(FamilySupply supply, ProfileAnswersSnapshot profile, ApplicantRole role, boolean commonRules) {
         // 두 명의가 공유하는 혼인 사건은 자녀 목록의 완성 여부와 독립적으로 평가한다.
         if (supply == FamilySupply.NEWLYWED) {
             var spouse = profile.spouse() == null ? null : profile.spouse().facts();
             if (role == ApplicantRole.SPOUSE && spouse == null) {
                 return pending("NOT_ANSWERED");
             }
-            return policy.newlywed(profile.maritalStatus(), spouse == null ? null : spouse.marriedOn());
+            var marriage = policy.newlywed(profile.maritalStatus(), spouse == null ? null : spouse.marriedOn());
+            if (commonRules && "MET".equals(marriage.status()) && !Boolean.FALSE.equals(spouse.remarriedToSamePerson())) {
+                return new Check(marriage.group(), "UNKNOWN", false, "NOT_ANSWERED",
+                        "현재 배우자와 이혼 후 재혼했다면 이전 혼인기간을 합산해 공고일 기준 7년 이내인지 확인하세요.");
+            }
+            return marriage;
         }
         if (!role.sharesHousehold(profile, policy.date())) {
             return pending(profile.spouse() == null ? "NOT_ANSWERED" : "RULE_NOT_VERIFIED");
