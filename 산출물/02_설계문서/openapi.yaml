@@ -2061,7 +2061,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        birthDate: {type: string, format: date, nullable: true, description: '생년월일. 저장 요청에 미래 날짜(KST 기준)를 넣으면 400입니다.'}
+        birthDate: {type: string, format: date, nullable: true, description: '생년월일. 비회원 저장 요청은 0001~9999년만 허용하며 미래 날짜(KST 기준)를 넣으면 400입니다.'}
         isHouseholder: {type: boolean, nullable: true}
         ownsHome: {type: boolean, nullable: true}
         ownedHomePreviously: {type: boolean, nullable: true}
@@ -2210,9 +2210,10 @@ components:
             qualifyingIncomeTaxPaymentYears:
               type: integer
               minimum: 0
+              maximum: 2147483647
               nullable: true
               deprecated: true
-      description: 후속 MVP 입력입니다. 질문 유형(필수 선택형·사실형 선택형·선택 입력형)과 항목별 규칙은 서비스 기획서 "프로필 질문 정책"을 따릅니다. 키 생략과 null은 모두 미입력이며 0·false와 구분합니다. '잘 모르겠어요' 선택지는 두지 않습니다. 첫 통합 v1 형식으로 저장한 답변의 null도 미입력으로 분석합니다(청약 규칙 "미입력과 하위 호환"). v1 답변의 통장은 종류로 보유 여부를 정하고, recognizedAmountWon은 예치금(depositWon)으로 바꾸지 않습니다.
+      description: 후속 MVP 입력입니다. 비회원 저장 요청에서 subscriptionAccount.qualifyingJoinedOn은 0001~9999년만 허용합니다. 질문 유형(필수 선택형·사실형 선택형·선택 입력형)과 항목별 규칙은 서비스 기획서 "프로필 질문 정책"을 따릅니다. 키 생략과 null은 모두 미입력이며 0·false와 구분합니다. '잘 모르겠어요' 선택지는 두지 않습니다. 첫 통합 v1 형식으로 저장한 답변의 null도 미입력으로 분석합니다(청약 규칙 "미입력과 하위 호환"). v1 답변의 통장은 종류로 보유 여부를 정하고, recognizedAmountWon은 예치금(depositWon)으로 바꾸지 않습니다.
     GuestDraft:
       type: object
       required:

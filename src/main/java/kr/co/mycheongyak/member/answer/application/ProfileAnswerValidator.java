@@ -30,6 +30,8 @@ public class ProfileAnswerValidator {
 
     public void validateGuest(JsonNode answers) {
         validate("GuestAnswers", answers);
+        GuestAnswerDate.parse(answers.path("birthDate"));
+        GuestAnswerDate.parse(answers.path("subscriptionAccount").path("qualifyingJoinedOn"));
         // 회원 저장과 같은 규칙: 본인만 신청하면 배우자의 제58조 답변은 받지 않습니다.
         var spouse = answers.path("spouse");
         if ("ALONE".equals(answers.path("applyingWith").asString("ALONE"))

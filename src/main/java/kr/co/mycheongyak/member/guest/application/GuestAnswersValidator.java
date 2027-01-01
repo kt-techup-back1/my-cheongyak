@@ -1,6 +1,7 @@
 package kr.co.mycheongyak.member.guest.application;
 
 import kr.co.mycheongyak.common.ApiException;
+import kr.co.mycheongyak.member.answer.application.GuestAnswerDate;
 import kr.co.mycheongyak.member.answer.application.ResidenceValidator;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -8,7 +9,6 @@ import tools.jackson.databind.JsonNode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.format.DateTimeParseException;
 import java.util.Set;
 
 /**
@@ -66,14 +66,14 @@ public class GuestAnswersValidator {
             throw ApiException.invalidRequest();
         }
         keys(root, "birthDate", "residence", "subscriptionAccount", "firstTimeBuyer");
-        var birthDate = date(root.path("birthDate"));
+        var birthDate = GuestAnswerDate.parse(root.path("birthDate"));
         if (birthDate != null && birthDate.isAfter(LocalDate.now(clock.withZone(SEOUL)))) {
             throw ApiException.invalidRequest();
         }
         var account = root.path("subscriptionAccount");
         keys(account, "type", "qualifyingJoinedOn", "recognizedAmountWon");
         oneOf(account.path("type"), ACCOUNT_TYPES);
-        date(account.path("qualifyingJoinedOn"));
+        GuestAnswerDate.parse(account.path("qualifyingJoinedOn"));
         amount(account.path("recognizedAmountWon"), Long.MAX_VALUE);
         var firstTime = root.path("firstTimeBuyer");
         keys(firstTime, "qualifyingIncomeTaxPaymentYears");
@@ -95,32 +95,6 @@ public class GuestAnswersValidator {
 
     private static void oneOf(JsonNode value, Set<String> options) {
         if (!value.isMissingNode() && !value.isNull() && (!value.isString() || !options.contains(value.asString()))) {
-            throw ApiException.invalidRequest();
-        }
-    }
-
-    private static String optionalText(JsonNode value, String pattern) {
-        if (value.isMissingNode() || value.isNull()) {
-            return null;
-        }
-        if (!value.isString() || !value.asString().matches(pattern)) {
-            throw ApiException.invalidRequest();
-        }
-        return value.asString();
-    }
-
-    private static LocalDate date(JsonNode value) {
-        String text = optionalText(value, "[0-9]{4}-[0-9]{2}-[0-9]{2}");
-        if (text == null) {
-            return null;
-        }
-        try {
-            LocalDate date = LocalDate.parse(text);
-            if (date.getYear() == 0) {
-                throw ApiException.invalidRequest();
-            }
-            return date;
-        } catch (DateTimeParseException ex) {
             throw ApiException.invalidRequest();
         }
     }

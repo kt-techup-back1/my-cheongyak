@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -333,13 +334,35 @@ class GuestDraftImportIntegrationTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void confirmationDateWithoutFactsLeavesDraftUntouched(boolean existing) throws Exception {
+        assertRejectedImportPreservesState(existing, JSON.readTree("""
+                {"factConfirmationDates":{"housingConfirmedOn":"2026-01-01"}}
+                """));
+    }
+
+    static Stream<Arguments> legacyOutOfRangeDrafts() {
+        return Stream.of(
+                "{\"birthDate\":\"0000-01-01\"}",
+                "{\"birthDate\":\"-0001-01-01\"}",
+                "{\"subscriptionAccount\":{\"qualifyingJoinedOn\":\"0000-01-01\"}}",
+                "{\"subscriptionAccount\":{\"qualifyingJoinedOn\":\"+10000-01-01\"}}",
+                "{\"firstTimeBuyer\":{\"qualifyingIncomeTaxPaymentYears\":2147483648}}")
+                .flatMap(body -> Stream.of(Arguments.of(false, body), Arguments.of(true, body)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("legacyOutOfRangeDrafts")
+    void rejectsLegacyOutOfRangeDraftWithoutConsumingIt(boolean existing, String body) throws Exception {
+        var answers = (ObjectNode) JSON.readTree(body);
+        answers.put("ownsHome", false);
+        assertRejectedImportPreservesState(existing, answers);
+    }
+
+    private void assertRejectedImportPreservesState(boolean existing, JsonNode answers) throws Exception {
         var member = member();
         if (existing) {
             seedProfile(member, 0);
         }
-        var answers = JSON.readTree("""
-                {"factConfirmationDates":{"housingConfirmedOn":"2026-01-01"}}
-                """);
+        // 저장된 초안의 이관 검증을 위해 새 요청의 입력 검사를 거치지 않습니다.
         var token = drafts.create(new GuestAnswers(answers), null).token();
         var before = state(member);
 
