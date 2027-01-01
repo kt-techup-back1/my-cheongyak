@@ -96,6 +96,27 @@ class KakaoAddressGeocoderTest {
         assertThat(requests).singleElement().asString().contains("query=서울특별시 동대문구 청량리동 199 ");
     }
 
+    @Test
+    void jibunWithDistrictOrBlockIsSearchedByItsLotNumber() {
+        addressBody = page(address("REGION_ADDR", "경기 의정부시 고산동 536", "127.099", "37.734"));
+
+        assertThat(geocoder().locate(new Query("경기도",
+                "경기도 의정부시 고산동 536번지 일원 의정부법조타운 공공주택지구 내 S3블록",
+                "의정부법조타운지구 S3블록 공공분양주택"))).isEqualTo(located("37.734000", "127.099000"));
+        assertThat(requests).singleElement().asString().contains("query=경기도 의정부시 고산동 536 ");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "경기도 의정부시 고산동 536번지 인근 의정부법조타운 공공주택지구 내 S3블록",
+            "경기도 의정부시 고산동 536, 537번지 일원 의정부법조타운 공공주택지구 내 S3블록"})
+    void jibunWithNearbyOrMultipleLotNumbersSkipsAddressSearch(String raw) {
+        addressBody = page(address("REGION_ADDR", "경기 의정부시 고산동 536", "127.099", "37.734"));
+
+        assertThat(geocoder().locate(new Query("경기도", raw, "의정부법조타운지구 S3블록"))).isEqualTo(UNRESOLVED);
+        assertThat(requests).noneMatch(request -> request.contains("address.json"));
+    }
+
     @ParameterizedTest
     @CsvSource({"REGION", "ROAD"})
     void representativePointOfAnAreaOrRoadIsNotAPosition(String type) {
@@ -262,6 +283,9 @@ class KakaoAddressGeocoderTest {
                 "경기도 수원시 권선구 금곡동, 당수동 일원 수원당수 공공주택지구 내 B-3블록", "수원당수지구 B-3블록 공공분양주택")))
                 .isEqualTo(UNRESOLVED);
         assertThat(geocoder().locate(new Query("경기도", "경기도 하남시 감일동", "감일 1·2단지"))).isEqualTo(UNRESOLVED);
+        assertThat(geocoder().locate(new Query("경기도",
+                "경기도 의정부시 고산동 536번지, 고산동 698번지 의정부법조타운 공공주택지구 내 S3블록",
+                "의정부법조타운지구 S3블록"))).isEqualTo(UNRESOLVED);
         assertThat(requests).isEmpty();
     }
 

@@ -30,15 +30,29 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
     private static final String NUMBER = "\\d+(?:-\\d+)?";
     private static final String BEFORE = "(?<![가-힣0-9])";
     private static final String AFTER = "(?![가-힣0-9-])(?![.·]\\d)";
-    private static final Pattern NUMBERED = Pattern.compile(
-            BEFORE + "(?:" + ROAD + " |" + LOCALITY_NAME + " (?:산 ?)?)" + NUMBER + AFTER);
+    private static final String JIBUN_AFTER =
+            "(?:(?![가-힣0-9-])(?![.·]\\d)|(?=번지|(?:외|등) ?\\d{1,5} ?필지|일원|일대))";
+    private static final Pattern NUMBERED = Pattern.compile(BEFORE + "(?:" + ROAD + " " + NUMBER + AFTER
+            + "|" + LOCALITY_NAME + " (?:산 ?)?" + NUMBER + JIBUN_AFTER + ")");
     private static final Pattern ENDS_WITH_NUMBER = Pattern.compile(
             "(?:^| )(?:" + ROAD + " |" + LOCALITY_NAME + " (?:산 ?)?)" + NUMBER + "$");
     private static final Pattern ROAD_NUMBER = Pattern.compile(BEFORE + ROAD + " " + NUMBER + AFTER);
+    private static final Pattern JIBUN_NUMBER = Pattern.compile(
+            BEFORE + LOCALITY_NAME + " (?:산 ?)?" + NUMBER + JIBUN_AFTER);
     /** 건물번호 뒤에 덧붙인 단지명입니다. '10 ~ 20'이나 '10 인근'의 번호는 공고의 위치라고 볼 수 없어 제외합니다. */
     private static final Pattern TRAILING_NAME = Pattern.compile(
             "^[ ,]+(?!(?:인근|부근|주변|옆|앞|뒤|[동서남북앞뒤][쪽측편]|맞은편|건너편|일원|일대|및|외|등)(?![가-힣]))"
                     + "[가-힣A-Za-z]");
+    /** 지번 뒤에 붙는 필지·일원 표현입니다. '외 537번지'처럼 다른 지번이 이어지면 떼지 않습니다. */
+    private static final Pattern JIBUN_SUFFIX = Pattern.compile(
+            "^(?: ?번지)?(?: ?(?:외|등)(?: ?\\d{1,5} ?필지|(?!(?: ?,? ?)\\d)))?(?: ?(?:일원|일대|일부|지상|지하))?");
+    /** 지번 뒤 부기가 택지지구·구역·블록 설명인지 확인합니다. 일반 단지명이나 동·호는 제외합니다. */
+    private static final Pattern JIBUN_DISTRICT_OR_BLOCK = Pattern.compile(
+            "(?:지구|구역|신도시|블록|블럭|(?i:BL)(?![A-Za-z]))");
+    /** 지번 뒤 지구·블록 부기에 다른 지번·범위·인접 표현이 섞여 있으면 대표 좌표로 쓰지 않습니다. */
+    private static final Pattern JIBUN_TAIL_DISQUALIFIER = Pattern.compile(
+            "\\d ?번지|~|(?:^|[ ,])\\d{1,5}(?:-\\d{1,5})?$"
+                    + "|(?<![가-힣])(?:인근|부근|주변|맞은편|건너편|[동서남북앞뒤][쪽측편]|앞|뒤|옆)(?![가-힣])");
     private static final Pattern LOCALITIES = Pattern.compile(BEFORE + LOCALITY_NAME + "(?![가-힣0-9])");
     private static final Pattern BLOCKS = Pattern.compile(
             "(?<![A-Za-z0-9-])[A-Za-z]{0,3}-?\\d+(?:-\\d+)? ?(?:블록|블럭|단지|(?i:BL)(?![A-Za-z]))");
@@ -66,11 +80,28 @@ record NoticeAddress(String text, String sido, String sigungu, String eupMyeon, 
                 eupMyeon == null ? find(DONG, after, 1) : find(EUP_MYEON, after, 2));
     }
 
-    /** 도로명 건물번호 뒤에 단지명을 덧붙인 주소에서 단지명을 뺍니다. 지번 주소와 '인근' 같은 표현은 그대로 둡니다. */
+    /** 도로명 건물번호 뒤의 단지명이나 단일 지번 뒤의 지구·블록 부기를 뺍니다. 인접·범위·일반 단지명은 그대로 둡니다. */
     NoticeAddress withoutTrailingName() {
+        if (listsSeveralPlaces() || NUMBERED.matcher(text).results().count() != 1) {
+            return this;
+        }
         var road = ROAD_NUMBER.matcher(text);
-        return road.find() && TRAILING_NAME.matcher(text.substring(road.end())).find()
-                ? new NoticeAddress(text.substring(0, road.end()), sido, sigungu, eupMyeon, locality) : this;
+        if (road.find() && TRAILING_NAME.matcher(text.substring(road.end())).find()) {
+            return new NoticeAddress(text.substring(0, road.end()), sido, sigungu, eupMyeon, locality);
+        }
+        var jibun = JIBUN_NUMBER.matcher(text);
+        if (jibun.find() && hasDroppableJibunTail(text.substring(jibun.end()))) {
+            return new NoticeAddress(text.substring(0, jibun.end()), sido, sigungu, eupMyeon, locality);
+        }
+        return this;
+    }
+
+    private static boolean hasDroppableJibunTail(String tail) {
+        var suffix = JIBUN_SUFFIX.matcher(tail);
+        String afterSuffix = suffix.find() ? tail.substring(suffix.end()) : tail;
+        return TRAILING_NAME.matcher(afterSuffix).find()
+                && JIBUN_DISTRICT_OR_BLOCK.matcher(afterSuffix).find()
+                && !JIBUN_TAIL_DISQUALIFIER.matcher(afterSuffix).find();
     }
 
     /** 도로명 건물번호나 지번 하나로 끝나는 주소입니다. 블록·동까지만 있으면 대표 지점만 나오므로 조회하지 않습니다. */

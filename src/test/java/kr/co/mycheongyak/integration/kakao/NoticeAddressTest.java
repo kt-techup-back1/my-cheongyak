@@ -69,6 +69,45 @@ class NoticeAddressTest {
         assertThat(NoticeAddress.parse(raw).withoutTrailingName().text()).isEqualTo(expected);
     }
 
+    /** 지번 뒤의 부기가 택지지구·구역·블록 설명일 때만 뺍니다. 인접·범위·복수 지번·일반 단지명은 그대로 둡니다. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "경기도 의정부시 고산동 536번지 일원 의정부법조타운 공공주택지구 내 S3블록|경기도 의정부시 고산동 536",
+            "경기도 의정부시 고산동 698번지 일원 의정부법조타운 공공주택지구 내 S1블록|경기도 의정부시 고산동 698",
+            "경기도 용인시 처인구 양지면 남곡리 147-19외 12필지 용인남곡2지구 H2BL|경기도 용인시 처인구 양지면 남곡리 147-19",
+            "경기도 광주시 탄벌동 203-4번지 일원 탄벌A지구 A5블럭|경기도 광주시 탄벌동 203-4",
+            "서울특별시 강동구 강일동 174 일원 고덕강일공공주택지구 3단지|서울특별시 강동구 강일동 174",
+            "경기도 의정부시 고산동 536번지 외 12필지 일원 의정부법조타운 공공주택지구 내 S3블록|경기도 의정부시 고산동 536",
+            "경기도 의정부시 고산동 536번지 의정부법조타운 공공주택지구 내 S3블록|경기도 의정부시 고산동 536",
+            "경기도 김포시 고촌읍 신곡리 산 12-3번지 일원 김포신곡6지구 A3BL|경기도 김포시 고촌읍 신곡리 산 12-3",
+            "서울특별시 영등포구 문래동3가 27-1번지 일원, 문래재개발구역|서울특별시 영등포구 문래동3가 27-1",
+            "서울특별시 강남구 역삼동 700, 역삼지구 A1블록|서울특별시 강남구 역삼동 700"})
+    void districtOrBlockAfterOneJibunNumberIsDropped(String raw, String expected) {
+        var parsed = NoticeAddress.parse(raw).withoutTrailingName();
+
+        assertThat(parsed.text()).isEqualTo(expected);
+        assertThat(parsed.specific()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "서울특별시 강남구 역삼동 700 테스트 단지",
+            "경기도 의정부시 고산동 536번지 인근 의정부법조타운 공공주택지구 내 S3블록",
+            "경기도 의정부시 고산동 536번지 동쪽 의정부법조타운 공공주택지구 내 S3블록",
+            "경기도 의정부시 고산동 536번지 일원 의정부법조타운 공공주택지구 인근",
+            "경기도 의정부시 고산동 536번지 일원 의정부법조타운 공공주택지구 앞",
+            "경기도 의정부시 고산동 536, 537번지 일원 의정부법조타운 공공주택지구 내 S3블록",
+            "경기도 의정부시 고산동 536 ~ 540번지 일원 의정부법조타운 공공주택지구 내 S3블록",
+            "경기도 의정부시 고산동 536번지 외 537번지 의정부법조타운 공공주택지구 내 S3블록",
+            "경기도 의정부시 고산동 536번지 일원 의정부법조타운 공공주택지구 537번지",
+            "경기도 의정부시 고산동 536번지 일원, 고산동 698번지 일원 의정부법조타운 공공주택지구",
+            "경기도 의정부시 고산동 536번지 일원 의정부법조타운 공공주택지구 내 S1블록, S3블록"})
+    void ambiguousOrPlainJibunSuffixIsKept(String raw) {
+        var parsed = NoticeAddress.parse(raw).withoutTrailingName();
+
+        assertThat(parsed.specific()).isFalse();
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "감일 9단지 B5블록 10단지 B5블록|true", "감일 9단지 B5블록 9단지B5블록|false",
@@ -106,7 +145,9 @@ class NoticeAddressTest {
     @ValueSource(strings = {
             "경기도 수원시 권선구 금곡동, 당수동 일원 수원당수 공공주택지구 내 B-3블록",
             "서울특별시 강북구 미아동 8-373, 미아동 9-1", "서울특별시 강북구 미아동 8-373, 번동 12",
-            "경기도 하남시 감일동 A1블록, A4블록", "경기도 하남시 감일동 A1·A4블록", "경기도 하남시 감일동 1, 2단지"})
+            "경기도 하남시 감일동 A1블록, A4블록", "경기도 하남시 감일동 A1·A4블록", "경기도 하남시 감일동 1, 2단지",
+            "경기도 의정부시 고산동 536번지 일원, 고산동 698번지 일원 의정부법조타운 공공주택지구",
+            "경기도 의정부시 고산동 536번지 일원 의정부법조타운 공공주택지구 내 S1블록, S3블록"})
     void listedAddressesAreNotOnePlace(String address) {
         assertThat(NoticeAddress.parse(address).listsSeveralPlaces()).isTrue();
     }
@@ -124,7 +165,7 @@ class NoticeAddressTest {
 
     /** 원천 주소의 길이는 믿을 수 없으므로, 비정상적으로 긴 값도 수집을 멈추거나 스택을 넘치게 하지 않아야 합니다. */
     @ParameterizedTest
-    @ValueSource(strings = {"가.", ",", "1", " 외", "1,", "로1", "1단지", "로 1"})
+    @ValueSource(strings = {"가.", ",", "1", " 외", "1,", "로1", "1단지", "로 1", "동 1", "번지", "외 1필지"})
     void longRepeatedTextIsReadQuickly(String unit) {
         String address = "서울특별시 구로구 " + unit.repeat(200_000) + "끝";
 
