@@ -53,6 +53,28 @@ class GuestDraftServiceTest {
         assertThat(error.status()).isEqualTo(404);
         assertThat(error.error().code()).isEqualTo("GUEST_DRAFT_NOT_FOUND");
     }
+    @Test
+    void readsPreviouslyStoredAnswersWithoutRevalidatingInputLimits() {
+        var createdAt = OffsetDateTime.parse("2026-12-01T00:00:00Z");
+        var answers = new java.util.LinkedHashMap<String, Object>();
+        answers.put("birthDate", "0000-01-01");
+        answers.put("subscriptionAccount", Map.of("qualifyingJoinedOn", "+10000-01-01"));
+        answers.put("firstTimeBuyer", Map.of("qualifyingIncomeTaxPaymentYears", 2147483648L));
+        answers.put("residence", null);
+        var draft = new GuestDraft("test-hash", answers, createdAt, createdAt.plusHours(168));
+        when(repository.findByTokenHash(anyString())).thenReturn(Optional.of(draft));
+        var service = new GuestDraftService(repository, Clock.fixed(createdAt.toInstant(), ZoneOffset.UTC));
+
+        var restored = service.get("test-token").answers().json();
+
+        assertThat(restored.path("birthDate").asString()).isEqualTo("0000-01-01");
+        assertThat(restored.path("subscriptionAccount").path("qualifyingJoinedOn").asString()).isEqualTo("+10000-01-01");
+        assertThat(restored.path("firstTimeBuyer").path("qualifyingIncomeTaxPaymentYears").longValue())
+                .isEqualTo(2147483648L);
+        assertThat(restored.path("residence").isNull()).isTrue();
+        assertThat(restored.has("ownsHome")).isFalse();
+    }
+
     /** 자격 분석에 넘긴 답변을 고쳐도 저장본이 안 바뀌고, 조회는 항상 최신 답변인지 확인합니다. */
     @Test
     void returnsDefensiveCopyOfLatestAnswers() {
