@@ -189,6 +189,10 @@ public class Announcement {
         return lhPanId;
     }
 
+    public String beforeSourceNoticeNo() {
+        return beforeSourceNoticeNo;
+    }
+
     public Long supersededByAnnouncementId() {
         return supersededByAnnouncementId;
     }

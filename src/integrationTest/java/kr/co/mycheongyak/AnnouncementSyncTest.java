@@ -488,7 +488,7 @@ class AnnouncementSyncTest {
         // When: 매핑된 원천 수량을 모두 0으로 정정
         Map<String, Integer> zeroCounts = munraeSourceCounts();
         zeroCounts.replaceAll((key, value) -> 0);
-        Notice corrected = munraeNotice(LocalDate.of(2026, 11, 24), zeroCounts, List.of(
+        Notice corrected = munraeNotice(LocalDate.of(2026, 11, 24), zeroCounts, 0, List.of(
                 new ScheduleSlot("PRIORITY_1_RECEIPT:LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
                         LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24))));
         SyncResult result = importService.apply(completeBatch(corrected, Instant.parse("2026-12-08T04:00:00Z")));
@@ -528,7 +528,7 @@ class AnnouncementSyncTest {
         Map<String, Integer> counts = munraeSourceCounts();
         counts.put("SUPLY_HSHLDCO", null);
         counts.remove("MNYCH_HSHLDCO");
-        Notice corrected = munraeNotice(LocalDate.of(2026, 11, 24), counts, List.of(
+        Notice corrected = munraeNotice(LocalDate.of(2026, 11, 24), counts, 48, List.of(
                 new ScheduleSlot("PRIORITY_1_RECEIPT:LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
                         LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 24))));
         importService.apply(completeBatch(corrected, Instant.parse("2026-12-08T04:10:00Z")));
@@ -1299,8 +1299,28 @@ class AnnouncementSyncTest {
                 initial.housingAreaCodes(),
                 List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0, positiveCounts)),
                 List.of(), List.of());
-        SyncResult revised = importService.apply(batchWithNotices(
+        SyncResult partial = importService.apply(batchWithNotices(
                 List.of(partialWithoutSchedule), Instant.parse("2026-12-08T14:10:00Z"), Outcome.PARTIAL));
+        assertThat(partial.unchanged()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select id from announcement_schedule where announcement_id = ? and event_key = ?",
+                Long.class, announcementId, "GENERAL_RANK1_LOCAL"))
+                .isEqualTo(scheduleId);
+        assertThat(jdbc.queryForObject(
+                "select supply_id from announcement_schedule where id = ?", Long.class, scheduleId))
+                .isNull();
+        assertThat(jdbc.queryForObject(
+                "select starts_on from announcement_schedule where id = ?",
+                LocalDate.class, scheduleId))
+                .isEqualTo(LocalDate.of(2026, 11, 24));
+
+        Notice completeIncrease = new Notice(
+                initial.key(), initial.title(), initial.region(), initial.noticeDate(),
+                initial.officialUrl(), initial.sourceAddress(), initial.housingClassification(),
+                initial.housingAreaCodes(),
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), 1_000_000_000L, 0, positiveCounts)),
+                List.of(localRank1), List.of());
+        SyncResult revised = importService.apply(completeBatch(completeIncrease, Instant.parse("2026-12-08T14:20:00Z")));
         assertThat(revised.revised()).isEqualTo(1);
         Long generalSupplyId = supplyId(announcementId, "GENERAL");
         assertThat(jdbc.queryForObject(
@@ -1310,15 +1330,10 @@ class AnnouncementSyncTest {
         assertThat(jdbc.queryForObject(
                 "select supply_id from announcement_schedule where id = ?", Long.class, scheduleId))
                 .isEqualTo(generalSupplyId);
-        assertThat(jdbc.queryForObject(
-                "select starts_on from announcement_schedule where id = ?",
-                LocalDate.class, scheduleId))
-                .isEqualTo(LocalDate.of(2026, 11, 24));
         assertThat(queryService.requireEligibilitySource(announcementId, generalSupplyId, null).schedules())
                 .isNotEmpty();
 
-        SyncResult sameAgain = importService.apply(batchWithNotices(
-                List.of(partialWithoutSchedule), Instant.parse("2026-12-08T14:20:00Z"), Outcome.PARTIAL));
+        SyncResult sameAgain = importService.apply(completeBatch(completeIncrease, Instant.parse("2026-12-08T14:30:00Z")));
         assertThat(sameAgain.unchanged()).isEqualTo(1);
         assertThat(jdbc.queryForObject("select revision from announcement where id = ?", Long.class, announcementId))
                 .isEqualTo(2L);
@@ -1388,7 +1403,7 @@ class AnnouncementSyncTest {
                   "MODEL_NO": "01",
                   "HOUSE_TY": "084.9409A",
                   "LTTOT_TOP_AMOUNT": "100000",
-                  "SPSPLY_HSHLDCO": 48,
+                  "SPSPLY_HSHLDCO": 11,
                   "SUPLY_HSHLDCO": "oops",
                   "NWBB_HSHLDCO": 11,
                   "MNYCH_HSHLDCO": "1,2"
@@ -1646,16 +1661,12 @@ class AnnouncementSyncTest {
                 List.of(), List.of());
         importService.apply(batchWithNotices(
                 List.of(partialA), Instant.parse("2026-12-08T19:50:00Z"), Outcome.PARTIAL));
-        Long generalSupplyId = supplyId(announcementId, "GENERAL");
         Long modelBId = jdbc.queryForObject(
                 "select id from housing_model where announcement_id = ? and model_key = ?",
                 Long.class, announcementId, "02");
         assertThat(jdbc.queryForObject(
-                """
-                        select count(*) from housing_model_supply
-                        where announcement_id = ? and housing_model_id = ? and supply_id = ?
-                        """,
-                Integer.class, announcementId, modelBId, generalSupplyId))
+                "select count(*) from announcement_supply where announcement_id = ? and type = ?",
+                Integer.class, announcementId, "GENERAL"))
                 .isZero();
 
         Notice completeBoth = new Notice(
@@ -1668,6 +1679,7 @@ class AnnouncementSyncTest {
                         new Model("02", "084.9409B", new BigDecimal("84.9409"), 1_100_000_000L, 0, zero)),
                 List.of(), List.of());
         importService.apply(completeBatch(completeBoth, Instant.parse("2026-12-08T20:00:00Z")));
+        Long generalSupplyId = supplyId(announcementId, "GENERAL");
         assertThat(jdbc.queryForObject(
                 """
                         select household_count from housing_model_supply

@@ -4,6 +4,7 @@ import kr.co.mycheongyak.housing.application.AnnouncementImportService;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.AnnouncementBatch;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Evidence;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.HousingType;
+import kr.co.mycheongyak.housing.application.AnnouncementImportService.MissingField;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Model;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Notice;
 import kr.co.mycheongyak.housing.application.AnnouncementImportService.Outcome;
@@ -218,6 +219,155 @@ class CorrectionPolicyAcceptanceTest {
                 .isEqualTo(1);
     }
 
+    /** 원천 날짜를 읽지 못해 접수 일정이 빠진 전체 수집은 일정 삭제로 보고 정정 사건을 만들지 않는지 확인합니다. */
+    @Test
+    void parseFailedReceiptScheduleIsNotRecordedAsDeletion() {
+        Notice original = noticeWithSchedule(
+                "2026000560", "해링턴 플레이스 문래", null,
+                "GENERAL_RANK1_LOCAL", LocalDate.of(2026, 11, 24), 1_827_000_000L, 51, List.of());
+        importService.apply(complete(original, Instant.parse("2026-12-08T00:00:00Z")));
+        Long announcementId = announcementId("2026000560");
+
+        Notice parseFailed = noticeWithSchedule(
+                "2026000560", "해링턴 플레이스 문래", null,
+                null, null, 1_827_000_000L, 51,
+                List.of(new MissingField("GNRL_RNK1_CRSPAREA_RCPTDE", "날짜 형식을 해석할 수 없습니다: bad")));
+        importService.apply(complete(parseFailed, Instant.parse("2026-12-08T01:00:00Z")));
+
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement_schedule where announcement_id = ? and event_key = ?",
+                Integer.class, announcementId, "GENERAL_RANK1_LOCAL"))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select starts_on from announcement_schedule where announcement_id = ? and event_key = ?",
+                LocalDate.class, announcementId, "GENERAL_RANK1_LOCAL"))
+                .isEqualTo(LocalDate.of(2026, 11, 24));
+        assertThat(outboxCount()).isZero();
+    }
+
+    /** 부분 수집이 확인된 값을 덮지 않아, 이후 같은 값의 전체 수집에서 정정이 기록되는지 확인합니다. */
+    @Test
+    void partialOverwriteDoesNotHideLaterCompleteCorrection() {
+        importService.apply(complete(notice(LocalDate.of(2026, 11, 24), 1_827_000_000L, 51),
+                Instant.parse("2026-12-08T00:00:00Z")));
+        Long announcementId = announcementId("2026000560");
+
+        importService.apply(batch(notice(LocalDate.of(2026, 11, 25), 1_900_000_000L, 40),
+                Instant.parse("2026-12-08T01:00:00Z"), Outcome.PARTIAL));
+
+        assertThat(jdbc.queryForObject(
+                "select starts_on from announcement_schedule where announcement_id = ?",
+                LocalDate.class, announcementId))
+                .isEqualTo(LocalDate.of(2026, 11, 24));
+        assertThat(jdbc.queryForObject(
+                "select top_price_won from housing_model where announcement_id = ?",
+                Long.class, announcementId))
+                .isEqualTo(1_827_000_000L);
+        assertThat(jdbc.queryForObject(
+                "select household_count from housing_model_supply where announcement_id = ?",
+                Integer.class, announcementId))
+                .isEqualTo(51);
+        assertThat(outboxCount()).isZero();
+
+        importService.apply(complete(notice(LocalDate.of(2026, 11, 25), 1_900_000_000L, 40),
+                Instant.parse("2026-12-08T02:00:00Z")));
+
+        assertThat(outboxCount()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select change_categories::text from correction_incident_outbox where announcement_id = ?",
+                String.class, announcementId))
+                .contains("SCHEDULE")
+                .contains("PRICE")
+                .contains("SUPPLY_VOLUME");
+
+        importService.apply(complete(mismatchNotice("2026000561", 1_827_000_000L, 51, false),
+                Instant.parse("2026-12-08T03:00:00Z")));
+        Long mismatchId = announcementId("2026000561");
+        importService.apply(complete(mismatchNotice("2026000561", 1_900_000_000L, 40, true),
+                Instant.parse("2026-12-08T04:00:00Z")));
+        assertThat(jdbc.queryForObject(
+                "select top_price_won from housing_model where announcement_id = ?",
+                Long.class, mismatchId))
+                .isEqualTo(1_827_000_000L);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from correction_incident_outbox where announcement_id = ?",
+                Integer.class, mismatchId))
+                .isZero();
+
+        importService.apply(complete(notice("2026000561", "해링턴 플레이스 문래", null,
+                        LocalDate.of(2026, 11, 25), 1_900_000_000L, 40),
+                Instant.parse("2026-12-08T05:00:00Z")));
+        assertThat(jdbc.queryForObject(
+                "select count(*) from correction_incident_outbox where announcement_id = ?",
+                Integer.class, mismatchId))
+                .isEqualTo(1);
+    }
+
+    /** 정정본이 원본보다 먼저 들어와도, 원본 수집 시점에 계보를 연결하고 정정 사건을 남기는지 확인합니다. */
+    @Test
+    void laterOriginalLinksWaitingReplacementWithoutReimport() {
+        importService.apply(complete(notice("21665", "정정 공고", "21641"), Instant.parse("2026-12-08T00:00:00Z")));
+        Long replacementId = announcementId("21665");
+        assertThat(jdbc.queryForObject(
+                "select count(*) from announcement where house_manage_no = ?", Integer.class, "21641"))
+                .isZero();
+        assertThat(outboxCount()).isZero();
+
+        importService.apply(complete(notice("21641", "원본 공고", null), Instant.parse("2026-12-08T01:00:00Z")));
+
+        Long previousId = announcementId("21641");
+        assertThat(jdbc.queryForObject(
+                "select superseded_by_announcement_id from announcement where id = ?", Long.class, previousId))
+                .isEqualTo(replacementId);
+        assertThat(jdbc.queryForObject(
+                "select lineage_linked from correction_incident_outbox where announcement_id = ?",
+                Boolean.class, replacementId))
+                .isTrue();
+        assertThat(jdbc.queryForObject(
+                "select evidence_reference from correction_incident_outbox where announcement_id = ?",
+                String.class, replacementId))
+                .isEqualTo("lineage:21641:21665");
+        assertThat(outboxCount()).isEqualTo(1);
+    }
+
+    /** 정정본 재수집에서 값 변경과 계보 연결이 같이 되면 계보 사건만 남기는지 확인합니다. */
+    @Test
+    void lineageCorrectionWinsOverSameRevisionValueChange() {
+        importService.apply(complete(notice("21641", "원본 공고", null), Instant.parse("2026-12-08T00:00:00Z")));
+        importService.apply(batch(notice("21665", "정정 공고", "21641"),
+                Instant.parse("2026-12-08T01:00:00Z"), Outcome.PARTIAL));
+        Long replacementId = announcementId("21665");
+        assertThat(jdbc.queryForObject(
+                "select superseded_by_announcement_id from announcement where house_manage_no = ?",
+                Long.class, "21641"))
+                .isNull();
+        assertThat(outboxCount()).isZero();
+
+        importService.apply(complete(notice("21665", "정정 공고", "21641",
+                        LocalDate.of(2026, 11, 25), 1_827_000_000L, 51),
+                Instant.parse("2026-12-08T02:00:00Z")));
+
+        assertThat(jdbc.queryForObject(
+                "select superseded_by_announcement_id from announcement where house_manage_no = ?",
+                Long.class, "21641"))
+                .isEqualTo(replacementId);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from correction_incident_outbox where announcement_id = ?",
+                Integer.class, replacementId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select lineage_linked from correction_incident_outbox where announcement_id = ?",
+                Boolean.class, replacementId))
+                .isTrue();
+        assertThat(jdbc.queryForObject(
+                "select evidence_reference from correction_incident_outbox where announcement_id = ?",
+                String.class, replacementId))
+                .isEqualTo("lineage:21641:21665");
+        assertThat(jdbc.queryForList(
+                "select evidence_reference from correction_incident_outbox", String.class))
+                .noneMatch(reference -> reference.startsWith("value-change:"));
+    }
+
     /** 오탈자뿐이라는 근거가 없는 정정은 제외하지 않고 일반 정정 알림을 보내는지 확인합니다. */
     @Test
     @Disabled("미구현: #187 오탈자 근거가 없는 정정의 일반 알림 유지")
@@ -323,5 +473,51 @@ class CorrectionPolicyAcceptanceTest {
                         receiptOn, receiptOn)),
                 List.of(),
                 recruitment);
+    }
+
+    private static Notice noticeWithSchedule(String noticeNo, String title, String beforeSourceNoticeNo,
+                                             String scheduleKey, LocalDate receiptOn, long priceWon, int households,
+                                             List<MissingField> missingFields) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("SUPLY_HSHLDCO", households);
+        RecruitmentMetadata recruitment = beforeSourceNoticeNo == null ? null
+                : new RecruitmentMetadata(HousingType.PRIVATE_APT, RecruitmentType.MAIN, null,
+                beforeSourceNoticeNo, null);
+        List<ScheduleSlot> schedules = scheduleKey == null ? List.of()
+                : List.of(new ScheduleSlot(scheduleKey, "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                receiptOn, receiptOn));
+        return new Notice(
+                new SourceKey(noticeNo, noticeNo),
+                title,
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/notices/" + noticeNo,
+                "서울특별시 영등포구 문래동",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), priceWon, 0, counts)),
+                schedules,
+                missingFields,
+                recruitment);
+    }
+
+    private static Notice mismatchNotice(String noticeNo, long priceWon, int households, boolean mismatch) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("SUPLY_HSHLDCO", households);
+        int specialTotal = mismatch ? 120 : 0;
+        return new Notice(
+                new SourceKey(noticeNo, noticeNo),
+                "해링턴 플레이스 문래",
+                "SEOUL",
+                LocalDate.of(2026, 11, 13),
+                "https://example.org/notices/" + noticeNo,
+                "서울특별시 영등포구 문래동",
+                "PRIVATE",
+                null,
+                List.of(new Model("01", "084.9409A", new BigDecimal("84.9409"), priceWon, specialTotal, counts)),
+                List.of(new ScheduleSlot("PRIORITY_1_RECEIPT:LOCAL", "GENERAL", "PRIORITY_1_RECEIPT", "LOCAL",
+                        mismatch ? LocalDate.of(2026, 11, 25) : LocalDate.of(2026, 11, 24),
+                        mismatch ? LocalDate.of(2026, 11, 25) : LocalDate.of(2026, 11, 24))),
+                List.of());
     }
 }

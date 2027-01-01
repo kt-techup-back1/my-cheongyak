@@ -535,7 +535,7 @@ public class AnnouncementImportService {
                 return recordedNotice(key, current, Change.UNCHANGED);
             }
         }
-        if (!authoritativeFacts && existing.isPresent()) {
+        if (outcome != Outcome.COMPLETE && existing.isPresent()) {
             notice = preserveKnownModelFacts(notice, existing.get().id());
         }
         notice = enrichDeferralMissingFields(notice);
@@ -555,6 +555,7 @@ public class AnnouncementImportService {
             // 단지·주택형·공급·수량·일정은 공고 ID가 생긴 뒤에 연결함.
             syncChildren(saved, notice, outcome, authoritativeFacts);
             linkLineageCorrection(source, notice, saved, outcome);
+            linkWaitingReplacements(source, saved, outcome);
             return recordedNotice(key, saved, Change.INSERTED);
         }
 
@@ -590,6 +591,7 @@ public class AnnouncementImportService {
             announcement.markSeen(seenAt);
             announcements.save(announcement);
             linkLineageCorrection(source, notice, announcement, outcome);
+            linkWaitingReplacements(source, announcement, outcome);
             return recordedNotice(key, announcement, Change.UNCHANGED);
         }
 
@@ -600,8 +602,11 @@ public class AnnouncementImportService {
             announcement.revision() + 1L, seenAt);
         announcement.markSeen(seenAt);
         announcements.save(announcement);
-        recordValueChangeCorrection(announcement, valueChanges);
-        linkLineageCorrection(source, notice, announcement, outcome);
+        boolean lineageRecorded = linkLineageCorrection(source, notice, announcement, outcome);
+        linkWaitingReplacements(source, announcement, outcome);
+        if (!lineageRecorded) {
+            recordValueChangeCorrection(announcement, valueChanges);
+        }
         return recordedNotice(key, announcement, Change.REVISED);
     }
 
@@ -652,7 +657,8 @@ public class AnnouncementImportService {
         }
         for (NoticeSchedule previous : stored.values()) {
             if (isReceiptSchedule(previous.type()) && hasConfirmedSchedule(previous)
-                    && !incomingKeys.contains(previous.eventKey())) {
+                    && !incomingKeys.contains(previous.eventKey())
+                    && !hasScheduleParseFailure(notice, previous.eventKey())) {
                 return true;
             }
         }
@@ -760,39 +766,106 @@ public class AnnouncementImportService {
      * 원천이 이전 공고 번호를 준 정정공고를 계보로 연결하고, 전체 수집이면 정정 사건을 남깁니다.
      * 원본이 아직 없으면 정정본만 저장하고 연결은 다음 수집으로 미룹니다.
      */
-    private void linkLineageCorrection(String source, Notice notice, Announcement current, Outcome outcome) {
+    private boolean linkLineageCorrection(String source, Notice notice, Announcement current, Outcome outcome) {
         if (lineage == null || outcome != Outcome.COMPLETE || notice.recruitment() == null
                 || "CANCELED_CONFIRMED".equals(current.sourceStatus())
                 || current.supersededByAnnouncementId() != null) {
-            return;
+            return false;
         }
         String before = notice.recruitment().beforeSourceNoticeNo();
         if (before == null || before.isBlank() || current.region() == null) {
-            return;
+            return false;
         }
         Optional<Announcement> previous = findPreviousNotice(source, before, notice.key().noticeNo(), current.region());
         if (previous.isEmpty() || previous.get().id().equals(current.id())) {
+            return false;
+        }
+        return recordLinkedCorrection(previous.get(), current, before, notice);
+    }
+
+    /** 정정본이 먼저 저장된 뒤 원본이 들어오면, 원본 수집 시점에 기다리던 정정본을 연결합니다. */
+    private void linkWaitingReplacements(String source, Announcement original, Outcome outcome) {
+        if (lineage == null || outcome != Outcome.COMPLETE || original.region() == null
+                || original.houseManageNo() == null) {
             return;
         }
-        Announcement prior = previous.get();
+        for (String candidate : sourceWithAliases(source)) {
+            for (Announcement replacement : announcements.findBySource(candidate)) {
+                String before = replacement.beforeSourceNoticeNo();
+                if (before == null || before.isBlank() || replacement.id().equals(original.id())
+                        || replacement.noticeNo() == null) {
+                    continue;
+                }
+                Optional<Announcement> previous = findPreviousNotice(
+                        source, before, replacement.noticeNo(), original.region());
+                if (previous.isEmpty() || !previous.get().id().equals(original.id())) {
+                    continue;
+                }
+                // 계보 연결은 JDBC로 저장되므로, 같은 트랜잭션의 JPA 원본 행은 대체 표시가 바로 보이지 않을 수 있습니다.
+                if (recordLinkedCorrection(original, replacement, before, noticeFromStored(replacement))) {
+                    return;
+                }
+            }
+        }
+    }
+
+    private boolean recordLinkedCorrection(Announcement prior, Announcement current, String before, Notice replacementNotice) {
         if (!Objects.equals(prior.source(), current.source()) || !Objects.equals(prior.region(), current.region())
-                || prior.supersededByAnnouncementId() != null) {
-            return;
+                || prior.supersededByAnnouncementId() != null
+                || "CANCELED_CONFIRMED".equals(current.sourceStatus())
+                || current.supersededByAnnouncementId() != null) {
+            return false;
         }
         boolean linked = lineage.link(prior.source(), prior.region(), prior.id(), current.id());
         if (!linked || corrections == null) {
-            return;
+            return false;
         }
-        List<ChangeCategory> categories = detectValueChanges(prior.id(), notice);
+        List<ChangeCategory> categories = detectValueChanges(prior.id(), replacementNotice);
         corrections.record(new ConfirmedCorrection(
                 current.id(),
                 current.revision(),
                 true,
                 current.source(),
-                "lineage:" + before + ":" + notice.key().houseManageNo(),
+                "lineage:" + before + ":" + current.houseManageNo(),
                 categories.contains(ChangeCategory.SCHEDULE),
                 categories.isEmpty() ? null : categories,
                 null));
+        return true;
+    }
+
+    private Notice noticeFromStored(Announcement announcement) {
+        Map<Long, String> supplyTypeById = new HashMap<>();
+        for (NoticeSupply supply : supplies.findByAnnouncementId(announcement.id())) {
+            supplyTypeById.put(supply.id(), supply.type());
+        }
+        Map<Long, String> complexKeys = new HashMap<>();
+        for (NoticeComplex complex : complexes.findByAnnouncementId(announcement.id())) {
+            complexKeys.put(complex.id(), complex.complexKey());
+        }
+        List<Model> storedModels = new ArrayList<>();
+        for (NoticeHousingModel model : models.findByAnnouncementId(announcement.id())) {
+            storedModels.add(toModel(model, complexKeys.get(model.noticeComplexId())));
+        }
+        List<ScheduleSlot> storedSchedules = new ArrayList<>();
+        for (NoticeSchedule schedule : schedules.findByAnnouncementId(announcement.id())) {
+            storedSchedules.add(toScheduleSlot(schedule, supplyTypeById));
+        }
+        List<MissingField> missing = announcement.missingFields() == null ? List.of()
+                : announcement.missingFields().stream()
+                .map(field -> new MissingField(field.field(), field.cause()))
+                .toList();
+        return new Notice(
+                new SourceKey(announcement.houseManageNo(), announcement.noticeNo()),
+                announcement.title(),
+                announcement.region(),
+                announcement.noticeDate(),
+                announcement.officialUrl(),
+                announcement.sourceAddress(),
+                announcement.housingClassification(),
+                announcement.housingAreaCodes(),
+                storedModels,
+                storedSchedules,
+                missing);
     }
 
     private Optional<Announcement> findPreviousNotice(String source, String beforeSourceNoticeNo, String noticeNo,
@@ -1561,13 +1634,14 @@ public class AnnouncementImportService {
             var prior = toModel(row, complexKeys.get(row.noticeComplexId()));
             Map<String, Integer> counts = new LinkedHashMap<>(prior.sourceSupplyCounts());
             model.sourceSupplyCounts().forEach((key, count) -> {
-                if (count != null || !counts.containsKey(key)) {
+                Integer known = counts.get(key);
+                if (known == null && (count != null || !counts.containsKey(key))) {
                     counts.put(key, count);
                 }
             });
             return new Model(model.modelKey(), model.modelNo(), prefer(model.complexKey(), prior.complexKey()),
                     prefer(model.name(), prior.name()), prefer(model.exclusiveAreaM2(), prior.exclusiveAreaM2()),
-                    prefer(model.topPriceWon(), prior.topPriceWon()),
+                    prefer(prior.topPriceWon(), model.topPriceWon()),
                     prefer(model.specialHouseholdTotal(), prior.specialHouseholdTotal()), counts);
         }).toList();
         return new Notice(notice.key(), notice.title(), notice.region(), notice.noticeDate(), notice.officialUrl(),
@@ -1590,15 +1664,16 @@ public class AnnouncementImportService {
     }
 
     /**
-     * 불완전 기간(시작·종료 한쪽만 있음)은 필드 단위로 합치지 않고 기존 날짜 쌍을 통째로 유지함.
+     * PARTIAL·FAILED는 이미 확인된 날짜와 불완전 기간을 기존 날짜 쌍으로 유지함.
+     * 비어 있던 일정에 완전한 기간이 들어오면 수집 보강으로 반영함.
      */
     private static ScheduleSlot effectiveScheduleSlot(ScheduleSlot slot, NoticeSchedule existing,
                                                       boolean schedulesAuthoritative) {
         if (schedulesAuthoritative || existing == null) {
             return slot;
         }
-        boolean incompletePeriod = slot.startsOn() == null || slot.endsOn() == null;
-        if (incompletePeriod) {
+        if (existing.startsOn() != null || existing.endsOn() != null
+                || slot.startsOn() == null || slot.endsOn() == null) {
             return new ScheduleSlot(
                 slot.key(),
                 slot.supplyType(),
