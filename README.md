@@ -18,7 +18,7 @@
 KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2027-01-07).
 
 > [!IMPORTANT]
-> **개발 중입니다.** 전체 MVP 44개 API 중 **39개가 구현**됐습니다(첫 통합 7개, 지역별 공고 수 1개, 알림·수신 설정 4개, 가입·로그인·세션 4개, 이메일 확인·비밀번호 재설정 4개, 프로필·선호 4개, 비회원 입력 이관 1개, 관심 공고 3개, 시설·도보 2개, 관리자 2개, 자격 요약·가점 2개, 회원 탈퇴 1개, 카카오 로그인·연결 3개, 맞춤 추천 1개). 나머지 5개는 요청 검증·보안·DB 저장 기반까지 연결된 스켈레톤(`501`) 상태입니다. 기본 설정에서 `demo`는 공고 조회·지역별 공고 수 3개, 비회원 입력 4개, 자격 분석 1개, 추천·자격 요약·가점·시설·도보 5개, 가입·로그인·세션 4개, 관심 공고 3개, 알림 4개(`demo` 단독 프로필)로 총 24개 API를 엽니다. 자격 분석은 표본 공고 1건(해링턴 플레이스 문래)의 규칙만 등록돼 있고, 실제로 수집한 공고는 판정을 보류합니다. 청약홈 본청약·잔여세대·임의공급과 LH 일반·사전청약 수집은 구현됐으나 정기 실행은 기본 꺼져 있습니다. 잔여세대·임의공급은 별도 설정을 켠 관리자 수동 수집에서만 실행됩니다. 알림은 `demo`의 마감 알림까지 연결했고 그 메일은 로컬 `demo`에서 표본 공고로 수신을 확인했습니다(2026-12-28). 메일 운영 공개([#308](https://github.com/kt-techup-back1/my-cheongyak/issues/308))와 배포 운영 검증([#213](https://github.com/kt-techup-back1/my-cheongyak/issues/213))은 남아 있습니다. ([상세 상태](#구현-상태))
+> **전체 MVP 44개 API 구현을 완료했습니다**(지도 지역 외 필터·추천 `districtCode` 2개 세부 필터만 의도적 `501`). 첫 통합 7개, 지역별 공고 수·지도 핀·자금 계산 3개, 알림·수신 설정 4개, 가입·로그인·세션 4개, 이메일 확인·비밀번호 재설정 4개, 프로필·선호 4개, 비회원 입력 이관 1개, 관심 공고 3개, 시설·도보 2개, 관리자 2개, 자격 요약·가점 2개, 회원 탈퇴 1개, 카카오 로그인·연결 3개, 맞춤 추천·캘린더·대시보드 4개를 모두 구현했습니다. 기본 설정에서 `demo`는 공고 조회·지역별 공고 수 3개, 비회원 입력 4개, 자격 분석 1개, 추천·자격 요약·가점·시설·도보 5개, 가입·로그인·세션 4개, 관심 공고 3개, 알림 4개(`demo` 단독 프로필)로 총 24개 API를 엽니다. 자격 분석은 표본 공고 1건(해링턴 플레이스 문래)의 공고별 규칙과 함께, 수집한 민영 APT 일반공급·특별공급 4종 공통 규칙 및 잔여세대 기본 자격 판정을 지원합니다. 청약홈 본청약·잔여세대·임의공급과 LH 일반·사전청약 수집은 구현됐으나 정기 실행은 기본 꺼져 있습니다. 잔여세대·임의공급은 별도 설정을 켠 관리자 수동 수집에서만 실행됩니다. 알림은 `demo`의 마감 알림까지 연결했고 그 메일은 로컬 `demo`에서 표본 공고로 수신을 확인했습니다(2026-12-28). 메일 운영 공개([#308](https://github.com/kt-techup-back1/my-cheongyak/issues/308))와 배포 운영 검증([#213](https://github.com/kt-techup-back1/my-cheongyak/issues/213))은 남아 있습니다. ([상세 상태](#구현-상태))
 
 ## 해결하려는 문제
 
@@ -49,40 +49,42 @@ KT cloud TECH UP 백엔드 3기 1조의 팀 프로젝트입니다(2026-12-02 ~ 2
 
 <!-- 갱신 위치: 김한욱이 주 1회 아래 표와 상단 IMPORTANT 문구의 개수를 함께 고칩니다. 팀원 PR에서는 고치지 않고 PR 본문의 "문서에 반영할 점"에 적습니다. -->
 
-기준: `develop` (`2026-12-27`, 전체 MVP 44개 API 중 **39개 구현 · 5개 501 스켈레톤**). 첫 통합 7개 API의 기준은 [첫 통합 OpenAPI](산출물/02_설계문서/openapi-first-integration.yaml), 전체 44개 계약은 [전체 MVP OpenAPI](산출물/02_설계문서/openapi.yaml)입니다.
+기준: `develop` (`2027-01-02`, 전체 MVP **44개 API 구현 완료** · 지도 지역 외 필터·추천 `districtCode` 2개 세부 필터만 의도적 `501`). 첫 통합 7개 API의 기준은 [첫 통합 OpenAPI](산출물/02_설계문서/openapi-first-integration.yaml), 전체 44개 계약은 [전체 MVP OpenAPI](산출물/02_설계문서/openapi.yaml)입니다.
 
-### 구현됨 (39개 API + 수집 배치 2종)
+### 구현됨 (44개 API + 수집 배치 2종)
 
 | 기능 | API (`/api/v1`) | 상태 | 담당 이슈 |
 | --- | --- | --- | --- |
 | 공고 상세 | `GET /announcements/{id}` | ✅ 동작 | [#42](https://github.com/kt-techup-back1/my-cheongyak/issues/42) |
 | 공고 목록 | `GET /announcements` | ✅ 동작(모든 환경, 기본 지역·페이지 필터) | [#57](https://github.com/kt-techup-back1/my-cheongyak/issues/57) |
 | 지역별 공고 수 | `GET /announcements/map/summary` | ✅ 동작(모든 환경) | [#419](https://github.com/kt-techup-back1/my-cheongyak/issues/419) |
+| 지도 핀 조회 | `GET /announcements/map` | ✅ 구현(개발 프로필, 검증 좌표 기반 경계 조회·상한 200건. 지역 외 세부 필터는 의도적 `501`) | [#193](https://github.com/kt-techup-back1/my-cheongyak/issues/193) |
+| 필요 자금 계산 | `POST /announcements/{id}/housing-models/{modelId}/finance` | ✅ 구현(개발 프로필, 현재 리비전 공식 납부 일정·가정 분리 계산) | [#188](https://github.com/kt-techup-back1/my-cheongyak/issues/188) |
 | 비회원 임시 입력 | `POST` `GET` `PUT` `DELETE /guest/draft` (4개) | ✅ 동작(개발·`demo` 기본 켜짐, 운영 기본 꺼짐, `GUEST_API_ENABLED`로 설정). 호출자 IP별 요청 제한 적용(저장·교체·삭제 30회/분, 복원 120회/분, 초과 시 `429`·`Retry-After`) | [#59](https://github.com/kt-techup-back1/my-cheongyak/issues/59), [#68](https://github.com/kt-techup-back1/my-cheongyak/issues/68) |
-| 자격 분석 (비회원·회원) | `POST /announcements/{id}/supplies/{supplyId}/eligibility` | ✅ 구현(비회원 입력과 같은 `GUEST_API_ENABLED` 설정, 개발·`demo` 기본 켜짐, 운영 기본 꺼짐). 문래 표본 규칙만 등록. 비회원과 회원 모두 저장한 답변으로 공급별 분석. #337(문래 표본 주택 유형 추가) 반영 전에 표본을 넣은 로컬 DB는 [표본 값 갱신](docs/LOCAL_SETUP.md#표본-데이터)이 필요합니다 | [#60](https://github.com/kt-techup-back1/my-cheongyak/issues/60), 회원 [#192](https://github.com/kt-techup-back1/my-cheongyak/issues/192) |
-| 자격 요약·가점 (비회원·회원) | `POST /eligibility/summary`, `POST /announcements/{announcementId}/supplies/{supplyId}/score` (2개) | ✅ 구현(개발·`demo` 기본 켜짐, `GUEST_API_ENABLED`, 운영은 열리지 않음). 잔여세대 판정은 예정([#215](https://github.com/kt-techup-back1/my-cheongyak/issues/215)) | [#191](https://github.com/kt-techup-back1/my-cheongyak/issues/191) |
+| 자격 분석 (비회원·회원) | `POST /announcements/{id}/supplies/{supplyId}/eligibility` | ✅ 구현(비회원 입력과 같은 `GUEST_API_ENABLED` 설정, 개발·`demo` 기본 켜짐, 운영 기본 꺼짐). 문래 표본 공고 규칙 + 수집 민영 APT 일반공급([#409](https://github.com/kt-techup-back1/my-cheongyak/pull/409))·특별공급 4종 공통 규칙([#332](https://github.com/kt-techup-back1/my-cheongyak/issues/332)) + 잔여세대 기본 자격 판정([#215](https://github.com/kt-techup-back1/my-cheongyak/issues/215)). 비회원과 회원 모두 저장한 답변으로 공급별 분석. #337(문래 표본 주택 유형 추가) 반영 전에 표본을 넣은 로컬 DB는 [표본 값 갱신](docs/LOCAL_SETUP.md#표본-데이터)이 필요합니다 | [#60](https://github.com/kt-techup-back1/my-cheongyak/issues/60), 회원 [#192](https://github.com/kt-techup-back1/my-cheongyak/issues/192) |
+| 자격 요약·가점 (비회원·회원) | `POST /eligibility/summary`, `POST /announcements/{announcementId}/supplies/{supplyId}/score` (2개) | ✅ 구현(개발·`demo` 기본 켜짐, `GUEST_API_ENABLED`, 운영은 열리지 않음). 수집 민영 APT 공통 규칙 및 잔여세대 기본 자격 판정 반영([#215](https://github.com/kt-techup-back1/my-cheongyak/issues/215)) | [#191](https://github.com/kt-techup-back1/my-cheongyak/issues/191) |
 | 이메일 가입·로그인·세션 | `POST /auth/signup`, `/auth/login`, `/auth/reissue`, `/auth/logout` (4개) | ✅ 동작(개발·`demo` 기본 켜짐, 운영은 `SIGN_IN_ENABLED=true`와 `SERVICE_ORIGIN` 필요, PBKDF2·JWT 발급, Refresh 회전·재사용 탐지·세션 폐기) | [#81](https://github.com/kt-techup-back1/my-cheongyak/issues/81), [#82](https://github.com/kt-techup-back1/my-cheongyak/issues/82) |
 | 카카오 로그인·계정 연결 | `GET /auth/kakao`, `/auth/kakao/callback`, `POST /auth/kakao/link` (3개) | ✅ 구현(개발 프로필, 키가 없으면 503). 실제 카카오 서버 연동은 검증 전 | [#180](https://github.com/kt-techup-back1/my-cheongyak/issues/180) |
-| 맞춤 추천 | `POST /recommendations` | ✅ 구현(개발·`demo` 기본 켜짐, `GUEST_API_ENABLED`, 운영은 열리지 않음). 행정구역 코드 필터(`districtCode`)는 `501` | [#195](https://github.com/kt-techup-back1/my-cheongyak/issues/195) |
+| 맞춤 추천 | `POST /recommendations` | ✅ 구현(개발·`demo` 기본 켜짐, `GUEST_API_ENABLED`, 운영은 열리지 않음). 행정구역 코드 필터(`districtCode`)는 의도적 `501` | [#195](https://github.com/kt-techup-back1/my-cheongyak/issues/195) |
+| 청약 달력 | `GET /announcements/calendar`, `/announcements/calendar/{date}` (2개) | ✅ 구현(개발 프로필, 월별 요약·일별 상세 조회) | [#186](https://github.com/kt-techup-back1/my-cheongyak/issues/186) |
+| 개인화 대시보드 | `GET /dashboard` | ✅ 구현(개발 프로필, 부분 실패 응답·프로필 기본 가점 요약 포함) | [#194](https://github.com/kt-techup-back1/my-cheongyak/issues/194) |
 | 이메일 확인·비밀번호 재설정 | `POST /auth/email-verification/*`, `/auth/password-reset/*` (4개) | ✅ 구현(`EMAIL_AUTH_ENABLED`로 활성화). 이메일 확인 메일은 로컬 `demo`에서 수신 확인(2026-12-28), 확인 링크 클릭과 비밀번호 재설정 메일 수신은 검증 전 | [#181](https://github.com/kt-techup-back1/my-cheongyak/issues/181) |
 | 회원 탈퇴 | `DELETE /members/me` | ✅ 구현(개발 프로필, 재인증 필요). 접속기록 보존 의무를 확인한 뒤 공개([#352](https://github.com/kt-techup-back1/my-cheongyak/issues/352)) | [#182](https://github.com/kt-techup-back1/my-cheongyak/issues/182) |
 | 회원 프로필·선호 | `GET` `PUT /members/me/profile`, `/members/me/preferences` (4개) | ✅ 구현(개발 프로필) | [#183](https://github.com/kt-techup-back1/my-cheongyak/issues/183) |
 | 비회원 입력 이관 | `POST /members/me/profile/import-draft` | ✅ 구현(개발 프로필) | [#184](https://github.com/kt-techup-back1/my-cheongyak/issues/184) |
 | 관심 공고 | `GET /interests`, `PUT` `DELETE /interests/{id}` (3개) | ✅ 구현(개발·`demo` 기본 켜짐, 운영은 `ALERT_API_ENABLED`로 활성화) | [#185](https://github.com/kt-techup-back1/my-cheongyak/issues/185) |
 | 알림·수신 설정 | `GET /notifications`, `PUT /notifications/{id}/read`, `GET` `PUT /notifications/settings` (4개) | ✅ 구현(개발 프로필, `demo` 단독 프로필은 `ALERT_API_ENABLED`). 알림 생성·메일 예약은 `demo`의 마감 알림만 연결했고 기본은 꺼짐. 마감 알림 메일은 로컬 `demo`에서 표본 공고로 수신 확인(2026-12-28). 나머지 알림 종류와 운영 공개(#308)는 남음 | [#344](https://github.com/kt-techup-back1/my-cheongyak/issues/344), [#187](https://github.com/kt-techup-back1/my-cheongyak/issues/187) |
-| 주변 시설·도보 경로 | `GET /announcements/{id}/complexes/{complexId}/facilities`, `…/{facilityId}/walking-route` (2개) | ✅ 구현(개발·`demo` 기본 켜짐, `GUEST_API_ENABLED`, 운영은 열리지 않음). 시설 데이터 적재 전 | [#190](https://github.com/kt-techup-back1/my-cheongyak/issues/190), 데이터 [#257](https://github.com/kt-techup-back1/my-cheongyak/issues/257) |
+| 주변 시설·도보 경로 | `GET /announcements/{id}/complexes/{complexId}/facilities`, `…/{facilityId}/walking-route` (2개) | ✅ 구현(개발·`demo` 기본 켜짐, `GUEST_API_ENABLED`, 운영은 열리지 않음). 기본 시설 공공 데이터 적재 절차 추가([#257](https://github.com/kt-techup-back1/my-cheongyak/issues/257)) | [#190](https://github.com/kt-techup-back1/my-cheongyak/issues/190), 데이터 [#257](https://github.com/kt-techup-back1/my-cheongyak/issues/257) |
 | 관리자 수동 수집 | `POST /admin/announcements/sync` | ✅ 동작(개발 프로필, `ADMIN` 권한, 비동기 접수 `202`·중복 차단 `409`) | [#189](https://github.com/kt-techup-back1/my-cheongyak/issues/189) |
 | 관리자 취소 확정 | `POST /admin/announcements/{id}/cancellation` | ✅ 구현(개발 프로필, `ADMIN` 권한) | [#235](https://github.com/kt-techup-back1/my-cheongyak/issues/235) |
-| 청약홈·LH 공고 수집 | (API 아님, 배치) | ✅ 청약홈 본청약(규제지역 값 포함)·잔여세대·임의공급(수동 수집 전용, 기본 꺼짐)·LH 일반/사전청약 수집·저장·개정·누락 처리 구현(정기 실행 기본 꺼짐). 공식 취소 자동 수집 없음 | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58), [#189](https://github.com/kt-techup-back1/my-cheongyak/issues/189) |
+| 청약홈·LH 공고 수집 | (API 아님, 배치) | ✅ 청약홈 본청약(규제지역 값·검증 좌표 변환 [#256](https://github.com/kt-techup-back1/my-cheongyak/issues/256) 포함)·잔여세대·임의공급(수동 수집 전용, 기본 꺼짐)·LH 일반/사전청약 수집·저장·개정·누락 처리 구현(정기 실행 기본 꺼짐). 공식 취소 자동 수집 없음 | [#58](https://github.com/kt-techup-back1/my-cheongyak/issues/58), [#189](https://github.com/kt-techup-back1/my-cheongyak/issues/189) |
 
-### 스켈레톤 완료 · 구현 중/예정 (5개 API, `501`)
+### 의도적 조건부 `501` 필터 (2개 세부 조건)
 
-[#178](https://github.com/kt-techup-back1/my-cheongyak/issues/178)에서 전체 34개 테이블(현재 Flyway V1~V9)과 API 창구·입력 검증·보안 규칙·DB 연동 코드를 먼저 만들었고 각 기능의 핵심 로직을 순서대로 채우고 있습니다.
+전체 44개 API operation은 모두 구현되어 OpenAPI의 미구현 목록(`x-scaffolding-contract.notImplemented.operationIds`)은 비어 있습니다. 아래 2개 세부 필터만 빈 결과로 오해하지 않도록 의도적으로 `501 NOT_IMPLEMENTED`를 반환합니다.
 
-| 영역 | 포함 API 수 | 현재 상태 | 주요 담당 이슈 |
-| --- | :---: | --- | --- |
-| 공고 지도·자금 | 2개 | ⬜ 스켈레톤 — 지도 핀, 필요 자금 계산 | [#193](https://github.com/kt-techup-back1/my-cheongyak/issues/193), [#188](https://github.com/kt-techup-back1/my-cheongyak/issues/188) |
-| 달력·대시보드 | 3개 | ⬜ 스켈레톤 — 청약 달력, 대시보드 | [#186](https://github.com/kt-techup-back1/my-cheongyak/issues/186), [#194](https://github.com/kt-techup-back1/my-cheongyak/issues/194) |
+- 지도 핀(`GET /api/v1/announcements/map`): `region` 외 8개 세부 필터(`keyword`, `districtCode`, `housingType`, `recruitmentType`, `supplyType`, `minExclusiveAreaM2`, `maxExclusiveAreaM2`, `receiptStatus`)
+- 맞춤 추천(`POST /api/v1/recommendations`): 행정구역 코드 필터(`districtCode`, 공고 시군구 코드 확보 전 [#354](https://github.com/kt-techup-back1/my-cheongyak/issues/354))
 
 전체 MVP 요구사항과 인수 기준은 [전체 MVP 44개 API 계약](산출물/02_설계문서/openapi.yaml), [MVP 기능 정의서](산출물/02_설계문서/04_MVP_기능정의서.md), [MVP 구현 명세 및 인수 기준](산출물/02_설계문서/07_MVP_구현명세_및_인수기준.md)에서 관리합니다.
 
@@ -95,14 +97,14 @@ flowchart LR
     client(["클라이언트<br/>웹 화면 · Swagger"]) --> security["common<br/>보안 · JWT · 요청 제한 · 검증"]
 
     subgraph app["Spring Boot 단일 서버 (6개 도메인 구역)"]
-        security --> housing["housing<br/>공고 조회·수집저장<br/>지역별 공고 수<br/>자금·지도 핀(스켈레톤)"]
+        security --> housing["housing<br/>공고 조회·수집저장<br/>지역별 공고 수·지도 핀·자금 계산"]
         security --> member["member<br/>비회원·가입로그인·프로필·관심<br/>카카오 로그인<br/>알림"]
         security --> eligibility["eligibility<br/>자격 분석·요약·가점<br/>(비회원·회원)"]
         security --> location["location<br/>시설·도보 구현"]
-        security --> personalization["personalization<br/>추천<br/>달력·대시보드(스켈레톤)"]
+        security --> personalization["personalization<br/>추천·달력·대시보드"]
         security --> integration["integration<br/>청약홈·LH·수동수집 동작"]
 
-        personalization -.-> eligibility & member & housing & location
+        personalization --> eligibility & member & housing & location
         eligibility --> member & housing
         location --> housing
         integration --> housing
@@ -112,7 +114,7 @@ flowchart LR
     housing & member & integration --> db[("PostgreSQL 17<br/>34개 테이블")]
 ```
 
-실선은 현재 구현된 요청 흐름(공고 조회·비회원 입력·이메일·카카오 가입/로그인·프로필·관심 공고·알림·자격 분석·요약·가점·추천·시설과 도보 경로·관리자 기능), 점선은 설정을 켜야 도는 정기 수집(기본 꺼짐)과 스켈레톤 단계의 호출 방향입니다.
+실선은 현재 구현된 요청 흐름(공고 조회·지도 핀·자금 계산·비회원 입력·이메일/카카오 가입·로그인·프로필·관심 공고·알림·자격 분석/요약/가점·추천·달력·대시보드·시설과 도보 경로·관리자 기능), 점선은 설정을 켜야 도는 정기 수집(기본 꺼짐)입니다.
 
 - 각 도메인 내부는 `web → application → persistence` 한 방향으로만 호출합니다.
 - 다른 도메인의 데이터는 그 도메인의 **Service(`application`)**를 통해서만 가져옵니다.
