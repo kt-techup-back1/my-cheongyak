@@ -258,13 +258,23 @@ const ROAD_NUMBER_MATCH_PATTERN = new RegExp(ROAD_NUMBER_PATTERN, 'g');
 /** 건물번호 뒤에 덧붙인 단지명입니다. '10 ~ 20'이나 '10 인근'의 번호는 공고의 위치라고 볼 수 없어 제외합니다. */
 const TRAILING_NAME_PATTERN =
   /^[ ,]+(?!(?:인근|부근|주변|옆|앞|뒤|[동서남북앞뒤][쪽측편]|맞은편|건너편|일원|일대|및|외|등)(?![가-힣]))[가-힣A-Za-z]/;
+const JIBUN_AFTER =
+  '(?:(?=$|[^가-힣0-9-])(?![.·]\\d)|(?=번지|(?:외|등) ?\\d{1,5} ?필지|일원|일대))';
 const JIBUN_NUMBER_END_PATTERN = new RegExp(
   `(?:^|\\s)${JIBUN_LOCALITY_TOKEN}\\s+(?:산\\s*)?${BUILDING_NUMBER_TOKEN}$`,
 );
-const JIBUN_NUMBER_MATCH_PATTERN = new RegExp(
-  `(?:^|[^가-힣0-9])${JIBUN_LOCALITY_TOKEN}\\s+(?:산\\s*)?${BUILDING_NUMBER_TOKEN}(?=$|[^가-힣0-9-])(?![.·]\\d)`,
-  'g',
+const JIBUN_NUMBER_PATTERN = new RegExp(
+  `(?:^|[^가-힣0-9])${JIBUN_LOCALITY_TOKEN}\\s+(?:산\\s*)?${BUILDING_NUMBER_TOKEN}${JIBUN_AFTER}`,
 );
+const JIBUN_NUMBER_MATCH_PATTERN = new RegExp(JIBUN_NUMBER_PATTERN, 'g');
+/** 지번 뒤에 붙는 필지·일원 표현입니다. '외 537번지'처럼 다른 지번이 이어지면 떼지 않습니다. */
+const JIBUN_SUFFIX_PATTERN =
+  /^(?: ?번지)?(?: ?(?:외|등)(?: ?\d{1,5} ?필지|(?!(?: ?,? ?)\d)))?(?: ?(?:일원|일대|일부|지상|지하))?/;
+/** 지번 뒤 부기가 택지지구·구역·블록 설명인지 확인합니다. 일반 단지명이나 동·호는 제외합니다. */
+const JIBUN_DISTRICT_OR_BLOCK_PATTERN = /(?:지구|구역|신도시|블록|블럭|BL(?![A-Za-z]))/i;
+/** 지번 뒤 지구·블록 부기에 다른 지번·범위·인접 표현이 섞여 있으면 대표 좌표로 쓰지 않습니다. */
+const JIBUN_TAIL_DISQUALIFIER_PATTERN =
+  /\d ?번지|~|(?:^|[ ,])\d{1,5}(?:-\d{1,5})?$|(?:^|[^가-힣])(?:인근|부근|주변|맞은편|건너편|[동서남북앞뒤][쪽측편]|앞|뒤|옆)(?![가-힣])/;
 
 function countSpecificAddressNumbers(trimmed: string): number {
   const roadCount = trimmed.match(ROAD_NUMBER_MATCH_PATTERN)?.length ?? 0;
@@ -307,12 +317,32 @@ export function listsSeveralPlaces(address: string | null | undefined): boolean 
   );
 }
 
-/** 도로명 건물번호 뒤에 단지명을 덧붙인 주소에서 단지명을 뺍니다. 번호를 둘 이상 나열한 주소는 그대로 둡니다. */
+function hasDroppableJibunTail(tail: string): boolean {
+  const suffix = JIBUN_SUFFIX_PATTERN.exec(tail);
+  const afterSuffix = suffix ? tail.slice(suffix[0].length) : tail;
+  return (
+    TRAILING_NAME_PATTERN.test(afterSuffix) &&
+    JIBUN_DISTRICT_OR_BLOCK_PATTERN.test(afterSuffix) &&
+    !JIBUN_TAIL_DISQUALIFIER_PATTERN.test(afterSuffix)
+  );
+}
+
+/** 도로명 건물번호 뒤의 단지명이나 단일 지번 뒤의 지구·블록 부기를 뺍니다. 인접·범위·일반 단지명은 그대로 둡니다. */
 function withoutTrailingName(normalized: string): string {
+  if (listsSeveralPlaces(normalized) || countSpecificAddressNumbers(normalized) !== 1) {
+    return normalized;
+  }
   const road = ROAD_NUMBER_PATTERN.exec(normalized);
-  if (!road || countSpecificAddressNumbers(normalized) !== 1) return normalized;
-  const end = road.index + road[0].length;
-  return TRAILING_NAME_PATTERN.test(normalized.slice(end)) ? normalized.slice(0, end) : normalized;
+  if (road) {
+    const end = road.index + road[0].length;
+    if (TRAILING_NAME_PATTERN.test(normalized.slice(end))) return normalized.slice(0, end);
+  }
+  const jibun = JIBUN_NUMBER_PATTERN.exec(normalized);
+  if (jibun) {
+    const end = jibun.index + jibun[0].length;
+    if (hasDroppableJibunTail(normalized.slice(end))) return normalized.slice(0, end);
+  }
+  return normalized;
 }
 
 /** 원문 주소를 addressSearch에 보낼 문자열로 바꿉니다. 번호 하나로 좁혀지지 않으면 null입니다. */
