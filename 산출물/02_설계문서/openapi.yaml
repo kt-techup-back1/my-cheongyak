@@ -1809,6 +1809,7 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          example: {code: INVALID_REQUEST, message: 요청 형식 또는 값이 올바르지 않습니다.}
     InvalidOrigin:
       description: 허용 범위를 벗어난 요청 출처. 오류 코드 REQUEST_ORIGIN_REJECTED.
       headers:
@@ -1816,11 +1817,13 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          example: {code: REQUEST_ORIGIN_REJECTED, message: 허용되지 않은 요청 출처입니다.}
     NotFound:
       description: 호출자가 접근할 수 있는 대상이 없습니다. 오류 코드 RESOURCE_NOT_FOUND.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          example: {code: RESOURCE_NOT_FOUND, message: 요청한 공고 또는 공급 방식을 찾을 수 없습니다.}
     GuestDraftNotFound:
       description: 쿠키가 없거나 유효하지 않거나 만료됨. 오류 코드 GUEST_DRAFT_NOT_FOUND.
       headers:
@@ -1828,6 +1831,7 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          example: {code: GUEST_DRAFT_NOT_FOUND, message: 임시 입력을 찾을 수 없습니다.}
     TooManyRequests:
       description: 요청량 제한에 도달함. 오류 코드 RATE_LIMITED.
       headers:
@@ -1838,6 +1842,7 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          example: {code: RATE_LIMITED, message: 요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요.}
     GuestDraft:
       description: 저장되어 있거나 수정된 임시 입력
       headers:
@@ -1852,6 +1857,7 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          example: {code: AUTHENTICATION_REQUIRED, message: 로그인이 필요합니다.}
     Forbidden:
       description: 역할 또는 소유 권한 부족. 오류 코드 ACCESS_DENIED. 요청 출처(Origin) 검증 실패는 InvalidOrigin(REQUEST_ORIGIN_REJECTED)입니다.
       headers:
@@ -1859,6 +1865,7 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          example: {code: ACCESS_DENIED, message: 접근 권한이 없습니다.}
     Conflict:
       description: 현재 계정 또는 자원의 상태와 충돌. 오류 코드 STATE_CONFLICT.
       headers:
@@ -1866,6 +1873,7 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          example: {code: STATE_CONFLICT, message: 현재 상태와 충돌하는 요청입니다.}
     ServiceUnavailable:
       description: 필수 외부 연동이 준비되지 않았거나 일시적으로 실패. 오류 코드 DEPENDENCY_UNAVAILABLE.
       headers:
@@ -1873,6 +1881,7 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          example: {code: DEPENDENCY_UNAVAILABLE, message: 외부 서비스를 지금 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.}
   schemas:
     ResourceId:
       type: string
