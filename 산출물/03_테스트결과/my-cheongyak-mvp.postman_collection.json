@@ -1,0 +1,1648 @@
+{
+  "info": {
+    "_postman_id": "b6c2a0c0-78a1-4b2c-9a10-000000000157",
+    "name": "마이청약 전체 MVP E2E (#157)",
+    "description": "문서화·공개 조회·지도·자금·시설·캘린더 → 비회원 입력·분석 → 회원 가입·로그인·이관 일치 → 프로필·선호·자격 요약·가점·추천·대시보드 → 관심 공고·알림·회원 간 격리·권한 차단 → 재발급·로그아웃 후 401·탈퇴 정리 → 오류·501 가드를 검증합니다. 실행마다 일회성 가상 계정을 만들어 마지막에 탈퇴하며 비밀값·실제 개인정보를 포함하지 않습니다.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "origin",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "munraeAnnouncementId",
+      "value": "1024"
+    },
+    {
+      "key": "munraeComplexId",
+      "value": "1101"
+    },
+    {
+      "key": "munraeGeneralSupplyId",
+      "value": "2050"
+    },
+    {
+      "key": "munraeModel84AId",
+      "value": "3101"
+    },
+    {
+      "key": "memberPassword",
+      "value": "e2e-test-pass-2027!"
+    },
+    {
+      "key": "emailA",
+      "value": ""
+    },
+    {
+      "key": "emailB",
+      "value": ""
+    },
+    {
+      "key": "accessTokenA",
+      "value": ""
+    },
+    {
+      "key": "accessTokenB",
+      "value": ""
+    },
+    {
+      "key": "refreshCookieA",
+      "value": ""
+    },
+    {
+      "key": "refreshCookieB",
+      "value": ""
+    },
+    {
+      "key": "draftCookie",
+      "value": ""
+    },
+    {
+      "key": "guestStatus",
+      "value": ""
+    },
+    {
+      "key": "guestPriorityGroup",
+      "value": ""
+    },
+    {
+      "key": "guestRankGroup",
+      "value": ""
+    },
+    {
+      "key": "profileRevision",
+      "value": "0"
+    },
+    {
+      "key": "idemKey",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00. 문서화·공고 공개 조회·지도·자금·시설·캘린더",
+      "item": [
+        {
+          "name": "00-1. OpenAPI 문서 조회 (/dev/openapi)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('OpenAPI 3.0.3', () => pm.expect(pm.response.json().openapi).to.eql('3.0.3'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/dev/openapi"
+          }
+        },
+        {
+          "name": "00-2. Swagger UI 조회",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('Swagger UI HTML', () => pm.expect(pm.response.text()).to.include('Swagger UI'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/swagger-ui/index.html"
+          }
+        },
+        {
+          "name": "00-3. 서울 공고 목록 (문래 1024 포함)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('1024 포함 및 취소 제외', () => {",
+                  "  pm.expect(b.items.some(i => i.id === pm.collectionVariables.get('munraeAnnouncementId'))).to.be.true;",
+                  "  b.items.forEach(i => pm.expect(i.sourceStatus).to.not.eql('CANCELED_CONFIRMED'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements?region=SEOUL&page=0&size=50"
+          }
+        },
+        {
+          "name": "00-4. 문래 공고 상세 조회 (1024)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('공급·단지·일정 포함', () => {",
+                  "  pm.expect(b.id).to.eql('1024');",
+                  "  pm.expect(b.supplies).to.be.an('array').that.is.not.empty;",
+                  "  pm.expect(b.complexes).to.be.an('array').that.is.not.empty;",
+                  "  pm.expect(b.schedules).to.be.an('array').that.is.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}"
+          }
+        },
+        {
+          "name": "00-5. 지역별 공고 수 요약 (/announcements/map/summary)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('regions 배열 반환', () => pm.expect(pm.response.json().regions).to.be.an('array').with.lengthOf(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/map/summary"
+          }
+        },
+        {
+          "name": "00-6. 지도 핀 조회 (/announcements/map)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('items 배열 반환', () => pm.expect(pm.response.json().items).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/map?bbox=126&bbox=37&bbox=127.5&bbox=38&region=SEOUL"
+          }
+        },
+        {
+          "name": "00-7. 자금 계산 (문래 84A)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('가정 자금 계산 필드 존재', () => {",
+                  "  pm.expect(b.status).to.eql('NEEDS_REVIEW');",
+                  "  pm.expect(b.loanWon).to.eql(200000000);",
+                  "  pm.expect(b.monthlyInterestWon).to.eql(1000000);",
+                  "  pm.expect(b.ownFundsWon).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/housing-models/{{munraeModel84AId}}/finance",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assumedLoanWon\": 200000000,\n  \"annualInterestPercent\": 6,\n  \"assumedContractWon\": 40000000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "00-8. 주변 시설 조회 (문래 단지 1101)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('status·items 반환', () => {",
+                  "  pm.expect(b.status).to.be.oneOf(['AVAILABLE', 'NEEDS_REVIEW', 'UNAVAILABLE']);",
+                  "  pm.expect(b.items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/complexes/{{munraeComplexId}}/facilities"
+          }
+        },
+        {
+          "name": "00-9. 청약 캘린더 월별 요약",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('days 배열 반환', () => pm.expect(pm.response.json().days).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/calendar?from=2026-11-01&to=2026-12-31"
+          }
+        },
+        {
+          "name": "00-10. 청약 캘린더 일별 상세 (2026-11-23)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('items 배열 반환', () => pm.expect(pm.response.json().items).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/calendar/2026-11-23"
+          }
+        }
+      ]
+    },
+    {
+      "name": "01. 비회원 입력 → 분석 → 회원 가입·로그인·이관 일치",
+      "item": [
+        {
+          "name": "01-1. 비회원 임시 입력 저장 (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const setCookie = pm.response.headers.get('Set-Cookie') || '';",
+                  "const match = setCookie.match(/mycheongyak_draft=([^;]+)/);",
+                  "pm.test('임시 쿠키 발급', () => pm.expect(match).to.not.be.null);",
+                  "if (match) pm.collectionVariables.set('draftCookie', match[1]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/guest/draft",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"birthDate\": \"1990-01-01\",\n  \"residence\": {\n    \"current\": {\n      \"sidoCode\": \"11\",\n      \"sigunguCode\": \"11560\"\n    },\n    \"overseasStayExceeded\": \"NO\",\n    \"continuousSince\": [\n      {\n        \"level\": \"SIDO\",\n        \"regionCode\": \"11\",\n        \"since\": \"2024-11-13\"\n      }\n    ]\n  },\n  \"subscriptionAccount\": {\n    \"hasAccount\": true,\n    \"type\": \"HOUSING_SUBSCRIPTION_SAVINGS\",\n    \"qualifyingJoinedOn\": \"2020-01-01\",\n    \"depositWon\": 3000000,\n    \"openedOn\": \"2020-01-01\",\n    \"recognizedPaymentCount\": 60,\n    \"recognizedPaymentWon\": 6000000\n  },\n  \"factConfirmationDates\": {\n    \"subscriptionConfirmedOn\": \"2026-11-13\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "01-2. 비회원 문래 일반공급 자격 분석",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('LOCAL · NEEDS_REVIEW', () => {",
+                  "  pm.expect(b.status).to.eql('NEEDS_REVIEW');",
+                  "  pm.expect(b.priorityGroup).to.eql('LOCAL');",
+                  "});",
+                  "pm.collectionVariables.set('guestStatus', b.status);",
+                  "pm.collectionVariables.set('guestPriorityGroup', b.priorityGroup);",
+                  "pm.collectionVariables.set('guestRankGroup', b.rankGroup);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/{{munraeGeneralSupplyId}}/eligibility?housingModelId={{munraeModel84AId}}"
+          }
+        },
+        {
+          "name": "01-3. 회원 A 이메일 가입 (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('emailA', 'e2e-' + Date.now() + '-a@example.test');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/signup",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{emailA}}\",\n  \"password\": \"{{memberPassword}}\",\n  \"notificationChoice\": {\n    \"inApp\": true,\n    \"email\": false\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "01-4. 회원 A 로그인 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('Access 토큰·Bearer 반환', () => {",
+                  "  pm.expect(b.accessToken).to.be.a('string').and.not.be.empty;",
+                  "  pm.expect(b.tokenType).to.eql('Bearer');",
+                  "});",
+                  "pm.collectionVariables.set('accessTokenA', b.accessToken);",
+                  "const match = (pm.response.headers.get('Set-Cookie') || '').match(/mycheongyak_refresh=([^;]+)/);",
+                  "pm.test('Refresh 쿠키 발급', () => pm.expect(match).to.not.be.null);",
+                  "if (match) pm.collectionVariables.set('refreshCookieA', match[1]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{emailA}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "01-5. 비회원 임시 입력 → 회원 A 프로필 이관 (200)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('idemKey', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('생년월일 이관 확인', () => pm.expect(b.birthDate).to.eql('1990-01-01'));",
+                  "pm.collectionVariables.set('profileRevision', String(b.revision));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idemKey}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_draft={{draftCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/members/me/profile/import-draft",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"consent\": true,\n  \"overwriteExisting\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "01-6. 회원 A 프로필 조회 (이관 반영 확인)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('이관 값 유지', () => {",
+                  "  pm.expect(b.birthDate).to.eql('1990-01-01');",
+                  "  pm.expect(b.subscriptionAccount.depositWon).to.eql(3000000);",
+                  "});",
+                  "pm.collectionVariables.set('profileRevision', String(b.revision));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/members/me/profile"
+          }
+        },
+        {
+          "name": "01-7. 회원 A 문래 일반공급 자격 분석 (이관 전후 결과 일치)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('비회원과 판정 일치', () => {",
+                  "  pm.expect(b.status).to.eql(pm.collectionVariables.get('guestStatus'));",
+                  "  pm.expect(b.priorityGroup).to.eql(pm.collectionVariables.get('guestPriorityGroup'));",
+                  "  pm.expect(b.rankGroup).to.eql(pm.collectionVariables.get('guestRankGroup'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/{{munraeGeneralSupplyId}}/eligibility?housingModelId={{munraeModel84AId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. 회원 프로필·선호·자격 요약·가점·추천·대시보드",
+      "item": [
+        {
+          "name": "02-1. 회원 A 프로필 수정 (세대주 true)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const rev = Number(pm.collectionVariables.get('profileRevision'));",
+                  "const body = JSON.parse(pm.request.body.raw); body.revision = rev; pm.request.body.raw = JSON.stringify(body);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('isHouseholder 저장 확인', () => pm.expect(pm.response.json().isHouseholder).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/members/me/profile",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientSchemaVersion\": 2,\n  \"birthDate\": \"1990-01-01\",\n  \"isHouseholder\": true,\n  \"residence\": {\n    \"current\": {\n      \"sidoCode\": \"11\",\n      \"sigunguCode\": \"11560\"\n    },\n    \"overseasStayExceeded\": \"NO\",\n    \"continuousSince\": [\n      {\n        \"level\": \"SIDO\",\n        \"regionCode\": \"11\",\n        \"since\": \"2024-11-13\"\n      }\n    ]\n  },\n  \"subscriptionAccount\": {\n    \"hasAccount\": true,\n    \"type\": \"HOUSING_SUBSCRIPTION_SAVINGS\",\n    \"qualifyingJoinedOn\": \"2020-01-01\",\n    \"depositWon\": 3000000,\n    \"openedOn\": \"2020-01-01\",\n    \"recognizedPaymentCount\": 60,\n    \"recognizedPaymentWon\": 6000000\n  },\n  \"factConfirmationDates\": {\n    \"subscriptionConfirmedOn\": \"2026-11-13\"\n  },\n  \"revision\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "02-2. 회원 A 선호 저장",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/members/me/preferences",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"preferredRegions\": [\n    \"SEOUL\"\n  ],\n  \"facilityCategories\": [\n    \"SUBWAY\"\n  ],\n  \"preferredHousingTypes\": [\n    \"PRIVATE_APT\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "02-3. 회원 A 선호 조회 (저장값 일치)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('저장한 선호 일치', () => {",
+                  "  pm.expect(b.preferredRegions).to.eql(['SEOUL']);",
+                  "  pm.expect(b.facilityCategories).to.eql(['SUBWAY']);",
+                  "  pm.expect(b.preferredHousingTypes).to.eql(['PRIVATE_APT']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/members/me/preferences"
+          }
+        },
+        {
+          "name": "02-4. 회원 A 자격 요약 (/eligibility/summary)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('groups 반환', () => pm.expect(pm.response.json().groups).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/eligibility/summary"
+          }
+        },
+        {
+          "name": "02-5. 회원 A 가점 분석 (문래 일반공급)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('scoreStatus 또는 status 반환', () => pm.expect(pm.response.json()).to.have.any.keys('status', 'scoreStatus', 'totalScore'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/announcements/{{munraeAnnouncementId}}/supplies/{{munraeGeneralSupplyId}}/score"
+          }
+        },
+        {
+          "name": "02-6. 회원 A 맞춤 추천 (/recommendations)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('items 배열 반환', () => pm.expect(pm.response.json().items).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/recommendations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scope\": \"ALL\",\n  \"region\": \"SEOUL\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "02-7. 회원 A 대시보드 조회 (/dashboard)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('응답 객체 반환', () => pm.expect(pm.response.json()).to.be.an('object'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/dashboard"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. 관심 공고·알림·회원 간 격리 및 권한 차단",
+      "item": [
+        {
+          "name": "03-1. 회원 A 관심 공고 저장 (1024)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('bookmarked·status 확인', () => {",
+                  "  pm.expect(pm.response.json().announcementId).to.eql('1024');",
+                  "  pm.expect(pm.response.json().bookmarked).to.eql(true);",
+                  "  pm.expect(pm.response.json().status).to.eql('APPLIED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/interests/{{munraeAnnouncementId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"APPLIED\",\n  \"bookmarked\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "03-2. 회원 A 관심 공고 목록 확인",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('1024 포함', () => pm.expect(pm.response.json().items.some(i => i.announcementId === '1024')).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/interests"
+          }
+        },
+        {
+          "name": "03-3. 회원 A 알림 목록 조회",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('items 배열 반환', () => pm.expect(pm.response.json().items).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/notifications"
+          }
+        },
+        {
+          "name": "03-4. 회원 A 알림 설정 조회",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('items 12개 반환', () => pm.expect(pm.response.json().items).to.have.lengthOf(12));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/notifications/settings"
+          }
+        },
+        {
+          "name": "03-5. 회원 A 알림 설정 일부 수정",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('WINNER IN_APP true', () => {",
+                  "  const row = pm.response.json().items.find(i => i.type === 'WINNER' && i.channel === 'IN_APP');",
+                  "  pm.expect(row.enabled).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/notifications/settings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"type\": \"WINNER\",\n      \"channel\": \"IN_APP\",\n      \"enabled\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "03-6. 회원 B 가입 (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('emailB', 'e2e-' + Date.now() + '-b@example.test');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/signup",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{emailB}}\",\n  \"password\": \"{{memberPassword}}\",\n  \"notificationChoice\": {\n    \"inApp\": false,\n    \"email\": false\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "03-7. 회원 B 로그인 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('accessTokenB', pm.response.json().accessToken);",
+                  "const match = (pm.response.headers.get('Set-Cookie') || '').match(/mycheongyak_refresh=([^;]+)/);",
+                  "if (match) pm.collectionVariables.set('refreshCookieB', match[1]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{emailB}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "03-8. [격리] 회원 B 관심 목록에 A 데이터 없음",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('totalElements 0', () => pm.expect(pm.response.json().totalElements).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenB}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/interests"
+          }
+        },
+        {
+          "name": "03-9. [격리] 회원 B가 1024 삭제 시도",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenB}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/interests/{{munraeAnnouncementId}}"
+          }
+        },
+        {
+          "name": "03-10. [격리] 회원 A 관심 목록 여전히 1024 유지",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('1024 유지', () => pm.expect(pm.response.json().items.some(i => i.announcementId === '1024')).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/interests"
+          }
+        },
+        {
+          "name": "03-11. [권한] 존재하지 않는/타인 알림 읽음 처리 (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('RESOURCE_NOT_FOUND', () => pm.expect(pm.response.json().code).to.eql('RESOURCE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenB}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/notifications/999999999/read"
+          }
+        },
+        {
+          "name": "03-12. [권한] 일반 회원의 관리자 수집 호출 차단 (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 Forbidden', () => pm.response.to.have.status(403));",
+                  "pm.test('ACCESS_DENIED', () => pm.expect(pm.response.json().code).to.eql('ACCESS_DENIED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenB}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/admin/announcements/sync",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"CHEONGYAKHOME\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. 토큰 재발급·로그아웃 후 401 차단·회원 탈퇴 정리",
+      "item": [
+        {
+          "name": "04-1. 회원 A 토큰 재발급 (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('새 Access 토큰 발급', () => pm.expect(b.accessToken).to.be.a('string').and.not.be.empty);",
+                  "pm.collectionVariables.set('accessTokenA', b.accessToken);",
+                  "const match = (pm.response.headers.get('Set-Cookie') || '').match(/mycheongyak_refresh=([^;]+)/);",
+                  "if (match) pm.collectionVariables.set('refreshCookieA', match[1]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_refresh={{refreshCookieA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/reissue"
+          }
+        },
+        {
+          "name": "04-2. 회원 A 로그아웃 (204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Cookie",
+                "value": "mycheongyak_refresh={{refreshCookieA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/logout"
+          }
+        },
+        {
+          "name": "04-3. [보안] 로그아웃한 토큰으로 프로필 조회 차단 (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('AUTHENTICATION_REQUIRED', () => pm.expect(pm.response.json().code).to.eql('AUTHENTICATION_REQUIRED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/members/me/profile"
+          }
+        },
+        {
+          "name": "04-4. 회원 A 재로그인 (탈퇴용)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('accessTokenA', pm.response.json().accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{emailA}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "04-5. 회원 A 탈퇴 (204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/members/me",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirmation\": \"WITHDRAW\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "04-6. [보안] 탈퇴한 토큰으로 프로필 조회 차단 (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('AUTHENTICATION_REQUIRED', () => pm.expect(pm.response.json().code).to.eql('AUTHENTICATION_REQUIRED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenA}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/members/me/profile"
+          }
+        },
+        {
+          "name": "04-7. 회원 B 탈퇴 (DB 정리, 204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessTokenB}}"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/members/me",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirmation\": \"WITHDRAW\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. 보안·입력 오류 및 미지원 필터(501) 가드",
+      "item": [
+        {
+          "name": "05-1. [보안] 무인증 관심 목록 (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('AUTHENTICATION_REQUIRED', () => pm.expect(pm.response.json().code).to.eql('AUTHENTICATION_REQUIRED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/interests"
+          }
+        },
+        {
+          "name": "05-2. [보안] 잘못된 Origin 로그인 (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 Forbidden', () => pm.response.to.have.status(403));",
+                  "pm.test('REQUEST_ORIGIN_REJECTED', () => pm.expect(pm.response.json().code).to.eql('REQUEST_ORIGIN_REJECTED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "https://evil.example.test"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nobody@example.test\",\n  \"password\": \"wrong\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "05-3. [미지원] 지도 keyword 필터 (501)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('501 Not Implemented', () => pm.response.to.have.status(501));",
+                  "pm.test('NOT_IMPLEMENTED', () => pm.expect(pm.response.json().code).to.eql('NOT_IMPLEMENTED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/map?bbox=126&bbox=37&bbox=127.5&bbox=38&keyword=문래"
+          }
+        },
+        {
+          "name": "05-4. [오류] 잘못된 공고 ID 0 (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('INVALID_REQUEST', () => pm.expect(pm.response.json().code).to.eql('INVALID_REQUEST'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/0"
+          }
+        },
+        {
+          "name": "05-5. [오류] 없는 공고 ID (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('RESOURCE_NOT_FOUND', () => pm.expect(pm.response.json().code).to.eql('RESOURCE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/announcements/999999999"
+          }
+        }
+      ]
+    }
+  ]
+}
