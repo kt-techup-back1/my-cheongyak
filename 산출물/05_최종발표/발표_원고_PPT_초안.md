@@ -172,7 +172,7 @@
 | --- | --- | --- |
 | **강영훈** | 팀장 | 공고 수집·정규화(청약홈 본청약/잔여세대/임의공급, LH 일반/사전청약), 관리자 수동 수집(`POST /admin/announcements/sync`), 취소 확정, 중복·누락·정정 처리 |
 | **김동윤** | 팀원 | 공고 목록·상세(`GET /announcements`, `/{id}`), 지도 핀(`/map`), 지역별 공고 수(`/map/summary`), 필요 자금 계산(`/finance`), 대시보드(`/dashboard`), 실행 계획(`#141`)·스냅샷 검증(`#144`) |
-| **심민승** | 문서 관리 | 비회원 임시 입력 4종(`/guest/draft`), 요청 제한 보완(`#68`), 회원 프로필·선호·이관 5종(`/members/me/*`), 관심 공고 3종(`/interests`), 알림·수신 설정 4종(`/notifications`), 청약 캘린더(`/calendar`) |
+| **심민승** | 문서 관리 | 비회원 임시 입력 4종(`/guest/draft`), 요청 제한 보완(`#68`), 회원 프로필·선호·이관 5종(`/members/me/*`), 관심 공고 3종(`/interests`), 알림·수신 설정 4종(`/notifications`), 청약 캘린더(`/announcements/calendar`) |
 | **박상민** | 회의록 | 청약 법령·시행 기간 규칙, 민영 일반·특별 4종·잔여세대 3종 자격 분석(`/eligibility`), 자격 요약(`/eligibility/summary`), 가점 산정(`/score`), 배우자 명의·가족 판정 |
 | **김한욱** | 부팀장 | 공통 기반·Flyway·보안·JWT·이메일/카카오 인증(`/auth/*`, `/members/me` 탈퇴), 주변 시설·도보 경로(`/facilities`, `/walking-route`), 주소 좌표 변환, 맞춤 추천(`/recommendations`), 프론트엔드, CI/CD·배포·k6(`#212`) |
 
