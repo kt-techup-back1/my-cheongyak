@@ -44,9 +44,9 @@ public class RuleSetCatalog {
     public RuleSetCatalog() {
         // TODO(박상민, #426): 임의공급·무순위 원문과 실제 저장 revision·지문 대조 후 등록한다.
         // 문래(2026-11-13)·GTX운정중앙역 시티프라디움 4단지(2026-10-23) 공고 4-2, 4-4~4-6 대조.
-        // TODO(박상민, #332): 동일인 재혼 시 이전 혼인기간 합산 근거를 확보한 뒤 신혼부부를 등록한다.
+        // 신혼부부는 특별공급 운용지침 제4조 제2항과 반포 래미안 트리니원·센텀 리버루체 공고 대조.
         this(List.of(), List.of(), Set.of(FamilySupply.MULTI_CHILD, FamilySupply.ELDERLY_PARENT_SUPPORT,
-                FamilySupply.FIRST_TIME_BUYER, FamilySupply.NEWBORN));
+                FamilySupply.FIRST_TIME_BUYER, FamilySupply.NEWBORN, FamilySupply.NEWLYWED));
     }
 
     RuleSetCatalog(NoticeRules notice) {

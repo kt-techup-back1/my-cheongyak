@@ -172,7 +172,7 @@ public class MemberEligibilityService {
                 if (verified) {
                     applyDates(source, profile, checks, dated, rules.officialPriceBaseYear(source, selection),
                             family, role, personal, cancellations,
-                            selection.commonGeneralRegulation());
+                            selection);
                     if (SpecialIncomePolicy.appliesTo(family)) {
                         var income = new SpecialIncomePolicy(rules.incomeRules(source, selection));
                         checks.add(income.evaluate(family, profile, source.noticeDate(), source.officialUrl()));
@@ -342,11 +342,11 @@ public class MemberEligibilityService {
                                    List<ConditionCheck> checks, List<ReferenceDatePolicy.Check> dated,
                                    Integer priceYear, FamilySupply family, ApplicantRole role,
                                    ApplicantRole.Personal personal,
-                                   Answers cancellations, RegulationStatus regulation) {
+                                   Answers cancellations, RuleSetCatalog.Selection selection) {
         var policy = datePolicy(source, profile);
         var applicant = profile.applicant();
         String scope = family == null ? "RANK" : "APPLICATION";
-        boolean unregulated = regulation == RegulationStatus.NOT_REGULATED;
+        boolean unregulated = selection.commonGeneralRegulation() == RegulationStatus.NOT_REGULATED;
         boolean unregulatedGeneral = family == null && unregulated;
         if (family == null ? !unregulated : family.requiresHead(unregulated)) {
             var head = policy.householder(personal.householder());
@@ -404,7 +404,8 @@ public class MemberEligibilityService {
             dated.add(area);
             checks.add(condition("FIRST_SINGLE_AREA", "단독세대 전용면적 60㎡ 이하", scope, area, source.officialUrl()));
         } else if (family != null) {
-            var eligibility = new FamilyEligibilityPolicy(policy).evaluate(family, profile, role);
+            var eligibility = new FamilyEligibilityPolicy(policy).evaluate(family, profile, role,
+                    selection.noticeRuleSetKey() == null);
             dated.add(eligibility);
             checks.add(condition(family.code(), family.label(), scope, eligibility, source.officialUrl()));
         }

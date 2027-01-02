@@ -733,7 +733,16 @@ class SupplyTypeAcceptanceTest {
     @Test
     void collectedNewlywedStaysUnverifiedEvenWithMarriageDate() {
         marry(THREE_YEARS, false);
-        verifyCollectedFamily(2053, FamilySupply.NEWLYWED, Outcome.RULE);
+        verifyCollectedFamily(2053, FamilySupply.NEWLYWED, Outcome.INPUT);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2019-11-13, false, PASS", "2019-11-13, true, INPUT", "2019-11-13, , INPUT",
+            "2019-11-12, , FAIL", "2019-11-12, true, FAIL", "2023-11-13, false, PASS"})
+    void collectedNewlywed(LocalDate marriedOn, Boolean remarried, Outcome expected) {
+        spouse = new Spouse(new SpouseFacts(marriedOn, true, false, false, null, false, 0L,
+                DATE.minusYears(35), false, null, null, null, remarried), null, null);
+        verifyCollectedFamily(2053, FamilySupply.NEWLYWED, expected);
     }
 
     private void verifyCollectedFamily(long id, FamilySupply family, Outcome expected) {
@@ -756,12 +765,10 @@ class SupplyTypeAcceptanceTest {
             assertThat(result.reason()).as("%s %s", family, status).isEqualTo(expected.reason);
             assertThat(result.deferralCauses()).containsExactlyInAnyOrderElementsOf(expected.causes);
             assertThat(result.noticeRuleSetKey()).isNull();
-            if (family == FamilySupply.NEWLYWED) {
-                assertThat(result.checks()).isEmpty();
-                assertThat(result.lawRuleSetKey()).isNull();
-            } else {
-                assertThat(result.lawRuleSetKey()).endsWith(":" + family.name());
-                expect(result, "SUBSCRIPTION_ACCOUNT_PERIOD", "MET");
+            assertThat(result.lawRuleSetKey()).endsWith(":" + family.name());
+            expect(result, "SUBSCRIPTION_ACCOUNT_PERIOD", "MET");
+            if (family == FamilySupply.NEWLYWED && expected == Outcome.INPUT) {
+                assertThat(expect(result, "SP-MARRY", "NOT_ANSWERED").reason()).contains("이전 혼인기간을 합산");
             }
         }
     }

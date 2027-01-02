@@ -367,12 +367,8 @@ class MunraeOfficialImportEligibilityIntegrationTest {
         for (String type : VERIFIED_SUPPLY_TYPES) {
             assertThat(results.get(type).noticeRuleSetKey()).as(type).isNull();
         }
-        var newlywed = results.get("NEWLYWED");
-        assertThat(newlywed.status()).isEqualTo("NEEDS_REVIEW");
-        assertThat(newlywed.reason()).isEqualTo("RULE_NOT_VERIFIED");
-        assertThat(newlywed.lawRuleSetKey()).isNull();
         // 테스트 회원은 자녀·부양가족이 없는 단독세대이며 선택한 84A는 60㎡를 초과한다.
-        Map.of("MULTI_CHILD", "SP-MULTI", "ELDERLY_PARENT_SUPPORT", "SP-ELDER",
+        Map.of("NEWLYWED", "SP-MARRY", "MULTI_CHILD", "SP-MULTI", "ELDERLY_PARENT_SUPPORT", "SP-ELDER",
                 "FIRST_TIME_BUYER", "FIRST_SINGLE_AREA", "NEWBORN", "SP-NEW").forEach((type, code) -> {
                     var result = results.get(type);
                     assertThat(result.lawRuleSetKey()).as(type).isEqualTo("LAW:HSR:MOLIT-1592:" + type);

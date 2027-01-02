@@ -2145,6 +2145,10 @@ components:
           description: 배우자 또는 예비 배우자 답변입니다. 개인 항목은 배우자 명의 신청 분석, 배우자 통장 가산 및 법령상 세대 판정에 사용합니다. applyingWith가 ALONE이고 maritalStatus가 MARRIED·PRE_MARRIED가 아니면 저장하지 않습니다.
           properties:
             marriedOn: {type: string, format: date, nullable: true}
+            remarriedToSamePerson:
+              type: boolean
+              nullable: true
+              description: 현재 배우자와 이혼 후 재혼했으면 true, 아니면 false, 모름 또는 미입력은 null.
             sameResidentRegisterAsApplicant: {type: boolean, nullable: true, description: '신청자 본인과 배우자의 동일 주민등록표 등재 여부(분리세대 여부 판정 및 배우자 명의 부양가족 재해석용).'}
             ownsHome: {type: boolean, nullable: true}
             ownedHomePreviously: {type: boolean, nullable: true, description: 배우자의 과거 주택 소유 여부(무주택 기간·생애최초 판정용).}
@@ -2641,6 +2645,10 @@ components:
           description: 배우자 또는 예비 배우자 답변입니다. 개인 항목은 배우자 명의 신청 분석, 배우자 통장 가산 및 법령상 세대 판정에 사용합니다. applyingWith가 ALONE이고 maritalStatus가 MARRIED·PRE_MARRIED가 아니면 저장하지 않습니다.
           properties:
             marriedOn: {type: string, format: date, nullable: true}
+            remarriedToSamePerson:
+              type: boolean
+              nullable: true
+              description: 현재 배우자와 이혼 후 재혼했으면 true, 아니면 false, 모름 또는 미입력은 null.
             sameResidentRegisterAsApplicant: {type: boolean, nullable: true, description: '신청자 본인과 배우자의 동일 주민등록표 등재 여부(분리세대 여부 판정 및 배우자 명의 부양가족 재해석용).'}
             ownsHome: {type: boolean, nullable: true}
             ownedHomePreviously: {type: boolean, nullable: true, description: 배우자의 과거 주택 소유 여부(무주택 기간·생애최초 판정용).}

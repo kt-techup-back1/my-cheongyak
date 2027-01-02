@@ -74,8 +74,8 @@ class RuleSetCatalogTest {
         for (var source : List.of(regulated, unregulated)) {
             var selection = catalog.selectMember(source);
             assertThat(selection.noticeRuleSetKey()).isNull();
-            assertThat(selection.hasVerifiedRules()).isEqualTo(family != FamilySupply.NEWLYWED);
-            if (family == FamilySupply.FIRST_TIME_BUYER || family == FamilySupply.NEWBORN) {
+            assertThat(selection.hasVerifiedRules()).isTrue();
+            if (family == FamilySupply.FIRST_TIME_BUYER || family == FamilySupply.NEWBORN || family == FamilySupply.NEWLYWED) {
                 var income = catalog.incomeRules(source, selection);
                 assertThat(income.limit(3, 130)).isEqualTo(9_793_892L);
                 assertThat(income.limit(3, 160)).isEqualTo(12_054_021L);

@@ -163,7 +163,7 @@ public class ProfileAnswerReader {
                 value.marriedOn(), value.sameResidentRegisterAsApplicant(), value.ownsHome(),
                 value.ownedHomePreviously(), value.disposedHomeOn(), value.hasWinningHistory(),
                 value.monthlyIncomeWon(), value.birthDate(), value.isHouseholder(), value.paidIncomeTaxForFiveYears(),
-                value.hasDisqualifiedWinCancellation(), value.disqualifiedWonOn());
+                value.hasDisqualifiedWinCancellation(), value.disqualifiedWonOn(), value.remarriedToSamePerson());
     }
 
     private static HouseholdFacts convert(MemberHouseholdMember.Facts value) {

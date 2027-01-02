@@ -49,7 +49,16 @@ public record ProfileAnswersSnapshot(ApplyingWith applyingWith, MaritalStatus ma
     public record SpouseFacts(LocalDate marriedOn, Boolean sameResidentRegisterAsApplicant, Boolean ownsHome,
                               Boolean ownedHomePreviously, LocalDate disposedHomeOn, Boolean hasWinningHistory,
                               Long monthlyIncomeWon, LocalDate birthDate, Boolean isHouseholder, Boolean
-                              paidIncomeTaxForFiveYears, Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn) {
+                              paidIncomeTaxForFiveYears, Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn,
+                              Boolean remarriedToSamePerson) {
+        public SpouseFacts(LocalDate marriedOn, Boolean sameResidentRegisterAsApplicant, Boolean ownsHome,
+                           Boolean ownedHomePreviously, LocalDate disposedHomeOn, Boolean hasWinningHistory,
+                           Long monthlyIncomeWon, LocalDate birthDate, Boolean isHouseholder, Boolean paidIncomeTaxForFiveYears,
+                           Boolean hasDisqualifiedWinCancellation, LocalDate disqualifiedWonOn) {
+            this(marriedOn, sameResidentRegisterAsApplicant, ownsHome, ownedHomePreviously, disposedHomeOn,
+                    hasWinningHistory, monthlyIncomeWon, birthDate, isHouseholder, paidIncomeTaxForFiveYears,
+                    hasDisqualifiedWinCancellation, disqualifiedWonOn, null);
+        }
     }
 
     public record HouseholdFacts(Relationship relationship, LocalDate birthDate, Boolean ownsHome, LocalDate

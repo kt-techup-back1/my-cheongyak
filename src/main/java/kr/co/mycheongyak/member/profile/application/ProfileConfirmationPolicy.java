@@ -17,7 +17,7 @@ final class ProfileConfirmationPolicy {
     private static final Group HOUSEHOLD = new Group("householdConfirmedOn",
             Set.of("applyingWith", "birthDate", "maritalStatus", "marriagePlannedOn", "isHouseholder", "householdSize",
                     "childCount", "unbornChildCount", "isSingleParentHousehold", "householdMembersComplete", "household"),
-            Set.of("birthDate", "marriedOn", "isHouseholder", "sameResidentRegisterAsApplicant"),
+            Set.of("birthDate", "marriedOn", "remarriedToSamePerson", "isHouseholder", "sameResidentRegisterAsApplicant"),
             Set.of("relationship", "birthDate", "joinedHouseholdOn", "sameResidentRegister", "registeredWith",
                     "actuallyResidingTogether", "isUnmarried", "overseasStayExceeded", "isAdopted", "adoptedOn"));
     private static final Group HOUSING = new Group("housingConfirmedOn",
